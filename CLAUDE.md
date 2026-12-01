@@ -904,8 +904,26 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   oder mit dem Finger). **Drive, Mihon und Comick sind Dialoge, keine Blöcke auf
   der Seite**; es gibt keine „Weiterlesen“-Reihe mehr — „Am Lesen“, nach zuletzt
   gelesen geordnet, ist sie. Ordnung (Zuletzt gelesen, Name, Meiste ungelesen)
-  und Filter merkt `sondra:lesen:ansicht`. Eine Listenansicht gibt es nicht
-  (nur Poster). **Der Reiter
+  und Filter merkt `sondra:lesen:ansicht`. **Vollständig wie die Merkliste** (1.12.2026: „sehr
+  incomplete“): der **Stand** setzt die Person (`READ_STATUS_OPTIONS`: Am Lesen,
+  Später, Pausiert, Fertig, Abgebrochen — `statusFor`: was gesetzt ist, gilt, auch
+  gegen das Gelesene; ohne Angabe schätzt Sondra nur den Anfang: nichts gelesen =
+  Später, etwas = Am Lesen, alles = Fertig; „Sondra raten lassen“ nimmt es
+  zurück); die Gruppen und Pillen der Bibliothek folgen diesem Stand. **Bewertung**
+  1–5 Sterne statt Favorit (ein alter Favorit wird 5; `Rating`/`Stars` aus
+  `MerkParts.tsx`), **Notiz**, **Schlagwörter** (Pillen-Reihe zum Filtern),
+  **Gelesen bis Kapitel** (setzt den Stand: bis dahin gelesen, danach ungelesen),
+  „Kapitel n gelesen“ auf der Serienseite und +1 auf der Kachel. Die Bibliothek:
+  „Nur Ungelesenes“, Poster oder Liste (`ViewChoice`, `SeriesRow`), Ordnung nach
+  Zuletzt gelesen, Name, Meiste ungelesen, Beste Bewertung. „Mehr“ hat Verlauf,
+  **Zufällige Serie würfeln**, Statistiken und **Sicherung** (`lib/mangaLog.ts`:
+  eine JSON-Datei mit Ständen und Serieneinstellungen; beim Einlesen bleibt, was
+  da ist). Der Verlauf und die Zahlen zählen nur, was bis zur letzten Seite
+  gelesen wurde und einen Tag hat; von Hand Markiertes und aus Mihon Übernommenes
+  hat das Datum 1 (gelesen, aber ohne Tag). **Kapitelnummern** kommen aus dem
+  ganzen Dateinamen (`chapterNumber`: „Chapter 12“, „Ch.12.5“, „c012“, „Kapitel
+  0007“, nie ein Stück eines längeren Worts; auch „Chapter 12_Teil 2“ ist 12 und
+  nicht 2). Eine Listenansicht der Poster gibt es jetzt (wie dort). **Der Reiter
   öffnet den gemerkten Ordner von selbst** (`sondra:lesen:quelle`): Drive, wenn
   das die letzte Quelle war und die Anmeldung hält (App oder dauerhaft), sonst der
   Ordner auf dem Gerät, wenn der Browser die Erlaubnis noch hält. Fragt der

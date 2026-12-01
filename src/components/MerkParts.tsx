@@ -98,3 +98,85 @@ export function NamePoster({ title, large = false }: { title: string; large?: bo
     </span>
   )
 }
+
+export function StarIcon({ filled, className = 'size-[18px]' }: { filled: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden>
+      <path d="M8 1.9l1.85 3.85 4.2.58-3.06 2.95.75 4.18L8 11.45l-3.74 2.01.75-4.18L1.95 6.33l4.2-.58z" />
+    </svg>
+  )
+}
+
+/** Five stars; the one already chosen clears it again. */
+export function Rating({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  return (
+    <span className="flex items-center gap-[2px] text-ink" role="radiogroup" aria-label="Bewertung">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={value === n}
+          aria-label={`${n} von 5`}
+          onClick={() => onChange(value === n ? 0 : n)}
+          className="press rounded-nav p-[3px] hover:bg-panel-soft"
+        >
+          <StarIcon filled={n <= value} />
+        </button>
+      ))}
+    </span>
+  )
+}
+
+/** The rating beside a name, small: drawn stars, only the ones given. */
+export function Stars({ value, size = 'size-[13px]' }: { value?: number; size?: string }) {
+  if (!value) return null
+  return (
+    <span aria-label={`${value} von 5`} className="inline-flex shrink-0 text-ink">
+      {Array.from({ length: value }, (_, i) => (
+        <StarIcon key={i} filled className={size} />
+      ))}
+    </span>
+  )
+}
+
+/** How an overview shows its series: posters on a shelf, or a list of lines. */
+export type MerkView = 'poster' | 'liste'
+
+export function ViewChoice({ value, onChange }: { value: MerkView; onChange: (view: MerkView) => void }) {
+  return (
+    <span role="radiogroup" aria-label="Ansicht" className="inline-flex shrink-0 rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line">
+      {(['poster', 'liste'] as const).map((option) => {
+        const on = value === option
+        return (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={option === 'poster' ? 'Als Poster' : 'Als Liste'}
+            title={option === 'poster' ? 'Als Poster' : 'Als Liste'}
+            onClick={() => onChange(option)}
+            className={`press grid h-[28px] w-[34px] place-items-center rounded-[7px] ${on ? 'bg-ink text-on-ink' : 'text-prose hover:bg-panel-soft hover:text-ink'}`}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden className="size-[15px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+              {option === 'poster' ? (
+                <>
+                  <rect x="2.5" y="2.5" width="4.5" height="6.5" rx="1" />
+                  <rect x="9" y="2.5" width="4.5" height="6.5" rx="1" />
+                  <path d="M2.5 12h4.5M9 12h4.5" />
+                </>
+              ) : (
+                <>
+                  <rect x="2.5" y="2.75" width="2.5" height="3.5" rx="0.6" />
+                  <rect x="2.5" y="9.75" width="2.5" height="3.5" rx="0.6" />
+                  <path d="M7.5 3.75h6M7.5 6h3.5M7.5 10.75h6M7.5 13h3.5" />
+                </>
+              )}
+            </svg>
+          </button>
+        )
+      })}
+    </span>
+  )
+}

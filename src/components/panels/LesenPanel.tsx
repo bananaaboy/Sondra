@@ -12,16 +12,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { buildLibrary, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type Series } from '../../lib/manga'
-import { displayName, useSeriesPrefs } from '../../lib/mangaSeries'
+import { displayName, READ_STATUS_OPTIONS, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
-import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort } from '../../lib/mangaMemory'
-import { MenuItem, MoreMenu } from '../MerkParts'
+import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
+import { MenuItem, MoreMenu, ViewChoice } from '../MerkParts'
 import { Button, Card, Dialog, Select, TextInput } from '../ui/primitives'
 import { ComickAccount } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
 import { MihonImport } from './reader/MihonImport'
 import { MangaReader } from './reader/MangaReader'
-import { SeriesPage, SeriesTile } from './reader/SeriesParts'
+import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
+import { SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 
 export function LesenPanel() {
   const [root, setRoot] = useState<MangaRoot | null>(null)
@@ -41,9 +42,9 @@ export function LesenPanel() {
   /** Opening the folder from last time: until that is settled the empty page would flash. */
   const [starting, setStarting] = useState(true)
   const prefsMap = useSeriesPrefs((state) => state.map)
-  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | null>(null)
+  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | null>(null)
   const picker = useRef<HTMLInputElement>(null)
-  const changeView = (next: Partial<typeof view>) => {
+  const changeView = (next: Partial<LibraryView>) => {
     const merged = { ...view, ...next }
     setView(merged)
     saveView(merged)
@@ -156,38 +157,37 @@ export function LesenPanel() {
   const needle = query.trim().toLowerCase()
   const lastAt = (series: Series) => Math.max(0, ...series.chapters.map((chapter) => stands[standKey(series.title, chapter.title)]?.at ?? 0))
   const named = (series: Series) => displayName(series.title, prefsMap[seriesKey(series.title)] ?? {})
-  /** Where a series stands: being read, not begun, or read to the end. */
-  const stateOf = (series: Series): 'reading' | 'new' | 'done' => {
-    const unread = unreadCount(series, stands)
-    if (unread === 0) return 'done'
-    return unread < series.chapters.length || series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]) ? 'reading' : 'new'
-  }
+  const prefsOf = (series: Series) => prefsMap[seriesKey(series.title)] ?? {}
+  /** Where a series stands: what was set for it, else what its reading says. */
+  const stateOf = (series: Series): ReadStatus =>
+    statusFor(
+      prefsOf(series),
+      unreadCount(series, stands),
+      series.chapters.length,
+      series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
+    )
   const ordered = (list: Series[]) =>
     [...list].sort((a, b) => {
-      if (view.sort === 'name') return named(a).localeCompare(named(b), 'de', { numeric: true, sensitivity: 'base' })
-      if (view.sort === 'unread') return unreadCount(b, stands) - unreadCount(a, stands) || named(a).localeCompare(named(b), 'de', { numeric: true })
+      const byName = () => named(a).localeCompare(named(b), 'de', { numeric: true, sensitivity: 'base' })
+      if (view.sort === 'name') return byName()
+      if (view.sort === 'unread') return unreadCount(b, stands) - unreadCount(a, stands) || byName()
+      if (view.sort === 'rating') return (prefsOf(b).rating ?? 0) - (prefsOf(a).rating ?? 0) || byName()
       // Last read first, then the ones never read by name.
-      return lastAt(b) - lastAt(a) || named(a).localeCompare(named(b), 'de', { numeric: true, sensitivity: 'base' })
+      return lastAt(b) - lastAt(a) || byName()
     })
   const all = library ? library.series : []
-  const matching = all.filter((series) => !needle || `${named(series)} ${series.title} ${series.source}`.toLowerCase().includes(needle))
-  const counts = {
-    all: matching.length,
-    reading: matching.filter((series) => stateOf(series) === 'reading').length,
-    new: matching.filter((series) => stateOf(series) === 'new').length,
-    done: matching.filter((series) => stateOf(series) === 'done').length,
-    favorite: matching.filter((series) => prefsMap[seriesKey(series.title)]?.favorite).length,
-  }
-  const GROUPS: { id: 'reading' | 'new' | 'done'; label: string }[] = [
-    { id: 'reading', label: 'Am Lesen' },
-    { id: 'new', label: 'Neu' },
-    { id: 'done', label: 'Gelesen' },
-  ]
-  const groups = GROUPS.map((group) => ({
+  const tags = [...new Set(all.flatMap((series) => prefsOf(series).tags ?? []))].sort((a, b) => a.localeCompare(b, 'de'))
+  const matching = all
+    .filter((series) => !needle || `${named(series)} ${series.title} ${series.source} ${(prefsOf(series).tags ?? []).join(' ')}`.toLowerCase().includes(needle))
+    .filter((series) => !view.onlyUnread || unreadCount(series, stands) > 0)
+    .filter((series) => !view.tag || (prefsOf(series).tags ?? []).includes(view.tag))
+  const counts = Object.fromEntries([['all', matching.length], ...READ_STATUS_OPTIONS.map((option) => [option.value, matching.filter((series) => stateOf(series) === option.value).length])]) as Record<
+    LibraryFilter,
+    number
+  >
+  const groups = READ_STATUS_OPTIONS.map((group) => ({
     ...group,
-    entries: ordered(
-      matching.filter((series) => stateOf(series) === group.id && (view.filter === 'all' || view.filter === group.id || (view.filter === 'favorite' && prefsMap[seriesKey(series.title)]?.favorite))),
-    ),
+    entries: ordered(matching.filter((series) => stateOf(series) === group.value && (view.filter === 'all' || view.filter === group.value))),
   })).filter((group) => group.entries.length > 0)
   const chaptersRead = all.reduce((sum, series) => sum + (series.chapters.length - unreadCount(series, stands)), 0)
   const markNext = (series: Series, chapter: Chapter) => {
@@ -229,7 +229,7 @@ export function LesenPanel() {
                 {root && library && library.series.length > 0 ? (
                   <p className="mt-[4px] flex flex-wrap items-center gap-x-[8px] gap-y-[4px] text-body text-prose">
                     <span className="font-semibold text-ink">{counts.reading} am Lesen</span>
-                    {counts.new > 0 ? <span className="text-muted">· {counts.new} neu</span> : null}
+                    {counts.later > 0 ? <span className="text-muted">· {counts.later} später</span> : null}
                     <span>
                       · {chaptersRead.toLocaleString('de-DE')} {chaptersRead === 1 ? 'Kapitel' : 'Kapitel'} gelesen
                     </span>
@@ -255,16 +255,28 @@ export function LesenPanel() {
                 ) : null}
                 {root ? folderButtons : null}
                 <MoreMenu>
-                  <MenuItem onClick={() => setDialog('drive')}>Aus Google Drive lesen …</MenuItem>
-                  {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
-                  <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
+                  {root && library && library.series.length > 0 ? (
+                    <>
+                      <MenuItem onClick={() => setDialog('log')}>Verlauf</MenuItem>
+                      <MenuItem onClick={() => setDialog('dice')}>Zufällige Serie würfeln</MenuItem>
+                      <MenuItem onClick={() => setDialog('stats')}>Statistiken</MenuItem>
+                      <MenuItem onClick={() => setDialog('backup')}>Sicherung …</MenuItem>
+                    </>
+                  ) : null}
+                  <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
+                    <MenuItem onClick={() => setDialog('drive')}>Aus Google Drive lesen …</MenuItem>
+                    {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
+                    <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
+                  </div>
                   {all.length > 1 ? (
                     <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
-                      <span className="text-micro font-semibold text-prose">Ordnung</span>
+                      <span className="text-micro font-semibold text-prose">Ansicht</span>
+                      <ViewChoice value={view.layout} onChange={(layout) => changeView({ layout })} />
                       <Select value={view.sort} onChange={(event) => changeView({ sort: event.target.value as LibrarySort })} aria-label="Bibliothek ordnen" className="w-full! font-sans text-small">
                         <option value="recent">Zuletzt gelesen</option>
                         <option value="name">Name</option>
                         <option value="unread">Meiste ungelesen</option>
+                        <option value="rating">Beste Bewertung</option>
                       </Select>
                     </div>
                   ) : null}
@@ -328,18 +340,18 @@ export function LesenPanel() {
               <div className="-mt-[12px] flex flex-col gap-[10px]">
                 <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] border-b border-line pb-[10px] text-small">
                   <div role="radiogroup" aria-label="Stand" className="flex flex-wrap items-center gap-[6px]">
-                    {([{ id: 'all', label: 'Alle' }, ...GROUPS, { id: 'favorite', label: 'Favoriten' }] as { id: LibraryFilter; label: string }[]).map((tab) => {
-                      const active = view.filter === tab.id
-                      const count = counts[tab.id]
+                    {([{ value: 'all', label: 'Alle' }, ...READ_STATUS_OPTIONS] as { value: LibraryFilter; label: string }[]).map((tab) => {
+                      const active = view.filter === tab.value
+                      const count = counts[tab.value]
                       // A state nobody is in is no filter worth a pill.
                       if (!count && !active) return null
                       return (
                         <button
-                          key={tab.id}
+                          key={tab.value}
                           type="button"
                           role="radio"
                           aria-checked={active}
-                          onClick={() => changeView({ filter: tab.id })}
+                          onClick={() => changeView({ filter: tab.value })}
                           className={`press flex items-center gap-[6px] rounded-pill px-[12px] py-[5px] text-small font-medium ${
                             active ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
                           }`}
@@ -350,23 +362,71 @@ export function LesenPanel() {
                       )
                     })}
                   </div>
+                  <button
+                    type="button"
+                    aria-pressed={view.onlyUnread}
+                    onClick={() => changeView({ onlyUnread: !view.onlyUnread })}
+                    title="Nur Serien mit noch ungelesenen Kapiteln anzeigen"
+                    className={`press flex items-center gap-[6px] rounded-pill px-[12px] py-[5px] text-small ${
+                      view.onlyUnread ? 'bg-ink font-semibold text-on-ink' : 'text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'
+                    }`}
+                  >
+                    {view.onlyUnread ? (
+                      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none" aria-hidden>
+                        <path d="M3.5 8.4l2.9 2.9 6.1-6.3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    ) : null}
+                    <span>Nur Ungelesenes</span>
+                  </button>
                 </div>
+                {tags.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-[6px] text-micro">
+                    <span className="mr-[2px] font-sans text-muted">Schlagwörter:</span>
+                    <button
+                      type="button"
+                      aria-pressed={view.tag === null}
+                      onClick={() => changeView({ tag: null })}
+                      className={`press rounded-pill px-[9px] py-[3px] ${view.tag === null ? 'bg-ink font-semibold text-on-ink' : 'text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'}`}
+                    >
+                      Alle
+                    </button>
+                    {tags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        aria-pressed={view.tag === tag}
+                        onClick={() => changeView({ tag: view.tag === tag ? null : tag })}
+                        className={`press rounded-pill px-[9px] py-[3px] ${view.tag === tag ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'}`}
+                      >
+                        #{tag}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
 
               {groups.length === 0 ? (
                 <p className="text-small text-prose">{needle ? `Keine Serie passt zu „${query}“.` : 'Keine Serie passt zu dieser Auswahl.'}</p>
               ) : (
                 groups.map((group) => (
-                  <section key={group.id} aria-label={group.label} className="flex flex-col gap-[14px]">
+                  <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
                     <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
                       {group.label}
                       <span className="value text-small text-muted">{group.entries.length}</span>
                     </h3>
-                    <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] items-end gap-x-[14px] gap-y-[24px] sm:grid-cols-[repeat(auto-fill,minmax(156px,1fr))] sm:gap-x-[18px]">
-                      {group.entries.map((series) => (
-                        <SeriesTile key={series.id} root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
-                      ))}
-                    </div>
+                    {view.layout === 'liste' ? (
+                      <ul className="rise-list m-0 flex max-w-none list-none flex-col p-0">
+                        {group.entries.map((series) => (
+                          <SeriesRow key={series.id} root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] items-end gap-x-[14px] gap-y-[24px] sm:grid-cols-[repeat(auto-fill,minmax(156px,1fr))] sm:gap-x-[18px]">
+                        {group.entries.map((series) => (
+                          <SeriesTile key={series.id} root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                        ))}
+                      </div>
+                    )}
                   </section>
                 ))
               )}
@@ -394,6 +454,36 @@ export function LesenPanel() {
       </Dialog>
       <Dialog open={dialog === 'mihon'} onClose={() => setDialog(null)} title="Aus Mihon übernehmen" size="md">
         {dialog === 'mihon' && root && library ? <MihonImport root={root} library={library} onDone={() => setStands(readStands())} /> : null}
+      </Dialog>
+      <Dialog open={dialog === 'log'} onClose={() => setDialog(null)} title="Verlauf" size="md">
+        {dialog === 'log' && library ? (
+          <ReadingLog
+            series={library.series}
+            stands={stands}
+            onOpen={(series) => {
+              setDialog(null)
+              setOpenId(series.id)
+            }}
+          />
+        ) : null}
+      </Dialog>
+      <Dialog open={dialog === 'stats'} onClose={() => setDialog(null)} title="Statistiken" size="md">
+        {dialog === 'stats' && library ? <ReadingNumbers series={library.series} stands={stands} /> : null}
+      </Dialog>
+      <Dialog open={dialog === 'dice'} onClose={() => setDialog(null)} title="Was als Nächstes?" size="md">
+        {dialog === 'dice' && library ? (
+          <ReadingDice
+            series={library.series}
+            stands={stands}
+            onRead={(series, start) => {
+              setDialog(null)
+              setReading({ series, start })
+            }}
+          />
+        ) : null}
+      </Dialog>
+      <Dialog open={dialog === 'backup'} onClose={() => setDialog(null)} title="Sicherung" size="md">
+        {dialog === 'backup' ? <BackupTools onImported={() => setStands(readStands())} /> : null}
       </Dialog>
       <Dialog open={dialog === 'comick'} onClose={() => setDialog(null)} title="Comick" size="md">
         {dialog === 'comick' ? <ComickAccount /> : null}
