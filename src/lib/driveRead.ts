@@ -283,6 +283,20 @@ export async function readToken(refused = false): Promise<string> {
   throw new ReadError('expired')
 }
 
+/** In the Windows app: whether a client was built in and a key is kept. Elsewhere there is nothing to ask. */
+export async function refreshReadStatus(): Promise<void> {
+  if (!IN_APP) {
+    void askLasting()
+    return
+  }
+  try {
+    const answer = await askApp('status')
+    if (answer.ok) set({ configured: Boolean(answer.configured), connected: Boolean(answer.connected), linked: Boolean(answer.connected) || linkedBefore(), lasting: Boolean(answer.lasting) })
+  } catch {
+    // An older app: the panel says so on the first click.
+  }
+}
+
 /** Tries, without a click, to be connected: a lasting sign-in, or the app's key. */
 export async function reconnectRead(): Promise<boolean> {
   if (!useDriveRead.getState().configured) return false
