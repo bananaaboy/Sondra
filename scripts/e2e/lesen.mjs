@@ -157,7 +157,9 @@ const open = async (viewport = { width: 1280, height: 900 }, { remembered = fals
   })
   return { context, page }
 }
-const dialog = (page) => page.getByRole('dialog')
+// The reader is a div with role dialog; the Merkliste-style dialogs are <dialog> elements, which close with an exit animation.
+const dialog = (page) => page.locator('div[role="dialog"]')
+const dialogsClosed = (page) => page.waitForFunction(() => !document.querySelector('dialog[open]'))
 const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
 
 /* -- Empty until a folder is chosen ----------------------------------------------------------------------- */
@@ -458,6 +460,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   check('Comick: der Code wird ohne Secret mit dem Verifier getauscht', comick.tokenForm?.grant_type === 'authorization_code' && Boolean(comick.tokenForm.code_verifier) && !('client_secret' in comick.tokenForm))
   await page.screenshot({ path: `${OUT}lesen-comick-konto.png` })
   await page.keyboard.press('Escape')
+  await dialogsClosed(page)
 
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
   await page.getByRole('button', { name: 'Mehr', exact: true }).click()
@@ -467,6 +470,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.getByText(/Verknüpft mit/).waitFor()
   await page.screenshot({ path: `${OUT}lesen-comick-serie.png` })
   await page.keyboard.press('Escape')
+  await dialogsClosed(page)
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()
   await loaded(page).first().waitFor({ timeout: 15_000 })
@@ -493,6 +497,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await block.getByText(/2 Kapitel als gelesen markiert, in 1 von 2 Serien/).waitFor({ timeout: 10_000 })
   await page.screenshot({ path: `${OUT}lesen-mihon.png`, fullPage: true })
   await page.keyboard.press('Escape')
+  await dialogsClosed(page)
   check('Mihon: Berserk steht jetzt unter „Am Lesen“, bei Kapitel 10', (await page.locator('main section[aria-label="Am Lesen"]').getByRole('button', { name: /^Berserk: Kapitel 10/ }).count()) === 1)
   await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
   await page.locator('ol li').first().waitFor()
@@ -529,6 +534,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   check('Name, Art und Favorit sind gemerkt', kept?.name === 'Berserk (meins)' && kept?.kind === 'manhwa' && kept?.favorite === true, JSON.stringify({ ...kept, cover: '…' }))
   await page.screenshot({ path: `${OUT}lesen-anpassen.png` })
   await page.keyboard.press('Escape')
+  await dialogsClosed(page)
   await page.getByRole('heading', { name: /Berserk \(meins\)/ }).waitFor()
 
   // The kind sets how it is read; a change in the reader is for this series.
@@ -550,6 +556,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.getByRole('button', { name: 'Auf die Art zurücksetzen' }).click()
   check('„Auf die Art zurücksetzen“ nimmt es zurück', (await page.getByRole('button', { name: 'Auf die Art zurücksetzen' }).count()) === 0)
   await page.keyboard.press('Escape')
+  await dialogsClosed(page)
 
   // Marking by hand.
   const rowsRead = async () => page.locator('ol li').evaluateAll((rows) => rows.map((row) => /gelesen/.test(row.querySelector('button')?.textContent ?? '')))
