@@ -5,6 +5,7 @@
  */
 
 import type { DirectoryHandle } from './folder'
+import type { ReadStatus } from './mangaSeries'
 
 const DB = 'sondra-lesen'
 const STORE = 'kv'
@@ -95,8 +96,18 @@ export function saveSettings(settings: ReaderSettings): void {
 const SOURCE_KEY = 'sondra:lesen:quelle'
 const VIEW_KEY = 'sondra:lesen:ansicht'
 
-export type LibraryFilter = 'all' | 'reading' | 'new' | 'done' | 'favorite'
-export type LibrarySort = 'recent' | 'name' | 'unread'
+export type LibraryFilter = 'all' | ReadStatus
+export type LibrarySort = 'recent' | 'name' | 'unread' | 'rating'
+export type LibraryLayout = 'poster' | 'liste'
+
+export interface LibraryView {
+  filter: LibraryFilter
+  sort: LibrarySort
+  layout: LibraryLayout
+  /** Only series with chapters not read yet. */
+  onlyUnread: boolean
+  tag: string | null
+}
 
 /** The source opened last, so the page opens it again by itself. */
 export function readLastSource(): 'device' | 'drive' | null {
@@ -115,18 +126,23 @@ export function rememberLastSource(source: 'device' | 'drive'): void {
   }
 }
 
-export function readView(): { filter: LibraryFilter; sort: LibrarySort } {
+const STATUSES = ['reading', 'later', 'paused', 'done', 'dropped']
+
+export function readView(): LibraryView {
   try {
-    const parsed = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as { filter?: string; sort?: string }
+    const parsed = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as Partial<Record<keyof LibraryView, unknown>>
     return {
-      filter: parsed.filter === 'reading' || parsed.filter === 'new' || parsed.filter === 'done' || parsed.filter === 'favorite' ? parsed.filter : 'all',
-      sort: parsed.sort === 'name' || parsed.sort === 'unread' ? parsed.sort : 'recent',
+      filter: typeof parsed.filter === 'string' && STATUSES.includes(parsed.filter) ? (parsed.filter as ReadStatus) : 'all',
+      sort: parsed.sort === 'name' || parsed.sort === 'unread' || parsed.sort === 'rating' ? parsed.sort : 'recent',
+      layout: parsed.layout === 'liste' ? 'liste' : 'poster',
+      onlyUnread: parsed.onlyUnread === true,
+      tag: typeof parsed.tag === 'string' ? parsed.tag : null,
     }
   } catch {
-    return { filter: 'all', sort: 'recent' }
+    return { filter: 'all', sort: 'recent', layout: 'poster', onlyUnread: false, tag: null }
   }
 }
-export function saveView(view: { filter: LibraryFilter; sort: LibrarySort }): void {
+export function saveView(view: LibraryView): void {
   try {
     localStorage.setItem(VIEW_KEY, JSON.stringify(view))
   } catch {

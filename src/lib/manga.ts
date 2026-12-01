@@ -85,17 +85,25 @@ const COVER_NAME = /^(cover|folder|poster|front)\.[a-z0-9]+$/i
 
 /** A chapter's number from its name: „Chapter 12“, „Ch. 12.5“, „Kapitel 3“, „Band 2“, else the last number. */
 export function chapterNumber(name: string): number | null {
+  // The extension and the underscores some downloaders put between words are not part of the number.
+  const text = name.replace(/\.(cbz|zip|cbr|pdf)$/i, '').replace(/_/g, ' ')
+  const num = '0*(\\d+(?:[.,]\\d+)?)'
+  // A keyword on its own — „Chapter 12“, „Ch.12.5“, „Kapitel 0007“, „chapter-3“ — never a stretch of a longer word („Deep 5“).
+  const keyword = new RegExp(`(?:^|[^\\p{L}])(?:kapitel|chapter|chap|ch|kap|episode|ep)\\.?\\s*[-:#]?\\s*${num}`, 'iu').exec(text)
+  // „c012“ as scanlation groups write it, and „#12“.
+  const short = keyword ?? new RegExp(`(?:^|[^\\p{L}])c${num}`, 'iu').exec(text) ?? new RegExp(`#\\s*${num}`).exec(text)
   const match =
-    /(?:kapitel|chapter|chap\.?|ch\.?|kap\.?|episode|ep\.?|#)\s*0*(\d+(?:[.,]\d+)?)/i.exec(name) ??
-    /(?:vol(?:ume)?\.?|band|bd\.?)\s*0*(\d+)/i.exec(name) ??
-    /(\d+(?:\.\d+)?)(?!.*\d)/.exec(name)
+    short ??
+    new RegExp(`(?:^|[^\\p{L}])(?:vol(?:ume)?|band|bd|v)\\.?\\s*${num}`, 'iu').exec(text) ??
+    /(\d+(?:\.\d+)?)(?!.*\d)/.exec(text)
   return match ? Number(match[1].replace(',', '.')) : null
 }
 
 /** A chapter's title as shown: the extension and Mihon's „Scanlator_“ prefix go. */
 export function chapterTitle(fileName: string): string {
   const bare = fileName.replace(ARCHIVE_EXT, '')
-  const unprefixed = bare.replace(/^[^_]+_(?=.*\d)/, '')
+  // Mihon writes „<Scanlator>_<Kapitel>“; what comes before the underscore is dropped only when it is a group's name — not „Chapter 12“ in „Chapter 12_Part 2“.
+  const unprefixed = bare.replace(/^(?!(?:chapter|chap|ch|kapitel|kap|episode|ep|vol|volume)\b)[^_\d]+_(?=.*\d)/i, '')
   return unprefixed.trim() || bare
 }
 
@@ -185,13 +193,13 @@ export function buildLibrary(paths: string[], rootName = 'Ordner'): Library {
     for (const name of info.archives) {
       const title = chapterTitle(name)
       const path = dir ? `${dir}/${name}` : name
-      ensure(dir).chapters.push({ id: path, title, number: chapterNumber(title), path, type: 'cbz' })
+      ensure(dir).chapters.push({ id: path, title, number: chapterNumber(name), path, type: 'cbz' })
     }
     if (isChapterDir(dir)) {
       const parent = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : ''
       const name = dir.includes('/') ? dir.slice(dir.lastIndexOf('/') + 1) : dir
       const title = chapterTitle(name)
-      ensure(parent).chapters.push({ id: dir, title, number: chapterNumber(title), path: dir, type: 'folder' })
+      ensure(parent).chapters.push({ id: dir, title, number: chapterNumber(dir.slice(dir.lastIndexOf('/') + 1)), path: dir, type: 'folder' })
     }
   }
 
