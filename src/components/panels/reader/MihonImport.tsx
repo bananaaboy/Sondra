@@ -37,9 +37,7 @@ export function MihonImport({ root, library, onDone }: { root: MangaRoot; librar
   }
 
   return (
-    <details className="max-w-[44em] rounded-card ring-1 ring-inset ring-line">
-      <summary className="press cursor-pointer rounded-card px-[16px] py-[12px] text-small font-medium text-ink">Aus Mihon übernehmen — was Sie dort gelesen haben</summary>
-      <div className="flex flex-col gap-[12px] px-[16px] pb-[16px] text-small leading-[1.55] text-prose">
+    <div className="flex flex-col gap-[12px] text-small leading-[1.55] text-prose">
         <p className="m-0 max-w-none">
           Eine Sicherung von Mihon weiss, welche Kapitel Sie gelesen haben. Sondra markiert sie hier als „gelesen“ — Serien nach dem Titel, Kapitel nach Name oder Nummer. Was Sie hier schon gelesen
           haben, bleibt unberührt. Die Datei wird nur auf diesem Gerät gelesen.
@@ -96,6 +94,5 @@ export function MihonImport({ root, library, onDone }: { root: MangaRoot; librar
           Das Format der Sicherung ist nach Mihons Quelltext umgesetzt, aber noch an keiner echten Sicherung geprüft. Erkennt Sondra Ihre nicht, steht das hier.
         </p>
       </div>
-    </details>
   )
 }

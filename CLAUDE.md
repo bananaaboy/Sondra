@@ -870,7 +870,51 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `panel-cool`. Tokens im `localStorage` (wie AniList). Nur im Browser mit
   Anmeldefenster; in der Windows- und der Android-App noch nicht (dort fehlt das
   Anmeldefenster; Comick verlangt wohl ein eigenes Schema — ungeklärt).
-  `verify:comick`, Szenario „lesen“. **Noch nicht:** CBR/PDF (bräuchte einen
+  `verify:comick`, Szenario „lesen“.
+  **Bibliothek, Cover, Serien** (1.12.2026, „cover viel zu oversharpened“,
+  „customization wie bei der Merkliste“, „jedes Mal automatisch aufrufen“,
+  „Kapitelnummer, nicht random string“, „Buttons oben im Reader“): Cover
+  zeichnet `CoverImage` (Zeichenfläche in Geräte-Pixeln, aus Halbierungen) statt
+  eines `<img>`; `CoverField`/`FrameEditor`/`TILE_FORMATS` sind aus
+  `MerklistePanel.tsx` nach `components/CoverField.tsx` gezogen und gelten für
+  beide. Je Serie (`lib/mangaSeries.ts`, `sondra:lesen:serien`, nach dem
+  Titel abgelegt wie die Stände): Cover (Datei, klein gespeichert, oder
+  Adresse) mit Ausschnitt und Format (Manga 5:7 oder Poster), eigener Name, Art
+  (Manga: Seite von rechts · Manhwa: Streifen · Comic: Seite von links —
+  `KIND_DEFAULTS`), Ansicht (Modus, Richtung, Breite, Füllen), Favorit. **Was im
+  Leser umgestellt wird, gilt für diese Serie** (`setSeriesReader`); die Ordnung
+  der Quellen: allgemeine Einstellung → Art → Serie. Kapitel heissen
+  **„Kapitel 12“** (`chapterLabel`: die Nummer aus dem Namen, sonst die Stelle in
+  der Liste; ein Hash steht nie da, ein Titel dahinter nur, wenn er mehr sagt).
+  Gelesen **von Hand**: je Kapitel ✓/↺, „bis hier“, alle gelesen/ungelesen
+  (`markChapters`; von Hand Markiertes bekommt das Datum 1 wie die Sicherung). **Aufbau
+  wie die Merkliste, 1:1** (1.12.2026: „darf nicht cluttered sein … so wie
+  Merkliste, einfach angepasst für Mangas und Manhwas“; geteilte Teile in
+  `components/MerkParts.tsx`: `ProgressBar`, `MoreMenu`/`MenuItem`, `NamePoster`):
+  Kopf mit „Lesen“, einer Zeile („3 am Lesen · 2 neu · 40 Kapitel gelesen ·
+  Ordner“), Suche (ab sechs Serien), „Anderer Ordner“ und „Mehr“ (Drive, Mihon,
+  Comick, Ordnung); darunter Pillen mit Zahlen (Alle, Am Lesen, Neu, Gelesen,
+  Favoriten — eine leere nur, solange sie gewählt ist) und Gruppen mit
+  Überschrift und Zahl; Kachel wie die der Merkliste (Poster, Name, „Kapitel 12,
+  Seite 3“ mit **+1** = nächstes Kapitel gelesen, Balken, Quelle, beim Darüberfahren
+  Prozent und „n von m gelesen“). Die Serienseite: Kopf mit Poster, grossem Namen,
+  Stand, Balken, **Weiterlesen**, **Bearbeiten** (Dialog: Name, Art, Ansicht,
+  Favorit, Cover) und **Mehr** (alles gelesen/ungelesen, Comick); darunter
+  „Kapitel“ mit einer Zeile je Kapitel (✓/↺, „bis hier“ nur beim Darüberfahren
+  oder mit dem Finger). **Drive, Mihon und Comick sind Dialoge, keine Blöcke auf
+  der Seite**; es gibt keine „Weiterlesen“-Reihe mehr — „Am Lesen“, nach zuletzt
+  gelesen geordnet, ist sie. Ordnung (Zuletzt gelesen, Name, Meiste ungelesen)
+  und Filter merkt `sondra:lesen:ansicht`. Eine Listenansicht gibt es nicht
+  (nur Poster). **Der Reiter
+  öffnet den gemerkten Ordner von selbst** (`sondra:lesen:quelle`): Drive, wenn
+  das die letzte Quelle war und die Anmeldung hält (App oder dauerhaft), sonst der
+  Ordner auf dem Gerät, wenn der Browser die Erlaubnis noch hält. Fragt der
+  Browser neu (nach einem Neustart), bleibt es bei **einem Klick** — eine
+  Erlaubnis lässt sich nur aus einem Klick erbitten; der Knopf „… wieder öffnen“
+  ist dann der erste. Die Leiste des Lesers steht **von Anfang an oben, auch am
+  Handy** (ein Tipp in die Mitte blendet sie aus und wieder ein), mit
+  Kapitel-Sprung. Szenario „lesen“ (Naht `__sondraLesenRemembered` für den
+  gemerkten Ordner im Speicher). **Noch nicht:** CBR/PDF (bräuchte einen
   RAR-Dekoder bzw. pdf.js — beides gross, und Mihons Downloads sind CBZ oder
   Bilderordner).
 - **Kalender** (`#kalender`, `CalendarPanel.tsx`, `lib/calendar.ts`,

@@ -28,10 +28,15 @@ import {
   readStands,
   saveStand,
   saveStands,
+  markChapters,
+  unreadCount,
+  chapterLabel,
+  seriesKey,
   STANDS_KEPT,
   standKey,
   type Chapter,
 } from '../src/lib/manga'
+import { displayName, prefsOf, readerFor, setSeriesPrefs, setSeriesReader } from '../src/lib/mangaSeries'
 import { blobSource, openZip, ZipError, type ByteSource } from '../src/lib/zipRead'
 
 let failures = 0

@@ -11,8 +11,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import { isFinished, openChapter, readStands, saveStand, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
-import { readSettings, saveSettings, type ReaderSettings, type ReadMode } from '../../../lib/mangaMemory'
+import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
+import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
+import { displayName, readerFor, setSeriesReader, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { reportFinished } from '../../../lib/comick'
 import { ReadError, readProblem } from '../../../lib/driveRead'
 import { zipProblem } from '../../../lib/zipRead'
@@ -55,13 +56,16 @@ export function MangaReader({
 }) {
   const [chapterIndex, setChapterIndex] = useState(start)
   const chapter = chapters[chapterIndex]
-  const [settings, setSettings] = useState<ReaderSettings>(readSettings)
+  // How this series is read: the general setting, its kind, what was set for it. A change made here is for this series.
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)])
+  const settings = useMemo(() => readerFor(prefs ?? {}), [prefs])
+  const name = displayName(series.title, prefs ?? {})
   const [pages, setPages] = useState<PageSet | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [slots, setSlots] = useState<Slot[]>([])
   const [page, setPage] = useState(0)
-  // On a phone the bar starts hidden — it would take a fifth of the screen; a tap in the middle of a page shows it.
-  const [chrome, setChrome] = useState(() => window.innerWidth >= 640)
+  // The bar is there from the start, on a phone too; a tap in the middle of a page hides it, and brings it back.
+  const [chrome, setChrome] = useState(true)
   const scroller = useRef<HTMLDivElement>(null)
   const loading = useRef(new Set<number>())
   const slotsRef = useRef<Slot[]>([])
@@ -69,12 +73,7 @@ export function MangaReader({
   const pageRef = useRef(0)
   pageRef.current = page
 
-  const update = (next: Partial<ReaderSettings>) =>
-    setSettings((current) => {
-      const merged = { ...current, ...next }
-      saveSettings(merged)
-      return merged
-    })
+  const update = (next: Partial<ReaderSettings>) => setSeriesReader(series.title, next)
 
   /* -- The chapter ------------------------------------------------------------------- */
   useEffect(() => {
@@ -304,8 +303,8 @@ export function MangaReader({
           </div>
         ))}
         <div className="flex flex-col items-center gap-[12px] px-[16px] py-[40px] text-center text-on-ink">
-          <p className="m-0 text-body">Ende von {chapter.title}.</p>
-          {chapterIndex + 1 < chapters.length ? <Button onClick={() => goChapter(1)}>Nächstes Kapitel: {chapters[chapterIndex + 1].title}</Button> : <p className="m-0 text-small text-on-ink/70">Das war das letzte Kapitel.</p>}
+          <p className="m-0 text-body">Ende von {chapterLabel(chapter, chapterIndex).label}.</p>
+          {chapterIndex + 1 < chapters.length ? <Button onClick={() => goChapter(1)}>Nächstes Kapitel: {chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label}</Button> : <p className="m-0 text-small text-on-ink/70">Das war das letzte Kapitel.</p>}
         </div>
       </div>
     </div>
@@ -325,14 +324,14 @@ export function MangaReader({
   )
 
   return createPortal(
-    <div ref={frame} role="dialog" aria-label={`${series.title}, ${chapter.title}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-on-ink">
+    <div ref={frame} role="dialog" aria-label={`${name}, ${chapterLabel(chapter, chapterIndex).label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-on-ink">
       {chrome ? (
         <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px] border-b border-white/10 bg-stage px-[12px] py-[8px] text-small">
           <Button size="sm" variant="quiet" onClick={onClose}>
             Schliessen
           </Button>
-          <span className="min-w-0 flex-1 truncate" title={`${series.title} — ${chapter.title}`}>
-            <span className="font-semibold">{series.title}</span> · {chapter.title}
+          <span className="min-w-0 flex-1 truncate" title={`${name} — ${chapter.title}`}>
+            <span className="font-semibold">{name}</span> · {chapterLabel(chapter, chapterIndex).label}
             {pages ? <span className="value ml-[8px] text-micro text-on-ink/70">{settings.mode === 'strip' ? `${page + 1}/${pages.count}` : `${shown.map((i) => i + 1).join('–')}/${pages.count}`}</span> : null}
           </span>
           <div className="flex flex-wrap items-center gap-[4px]" role="group" aria-label="Ansicht">
@@ -359,6 +358,18 @@ export function MangaReader({
                 {settings.fit === 'height' ? 'Höhe' : 'Breite'}
               </button>
             ) : null}
+            <select
+              aria-label="Zu Kapitel springen"
+              value={chapterIndex}
+              onChange={(event) => setChapterIndex(Number(event.target.value))}
+              className="max-w-[9em] rounded-nav border-0 bg-white/10 px-[8px] py-[6px] text-small text-on-ink outline-none hover:bg-white/20"
+            >
+              {chapters.map((entry, index) => (
+                <option key={entry.id} value={index} className="text-ink">
+                  {chapterLabel(entry, index).label}
+                </option>
+              ))}
+            </select>
             <button type="button" onClick={() => goChapter(-1)} disabled={chapterIndex === 0} aria-label="Vorheriges Kapitel" title="Vorheriges Kapitel ([)" className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30">
               ‹
             </button>
