@@ -822,8 +822,58 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   und dem Kapitelnamen, nicht dem Pfad (`standKey`): dasselbe Kapitel, einmal von
   `G:\` und später aus Drive gelesen, behält seine Stelle; höchstens 800.
   Auf dem Handy beginnt die Leiste verborgen. `npm run verify:reader`, Szenario
-  „lesen“ (Ordner im Speicher, echte PNG und CBZ). **Noch nicht:** Drive als
-  Quelle, Comick-Tracking, CBR/PDF, Mihon-Sicherungen.
+  „lesen“ (Ordner im Speicher, echte PNG und CBZ). **Drive als zweite Quelle**
+  (30.11.2026, `lib/driveRead.ts`, `reader/DriveSource.tsx`): ein **eigener, nur
+  lesender Zugang** (`drive.readonly`), getrennt vom Datei-Zugang `drive.file` der
+  Kopfzeile, der bleibt wie er war — `drive.file` sieht nur, was Sondra ablegte,
+  nicht was Mihon oder ein Sync-Programm dort hinlegte. Eigener OAuth-Client,
+  eigener Cookie (`sondra_drive_read`, `kind: 'read'` an `api/google-token.js`),
+  eigene Schlüsseldatei in der App (`google-drive-lesen-schluessel.bin`,
+  `sondra:drive-read` im Hauptprozess, `createGoogleDrive` mit `scope`/`keyName`);
+  nie `include_granted_scopes`. Namen in der Bereitstellung: Vercel
+  `GOOGLE_READ_CLIENT_ID` (nur die ID darf `VITE_` tragen) und
+  `GOOGLE_READ_CLIENT_SECRET` (nie mit `VITE_`; `noServerSecrets` sperrt es),
+  GitHub Variable `GOOGLE_READ_CLIENT_ID` und Secret `GOOGLE_READ_CLIENT_SECRET`
+  für die App. Ohne Client sagt der Block „noch nicht eingerichtet“ und zeigt die
+  **Anleitung** offen (Projekt, Drive API, Zustimmungsbildschirm mit Testnutzer —
+  Anmeldung läuft nach 7 Tagen ab — oder in Produktion — „nicht bestätigt“, 100
+  Konten —, Web- und Desktop-Client, die Werte zum Kopieren); ein eigenes
+  Client-ID-Feld gilt nur für diesen Browser (Stunden-Token). Vorher steht, was
+  Sondra braucht („nur Lesen“, eigene Anmeldung, die Kapitel müssen in Drive
+  liegen). Gelesen wird der Ordner nach Namen (6 Ordner zugleich, Verknüpfungen
+  werden Ordner), Bytes erst beim Öffnen: ein CBZ mit `Range`, ganz geholt, wenn
+  Range abgelehnt wird. **Nie gegen echtes Google gelaufen** — nur `verify:drive-read`,
+  `verify:drive` (Nachbauten) und das Szenario „lesen“ (Drive per `route`, die
+  App-Brücke als Attrappe). Die Anmeldung im Browser, in der Windows-App
+  (Loopback) und in Android (`openSignIn`) ist der des Datei-Zugangs nachgebaut,
+  aber nicht mit Google erprobt; in Android gilt sie nur für eine Seite, die das
+  Fenster überlebt (keine Wiederaufnahme nach beendeter App).
+  **Mihon-Sicherung** (`lib/mihonBackup.ts`): `autobackup/*.tachibk` wird beim
+  Lesen des Ordners mitgenommen (nur `cache` bleibt draussen; die Bibliothek
+  ignoriert `autobackup` weiter), gzip-Protobuf mit eigenem Leser — Felder
+  `BackupManga` 1/2/3/16, `BackupChapter` 2/4/6/9 — und übernimmt **nur fertig
+  gelesene Kapitel** (Serie nach Titel, Kapitel nach Name oder Nummer; vorhandene
+  Stände bleiben; Datum 1, damit nichts Echtes verdrängt wird; `STANDS_KEPT`
+  5000). **Das Format ist aus Mihons Quelltext, nicht an einer echten Sicherung
+  geprüft;** die Seite sagt es. `verify:mihon`.
+  **Comick** (`lib/comick.ts`, `reader/ComickTracking.tsx`, `public/comick.html`):
+  Gelesenes nach Comick melden, einseitig, nach Mihons Tracker
+  (mihonapp/mihon#4056: `comick.dev/api/auth/oauth2/…`,
+  `api.comick.dev/integrations/v1/me/library/{hid}`, PKCE ohne Secret, Bereiche
+  `library:read library:write offline_access`, PUT neu, PATCH weiter, 55 Anfragen
+  je Minute). **Nichts ist eingebaut:** wer meldet, legt bei
+  comick.dev/developers/apps eine eigene App an und trägt die Client-ID ein;
+  Comicks eigene Dokumentation war für automatische Abrufe gesperrt (403), die
+  Felder stammen also aus dem Mihon-Code und sind nie gegen Comick geprüft. Je
+  Serie ein zugeordneter Titel (Suche); fertig gelesene Kapitel gehen von selbst
+  (schaltbar) und nur vorwärts; Abgeschlossenes bleibt abgeschlossen, die
+  Bewertung wird nicht angefasst. Der Satz „verlässt dieses Gerät“ steht auf
+  `panel-cool`. Tokens im `localStorage` (wie AniList). Nur im Browser mit
+  Anmeldefenster; in der Windows- und der Android-App noch nicht (dort fehlt das
+  Anmeldefenster; Comick verlangt wohl ein eigenes Schema — ungeklärt).
+  `verify:comick`, Szenario „lesen“. **Noch nicht:** CBR/PDF (bräuchte einen
+  RAR-Dekoder bzw. pdf.js — beides gross, und Mihons Downloads sind CBZ oder
+  Bilderordner).
 - **Kalender** (`#kalender`, `CalendarPanel.tsx`, `lib/calendar.ts`,
   `lib/calendarReminders.ts`, 26.11.2026, Wunsch: ein Kalender-Tab, in den man
   auch selbst Sachen mit Zeit eintragen kann): die Woche, Montag bis Sonntag —
