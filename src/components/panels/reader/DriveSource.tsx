@@ -35,7 +35,7 @@ import {
 } from '../../../lib/driveRead'
 import { Button, TextInput } from '../../ui/primitives'
 
-function CopyValue({ label, value }: { label: string; value: string }) {
+export function CopyValue({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px]">

@@ -391,6 +391,65 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   }
 }
 
+/* -- Comick: connect through the popup, link a series, a finished chapter is reported ---------------------------------------------- */
+{
+  const { context, page } = await open()
+  const comick = { puts: [], patches: [], tokenForm: null }
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+  await context.route('https://comick.dev/api/auth/oauth2/authorize*', (route) => {
+    const url = new URL(route.request().url())
+    comick.authorize = url
+    return route.fulfill({ status: 302, headers: { location: `${BASE}comick.html?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}&code=code-1` } })
+  })
+  await context.route('https://comick.dev/api/auth/oauth2/token', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    comick.tokenForm = Object.fromEntries(new URLSearchParams(route.request().postData() ?? ''))
+    return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({ access_token: 'acc-e2e', refresh_token: 'ref-e2e', expires_at: Math.floor(Date.now() / 1000) + 3600, scope: 'library:read library:write offline_access' }) })
+  })
+  await context.route('https://api.comick.dev/integrations/v1/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const headers = { ...cors, 'content-type': 'application/json' }
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    if (url.pathname.endsWith('/me')) return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: { id: 'u', username: 'leserin' } }) })
+    if (url.pathname.endsWith('/titles')) return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: [{ hid: 'Hid12345', title: 'Solo Leveling', year: 2018, country: 'kr' }] }) })
+    if (request.method() === 'PUT') comick.puts.push(request.postDataJSON())
+    if (request.method() === 'PATCH') comick.patches.push(request.postDataJSON())
+    if (request.method() === 'GET') return route.fulfill({ status: 404, headers, body: '{}' })
+    return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: { hid: 'Hid12345' } }) })
+  })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
+  await page.getByText(/3 Serien/).first().waitFor({ timeout: 15_000 })
+
+  const account = page.locator('details', { hasText: 'Gelesenes melden' })
+  await account.locator('summary').click()
+  check('Comick: sagt, dass das Gemeldete das Gerät verlässt (Titel und Nummer, nie eine Seite)', /verlässt dieses Gerät/.test((await account.textContent()) ?? '') && /nie eine Seite/.test((await account.textContent()) ?? ''))
+  check('Comick: ohne Client-ID kein Knopf zum Verbinden', await account.getByRole('button', { name: 'Mit Comick verbinden' }).isDisabled())
+  check('Comick: die Weiterleitung zum Kopieren steht da', /comick\.html/.test((await account.textContent()) ?? ''))
+  await account.getByLabel('Client-ID der Comick-App').fill('e2e-client')
+  await account.getByRole('button', { name: 'Mit Comick verbinden' }).click()
+  await page.locator('summary', { hasText: 'verbunden als leserin' }).waitFor({ timeout: 15_000 })
+  check('Comick: PKCE-Anfrage mit S256, Client-ID und den drei Bereichen', comick.authorize?.searchParams.get('code_challenge_method') === 'S256' && comick.authorize.searchParams.get('client_id') === 'e2e-client' && /library:write/.test(comick.authorize.searchParams.get('scope') ?? ''))
+  check('Comick: der Code wird ohne Secret mit dem Verifier getauscht', comick.tokenForm?.grant_type === 'authorization_code' && Boolean(comick.tokenForm.code_verifier) && !('client_secret' in comick.tokenForm))
+  await page.screenshot({ path: `${OUT}lesen-comick-konto.png` })
+
+  await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  await page.getByRole('button', { name: 'Mit einem Comick-Titel verknüpfen' }).click()
+  await page.getByRole('button', { name: /Solo Leveling\s*2018/ }).click()
+  await page.getByText(/Verknüpft mit/).waitFor()
+  await page.screenshot({ path: `${OUT}lesen-comick-serie.png` })
+  await page.getByRole('button', { name: 'Lesen: Chapter 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  check('Comick: ein Kapitel, das nur begonnen ist, wird nicht gemeldet', comick.puts.length === 0)
+  await page.keyboard.press('End')
+  await page.waitForTimeout(2800)
+  check('Comick: das fertig gelesene Kapitel 1 wird gemeldet (neuer Eintrag: Lese ich, Kapitel 1)', JSON.stringify(comick.puts) === JSON.stringify([{ status: 1, progress: { number: 1 } }]), JSON.stringify(comick.puts))
+  await page.keyboard.press('Escape')
+  await context.close()
+}
+
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))
 await browser.close()
 finish()
