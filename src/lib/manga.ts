@@ -344,6 +344,62 @@ export function saveStands(batch: Record<string, ReadStand>): void {
   }
 }
 
+/** Places taken away again (a chapter marked unread). */
+export function removeStands(keys: string[]): void {
+  if (keys.length === 0) return
+  try {
+    const all = readStands()
+    for (const key of keys) delete all[key]
+    localStorage.setItem(STAND_KEY, JSON.stringify(all))
+  } catch {
+    // Stays as it was.
+  }
+}
+
+/**
+ * Chapters marked read or unread by hand. Read ones get the oldest date a place
+ * can have (1), so a bulk mark never outranks what was really read last and
+ * goes first if the list is ever trimmed; a chapter that has a real place
+ * keeps it when marked read (its date is what „zuletzt gelesen“ goes by).
+ */
+export function markChapters(series: Pick<Series, 'title'>, chapters: Pick<Chapter, 'title'>[], read: boolean): void {
+  const keys = chapters.map((chapter) => standKey(series.title, chapter.title))
+  if (!read) return removeStands(keys)
+  const have = readStands()
+  const batch: Record<string, ReadStand> = {}
+  for (const key of keys) {
+    const stand = have[key]
+    batch[key] = stand ? { page: Math.max(0, stand.total - 1), total: Math.max(1, stand.total), at: stand.at } : { page: 0, total: 1, at: 1 }
+  }
+  saveStands(batch)
+}
+
+/** How many chapters of a series are not read to the end. */
+export function unreadCount(series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): number {
+  return series.chapters.filter((chapter) => !isFinished(stands[standKey(series.title, chapter.title)])).length
+}
+
+/** A series' title as the places and the per-series settings are filed under. */
+export const seriesKey = (title: string) => norm(title)
+
+/** 12 → „12“, 12.5 → „12,5“. */
+const formatNumber = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',')
+
+/**
+ * What to call a chapter in a list: „Kapitel 12“ when its name says a number,
+ * with the name itself beneath when it says more than that („Chapter 12: The
+ * Hunt“); else its place in the list — never a hash or a file name left to
+ * stand alone. `index` counts from 0.
+ */
+export function chapterLabel(chapter: Pick<Chapter, 'title' | 'number'>, index: number): { label: string; sub: string | null } {
+  const number = chapter.number ?? chapterNumber(chapter.title)
+  const label = number !== null ? `Kapitel ${formatNumber(number)}` : `Kapitel ${index + 1}`
+  const rest = chapter.title.replace(/\b(kapitel|chapter|chap|ch|kap|episode|ep|vol|volume|band|bd)\b\.?/gi, '').replace(/[\d#.,:;_\-–—\s]+/g, '')
+  const readable = /\s/.test(chapter.title.trim()) || chapter.title.length <= 24
+  // A name that is only „Chapter 12“ adds nothing; a hash adds noise.
+  return { label, sub: rest && readable && !/^[a-f0-9]{8,}$/i.test(chapter.title.trim()) ? chapter.title : null }
+}
+
 /** Read to the end: the last page was shown. */
 export const isFinished = (stand: ReadStand | undefined) => Boolean(stand && stand.total > 0 && stand.page >= stand.total - 1)
 
