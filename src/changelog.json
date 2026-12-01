@@ -2,6 +2,18 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.7",
+      "date": "2026-12-01",
+      "items": [
+        "Neu im Leser: Bilder aufnehmen. „Bild“ zieht einen Ausschnitt über die Seite auf (im Streifen für Manhwa ist das der einzige Weg), „Ganze Seite“ nimmt die Seite oder die Doppelseite ganz auf. Gezeichnet wird aus den Bildpunkten der Seite selbst, nicht vom Bildschirm — Zoom macht nichts unscharf. Die Aufnahme liegt in der Galerie; ist Drive für „Lesen“ verbunden, geht sie zusätzlich nach Sondra/Dateien/Bilder.",
+        "Neu: die Galerie in „Lesen“. Jeder Ordner ist ein Reiter, „Screenshots“ ist von Anfang an da. Eigene Ordner legen Sie selbst an (oder fügen einen Ordner dieses Geräts hinzu, wo der Browser das kann); im Betrachter blättern Sie, speichern auf dem Gerät oder in Drive, verschieben und löschen Bilder.",
+        "Neu: „Lesen“ gleicht sich über Google Drive ab — wie die Merkliste. Lesestände, Bewertung, Cover, Notizen, Schlagwörter, Stand und Einstellungen je Serie liegen in einer Datei in Ihrem Drive und kommen auf jedes Gerät desselben Kontos; bei Streit gewinnt die spätere Änderung. Der Schalter steht im Drive-Fenster. Noch nicht gegen echtes Google erprobt.",
+        "Neu: CBR- und PDF-Dateien lesen Sie jetzt wie CBZ. Sondra erkennt das Format an den ersten Bytes, nicht am Namen (ein „.cbr“ ist oft ein ZIP). Die Bibliotheken dafür werden erst geladen, wenn Sie ein solches Kapitel öffnen. Nur 7z, CB7 und EPUB bleiben ungelesen; die Seite zählt sie.",
+        "Neu bei Comick: „Von Comick holen“ markiert hier, was dort schon als gelesen steht — nur vorwärts, nie etwas zurück.",
+        "Neu bei Comick: Anmeldung über den Systembrowser. Comick öffnet sich im normalen Browser, zeigt dort einen Code, den Sie in Sondra einfügen. Das ist der Weg für die Android-App und überall, wo ein eingebettetes Fenster nicht geht. Noch nicht gegen das echte Comick erprobt."
+      ]
+    },
+    {
       "version": "1.2.6",
       "date": "2026-12-01",
       "items": [

@@ -1049,6 +1049,42 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   ein Packer wäre `rar`, den es hier nicht gibt; gelesen wird es vom echten unrar), `pdf-fixture.mjs`
   ein PDF; **gepackte RAR (Methode 1–5, solid) sind nicht an echten Dateien erprobt**.
   `verify:reader` (Kennung, Bibliothek), Szenario „lesen“ (RAR, ZIP als `.cbr`, PDF im Leser).
+- **Comick: holen und der Weg über den Systembrowser** (1.2.7, `lib/comick.ts`,
+  `ComickTracking.tsx`, `public/comick.html`): **„Von Comick holen“** auf der
+  Serienseite und im Comick-Dialog (`pullProgress`, Schalter `pull`): was bei
+  Comick gelesen steht, markiert hier Kapitel als gelesen — nur vorwärts, nur
+  mit Datum 1 wie die Mihon-Sicherung, nie etwas Ungelesenes. **Anmelden ohne
+  eingebettetes Fenster** (Google lässt in einem solchen keine Anmeldung zu):
+  „Im Browser anmelden“ öffnet Comick im Systembrowser, `comick.html` zeigt dort
+  den Code mit einem Kopierknopf (`state` mit Vorsatz `comick.copy.`), der Code
+  wird in Sondra eingefügt (`codeFromPasted`, mindestens 8 Zeichen) und gegen
+  Token getauscht (`finishComickInBrowser`) — dieser Weg gilt auch in der
+  Android-App, wo ein Popup nicht ankommt. Nie gegen Comick gelaufen.
+- **Bilder aus dem Leser und die Galerie** (1.2.7, Wunsch: „von Panels Bilder
+  machen … bei Manhwa nur eine bestimmte Stelle“, „eine Galerie, in der man
+  mehrere Ordner als Reiter hat, der Screenshot-Ordner standardmässig drin“;
+  `lib/readerShot.ts`, `lib/gallery.ts`, `reader/Gallery.tsx`): in der Leiste
+  des Lesers **„Bild“** (Ausschnitt mit der Maus oder dem Finger aufziehen, Esc
+  bricht ab, unter 16 px zählt nicht) und — nur in Einzel- und Doppelseite, im
+  Streifen gibt es keine „ganze Seite“ — **„Ganze Seite“**. Gezeichnet wird aus
+  den **Bildpunkten der Seite** selbst (`<img data-shot>`), nicht vom Bildschirm:
+  Zoom und Skalierung unschärfen nichts, ein Ausschnitt über zwei Seiten des
+  Streifens ist ein Bild, die Ränder neben einem schmalen Streifen zählen nicht;
+  PNG, längste Seite höchstens 8192. Der Name ist `Serie - Kapitel n - Seite 3`
+  (einfache Bindestriche: er wird auch der Dateiname auf dem Gerät und in Drive).
+  Die Aufnahme geht in den Ordner **„Screenshots“** der Galerie und, wenn Drive
+  für „Lesen“ verbunden ist, zusätzlich nach `Sondra/Dateien/Bilder`
+  (`saveResultToDrive`). **Die Galerie** (Knopf „Galerie“ in der Kopfzeile von
+  „Lesen“, auch „Galerie ansehen“ bei der Meldung nach einer Aufnahme): Ordner
+  als Reiter (`role="tablist"`), **„Screenshots“ ist immer der erste und lässt
+  sich weder löschen noch umbenennen**; „Neuer Ordner …“, „Ordner dieses Geräts
+  hinzufügen …“ (`showDirectoryPicker`, nur Chromium, Handle in IndexedDB, nur
+  lesend — beim nächsten Mal wird die Erlaubnis nur angeboten), Umbenennen und
+  Löschen eigener Ordner (ein Geräteordner verliert nur seinen Reiter, seine
+  Dateien bleiben). Die Bilder liegen in IndexedDB `sondra-galerie` mit einer
+  kleinen Vorschau für das Raster — **nicht** in `localStorage` und **nicht** im
+  Abgleich über Drive. Der Betrachter: Pfeile, Esc, „Auf Gerät speichern“,
+  „In Drive“, „Verschieben …“, Löschen mit zweiter Frage. Szenario „lesen“.
 - **Kalender** (`#kalender`, `CalendarPanel.tsx`, `lib/calendar.ts`,
   `lib/calendarReminders.ts`, 26.11.2026, Wunsch: ein Kalender-Tab, in den man
   auch selbst Sachen mit Zeit eintragen kann): die Woche, Montag bis Sonntag —
