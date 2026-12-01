@@ -46,8 +46,8 @@ import { Button, Select, TextInput } from '../../ui/primitives'
 import { MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, Stars } from '../../MerkParts'
 import { Card, Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
-import { pushComickMeta } from '../../../lib/comick'
-import { ComickSeries } from './ComickTracking'
+import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
+import { SeriesTracking } from './ComickTracking'
 
 /** Covers are made two at a time, and only for tiles that are on the screen. */
 let coverQueue: Promise<unknown> = Promise.resolve()
@@ -489,7 +489,8 @@ export function SeriesPage({
   const [broken, setBroken] = useState<string | null>(null)
   const poster = cover && cover !== broken ? cover : null
   const [editing, setEditing] = useState(false)
-  const [comick, setComick] = useState(false)
+  const [tracking, setTracking] = useState(false)
+  const trackLink = useComick((state) => state.links[linkKey(series.title)])
   const next = nextChapter(series, stands)
   const nextIndex = next ? series.chapters.indexOf(next) : 0
   const stand = next ? stands[standKey(series.title, next.title)] : undefined
@@ -540,7 +541,13 @@ export function SeriesPage({
               </p>
               <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} />
               <p className="text-small text-muted">
-                {[READ_STATUS_OPTIONS.find((option) => option.value === status)?.label, prefs.kind ? KIND_LABEL[prefs.kind] : null, series.source || null, last ? `zuletzt ${last}` : null]
+                {[
+                  READ_STATUS_OPTIONS.find((option) => option.value === status)?.label,
+                  prefs.kind ? KIND_LABEL[prefs.kind] : null,
+                  series.source || null,
+                  trackLink ? `Comick: ${trackLink.title}` : null,
+                  last ? `zuletzt ${last}` : null,
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               </p>
@@ -569,10 +576,12 @@ export function SeriesPage({
               <Button variant="quiet" onClick={() => setEditing(true)}>
                 Bearbeiten
               </Button>
+              <Button variant="quiet" onClick={() => setTracking(true)}>
+                Tracking
+              </Button>
               <MoreMenu align="left" size="md">
                 <MenuItem onClick={() => mark(series.chapters, true)}>Alle als gelesen markieren</MenuItem>
                 <MenuItem onClick={() => mark(series.chapters, false)}>Alle als ungelesen markieren</MenuItem>
-                <MenuItem onClick={() => setComick(true)}>Comick …</MenuItem>
               </MoreMenu>
             </div>
           </div>
@@ -626,8 +635,8 @@ export function SeriesPage({
       <Dialog open={editing} onClose={() => setEditing(false)} title={name} size="lg">
         {editing ? <SeriesEditor series={series} auto={auto} onClose={() => setEditing(false)} onStands={onStands} /> : null}
       </Dialog>
-      <Dialog open={comick} onClose={() => setComick(false)} title="Comick" size="md">
-        {comick ? <ComickSeries series={series} /> : null}
+      <Dialog open={tracking} onClose={() => setTracking(false)} title="Tracking" size="md">
+        {tracking ? <SeriesTracking series={series} /> : null}
       </Dialog>
     </div>
   )
