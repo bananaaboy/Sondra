@@ -106,6 +106,9 @@ const SERVER_SECRETS = [
   'VITE_GOOGLE_CLIENT_SECRET',
   'VERCEL_GOOGLE_CLIENT_SECRET',
   'GOOGLE_DRIVE_CLIENT_SECRET',
+  // The reader's own Google client (read access to a Drive folder): its secret stays with the server and the app's main process.
+  'GOOGLE_READ_CLIENT_SECRET',
+  'VITE_GOOGLE_READ_CLIENT_SECRET',
   'SONDRA_SECRET',
   'SONDRA_PROVIDER_KEY',
 ]
@@ -140,6 +143,9 @@ export default defineConfig(({ mode }) => {
     process.env.GOOGLE_DRIVE_CLIENT_ID ||
     ''
 
+  // The reader's client id — a second, separate Google client — is public like the first, and read the same way: with or without `VITE_`.
+  const readClientId = env.VITE_GOOGLE_READ_CLIENT_ID || env.GOOGLE_READ_CLIENT_ID || process.env.VITE_GOOGLE_READ_CLIENT_ID || process.env.GOOGLE_READ_CLIENT_ID || ''
+
   return {
     // Relative base so the static build runs from any path, including
     // project sub-paths such as https://user.github.io/sondra/.
@@ -149,6 +155,7 @@ export default defineConfig(({ mode }) => {
     define: {
       'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(clientId),
       'import.meta.env.GOOGLE_CLIENT_ID': JSON.stringify(clientId),
+      'import.meta.env.VITE_GOOGLE_READ_CLIENT_ID': JSON.stringify(readClientId),
     },
     plugins: [
       react(),
