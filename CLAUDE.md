@@ -1035,7 +1035,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   **Die ersten Bytes entscheiden, nicht der Name** (`sniffArchive`): ein `.cbr` ist oft ein ZIP,
   ein `.cbz` ab und zu ein RAR. RAR liest `node-unrar-js` (MIT; der offizielle unRAR-Quelltext als
   WebAssembly — dessen Lizenzabsatz steht in `comicFormats.ts` und `public/lizenzen/`, er verlangt
-  das), PDF `pdfjs-dist` (Apache-2.0): jede Seite wird auf eine Zeichenfläche gerendert und als
+  das), PDF `pdfjs-dist` (Apache-2.0, die **Legacy-Fassung** `legacy/build` — die normale braucht neuere Browser-Funktionen: in der CI mit Chromium 141 las sie kein PDF, und die Android-App läuft auf dem WebView, den das Telefon hat): jede Seite wird auf eine Zeichenfläche gerendert und als
   JPEG weitergereicht (höchstens 2 400 px breit, `PageSet.load`), das Dokument geht mit dem Kapitel
   (`PageSet.dispose`). **Beide Bibliotheken werden erst beim Öffnen eines solchen Kapitels geholt**
   (`import()`), unrar-.wasm und pdf.js samt Worker stehen **nicht** im Vorab-Cache
