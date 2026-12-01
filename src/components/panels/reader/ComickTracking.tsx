@@ -57,11 +57,7 @@ export function ComickAccount() {
   const [clientId, setClientId] = useState(settings.clientId)
 
   return (
-    <details className="max-w-[44em] rounded-card ring-1 ring-inset ring-line">
-      <summary className="press cursor-pointer rounded-card px-[16px] py-[12px] text-small font-medium text-ink">
-        Comick{connected ? ` · verbunden${settings.user ? ` als ${settings.user}` : ''}` : ' — Gelesenes melden'}
-      </summary>
-      <div className="flex flex-col gap-[12px] px-[16px] pb-[16px] text-small leading-[1.55] text-prose">
+      <div className="flex flex-col gap-[12px] text-small leading-[1.55] text-prose">
         <NotLocal />
         {problem ? <Problem text={problem} /> : null}
 
@@ -136,7 +132,6 @@ export function ComickAccount() {
           </>
         )}
       </div>
-    </details>
   )
 }
 

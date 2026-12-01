@@ -1,0 +1,443 @@
+/**
+ * The series in „Lesen“: its tile in the library, its page with the chapter
+ * list, and what can be set for it (name, kind, how it is read, cover).
+ *
+ * Covers are drawn like the Merkliste's (`CoverImage`: at the device's own
+ * pixels, from halvings — an `<img>` shrunk by the browser in one step looked
+ * over-sharpened), with the part and the shape chosen in `CoverField`.
+ */
+
+import { useEffect, useRef, useState } from 'react'
+
+import { chapterLabel, isFinished, markChapters, nextChapter, openChapter, seriesKey, standKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../../lib/manga'
+import { displayName, KIND_LABEL, readerFor, setSeriesPrefs, setSeriesReader, useSeriesPrefs, type SeriesKind, type SeriesPrefs } from '../../../lib/mangaSeries'
+import type { TileFormat } from '../../../lib/merkliste'
+import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
+import { CoverImage } from '../../CoverImage'
+import { ChoiceRow } from '../../editor/EditorShell'
+import { Button, TextInput } from '../../ui/primitives'
+import { MenuItem, MoreMenu, NamePoster, ProgressBar } from '../../MerkParts'
+import { Card, Dialog, RowMark } from '../../ui/primitives'
+import { whenLabel } from '../merklisteShared'
+import { ComickSeries } from './ComickTracking'
+
+/** Covers are made two at a time, and only for tiles that are on the screen. */
+let coverQueue: Promise<unknown> = Promise.resolve()
+let coverRunning = 0
+async function limited<T>(job: () => Promise<T>): Promise<T> {
+  while (coverRunning >= 2) await coverQueue.catch(() => undefined).then(() => new Promise((resolve) => setTimeout(resolve, 60)))
+  coverRunning += 1
+  const run = job()
+  coverQueue = run.catch(() => undefined)
+  try {
+    return await run
+  } finally {
+    coverRunning -= 1
+  }
+}
+
+/**
+ * The picture a series shows: one chosen for it, else the folder's own
+ * `cover.jpg`, else the first page of its first chapter — fetched when the
+ * tile comes near the screen.
+ */
+export function useCover(root: MangaRoot, series: Series, prefs: SeriesPrefs): [React.RefObject<HTMLElement | null>, string | null, string | null] {
+  const holder = useRef<HTMLElement>(null)
+  const [auto, setAuto] = useState<string | null>(null)
+  useEffect(() => {
+    const node = holder.current
+    if (!node || prefs.cover) return
+    let live = true
+    let made: string | null = null
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        void limited(async () => {
+          try {
+            const blob = series.cover ? await root.blob(series.cover) : await (await openChapter(root, series.chapters[0])).load(0)
+            if (!live) return
+            made = URL.createObjectURL(blob)
+            setAuto(made)
+          } catch {
+            // No picture: the tile keeps its plain face.
+          }
+        })
+      },
+      { rootMargin: '300px' },
+    )
+    observer.observe(node)
+    return () => {
+      live = false
+      observer.disconnect()
+      if (made) URL.revokeObjectURL(made)
+    }
+  }, [root, series, prefs.cover])
+  return [holder, prefs.cover ?? auto, auto]
+}
+
+/** The tile's shape: manga volumes (5:7) unless the series is set to a poster. */
+const formatOf = (prefs: SeriesPrefs): TileFormat => prefs.format ?? 'manga'
+
+export function SeriesTile({ root, series, stands, onOpen, onMark }: { root: MangaRoot; series: Series; stands: Record<string, ReadStand>; onOpen: () => void; onMark: (chapter: Chapter) => void }) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const [holder, cover] = useCover(root, series, prefs)
+  const [broken, setBroken] = useState<string | null>(null)
+  const poster = cover && cover !== broken ? cover : null
+  const next = nextChapter(series, stands)
+  const nextIndex = next ? series.chapters.indexOf(next) : 0
+  const stand = next ? stands[standKey(series.title, next.title)] : undefined
+  const unread = unreadCount(series, stands)
+  const read = series.chapters.length - unread
+  const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
+  const name = displayName(series.title, prefs)
+  const fraction = series.chapters.length ? read / series.chapters.length : 0
+  const done = unread === 0
+  const stateLine = done ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
+  return (
+    <div className="group flex min-w-0 flex-col gap-[10px] rounded-card text-left outline-none">
+      <button
+        ref={holder as React.RefObject<HTMLButtonElement>}
+        type="button"
+        onClick={onOpen}
+        aria-label={`${name}: ${stateLine}, ${read} von ${series.chapters.length} gelesen`}
+        className={`press relative block w-full overflow-hidden rounded-card text-left group-focus-within:ring-2 group-focus-within:ring-ink group-focus-within:ring-offset-2 group-focus-within:ring-offset-canvas ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
+        style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
+      >
+        {poster ? (
+          <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} />
+        ) : (
+          <span className="absolute inset-0 transition-opacity duration-[var(--dur-base)] group-hover:opacity-0 group-focus-visible:opacity-0">
+            <NamePoster title={name} />
+          </span>
+        )}
+        {unread > 0 && read > 0 ? (
+          <span className="value absolute right-[8px] top-[8px] z-10 rounded-pill bg-stage/85 px-[7px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">{unread}</span>
+        ) : null}
+        <span
+          aria-hidden
+          className={`absolute inset-x-0 bottom-0 flex translate-y-[6px] flex-col gap-[4px] px-[12px] pb-[12px] pt-[52px] opacity-0 transition-[opacity,translate] duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 ${
+            poster ? 'bg-gradient-to-t from-stage/80 via-stage/45 to-transparent text-stage-ink' : 'text-ink'
+          }`}
+        >
+          <span className="text-subheading leading-none">{Math.round(fraction * 100)} %</span>
+          <span className="text-small font-semibold">
+            {read} von {series.chapters.length} gelesen · öffnen
+          </span>
+        </span>
+      </button>
+
+      <div className="flex min-w-0 flex-col gap-[4px] px-[1px]">
+        <button
+          type="button"
+          onClick={onOpen}
+          tabIndex={-1}
+          className="press truncate text-left text-body font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline"
+          title={name}
+        >
+          {prefs.favorite ? '★ ' : ''}
+          {name}
+        </button>
+        <div className="flex min-h-[22px] items-center justify-between gap-[6px] text-small text-prose">
+          <span className="flex min-w-0 items-center gap-[6px] truncate">
+            {done ? <RowMark state="done" /> : null}
+            <span className="truncate">{stateLine}</span>
+          </span>
+          {!done && next ? (
+            <button
+              type="button"
+              onClick={() => onMark(next)}
+              aria-label={`${nextLabel} als gelesen markieren`}
+              title={`${nextLabel} als gelesen markieren`}
+              className="press shrink-0 rounded-pill bg-panel-soft px-[8px] py-[1px] text-micro font-medium text-ink ring-1 ring-inset ring-line hover:bg-ink hover:text-on-ink hover:ring-ink"
+            >
+              +1
+            </button>
+          ) : null}
+        </div>
+        <ProgressBar fraction={fraction} label={`${name}: gelesen`} />
+        <div className="flex min-h-[1.25em] items-center justify-between gap-[4px] text-micro">
+          <span className="truncate font-mono text-muted">{series.source || '\u00A0'}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * What can be set for one series, in the Merkliste's own dialog: the cover and
+ * its shape on the left, the name, the kind and how it is read on the right,
+ * „Fertig“ below. Everything is kept as it is changed.
+ */
+function SeriesEditor({ series, auto, onClose }: { series: Series; auto: string | null; onClose: () => void }) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const own = readerFor(prefs)
+  const full = useSeriesPrefs((state) => state.full)
+  const changed = Boolean(prefs.reader && Object.keys(prefs.reader).length > 0)
+
+  return (
+    <div className="grid grid-cols-1 gap-[24px] md:grid-cols-[280px_1fr]">
+      <div className="flex flex-col gap-[18px] border-b border-line pb-[18px] md:border-b-0 md:border-r md:pb-0 md:pr-[24px]">
+        <CoverWithFormat
+          value={prefs.cover ?? auto ?? undefined}
+          frame={prefs.coverFrame}
+          format={formatOf(prefs)}
+          // Moving the frame on the folder's own picture keeps that picture; only a new one is stored.
+          onChange={(value, frame) => setSeriesPrefs(series.title, { cover: value === auto ? undefined : value, coverFrame: frame })}
+          onFormat={(format) => setSeriesPrefs(series.title, { format: format === 'manga' ? undefined : format })}
+          stacked
+        />
+        {full ? <span className="text-small font-medium text-ink">! Für dieses Bild ist auf dem Gerät kein Platz mehr. Eine Bildadresse braucht keinen.</span> : null}
+
+        <div className="flex flex-col gap-[14px] border-t border-line pt-[16px]">
+          <Group label="Favorit">
+            <ChoiceRow<'no' | 'yes'>
+              value={prefs.favorite ? 'yes' : 'no'}
+              options={[
+                { value: 'no', label: 'Nein' },
+                { value: 'yes', label: 'Ja' },
+              ]}
+              onChange={(value) => setSeriesPrefs(series.title, { favorite: value === 'yes' ? true : undefined })}
+            />
+          </Group>
+          <div className="border-t border-line/50 pt-[10px]">
+            <button
+              type="button"
+              onClick={() => setSeriesPrefs(series.title, { cover: undefined, coverFrame: undefined, format: undefined, name: undefined, kind: undefined, reader: {}, favorite: undefined })}
+              className="press inline-flex items-center gap-[6px] rounded-nav text-small font-semibold text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+            >
+              Alles zurücksetzen
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-[18px]">
+        <Group label="Name der Serie">
+          <TextInput
+            value={prefs.name ?? series.title}
+            onChange={(event) => setSeriesPrefs(series.title, { name: event.target.value === series.title ? undefined : event.target.value })}
+            className="font-sans"
+          />
+        </Group>
+
+        <Group label="Art">
+          <ChoiceRow<SeriesKind | 'none'>
+            value={prefs.kind ?? 'none'}
+            options={[
+              { value: 'none', label: 'Standard', title: 'Die allgemeine Ansicht' },
+              { value: 'manga', label: 'Manga', title: 'Seite für Seite, von rechts nach links' },
+              { value: 'manhwa', label: 'Manhwa', title: 'Ein langer Streifen' },
+              { value: 'comic', label: 'Comic', title: 'Seite für Seite, von links nach rechts' },
+            ]}
+            onChange={(kind) => setSeriesPrefs(series.title, { kind: kind === 'none' ? undefined : kind })}
+          />
+          <span className="text-small leading-[1.45] text-muted">Manga liest Seite für Seite von rechts, Manhwa als Streifen, Comic Seite für Seite von links.</span>
+        </Group>
+
+        <Group label="Ansicht">
+          <ChoiceRow
+            value={own.mode}
+            options={[
+              { value: 'strip' as const, label: 'Streifen' },
+              { value: 'single' as const, label: 'Seite' },
+              { value: 'double' as const, label: 'Doppelseite' },
+            ]}
+            onChange={(mode) => setSeriesReader(series.title, { mode })}
+          />
+          {own.mode === 'strip' ? (
+            <ChoiceRow
+              value={own.width}
+              options={[
+                { value: 55, label: 'Schmal' },
+                { value: 75, label: 'Mittel' },
+                { value: 100, label: 'Breit' },
+              ]}
+              onChange={(width) => setSeriesReader(series.title, { width })}
+            />
+          ) : (
+            <>
+              <ChoiceRow
+                value={own.rtl ? 'rtl' : 'ltr'}
+                options={[
+                  { value: 'ltr' as const, label: 'Von links' },
+                  { value: 'rtl' as const, label: 'Von rechts' },
+                ]}
+                onChange={(direction) => setSeriesReader(series.title, { rtl: direction === 'rtl' })}
+              />
+              {own.mode === 'single' ? (
+                <ChoiceRow
+                  value={own.fit}
+                  options={[
+                    { value: 'height' as const, label: 'Höhe füllen' },
+                    { value: 'width' as const, label: 'Breite füllen' },
+                  ]}
+                  onChange={(fit) => setSeriesReader(series.title, { fit })}
+                />
+              ) : null}
+            </>
+          )}
+          <span className="flex flex-wrap items-baseline gap-x-[12px] text-small leading-[1.45] text-muted">
+            Auch im Leser lässt sich die Ansicht ändern; es gilt dann für diese Serie.
+            {changed ? (
+              <button
+                type="button"
+                onClick={() => setSeriesPrefs(series.title, { reader: {} })}
+                className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+              >
+                Auf die Art zurücksetzen
+              </button>
+            ) : null}
+          </span>
+        </Group>
+
+        <div className="flex items-center justify-end border-t border-line pt-[14px]">
+          <Button size="sm" onClick={onClose}>
+            Fertig
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function SeriesPage({
+  root,
+  series,
+  stands,
+  onStands,
+  onBack,
+  onRead,
+}: {
+  root: MangaRoot
+  series: Series
+  /** The places, kept by the panel — they move while the reader is open. */
+  stands: Record<string, ReadStand>
+  /** Told after a mark, so the panel reads them again. */
+  onStands: () => void
+  onBack: () => void
+  onRead: (index: number) => void
+}) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const [holder, cover, auto] = useCover(root, series, prefs)
+  const [broken, setBroken] = useState<string | null>(null)
+  const poster = cover && cover !== broken ? cover : null
+  const [editing, setEditing] = useState(false)
+  const [comick, setComick] = useState(false)
+  const next = nextChapter(series, stands)
+  const nextIndex = next ? series.chapters.indexOf(next) : 0
+  const stand = next ? stands[standKey(series.title, next.title)] : undefined
+  const unread = unreadCount(series, stands)
+  const read = series.chapters.length - unread
+  const name = displayName(series.title, prefs)
+  const last = whenLabel(Math.max(0, ...series.chapters.map((chapter) => ((stands[standKey(series.title, chapter.title)]?.at ?? 0) > 1 ? stands[standKey(series.title, chapter.title)].at : 0))))
+  const mark = (chapters: Chapter[], value: boolean) => {
+    markChapters(series, chapters, value)
+    onStands()
+  }
+
+  return (
+    <div className="flex flex-col gap-[32px]">
+      <Card tone="cream">
+        <button type="button" onClick={onBack} className="press mt-[8px] inline-flex items-center gap-[6px] rounded-nav text-small text-ink hover:underline">
+          <svg viewBox="0 0 16 16" aria-hidden className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M10 3.5L5.5 8l4.5 4.5" />
+          </svg>
+          Lesen
+        </button>
+        <div className="mt-[18px] flex flex-col gap-[20px] sm:flex-row sm:items-end sm:gap-[28px]">
+          <span
+            ref={holder}
+            className={`relative block w-[132px] shrink-0 overflow-hidden rounded-card sm:w-[168px] ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
+            style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
+          >
+            {poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : <NamePoster title={name} large />}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-[10px]">
+            <h2 className="display-md min-w-0 break-words">
+              {prefs.favorite ? '★ ' : ''}
+              {name}
+            </h2>
+            <div className="flex max-w-[520px] flex-col gap-[6px]">
+              <p className="text-body text-prose">
+                {unread === 0 ? 'Alles gelesen' : next ? `${chapterLabel(next, nextIndex).label}${stand && !isFinished(stand) ? `, Seite ${stand.page + 1}` : ''}` : ''}
+                <span className="text-muted">
+                  {' · '}
+                  {read} von {series.chapters.length} gelesen
+                </span>
+              </p>
+              <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} />
+              <p className="text-small text-muted">{[prefs.kind ? KIND_LABEL[prefs.kind] : null, series.source || null, last ? `zuletzt ${last}` : null].filter(Boolean).join(' · ')}</p>
+            </div>
+            <div className="mt-[4px] flex flex-wrap items-center gap-[8px]">
+              {next ? (
+                <Button onClick={() => onRead(nextIndex)}>
+                  {stand && !isFinished(stand) ? `Weiterlesen: ${chapterLabel(next, nextIndex).label}` : `Lesen: ${chapterLabel(next, nextIndex).label}`}
+                </Button>
+              ) : null}
+              <Button variant="quiet" onClick={() => setEditing(true)}>
+                Bearbeiten
+              </Button>
+              <MoreMenu align="left" size="md">
+                <MenuItem onClick={() => mark(series.chapters, true)}>Alle als gelesen markieren</MenuItem>
+                <MenuItem onClick={() => mark(series.chapters, false)}>Alle als ungelesen markieren</MenuItem>
+                <MenuItem onClick={() => setComick(true)}>Comick …</MenuItem>
+              </MoreMenu>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      <section aria-label="Kapitel" className="flex flex-col gap-[14px]">
+        <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
+          Kapitel
+          <span className="value text-small text-muted">{series.chapters.length}</span>
+        </h3>
+        <ol className="m-0 flex max-w-none list-none flex-col p-0">
+          {series.chapters.map((chapter, index) => {
+            const chapterStand = stands[standKey(series.title, chapter.title)]
+            const finished = isFinished(chapterStand)
+            const { label, sub } = chapterLabel(chapter, index)
+            return (
+              <li key={chapter.id} className="group/row flex max-w-none items-center gap-[4px] border-b border-line">
+                <button type="button" onClick={() => onRead(index)} className="press flex min-w-0 flex-1 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft">
+                  <span className={`size-[8px] shrink-0 rounded-pill ${finished ? 'bg-ink' : chapterStand ? 'ring-2 ring-inset ring-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={`truncate text-small ${finished ? 'text-muted' : 'font-medium text-ink'}`}>{label}</span>
+                    {sub ? <span className="truncate text-micro text-muted">{sub}</span> : null}
+                  </span>
+                  <span className="value shrink-0 text-micro text-muted">{finished ? 'gelesen' : chapterStand ? `Seite ${chapterStand.page + 1} von ${chapterStand.total}` : ''}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => mark(series.chapters.slice(0, index + 1), true)}
+                  aria-label={`Alles bis ${label} als gelesen markieren`}
+                  title="Alles bis hierher als gelesen markieren"
+                  className="press shrink-0 rounded-nav px-[8px] py-[6px] text-micro text-muted opacity-0 hover:bg-panel-soft hover:text-ink focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100"
+                >
+                  bis hier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => mark([chapter], !finished)}
+                  aria-label={finished ? `${label} als ungelesen markieren` : `${label} als gelesen markieren`}
+                  title={finished ? 'Als ungelesen markieren' : 'Als gelesen markieren'}
+                  className="press shrink-0 rounded-nav px-[8px] py-[6px] text-small text-prose hover:bg-panel-soft hover:text-ink"
+                >
+                  {finished ? '↺' : '✓'}
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      </section>
+
+      <Dialog open={editing} onClose={() => setEditing(false)} title={name} size="lg">
+        {editing ? <SeriesEditor series={series} auto={auto} onClose={() => setEditing(false)} /> : null}
+      </Dialog>
+      <Dialog open={comick} onClose={() => setComick(false)} title="Comick" size="md">
+        {comick ? <ComickSeries series={series} /> : null}
+      </Dialog>
+    </div>
+  )
+}
