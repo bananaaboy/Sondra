@@ -866,7 +866,13 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Felder stammen also aus dem Mihon-Code und sind nie gegen Comick geprüft. Je
   Serie ein zugeordneter Titel (Suche); fertig gelesene Kapitel gehen von selbst
   (schaltbar) und nur vorwärts; Abgeschlossenes bleibt abgeschlossen, die
-  Bewertung wird nicht angefasst. Der Satz „verlässt dieses Gerät“ steht auf
+  Mit der Serie gehen **Stand und Bewertung** an Comick
+  (`comickMeta`: Am Lesen = Reading, Später = Plan to read, Pausiert = On hold,
+  Fertig = Completed, Abgebrochen = Dropped; Sterne × 2 als Wertung 2–10),
+  sobald man sie ändert (`pushComickMeta`, nach 1,5 s Ruhe eine Anfrage) und mit
+  jedem gemeldeten Kapitel; abschaltbar („Stand und Bewertung mitsenden“). Ohne
+  die Wertung zu ändern, bleibt eine Wertung bei Comick, wie sie ist (leer wird nie
+  gesendet). Der Satz „verlässt dieses Gerät“ steht auf
   `panel-cool`. Tokens im `localStorage` (wie AniList). Nur im Browser mit
   Anmeldefenster; in der Windows- und der Android-App noch nicht (dort fehlt das
   Anmeldefenster; Comick verlangt wohl ein eigenes Schema — ungeklärt).
