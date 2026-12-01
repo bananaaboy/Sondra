@@ -1,0 +1,347 @@
+/**
+ * The reader's library: what a folder of comics holds, as series and
+ * chapters, and the pages of a chapter when one is opened.
+ *
+ * Made for what Mihon writes, and for anything laid out like it. Mihon keeps
+ * `downloads/<Quelle>/<Titel>/<Kapitel>` (a folder of page images, or a .cbz
+ * when „Als CBZ speichern“ is on) and `local/<Titel>/<Kapitel>`, with a
+ * `cover.jpg` beside the chapters; `autobackup` holds its backups and is not a
+ * library. The rules are plain functions over a list of paths, so
+ * `scripts/verify-reader.mts` checks them under Node.
+ *
+ * A folder is read for names only. Pages are listed when a chapter is opened,
+ * and a page's bytes when it comes into view: a library of tens of thousands
+ * of images costs a list of names, not their weight.
+ */
+
+import { blobSource, openZip, type ByteSource, type OpenedZip, type ZipEntryInfo } from './zipRead'
+import type { DirectoryHandle } from './folder'
+
+export const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp)$/i
+export const ARCHIVE_EXT = /\.(cbz|zip)$/i
+/** Comic formats that need more than a ZIP: counted, so the page can say they are not read. */
+export const UNSUPPORTED_EXT = /\.(cbr|rar|7z|cb7|pdf|epub)$/i
+
+const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
+export const naturalCompare = (a: string, b: string) => collator.compare(a, b)
+
+/** More names than this and the folder is rather a drive. */
+export const MANGA_SCAN_LIMIT = 400_000
+
+/** What a place the reader reads from offers: every file's path, and the file when asked. */
+export interface MangaRoot {
+  name: string
+  /** Every file below the place, `/` between the parts. */
+  paths: string[]
+  /** Stopped at `MANGA_SCAN_LIMIT` names. */
+  truncated: boolean
+  /** Random access to a file's bytes — a .cbz. */
+  byteSource(path: string): Promise<ByteSource>
+  /** A file whole — a page image. */
+  blob(path: string): Promise<Blob>
+}
+
+export interface Chapter {
+  /** Unique across the library. */
+  id: string
+  title: string
+  /** 12 or 12.5; `null` when the name says no number. */
+  number: number | null
+  /** The .cbz itself, or the folder of page images. */
+  path: string
+  type: 'cbz' | 'folder'
+}
+
+export interface Series {
+  id: string
+  title: string
+  /** Where it came from in Mihon's `downloads`; '' for one's own files. */
+  source: string
+  /** The folder holding the chapters. */
+  dir: string
+  chapters: Chapter[]
+  /** A cover image beside the chapters, if there is one. */
+  cover: string | null
+}
+
+export interface Library {
+  series: Series[]
+  /** Comic files of a kind this does not read (.cbr, .pdf …). */
+  unsupported: number
+}
+
+/* -------------------------------------------------------------------------- */
+/* Telling the library from what is not                                         */
+/* -------------------------------------------------------------------------- */
+
+/** A name a system or an app leaves behind, or a download that is not finished (`_tmp`). */
+const skippedName = (name: string) => /^(\.|__macosx$|desktop\.ini$|thumbs\.db$)/i.test(name) || /_tmp$/i.test(name)
+/** Mihon's backups and caches sit beside `downloads`; they are no comics. */
+const skippedTop = (name: string) => /^(autobackup|cache)$/i.test(name)
+
+const COVER_NAME = /^(cover|folder|poster|front)\.[a-z0-9]+$/i
+
+/** A chapter's number from its name: „Chapter 12“, „Ch. 12.5“, „Kapitel 3“, „Band 2“, else the last number. */
+export function chapterNumber(name: string): number | null {
+  const match =
+    /(?:kapitel|chapter|chap\.?|ch\.?|kap\.?|episode|ep\.?|#)\s*0*(\d+(?:[.,]\d+)?)/i.exec(name) ??
+    /(?:vol(?:ume)?\.?|band|bd\.?)\s*0*(\d+)/i.exec(name) ??
+    /(\d+(?:\.\d+)?)(?!.*\d)/.exec(name)
+  return match ? Number(match[1].replace(',', '.')) : null
+}
+
+/** A chapter's title as shown: the extension and Mihon's „Scanlator_“ prefix go. */
+export function chapterTitle(fileName: string): string {
+  const bare = fileName.replace(ARCHIVE_EXT, '')
+  const unprefixed = bare.replace(/^[^_]+_(?=.*\d)/, '')
+  return unprefixed.trim() || bare
+}
+
+function compareChapters(a: Chapter, b: Chapter): number {
+  if (a.number !== null && b.number !== null && a.number !== b.number) return a.number - b.number
+  if ((a.number === null) !== (b.number === null)) return a.number === null ? 1 : -1
+  return naturalCompare(a.title, b.title)
+}
+
+interface DirInfo {
+  images: string[]
+  archives: string[]
+}
+
+/**
+ * The library in a list of file paths.
+ *
+ * A chapter is a .cbz/.zip, or a folder that holds page images and has no
+ * folder of images below it — a folder with a `cover.jpg` beside chapter
+ * folders or archives is a series, and the picture is its cover, not a
+ * one-page chapter. A series is the folder its chapters lie in.
+ */
+export function buildLibrary(paths: string[], rootName = 'Ordner'): Library {
+  const dirs = new Map<string, DirInfo>()
+  const children = new Map<string, Set<string>>()
+  let unsupported = 0
+  const dirOf = (dir: string) => {
+    let info = dirs.get(dir)
+    if (!info) {
+      info = { images: [], archives: [] }
+      dirs.set(dir, info)
+      // Every folder on the way is known to its parent, so the walk up from a page finds the series.
+      let child = dir
+      while (child) {
+        const parent = child.includes('/') ? child.slice(0, child.lastIndexOf('/')) : ''
+        const siblings = children.get(parent) ?? new Set<string>()
+        siblings.add(child)
+        children.set(parent, siblings)
+        if (dirs.has(parent)) break
+        child = parent
+      }
+    }
+    return info
+  }
+
+  for (const path of paths) {
+    const parts = path.split('/')
+    if (parts.some(skippedName) || skippedTop(parts[0])) continue
+    const name = parts.pop() as string
+    const dir = parts.join('/')
+    if (IMAGE_EXT.test(name)) dirOf(dir).images.push(name)
+    else if (ARCHIVE_EXT.test(name)) dirOf(dir).archives.push(name)
+    else if (UNSUPPORTED_EXT.test(name)) unsupported += 1
+  }
+
+  const hasImages = new Map<string, boolean>()
+  const imagesBelow = (dir: string): boolean => {
+    const known = hasImages.get(dir)
+    if (known !== undefined) return known
+    const info = dirs.get(dir)
+    const found = Boolean(info && info.images.length > 0) || [...(children.get(dir) ?? [])].some(imagesBelow)
+    hasImages.set(dir, found)
+    return found
+  }
+  const isChapterDir = (dir: string) => {
+    const info = dirs.get(dir)
+    return Boolean(info && info.images.length > 0 && info.archives.length === 0 && ![...(children.get(dir) ?? [])].some(imagesBelow))
+  }
+
+  const series = new Map<string, Series>()
+  const ensure = (dir: string): Series => {
+    let entry = series.get(dir)
+    if (!entry) {
+      const parts = dir ? dir.split('/') : []
+      const title = parts.length > 0 ? parts[parts.length - 1] : rootName
+      // Mihon: downloads/<Quelle>/<Titel> — the folder between is where it came from.
+      const at = parts.findIndex((part) => part.toLowerCase() === 'downloads')
+      const source = at >= 0 && at + 2 === parts.length - 1 ? parts[at + 1] : ''
+      const cover = dirs.get(dir)?.images.find((image) => COVER_NAME.test(image))
+      entry = { id: dir || rootName, title, source, dir, chapters: [], cover: cover ? (dir ? `${dir}/${cover}` : cover) : null }
+      series.set(dir, entry)
+    }
+    return entry
+  }
+
+  for (const [dir, info] of dirs) {
+    for (const name of info.archives) {
+      const title = chapterTitle(name)
+      const path = dir ? `${dir}/${name}` : name
+      ensure(dir).chapters.push({ id: path, title, number: chapterNumber(title), path, type: 'cbz' })
+    }
+    if (isChapterDir(dir)) {
+      const parent = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : ''
+      const name = dir.includes('/') ? dir.slice(dir.lastIndexOf('/') + 1) : dir
+      const title = chapterTitle(name)
+      ensure(parent).chapters.push({ id: dir, title, number: chapterNumber(title), path: dir, type: 'folder' })
+    }
+  }
+
+  const all = [...series.values()].filter((entry) => entry.chapters.length > 0)
+  for (const entry of all) entry.chapters.sort(compareChapters)
+  all.sort((a, b) => naturalCompare(a.title, b.title) || naturalCompare(a.source, b.source))
+  return { series: all, unsupported }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The pages of a chapter                                                      */
+/* -------------------------------------------------------------------------- */
+
+const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp' }
+const mimeOf = (name: string) => MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] ?? 'application/octet-stream'
+
+export interface PageSet {
+  count: number
+  /** The page's bytes; fetched when asked, not before. */
+  load(index: number): Promise<Blob>
+}
+
+export async function openChapter(root: MangaRoot, chapter: Chapter): Promise<PageSet> {
+  if (chapter.type === 'folder') {
+    const prefix = `${chapter.path}/`
+    const pages = root.paths
+      .filter((path) => path.startsWith(prefix) && !path.slice(prefix.length).includes('/') && IMAGE_EXT.test(path) && !skippedName(path.slice(prefix.length)))
+      .sort(naturalCompare)
+    return { count: pages.length, load: (index) => root.blob(pages[index]) }
+  }
+  const zip: OpenedZip = await openZip(await root.byteSource(chapter.path))
+  const pages: ZipEntryInfo[] = zip.entries
+    .filter((entry) => !entry.directory && IMAGE_EXT.test(entry.name) && !entry.name.split('/').some(skippedName))
+    .sort((a, b) => naturalCompare(a.name, b.name))
+  return {
+    count: pages.length,
+    async load(index) {
+      const bytes = await zip.read(pages[index])
+      return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeOf(pages[index].name) })
+    },
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* A folder on this device                                                      */
+/* -------------------------------------------------------------------------- */
+
+/** The folder the browser handed over, read for names only. */
+export async function scanMangaFolder(root: DirectoryHandle, { onProgress, signal }: { onProgress?: (names: number) => void; signal?: AbortSignal } = {}): Promise<MangaRoot> {
+  const paths: string[] = []
+  let truncated = false
+  const walk = async (dir: DirectoryHandle, prefix: string) => {
+    for await (const child of dir.values()) {
+      if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError')
+      if (paths.length >= MANGA_SCAN_LIMIT) {
+        truncated = true
+        return
+      }
+      // Not walked at all: a hidden folder, a download not finished, Mihon's backups beside `downloads`.
+      if (skippedName(child.name) || (prefix === '' && skippedTop(child.name))) continue
+      const path = prefix ? `${prefix}/${child.name}` : child.name
+      if (child.kind === 'directory') await walk(child, path)
+      else {
+        paths.push(path)
+        if (paths.length % 500 === 0) onProgress?.(paths.length)
+      }
+    }
+  }
+  await walk(root, '')
+  onProgress?.(paths.length)
+
+  const handles = new Map<string, DirectoryHandle>([['', root]])
+  const file = async (path: string): Promise<File> => {
+    const at = path.lastIndexOf('/')
+    const dirPath = at >= 0 ? path.slice(0, at) : ''
+    let dir = handles.get(dirPath)
+    if (!dir) {
+      dir = root
+      let walked = ''
+      for (const part of dirPath.split('/')) {
+        walked = walked ? `${walked}/${part}` : part
+        const known = handles.get(walked)
+        dir = known ?? (await dir.getDirectoryHandle(part))
+        handles.set(walked, dir)
+      }
+    }
+    return (await dir.getFileHandle(path.slice(at + 1))).getFile()
+  }
+  return { name: root.name, paths, truncated, byteSource: async (path) => blobSource(await file(path)), blob: file }
+}
+
+/** A folder from the file picker (`webkitdirectory`, the Android app): every file is already in hand. */
+export function mangaFromFileList(list: ArrayLike<File>): MangaRoot {
+  const all = Array.from(list) as (File & { webkitRelativePath?: string })[]
+  const name = (all[0]?.webkitRelativePath ?? '').split('/')[0] || 'Ordner'
+  const byPath = new Map<string, File>()
+  for (const file of all.slice(0, MANGA_SCAN_LIMIT)) {
+    const relative = (file.webkitRelativePath || file.name).split('/').slice(1).join('/') || file.name
+    byPath.set(relative, file)
+  }
+  return {
+    name,
+    paths: [...byPath.keys()],
+    truncated: all.length > MANGA_SCAN_LIMIT,
+    byteSource: async (path) => blobSource(byPath.get(path) as File),
+    blob: async (path) => byPath.get(path) as File,
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Where one stopped                                                            */
+/* -------------------------------------------------------------------------- */
+
+const STAND_KEY = 'sondra:lesen:stand'
+const STANDS_KEPT = 800
+
+export interface ReadStand {
+  /** The page last shown, from 0. */
+  page: number
+  total: number
+  at: number
+}
+
+/** The same chapter read from `G:\` today and from Drive tomorrow keeps its place: by title, not by path. */
+const norm = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+export const standKey = (seriesTitle: string, chapterTitle: string) => `${norm(seriesTitle)}|${norm(chapterTitle)}`
+
+export function readStands(): Record<string, ReadStand> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STAND_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, ReadStand>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function saveStand(key: string, stand: ReadStand): void {
+  try {
+    const all = { ...readStands(), [key]: stand }
+    const kept = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, STANDS_KEPT)
+    localStorage.setItem(STAND_KEY, JSON.stringify(Object.fromEntries(kept)))
+  } catch {
+    // Without it the chapter opens at its start next time.
+  }
+}
+
+/** Read to the end: the last page was shown. */
+export const isFinished = (stand: ReadStand | undefined) => Boolean(stand && stand.total > 0 && stand.page >= stand.total - 1)
+
+/** The chapter to go on with: the one begun and not finished, else the first not finished, else the first. */
+export function nextChapter(series: Series, stands: Record<string, ReadStand>): Chapter | null {
+  const stand = (chapter: Chapter) => stands[standKey(series.title, chapter.title)]
+  const begun = series.chapters.filter((chapter) => stand(chapter) && !isFinished(stand(chapter))).sort((a, b) => (stand(b)?.at ?? 0) - (stand(a)?.at ?? 0))[0]
+  return begun ?? series.chapters.find((chapter) => !isFinished(stand(chapter))) ?? series.chapters[0] ?? null
+}
