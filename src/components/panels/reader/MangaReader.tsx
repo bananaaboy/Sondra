@@ -34,6 +34,10 @@ const MODES: { id: ReadMode; label: string; title: string }[] = [
   { id: 'double', label: 'Doppelseite', title: 'Zwei Seiten nebeneinander' },
 ]
 
+/** Zoom runs from a quarter (to see a whole spread, or a narrow strip) to four times. */
+const ZOOM_MIN = 0.25
+const ZOOM_MAX = 4
+
 /**
  * How wide the strip's column is: a share of the window, capped — and the cap
  * grows with the share (55 % → 770 px, 75 % → 1050 px, 100 % → 1400 px), so
@@ -85,18 +89,18 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
     const w = box?.clientWidth ?? 0
     const h = box?.clientHeight ?? 0
     // The picture may travel as far as its enlarged edge reaches the window's edge.
-    const mx = ((z - 1) * w) / 2
-    const my = ((z - 1) * h) / 2
+    const mx = Math.max(0, ((z - 1) * w) / 2)
+    const my = Math.max(0, ((z - 1) * h) / 2)
     return { x: Math.max(-mx, Math.min(mx, x)), y: Math.max(-my, Math.min(my, y)) }
   }
   /**
-   * Sets the zoom (1–4). In pages, around `at` — a point in pixels from the middle of the window — so what is
+   * Sets the zoom (25–400 %). In pages, around `at` — a point in pixels from the middle of the window — so what is
    * under the pointer stays there; in the strip, the scroll follows the point so the place being looked at stays put.
    */
   const setZoom = useCallback(
     (next: number, at?: { x: number; y: number }) => {
       const old = zoomRef.current
-      const z = Math.max(1, Math.min(4, Math.round(next * 100) / 100))
+      const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(next * 100) / 100))
       if (z === old) return
       zoomRef.current = z
       setZoomState(z)
@@ -118,7 +122,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
       const origin = at ?? { x: 0, y: 0 }
       const p = panRef.current
       const ratio = z / old
-      const next2 = z === 1 ? { x: 0, y: 0 } : clampPan(origin.x - ratio * (origin.x - p.x), origin.y - ratio * (origin.y - p.y), z)
+      const next2 = z <= 1 ? { x: 0, y: 0 } : clampPan(origin.x - ratio * (origin.x - p.x), origin.y - ratio * (origin.y - p.y), z)
       panRef.current = next2
       setPan(next2)
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -426,7 +430,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
       }}
       onDoubleClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect()
-        setZoom(zoomRef.current > 1 ? 1 : 2.5, { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 })
+        setZoom(zoomRef.current !== 1 ? 1 : 2.5, { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 })
       }}
       onPointerDown={(event) => {
         dragged.current = false
@@ -568,7 +572,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
               <button
                 type="button"
                 onClick={() => zoomBy(0.8)}
-                disabled={zoom <= 1}
+                disabled={zoom <= ZOOM_MIN}
                 aria-label="Verkleinern"
                 className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
               >
@@ -586,7 +590,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
               <button
                 type="button"
                 onClick={() => zoomBy(1.25)}
-                disabled={zoom >= 4}
+                disabled={zoom >= ZOOM_MAX}
                 aria-label="Vergrössern"
                 className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
               >
