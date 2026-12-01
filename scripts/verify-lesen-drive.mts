@@ -16,7 +16,9 @@ g.localStorage = {
 const { setLesen, getLesen } = await import('../src/lib/lesenStore')
 const { syncLesen, watchLesen, onLesenApplied, localLesen } = await import('../src/lib/lesenDrive')
 const { useLesenSync } = await import('../src/lib/lesenSyncState')
-const { mergeLesen, emptyLesen, readLesenFile } = await import('../src/lib/lesenMerge')
+const { mergeLesen, emptyLesen, lesenFromTables, lesenToTables } = await import('../src/lib/lesenMerge')
+const { serializeSondraSqlite, deserializeSondraSqlite, coerceToSqliteBytes } = await import('../src/lib/sqlite')
+type LesenFile = ReturnType<typeof emptyLesen>
 const { saveStands, removeStands, readStands, readRemovedStands } = await import('../src/lib/manga')
 const { setSeriesPrefs, prefsOf, reloadSeriesPrefs } = await import('../src/lib/mangaSeries')
 
@@ -27,8 +29,11 @@ function check(label: string, actual: unknown, expected: unknown) {
   console.log(`${ok ? 'ok  ' : 'FEHL'}  ${label}${ok ? '' : `  erwartet ${JSON.stringify(expected)}, war ${JSON.stringify(actual)}`}`)
 }
 
-/* -- Drive, as a file ---------------------------------------------------------------------------------- */
-const drive = { text: null as string | null, ready: true, reads: 0, writes: 0, fail: null as string | null }
+/* -- Drive, as the shared SQLite file (Merkliste and „Lesen“ in one database) ------------------------- */
+const drive = { bytes: null as Uint8Array | null, ready: true, reads: 0, writes: 0, fail: null as string | null }
+/** What a device with a Merkliste wrote beside „Lesen“ — must come through every round untouched. */
+const MERK_ITEM = { id: 'm1', url: '', title: 'Frieren', language: 'auto', season: 1, episode: 3, mode: 'video', audioFormat: 'mp3', videoPref: 'untouched', audioPref: 'high', autoTranscribe: false, updatedAt: 7 }
+const fileOf = (lesen: LesenFile | null) => serializeSondraSqlite({ items: [MERK_ITEM], removed: { gone: 3 }, lesen: lesen ? lesenToTables(lesen) : null })
 const io = {
   ready: () => drive.ready,
   connect: async () => {
@@ -38,18 +43,23 @@ const io = {
   read: async () => {
     drive.reads += 1
     if (drive.fail) throw new Error(drive.fail)
-    return drive.text
+    if (!drive.bytes) return null
+    if (!coerceToSqliteBytes(drive.bytes)) throw new Error('unreadable: keine Datenbank von Sondra')
+    const lesen = deserializeSondraSqlite(drive.bytes).lesen
+    return lesen ? lesenFromTables(lesen) : null
   },
-  write: async (text: string) => {
+  write: async (file: LesenFile) => {
     drive.writes += 1
-    drive.text = text
+    // As the shared round does: the Merkliste half goes back as the file held it.
+    const before = drive.bytes ? deserializeSondraSqlite(drive.bytes) : null
+    drive.bytes = serializeSondraSqlite({ items: before?.items ?? [MERK_ITEM], removed: before?.removed ?? { gone: 3 }, lesen: lesenToTables(file) })
   },
   problem: (error: unknown) => ({ code: /expired/.test(String(error)) ? 'expired' : 'failed', text: `Nicht abgeglichen: ${String((error as Error).message)}` }),
 }
-const remoteFile = () => readLesenFile(drive.text ?? '')!
+const remoteFile = () => lesenFromTables(deserializeSondraSqlite(drive.bytes!).lesen!)
 const reset = () => {
   store.clear()
-  drive.text = null
+  drive.bytes = null
   drive.ready = true
   drive.reads = 0
   drive.writes = 0
@@ -107,7 +117,7 @@ check('Runde: ist nichts neu, wird nichts geschrieben', drive.writes, 1)
   const remote = remoteFile()
   remote.series['berserk'] = { ...remote.series['berserk'], rating: 5, cover: 'data:image/jpeg;base64,AAA', updatedAt: Date.now() + 5 }
   remote.stands['berserk|chapter 2'] = { page: 1, total: 8, at: 200, mt: Date.now() + 5 }
-  drive.text = JSON.stringify(remote)
+  drive.bytes = fileOf(remote)
 }
 let applied = 0
 const off = onLesenApplied(() => (applied += 1))
@@ -138,17 +148,36 @@ check('… hier ist es auch weg und wird nicht zurückgebracht', [readStands()['
 {
   const remote = remoteFile()
   remote.stands['berserk|chapter 1'] = { page: 0, total: 1, at: 1, mt: Date.now() + 40 }
-  drive.text = JSON.stringify(remote)
+  drive.bytes = fileOf(remote)
 }
 await syncLesen(io)
 check('Runde: später dort wieder gelesen markiert — kommt hierher', readStands()['berserk|chapter 1']?.total, 1)
 
 /* -- What is not Drive's to take ------------------------------------------------------------------------ */
 reset()
-drive.text = '{"kind":"etwas-anderes"}'
+drive.bytes = new TextEncoder().encode('{"kind":"etwas-anderes"}')
 setSeriesPrefs('Frieren', { rating: 5 })
 await syncLesen(io)
-check('Eine Datei, die keine von „Lesen“ ist, wird nie überschrieben', [drive.text, drive.writes, useLesenSync.getState().problem?.includes('keine Sicherung')], ['{"kind":"etwas-anderes"}', 0, true])
+check('Eine Datei, die keine Datenbank von Sondra ist, wird nie überschrieben', [new TextDecoder().decode(drive.bytes!), drive.writes, useLesenSync.getState().problem?.includes('keine Datenbank')], ['{"kind":"etwas-anderes"}', 0, true])
+
+/* -- The one database: „Lesen“ beside the Merkliste ------------------------------------------------------- */
+reset()
+drive.bytes = fileOf(null)
+setSeriesPrefs('Solo Leveling', { rating: 4, status: 'reading', notes: 'Notiz', tags: ['Action'], kind: 'manhwa', format: 'poster', coverFrame: { x: 30, y: 40, zoom: 1.5 }, reader: { mode: 'strip', width: 75 }, cover: `data:image/webp;base64,${'A'.repeat(180_000)}` })
+saveStands({ 'solo leveling|chapter 1': { page: 9, total: 10, at: 123 } })
+await syncLesen(io)
+const db = deserializeSondraSqlite(drive.bytes!)
+check('Datenbank: eine Datei ohne „Lesen“ heisst nichts von „Lesen“ — der erste Abgleich schreibt es dazu', [drive.writes, Boolean(db.lesen)], [1, true])
+check('Datenbank: die Merkliste daneben bleibt, wie sie war', [db.items.map((item) => item.title), db.removed], [['Frieren'], { gone: 3 }])
+const solo = remoteFile().series['solo leveling']
+check(
+  'Datenbank: alles einer Serie — Stand, Sterne, Notiz, Schlagwörter, Art, Form, Ausschnitt, Ansicht',
+  [solo?.status, solo?.rating, solo?.notes, solo?.tags, solo?.kind, solo?.format, solo?.coverFrame, solo?.reader],
+  ['reading', 4, 'Notiz', ['Action'], 'manhwa', 'poster', { x: 30, y: 40, zoom: 1.5 }, { mode: 'strip', width: 75 }],
+)
+check('Datenbank: ein grosses Cover aus einer Datei (über 180 KB) kommt Zeichen für Zeichen zurück', solo?.cover?.length, `data:image/webp;base64,${'A'.repeat(180_000)}`.length)
+check('Datenbank: der Stand im Kapitel auch', remoteFile().stands['solo leveling|chapter 1'], { page: 9, total: 10, at: 123, mt: readStands()['solo leveling|chapter 1']?.mt })
+check('Datenbank: die Tabellen heissen, was sie halten', ['lesen_serien', 'lesen_staende', 'lesen_entfernt', 'lesen_comick', 'lesen_einstellungen', 'merkliste_items'].every((name) => new TextDecoder('latin1').decode(drive.bytes!).includes(`CREATE TABLE ${name}`)), true)
 
 reset()
 drive.ready = false

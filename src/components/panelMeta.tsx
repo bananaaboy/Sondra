@@ -71,6 +71,13 @@ export const PANELS: PanelMeta[] = [
     icon: <path d="M2.4 3.4c1.9-.5 3.7-.3 5.6.8 1.9-1.1 3.7-1.3 5.6-.8v8.8c-1.9-.5-3.7-.3-5.6.8-1.9-1.1-3.7-1.3-5.6-.8zM8 4.2v8.8" />,
   },
   {
+    id: 'gallery',
+    slug: 'galerie',
+    label: 'Galerie',
+    summary: 'Bilder aus dem Leser und aus Ordnern dieses Geräts — jeder Ordner ein Reiter',
+    icon: <path d="M2 3.2h12v9.6H2zM2 10.4l3.2-3 2.8 2.6 2.2-2 3.8 3.4M10.6 6.2a.9.9 0 100-1.8.9.9 0 000 1.8z" />,
+  },
+  {
     id: 'player',
     slug: 'abspielen',
     label: 'Abspielen',
@@ -213,6 +220,7 @@ export const TAB_ENTRIES: TabEntry[] = [
   single('calendar'),
   single('folder'),
   single('reader'),
+  single('gallery'),
   single('player'),
   single('downloader'),
   single('devices'),

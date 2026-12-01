@@ -12,17 +12,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { buildLibrary, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type Series } from '../../lib/manga'
-import { displayName, READ_STATUS_OPTIONS, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
+import { displayName, READ_STATUS_OPTIONS, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
 import { MenuItem, MoreMenu, ViewChoice } from '../MerkParts'
 import { comickConnected, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
 import { hydrateLesen } from '../../lib/lesenStore'
+import { lesenEntriesFromDb } from '../../lib/sondraDb'
+import { SaveLesen } from './reader/SaveLesen'
 import { Button, Card, Dialog, Select, TextInput } from '../ui/primitives'
 import { ComickAccount } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
 import { MihonImport } from './reader/MihonImport'
-import { Gallery } from './reader/Gallery'
+import { useSession } from '../../state/store'
 import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
@@ -40,8 +42,6 @@ export function LesenPanel() {
     series: Series
     start: number
   } | null>(null)
-  /** The gallery in place of the library. */
-  const [gallery, setGallery] = useState(false)
   const [stands, setStands] = useState(readStands)
   const [view, setView] = useState(readView)
   /** Opening the folder from last time: until that is settled the empty page would flash. */
@@ -67,7 +67,7 @@ export function LesenPanel() {
     let live = true
     void (async () => {
       const [{ syncLesen, watchLesen, onLesenApplied }, { driveIo }] = await Promise.all([import('../../lib/lesenDrive'), import('../../lib/lesenDriveIo')])
-      await hydrateLesen().catch(() => [])
+      await hydrateLesen(await lesenEntriesFromDb().catch(() => ({}))).catch(() => [])
       if (!live) return
       off = onLesenApplied(() => {
         reloadSeriesPrefs()
@@ -94,6 +94,10 @@ export function LesenPanel() {
   }, [reading])
 
   const library = useMemo(() => (root ? buildLibrary(root.paths, root.name) : null), [root])
+  // The names of the series, for the gallery's „Als Cover verwenden“ (the library is not loaded there).
+  useEffect(() => {
+    if (library && library.series.length > 0) rememberLesenTitles(library.series.map((series) => series.title))
+  }, [library])
 
   const read = async (handle: DirectoryHandle) => {
     setProblem(null)
@@ -176,7 +180,7 @@ export function LesenPanel() {
     void (async () => {
       try {
         // What was kept beyond localStorage (IndexedDB, the app's file) comes first: the places, stars and covers, and the source to open.
-        const changed = await hydrateLesen().catch(() => [])
+        const changed = await hydrateLesen(await lesenEntriesFromDb().catch(() => ({}))).catch(() => [])
         if (changed.length > 0) {
           reloadSeriesPrefs()
           reloadComickLinks()
@@ -264,11 +268,9 @@ export function LesenPanel() {
         aria-hidden
         tabIndex={-1}
       />
-      {reading && root ? <MangaReader root={root} series={reading.series} chapters={reading.series.chapters} start={reading.start} onClose={() => setReading(null)} onGallery={() => (setReading(null), setGallery(true))} /> : null}
+      {reading && root ? <MangaReader root={root} series={reading.series} chapters={reading.series.chapters} start={reading.start} onClose={() => setReading(null)} onGallery={() => (setReading(null), useSession.getState().setPanel('gallery'))} /> : null}
 
-      {gallery ? (
-        <Gallery onBack={() => setGallery(false)} />
-      ) : opened && root ? (
+      {opened && root ? (
         <SeriesPage root={root} series={opened} stands={stands} onStands={() => setStands(readStands())} onBack={() => setOpenId(null)} onRead={(start) => setReading({ series: opened, start })} />
       ) : (
         <>
@@ -308,9 +310,7 @@ export function LesenPanel() {
                   />
                 ) : null}
                 {root ? folderButtons : null}
-                <Button size="sm" variant="quiet" onClick={() => (setOpenId(null), setGallery(true))}>
-                  Galerie
-                </Button>
+                <SaveLesen />
                 <MoreMenu>
                   {root && library && library.series.length > 0 ? (
                     <>

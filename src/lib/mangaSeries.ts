@@ -152,3 +152,26 @@ export function statusFor(prefs: SeriesPrefs, unread: number, total: number, beg
 
 /** The title to show. */
 export const displayName = (title: string, prefs: SeriesPrefs) => prefs.name?.trim() || title
+
+/* -- The series of the library, by name, for pickers outside „Lesen“ (the gallery's „Als Cover verwenden“) -- */
+
+const TITLES_KEY = 'sondra:lesen:titel'
+
+/** The titles of the library last read — only names, for choosing a series where the library is not loaded. */
+export function rememberLesenTitles(titles: string[]): void {
+  try {
+    const unique = [...new Set(titles)].slice(0, 3000)
+    if (localStorage.getItem(TITLES_KEY) !== JSON.stringify(unique)) localStorage.setItem(TITLES_KEY, JSON.stringify(unique))
+  } catch {
+    // Only a convenience: without it the picker lists the series that have settings.
+  }
+}
+
+export function lesenTitles(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(TITLES_KEY) ?? '[]')
+    return Array.isArray(parsed) ? parsed.filter((title): title is string => typeof title === 'string') : []
+  } catch {
+    return []
+  }
+}

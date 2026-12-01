@@ -39,6 +39,7 @@ import {
   type SeriesPrefs,
 } from '../../../lib/mangaSeries'
 import type { TileFormat } from '../../../lib/merkliste'
+import { SaveLesen } from './SaveLesen'
 import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
 import { CoverImage } from '../../CoverImage'
 import { ChoiceRow } from '../../editor/EditorShell'
@@ -457,7 +458,8 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
           </span>
         </Group>
 
-        <div className="flex items-center justify-end border-t border-line pt-[14px]">
+        <div className="flex flex-wrap items-center justify-end gap-[8px] border-t border-line pt-[14px]">
+          <SaveLesen />
           <Button size="sm" onClick={onClose}>
             Fertig
           </Button>

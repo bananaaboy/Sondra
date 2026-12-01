@@ -62,10 +62,50 @@ export function createDurable({ dataDir, log = () => undefined }) {
     return job
   }
 
+  /**
+   * The one database of Sondra (`Sondra.sqlite` in the app's data folder): the
+   * Merkliste and „Lesen“ in one SQLite file, as the page builds it
+   * (`lib/sondraDb.ts`). Written whole through a temporary file; only bytes that
+   * begin like a SQLite database are taken.
+   */
+  const dbFile = path.join(dataDir, 'Sondra.sqlite')
+  let dbQueue = Promise.resolve()
+  const MAGIC = Buffer.from('SQLite format 3\0', 'latin1')
+
+  async function readDb() {
+    try {
+      const bytes = await fs.readFile(dbFile)
+      return bytes.subarray(0, 16).equals(MAGIC) ? new Uint8Array(bytes) : null
+    } catch {
+      return null
+    }
+  }
+
+  function writeDb(bytes) {
+    const buffer = bytes instanceof Uint8Array ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null
+    if (!buffer || buffer.byteLength < 100 || buffer.byteLength > MAX || !buffer.subarray(0, 16).equals(MAGIC)) return Promise.resolve(false)
+    const job = dbQueue.then(async () => {
+      try {
+        await fs.mkdir(dataDir, { recursive: true })
+        const temporary = `${dbFile}.${process.pid}.tmp`
+        await fs.writeFile(temporary, buffer)
+        await fs.rename(temporary, dbFile)
+        return true
+      } catch (failure) {
+        log(`Sondra.sqlite: Schreiben gescheitert (${failure?.code ?? failure?.message ?? 'Fehler'})`)
+        return false
+      }
+    })
+    dbQueue = job.then(() => undefined, () => undefined)
+    return job
+  }
+
   return {
     handle(action, args) {
       if (action === 'read') return read()
       if (action === 'write') return write(args[0], args[1], args[2])
+      if (action === 'db-read') return readDb()
+      if (action === 'db-write') return writeDb(args[0])
       return Promise.resolve(null)
     },
   }

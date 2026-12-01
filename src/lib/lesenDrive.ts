@@ -1,19 +1,22 @@
 /**
- * „Lesen“ in step with Google Drive, as the Merkliste is: one file,
- * `Sondra/Lesen/Sondra-Lesen.json`, that every device of the account reads,
- * merges (`lesenMerge.ts`: per thing the later change wins, nothing is asked)
- * and writes back unless it holds exactly that already.
+ * „Lesen“ in step with Google Drive, as the Merkliste is — and in the same
+ * file: `Sondra/Merkliste/Sondra-Merkliste.sqlite` holds the Merkliste and
+ * „Lesen“ side by side (`lesen_*` tables, `lib/sqlite.ts`). Every device of
+ * the account reads it, merges (`lesenMerge.ts`: per thing the later change
+ * wins, nothing is asked) and writes back unless it holds exactly that already.
  *
- * What goes: the places in the chapters, the stars, notes, tags, covers and
- * the way each series is read, the general settings, the links to Comick
- * titles. Rounds run when Lesen opens and 2.5 s after any change.
+ * One round does both halves (`sharedRound` in `googleDrive.ts`), so two
+ * rounds never write the file over each other; `lesenStep` is the „Lesen“
+ * half of it. What goes: the places in the chapters, the stars, notes, tags,
+ * covers and the way each series is read, the general settings, the links to
+ * Comick titles. Rounds run when Lesen opens and 2.5 s after any change.
  *
  * The talk to Drive is `LesenIo`, so the rounds can be tested without Drive
  * (`npm run verify:lesen-drive`); `lesenDriveIo.ts` is the real one.
  */
 
 import { getLesen, lesenTime, onLesenChange, setLesen } from './lesenStore'
-import { emptyLesen, lesenKey, mergeLesen, readLesenFile, type LesenFile } from './lesenMerge'
+import { emptyLesen, lesenKey, mergeLesen, type LesenFile } from './lesenMerge'
 import { useLesenSync } from './lesenSyncState'
 
 export interface LesenIo {
@@ -21,8 +24,11 @@ export interface LesenIo {
   ready(): boolean
   /** Signs in (a click); answers whether it is possible now. */
   connect(): Promise<boolean>
-  read(): Promise<string | null>
-  write(text: string): Promise<void>
+  /** The real one runs the shared round of the file with Drive (Merkliste and „Lesen“ together) instead of `read`/`write`. */
+  round?(quiet: boolean): Promise<void>
+  /** What the file holds of „Lesen“; null when nothing yet. Throws `unreadable` for a file that is not Sondra's. */
+  read(): Promise<LesenFile | null>
+  write(file: LesenFile): Promise<void>
   /** A refusal or failure, in words; `expired` is not worth a message. */
   problem(error: unknown): { code: string; text: string }
 }
@@ -84,28 +90,34 @@ function apply(file: LesenFile): boolean {
 let round: Promise<void> | null = null
 let again = false
 
+/**
+ * The „Lesen“ half of a round: merges what the file holds (`remote`, null when
+ * it holds nothing of „Lesen“) into this device's copy, puts the result in
+ * place here, and answers what the file should hold now and whether it has to
+ * be written.
+ */
+export function lesenStep(remote: LesenFile | null): { file: LesenFile; write: boolean; received: number; changed: boolean } {
+  const local = localLesen()
+  const merged = remote ? mergeLesen(local, remote) : { file: local, received: { stands: 0, series: 0 } }
+  const changed = remote ? apply(merged.file) : false
+  const write = !remote || lesenKey(merged.file) !== lesenKey(remote)
+  if (write) merged.file.savedAt = Date.now()
+  if (changed) for (const hook of appliedHooks) hook()
+  return { file: merged.file, write, received: merged.received.stands + merged.received.series, changed }
+}
+
 async function once(io: LesenIo, quiet: boolean): Promise<void> {
   if (!io.ready()) {
     if (!quiet) useLesenSync.setState({ running: false, problem: 'Bei Google Drive ist die Anmeldung abgelaufen. Melden Sie sich neu an.' })
     return
   }
+  if (io.round) return io.round(quiet)
   useLesenSync.setState({ running: true })
   try {
-    const text = await io.read()
-    const remote = text === null ? null : readLesenFile(text)
-    if (text !== null && !remote) {
-      useLesenSync.setState({ running: false, problem: 'Die Datei „Sondra-Lesen.json“ in Drive ist keine Sicherung von „Lesen“ — sie wird nicht überschrieben.' })
-      return
-    }
-    const local = localLesen()
-    const merged = remote ? mergeLesen(local, remote) : { file: local, received: { stands: 0, series: 0 } }
-    const changed = remote ? apply(merged.file) : false
-    if (!remote || lesenKey(merged.file) !== lesenKey(remote)) {
-      merged.file.savedAt = Date.now()
-      await io.write(JSON.stringify(merged.file))
-    }
-    useLesenSync.setState({ running: false, at: Date.now(), received: merged.received.stands + merged.received.series, problem: null })
-    if (changed) for (const hook of appliedHooks) hook()
+    const remote = await io.read()
+    const step = lesenStep(remote)
+    if (step.write) await io.write(step.file)
+    useLesenSync.setState({ running: false, at: Date.now(), received: step.received, problem: null })
   } catch (error) {
     const { code, text } = io.problem(error)
     useLesenSync.setState({ running: false, problem: code === 'expired' && quiet ? null : text })
