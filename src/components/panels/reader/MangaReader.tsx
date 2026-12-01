@@ -17,6 +17,9 @@ import { displayName, readerFor, setSeriesReader, useSeriesPrefs } from '../../.
 import { reportFinished } from '../../../lib/comick'
 import { ReadError, readProblem } from '../../../lib/driveRead'
 import { ArchiveError, archiveProblem } from '../../../lib/comicFormats'
+import { addImage, SCREENSHOTS } from '../../../lib/gallery'
+import { lesenDriveReady, saveResultToDrive } from '../../../lib/googleDrive'
+import { shotOfPages, shotOfRegion, type ShotRect } from '../../../lib/readerShot'
 import { zipProblem } from '../../../lib/zipRead'
 import { Button } from '../../ui/primitives'
 
@@ -54,7 +57,7 @@ function spreadAt(index: number, count: number, slots: Slot[]): number[] {
   return wide(index) || wide(index + 1) ? [index] : [index, index + 1]
 }
 
-export function MangaReader({ root, series, chapters, start, onClose }: { root: MangaRoot; series: Series; chapters: Chapter[]; start: number; onClose: () => void }) {
+export function MangaReader({ root, series, chapters, start, onClose, onGallery }: { root: MangaRoot; series: Series; chapters: Chapter[]; start: number; onClose: () => void; onGallery?: () => void }) {
   const [chapterIndex, setChapterIndex] = useState(start)
   const chapter = chapters[chapterIndex]
   // How this series is read: the general setting, its kind, what was set for it. A change made here is for this series.
@@ -69,6 +72,12 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
   const shownChapter = useRef<string | null>(null)
   // The bar is there from the start, on a phone too; a tap in the middle of a page hides it, and brings it back.
   const [chrome, setChrome] = useState(true)
+  /** Picking a stretch of the pages to keep as a picture, and what came of the last one. */
+  const [cropping, setCropping] = useState(false)
+  const croppingRef = useRef(false)
+  croppingRef.current = cropping
+  const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  const [shotNote, setShotNote] = useState<{ text: string; failed?: boolean } | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const loading = useRef(new Set<number>())
   const slotsRef = useRef<Slot[]>([])
@@ -353,7 +362,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
       if (target && /^(input|select|textarea)$/i.test(target.tagName)) return
       const forward = settings.rtl ? 'ArrowLeft' : 'ArrowRight'
       const back = settings.rtl ? 'ArrowRight' : 'ArrowLeft'
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') (croppingRef.current ? (setCropping(false), setDrag(null)) : onClose())
       else if (event.key === 'f' || event.key === 'F') void toggleFullscreen()
       else if (event.key === '+' || event.key === '=') zoomBy(1.25)
       else if (event.key === '-') zoomBy(0.8)
@@ -399,7 +408,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
       )
     }
     return slot?.url ? (
-      <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} className={className} />
+      <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} data-shot className={className} />
     ) : (
       <div className="grid min-h-[200px] place-items-center text-small text-stage-ink/70">Lädt …</div>
     )
@@ -507,10 +516,46 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
     </div>
   )
 
+  /* -- Pictures from the pages ------------------------------------------------------------------- */
+  const saveShot = async (blob: Blob | null, label: string) => {
+    if (!blob) {
+      setShotNote({ text: 'Dort liegt keine Seite — nichts aufgenommen.', failed: true })
+      return
+    }
+    // Plain hyphens: the name is also the file name on the device and in Drive.
+    const stamp = `${name} - ${chapterLabel(chapter, chapterIndex).label} - ${label}`
+    try {
+      await addImage(SCREENSHOTS, blob, `${stamp}.png`, `${series.title} · ${chapter.title}`)
+      let text = 'In der Galerie gespeichert (Screenshots).'
+      // With Drive linked and „Lesen“ switched on, the picture goes to Sondra/Dateien/Bilder as well.
+      if (lesenDriveReady()) {
+        saveResultToDrive({ name: `${stamp}.png`, bytes: blob, mime: 'image/png', folder: 'images' })
+        text += ' Auch nach Drive.'
+      }
+      setShotNote({ text })
+    } catch {
+      setShotNote({ text: 'Das Bild liess sich nicht speichern.', failed: true })
+    }
+  }
+  const takeRegion = async (rect: ShotRect) => {
+    setCropping(false)
+    setDrag(null)
+    await saveShot(frame.current ? await shotOfRegion(frame.current, rect) : null, `Ausschnitt Seite ${page + 1}`)
+  }
+  const takePages = async () => {
+    await saveShot(frame.current ? await shotOfPages(frame.current) : null, settings.mode === 'double' && shown.length > 1 ? `Seiten ${shown.map((i) => i + 1).join('–')}` : `Seite ${page + 1}`)
+  }
+  useEffect(() => {
+    if (!shotNote) return undefined
+    const timer = window.setTimeout(() => setShotNote(null), 9000)
+    return () => window.clearTimeout(timer)
+  }, [shotNote])
+  const dragRect = drag ? { left: Math.min(drag.x0, drag.x1), top: Math.min(drag.y0, drag.y1), width: Math.abs(drag.x1 - drag.x0), height: Math.abs(drag.y1 - drag.y0) } : null
+
   return createPortal(
     <div ref={frame} role="dialog" aria-label={`${name}, ${chapterLabel(chapter, chapterIndex).label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {chrome ? (
-        <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px] border-b border-white/10 bg-stage px-[max(12px,env(safe-area-inset-left))] pb-[8px] pt-[max(8px,env(safe-area-inset-top))] text-small">
+        <div className="relative z-20 flex flex-wrap items-center gap-x-[12px] gap-y-[6px] border-b border-white/10 bg-stage px-[max(12px,env(safe-area-inset-left))] pb-[8px] pt-[max(8px,env(safe-area-inset-top))] text-small">
           <Button size="sm" variant="quiet" onClick={onClose}>
             Schliessen
           </Button>
@@ -635,13 +680,57 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
             >
               ›
             </button>
+            <button
+              type="button"
+              aria-pressed={cropping}
+              onClick={() => (setCropping((on) => !on), setDrag(null))}
+              title="Einen Ausschnitt der Seiten als Bild aufnehmen"
+              className={`press rounded-nav px-[10px] py-[6px] ${cropping ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}
+            >
+              Bild
+            </button>
+            {settings.mode !== 'strip' ? (
+              <button type="button" onClick={() => void takePages()} title="Die Seite ganz als Bild aufnehmen" className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20">
+                Ganze Seite
+              </button>
+            ) : null}
             <button type="button" onClick={() => void toggleFullscreen()} className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20" title="Vollbild (F)">
               Vollbild
             </button>
           </div>
+          {cropping || shotNote ? (
+            <p role="status" className={`m-0 basis-full text-small ${shotNote?.failed ? 'font-semibold' : 'text-stage-ink/80'}`}>
+              {cropping ? 'Ziehen Sie den Ausschnitt über die Seite auf — Esc bricht ab.' : shotNote?.text}
+              {!cropping && shotNote && !shotNote.failed && onGallery ? (
+                <button type="button" onClick={onGallery} className="ml-[10px] underline">
+                  Galerie ansehen
+                </button>
+              ) : null}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {body}
+      {cropping ? (
+        <div
+          className="absolute inset-0 z-10 cursor-crosshair touch-none"
+          aria-label="Ausschnitt aufziehen"
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId)
+            setDrag({ x0: event.clientX, y0: event.clientY, x1: event.clientX, y1: event.clientY })
+          }}
+          onPointerMove={(event) => drag && setDrag({ ...drag, x1: event.clientX, y1: event.clientY })}
+          onPointerUp={(event) => {
+            if (!drag) return
+            const rect = { left: Math.min(drag.x0, event.clientX), top: Math.min(drag.y0, event.clientY), width: Math.abs(event.clientX - drag.x0), height: Math.abs(event.clientY - drag.y0) }
+            setDrag(null)
+            if (rect.width >= 16 && rect.height >= 16) void takeRegion(rect)
+          }}
+          onPointerCancel={() => setDrag(null)}
+        >
+          {dragRect ? <div className="pointer-events-none fixed border-2 border-stage-accent bg-white/10 ring-1 ring-black/50" style={dragRect} /> : null}
+        </div>
+      ) : null}
     </div>,
     document.body,
   )

@@ -22,6 +22,7 @@ import { Button, Card, Dialog, Select, TextInput } from '../ui/primitives'
 import { ComickAccount } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
 import { MihonImport } from './reader/MihonImport'
+import { Gallery } from './reader/Gallery'
 import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
@@ -39,6 +40,8 @@ export function LesenPanel() {
     series: Series
     start: number
   } | null>(null)
+  /** The gallery in place of the library. */
+  const [gallery, setGallery] = useState(false)
   const [stands, setStands] = useState(readStands)
   const [view, setView] = useState(readView)
   /** Opening the folder from last time: until that is settled the empty page would flash. */
@@ -261,9 +264,11 @@ export function LesenPanel() {
         aria-hidden
         tabIndex={-1}
       />
-      {reading && root ? <MangaReader root={root} series={reading.series} chapters={reading.series.chapters} start={reading.start} onClose={() => setReading(null)} /> : null}
+      {reading && root ? <MangaReader root={root} series={reading.series} chapters={reading.series.chapters} start={reading.start} onClose={() => setReading(null)} onGallery={() => (setReading(null), setGallery(true))} /> : null}
 
-      {opened && root ? (
+      {gallery ? (
+        <Gallery onBack={() => setGallery(false)} />
+      ) : opened && root ? (
         <SeriesPage root={root} series={opened} stands={stands} onStands={() => setStands(readStands())} onBack={() => setOpenId(null)} onRead={(start) => setReading({ series: opened, start })} />
       ) : (
         <>
@@ -303,6 +308,9 @@ export function LesenPanel() {
                   />
                 ) : null}
                 {root ? folderButtons : null}
+                <Button size="sm" variant="quiet" onClick={() => (setOpenId(null), setGallery(true))}>
+                  Galerie
+                </Button>
                 <MoreMenu>
                   {root && library && library.series.length > 0 ? (
                     <>
