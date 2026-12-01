@@ -75,9 +75,9 @@ export interface Library {
 /* -------------------------------------------------------------------------- */
 
 /** A name a system or an app leaves behind, or a download that is not finished (`_tmp`). */
-const skippedName = (name: string) => /^(\.|__macosx$|desktop\.ini$|thumbs\.db$)/i.test(name) || /_tmp$/i.test(name)
+export const skippedName = (name: string) => /^(\.|__macosx$|desktop\.ini$|thumbs\.db$)/i.test(name) || /_tmp$/i.test(name)
 /** Mihon's backups and caches sit beside `downloads`; they are no comics. */
-const skippedTop = (name: string) => /^(autobackup|cache)$/i.test(name)
+export const skippedTop = (name: string) => /^(autobackup|cache)$/i.test(name)
 
 const COVER_NAME = /^(cover|folder|poster|front)\.[a-z0-9]+$/i
 
