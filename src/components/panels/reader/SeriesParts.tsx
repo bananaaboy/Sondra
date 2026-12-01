@@ -518,20 +518,21 @@ export function SeriesPage({
           </svg>
           Lesen
         </button>
-        <div className="mt-[18px] flex flex-col gap-[20px] sm:flex-row sm:items-end sm:gap-[28px]">
+        <div className="mt-[18px] grid grid-cols-[104px_minmax(0,1fr)] items-end gap-x-[16px] gap-y-[14px] sm:flex sm:flex-row sm:gap-[28px]">
           <span
             ref={holder}
-            className={`relative block w-[132px] shrink-0 overflow-hidden rounded-card sm:w-[168px] ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
+            className={`relative block w-[104px] shrink-0 overflow-hidden rounded-card sm:w-[168px] ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
             style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
           >
             {poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : <NamePoster title={name} large />}
           </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-[10px]">
-            <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[4px]">
+          {/* On a phone the column dissolves: the name sits beside the poster, everything else spans the width. */}
+          <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-[10px]">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-[14px] gap-y-[4px] self-end sm:self-auto">
               <h2 className="display-md min-w-0 break-words">{name}</h2>
               <Stars value={prefs.rating} size="size-[16px]" />
             </div>
-            <div className="flex max-w-[520px] flex-col gap-[6px]">
+            <div className="col-span-2 flex max-w-[520px] flex-col gap-[6px] sm:col-auto">
               <p className="text-body text-prose">
                 {unread === 0 ? 'Alles gelesen' : next ? `${chapterLabel(next, nextIndex).label}${stand && !isFinished(stand) ? `, Seite ${stand.page + 1}` : ''}` : ''}
                 <span className="text-muted">
@@ -552,9 +553,9 @@ export function SeriesPage({
                   .join(' · ')}
               </p>
             </div>
-            {prefs.notes ? <p className="max-w-[72ch] text-small leading-[1.55] text-prose">{prefs.notes}</p> : null}
+            {prefs.notes ? <p className="col-span-2 max-w-[72ch] text-small leading-[1.55] text-prose sm:col-auto">{prefs.notes}</p> : null}
             {prefs.tags && prefs.tags.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-[8px]">
+              <div className="col-span-2 flex flex-wrap items-center gap-[8px] sm:col-auto">
                 {prefs.tags.map((tag) => (
                   <span key={tag} className="font-sans text-micro font-medium text-muted">
                     #{tag}
@@ -562,9 +563,9 @@ export function SeriesPage({
                 ))}
               </div>
             ) : null}
-            <div className="mt-[4px] flex flex-wrap items-center gap-[8px]">
+            <div className="col-span-2 mt-[4px] flex flex-wrap items-center gap-[8px] sm:col-auto">
               {next ? (
-                <Button onClick={() => onRead(nextIndex)}>
+                <Button className="w-full sm:w-auto" onClick={() => onRead(nextIndex)}>
                   {stand && !isFinished(stand) ? `Weiterlesen: ${chapterLabel(next, nextIndex).label}` : `Lesen: ${chapterLabel(next, nextIndex).label}`}
                 </Button>
               ) : null}
