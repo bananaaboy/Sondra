@@ -900,10 +900,38 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   jedem gemeldeten Kapitel; abschaltbar („Stand und Bewertung mitsenden“). Ohne
   die Wertung zu ändern, bleibt eine Wertung bei Comick, wie sie ist (leer wird nie
   gesendet). Der Satz „verlässt dieses Gerät“ steht auf
-  `panel-cool`. Tokens im `localStorage` (wie AniList). Nur im Browser mit
-  Anmeldefenster; in der Windows- und der Android-App noch nicht (dort fehlt das
-  Anmeldefenster; Comick verlangt wohl ein eigenes Schema — ungeklärt).
-  `verify:comick`, Szenario „lesen“.
+  `panel-cool`. Tokens im `localStorage` (wie AniList). **In der Windows-App**
+  (`desktop/comick.mjs`, `comick-rules.mjs`, `sondraApp.comick`; 1.12.2026, „anmeldung
+  von desktop geht garnicht“): die Seite läuft dort auf `127.0.0.1`, das Comicks App nicht
+  kennt — die Weiterleitung war nicht eingetragen, das Anmeldefenster ging in den
+  Systembrowser, die Anfragen kamen aus einer fremden Herkunft. Jetzt öffnet die App ein
+  **eigenes Fenster** (im Speicher, nichts bleibt auf der Platte) mit der Weiterleitung
+  **der Website** (`https://sondra.lizge.ch/comick.html`, die bei Comick eingetragene) und
+  fängt die Antwort ab, **bevor die Seite geladen wird** (`onBeforeRequest`, `will-redirect`):
+  Code und state kommen aus der Adresse. Austausch des Codes, Erneuerung und alle Anfragen
+  gehen **über die App** (`net.mjs`, die Zertifikate des Systems) zu genau zwei Hosts
+  (`comick.dev`, `api.comick.dev`, https, nur Authorization/Content-Type/Accept) — nie
+  aus der Seite. **Nie gegen Comick gelaufen**; das Fenster ist ein eingebetteter
+  Browser: bietet Comick eine Anmeldung über einen Dienst an, der solche Fenster
+  verbietet (Google tut es), geht dort nur E-Mail und Passwort. Android: noch nicht.
+  `verify:comick` (Stand-in mit der App-Tür, die Regeln), Szenario „lesen“.
+  **Was in „Lesen“ getan wird, bleibt — sofort und mehrfach** (1.12.2026, „es speichert
+  auch nichts … bewertung, bild, wo ich in welcher seite bin … und sofort“;
+  `lib/lesenStore.ts`, `desktop/durable.mjs`, `sondraApp.durable`): das `localStorage`
+  ist klein und mit den Covern der Merkliste geteilt; ein Wert, der nicht mehr passte,
+  ging **ohne Meldung** verloren (die Stände auch). Jetzt geht jede Änderung an Stand,
+  Serien-Einstellungen, Lesereinstellungen, Quelle, Ansicht und Comick-Zuordnungen im
+  selben Augenblick auch nach IndexedDB (`sondra-lesen-daten`) und in der App in eine
+  Datei (`userData/lesen-daten/`, je Schlüssel, über eine Temporärdatei, nur
+  `sondra:lesen:*` und `sondra:comick:*`, **nie das Token**). Beim Öffnen von „Lesen“
+  gewinnt je Schlüssel die neueste der drei Kopien (`hydrateLesen`, Zeit in
+  `<Schlüssel>@`); `getLesen` liest den Gewinner auch dort, wo `localStorage` ihn nicht
+  halten kann. Was nur im `localStorage` lag (von früher), wird nachgetragen. **Die
+  Leseposition wird mit jeder Seite sofort gespeichert** — ein Zeitgeber (400 ms) verlor
+  sie, wenn man danach gleich den Leser oder die App schloss (nur für das Kapitel, dessen
+  Seiten gezeigt werden: `shownChapter`, sonst stünde beim Kapitelwechsel die Seite des
+  vorigen dort). `verify:lesen-store`, Szenario „lesen“ (localStorage verweigert alles von
+  „Lesen“, Neuladen).
   **Bibliothek, Cover, Serien** (1.12.2026, „cover viel zu oversharpened“,
   „customization wie bei der Merkliste“, „jedes Mal automatisch aufrufen“,
   „Kapitelnummer, nicht random string“, „Buttons oben im Reader“): Cover

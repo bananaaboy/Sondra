@@ -12,11 +12,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { buildLibrary, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type Series } from '../../lib/manga'
-import { displayName, READ_STATUS_OPTIONS, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
+import { displayName, READ_STATUS_OPTIONS, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
 import { MenuItem, MoreMenu, ViewChoice } from '../MerkParts'
-import { comickConnected, syncComickLibrary, useComick } from '../../lib/comick'
+import { comickConnected, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
+import { hydrateLesen } from '../../lib/lesenStore'
 import { Button, Card, Dialog, Select, TextInput } from '../ui/primitives'
 import { ComickAccount } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
@@ -143,6 +144,14 @@ export function LesenPanel() {
     autoTried.current = true
     void (async () => {
       try {
+        // What was kept beyond localStorage (IndexedDB, the app's file) comes first: the places, stars and covers, and the source to open.
+        const changed = await hydrateLesen().catch(() => [])
+        if (changed.length > 0) {
+          reloadSeriesPrefs()
+          reloadComickLinks()
+          setStands(readStands())
+          setView(readView())
+        }
         const handle = await rememberedMangaFolder()
         setRemembered(handle)
         const folder = rememberedDriveFolder()

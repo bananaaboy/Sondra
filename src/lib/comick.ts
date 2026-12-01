@@ -23,6 +23,7 @@
 
 import { create } from 'zustand'
 
+import { getLesen, setLesen } from './lesenStore'
 import { chapterNumber, isFinished, standKey, unreadCount, type ReadStand, type Series } from './manga'
 import { prefsOf, statusFor, type ReadStatus, type SeriesKind } from './mangaSeries'
 
@@ -145,7 +146,13 @@ interface ComickState {
 
 export const useComick = create<ComickState>(() => ({
   settings: { ...EMPTY, ...read<Partial<ComickSettings>>(SETTINGS_KEY, {}) },
-  links: read<Record<string, ComickLink>>(LINKS_KEY, {}),
+  links: (() => {
+    try {
+      return (JSON.parse(getLesen(LINKS_KEY) ?? 'null') as Record<string, ComickLink> | null) ?? {}
+    } catch {
+      return {}
+    }
+  })(),
   signingIn: false,
   problem: null,
   sync: IDLE_SYNC,
@@ -159,7 +166,16 @@ function saveSettings(patch: Partial<ComickSettings>) {
 }
 function saveLinks(links: Record<string, ComickLink>) {
   useComick.setState({ links })
-  write(LINKS_KEY, links)
+  // Kept apart from the tokens: the links are the person's choices, and may be kept beyond localStorage (`lesenStore`).
+  setLesen(LINKS_KEY, JSON.stringify(links))
+}
+/** After `hydrateLesen` found the links newer elsewhere. */
+export function reloadComickLinks() {
+  try {
+    useComick.setState({ links: (JSON.parse(getLesen(LINKS_KEY) ?? 'null') as Record<string, ComickLink> | null) ?? {} })
+  } catch {
+    // Stays as it is.
+  }
 }
 
 export const comickConnected = (settings: ComickSettings = state().settings) => Boolean(settings.refresh || settings.access)
@@ -169,7 +185,26 @@ export const setComickMeta = (meta: boolean) => saveSettings({ meta })
 export const setComickAutoAdd = (autoAdd: boolean) => saveSettings({ autoAdd })
 /** The client in use: the person's own, else Sondra's. */
 export const comickClientId = (settings: ComickSettings = state().settings) => settings.clientId || BUILT_CLIENT
-export const comickRedirectUri = (): string => (typeof document === 'undefined' ? '' : new URL('comick.html', document.baseURI).toString())
+/** Where Comick's app is told to send people back to: the website's page, which the app's own window catches. */
+const SITE_REDIRECT = 'https://sondra.lizge.ch/comick.html'
+type AppDoor = (action: 'signin' | 'fetch' | 'cancel' | 'browser', ...args: unknown[]) => Promise<unknown>
+/** The app's door to Comick (the Windows app); the test seam stands in for it. */
+const appDoor = (): AppDoor | null => {
+  if (typeof window === 'undefined') return null
+  return (window.sondraApp?.comick as AppDoor | undefined) ?? (globalThis as { __sondraComickTest?: AppDoor }).__sondraComickTest ?? null
+}
+/** Sign-in and requests go through the app where there is one: its page is not an origin Comick knows. */
+export const comickInApp = () => appDoor() !== null
+export const comickRedirectUri = (): string => (appDoor() ? SITE_REDIRECT : typeof document === 'undefined' ? '' : new URL('comick.html', document.baseURI).toString())
+
+/** `fetch`, or the app's request to Comick where there is an app; the answer is a `Response` either way. */
+async function comickFetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Response> {
+  const door = appDoor()
+  if (!door) return fetch(url, init)
+  const answer = (await door('fetch', { url, method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body })) as { status?: number; text?: string; error?: string } | null
+  if (!answer || typeof answer.status !== 'number') throw new Error(answer?.error === 'network' ? 'keine Verbindung zu Comick' : 'keine Antwort der App')
+  return new Response(answer.status === 204 || answer.status === 205 ? null : (answer.text ?? ''), { status: answer.status })
+}
 
 /** Titles compare without case, accents and punctuation, as the reader's places do. */
 export const linkKey = (title: string) => standKey(title, '').replace(/\|$/, '')
@@ -200,7 +235,7 @@ interface TokenBody {
 async function tokenRequest(fields: Record<string, string>): Promise<TokenBody> {
   let response: Response
   try {
-    response = await fetch(COMICK.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() })
+    response = await comickFetch(COMICK.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() })
   } catch (error) {
     // A browser refusing the request across origins looks like this.
     throw new ComickError('blocked', String((error as Error)?.message ?? error))
@@ -224,6 +259,46 @@ function takeTokens(body: TokenBody, previousRefresh = '') {
 }
 
 let cancelSignIn: (() => void) | null = null
+
+/** The popup the website opens, and the code it sends back over a BroadcastChannel (`public/comick.html`). */
+function signInInPopup(address: string, stateId: string): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const channel = new BroadcastChannel(CHANNEL)
+    const timer = window.setTimeout(() => finish(new ComickError('timeout')), 5 * 60_000)
+    const finish = (error: ComickError | null, value = '') => {
+      window.clearTimeout(timer)
+      channel.close()
+      cancelSignIn = null
+      if (error) reject(error)
+      else resolve(value)
+    }
+    cancelSignIn = () => finish(new ComickError('cancelled'))
+    channel.onmessage = (event: MessageEvent) => {
+      const data = event.data as { state?: string; code?: string; error?: string } | null
+      if (!data || data.state !== stateId) return
+      if (data.error) finish(new ComickError(data.error === 'access_denied' ? 'denied' : 'failed', data.error))
+      else if (data.code) finish(null, data.code)
+    }
+    if (!window.open(address, 'sondra-comick', 'popup,width=520,height=720')) finish(new ComickError('popup-blocked'))
+  })
+}
+
+/** The app's own window: it answers with the code, read from the redirect it caught. */
+async function signInInApp(door: AppDoor, address: string, redirect: string, stateId: string): Promise<string> {
+  cancelSignIn = () => void door('cancel').catch(() => undefined)
+  try {
+    const answer = (await door('signin', { url: address, redirect })) as { code?: string; state?: string; error?: string; cancelled?: boolean } | null
+    if (answer?.cancelled) throw new ComickError('cancelled')
+    if (!answer || answer.error === 'invalid' || answer.error === 'unknown') throw new ComickError('failed', 'die App kennt die Anmeldung nicht')
+    if (answer.error === 'busy') throw new ComickError('failed', 'das Anmeldefenster ist schon offen')
+    if (answer.state !== stateId) throw new ComickError('failed', 'falsche Antwort')
+    if (answer.error) throw new ComickError(answer.error === 'access_denied' ? 'denied' : 'failed', answer.error)
+    if (!answer.code) throw new ComickError('failed', 'kein Code')
+    return answer.code
+  } finally {
+    cancelSignIn = null
+  }
+}
 
 /** Connects: a popup to Comick (a click: it has to open within it), PKCE, no secret. */
 export async function connectComick(): Promise<boolean> {
@@ -250,25 +325,8 @@ export async function connectComick(): Promise<boolean> {
 
   useComick.setState({ signingIn: true, problem: null })
   try {
-    const code = await new Promise<string>((resolve, reject) => {
-      const channel = new BroadcastChannel(CHANNEL)
-      const timer = window.setTimeout(() => finish(new ComickError('timeout')), 5 * 60_000)
-      const finish = (error: ComickError | null, value = '') => {
-        window.clearTimeout(timer)
-        channel.close()
-        cancelSignIn = null
-        if (error) reject(error)
-        else resolve(value)
-      }
-      cancelSignIn = () => finish(new ComickError('cancelled'))
-      channel.onmessage = (event: MessageEvent) => {
-        const data = event.data as { state?: string; code?: string; error?: string } | null
-        if (!data || data.state !== stateId) return
-        if (data.error) finish(new ComickError(data.error === 'access_denied' ? 'denied' : 'failed', data.error))
-        else if (data.code) finish(null, data.code)
-      }
-      if (!window.open(url.toString(), 'sondra-comick', 'popup,width=520,height=720')) finish(new ComickError('popup-blocked'))
-    })
+    const door = appDoor()
+    const code = door ? await signInInApp(door, url.toString(), redirect, stateId) : await signInInPopup(url.toString(), stateId)
     takeTokens(await tokenRequest({ grant_type: 'authorization_code', client_id: clientId, code, redirect_uri: redirect, code_verifier: verifier, resource: COMICK.api }))
     try {
       const me = (await api<{ data?: { username?: string }; username?: string }>('/me')) ?? {}
@@ -329,7 +387,7 @@ async function freshToken(force = false): Promise<string> {
 async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T | null> {
   const send = async (token: string) => {
     try {
-      return await fetch(`${COMICK.api}${path}`, {
+      return await comickFetch(`${COMICK.api}${path}`, {
         method: init.method ?? 'GET',
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
