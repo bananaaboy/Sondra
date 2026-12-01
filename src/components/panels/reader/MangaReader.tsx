@@ -16,6 +16,7 @@ import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
 import { displayName, readerFor, setSeriesReader, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { reportFinished } from '../../../lib/comick'
 import { ReadError, readProblem } from '../../../lib/driveRead'
+import { ArchiveError, archiveProblem } from '../../../lib/comicFormats'
 import { zipProblem } from '../../../lib/zipRead'
 import { Button } from '../../ui/primitives'
 
@@ -168,12 +169,15 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
         setPage(at)
         setPages(opened)
       },
-      (failure) => live && setProblem(failure instanceof ReadError ? readProblem(failure) : zipProblem(failure)),
+      (failure) => live && setProblem(failure instanceof ReadError ? readProblem(failure) : failure instanceof ArchiveError ? archiveProblem(failure) : zipProblem(failure)),
     )
     return () => {
       live = false
     }
   }, [root, chapter, series.title])
+
+  // A format that holds a document open (a PDF) lets it go with the chapter.
+  useEffect(() => () => pages?.dispose?.(), [pages])
 
   // Let go of the pictures when the chapter changes or the reader closes.
   useEffect(

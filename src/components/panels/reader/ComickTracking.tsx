@@ -14,7 +14,11 @@ import {
   cancelComickSignIn,
   comickConnected,
   comickProblem,
+  cancelComickInBrowser,
+  comickInApp,
   connectComick,
+  finishComickInBrowser,
+  startComickInBrowser,
   disconnectComick,
   lastFinished,
   linkKey,
@@ -25,6 +29,8 @@ import {
   cancelComickSync,
   COMICK_BUILT_IN,
   setComickMeta,
+  setComickPull,
+  pullProgress,
   setComickClientId,
   syncSeries,
   trackSeries,
@@ -34,6 +40,7 @@ import {
 } from '../../../lib/comick'
 import { readStands, type Series } from '../../../lib/manga'
 import { displayName, prefsOf } from '../../../lib/mangaSeries'
+import { IN_ANDROID_APP } from '../../../lib/desktop'
 import { Button, TextInput, Toggle } from '../../ui/primitives'
 
 function NotLocal() {
@@ -58,11 +65,47 @@ function Problem({ text }: { text: string }) {
 
 /** The account: connect with the client id of one's own Comick app, or see who is connected. */
 export function ComickAccount({ onSync }: { onSync?: () => void }) {
-  const { settings, signingIn, problem, sync } = useComick()
+  const { settings, signingIn, awaitingCode, problem, sync } = useComick()
   const connected = comickConnected(settings)
   const [clientId, setClientId] = useState(settings.clientId)
+  const [pasted, setPasted] = useState('')
+  // In the phone's app a popup goes to the browser and nothing comes back by itself: there the code is carried over.
+  const byCode = IN_ANDROID_APP
+  const canBrowser = comickInApp() || IN_ANDROID_APP
+  const signIn = () => {
+    if (!COMICK_BUILT_IN) setComickClientId(clientId)
+    if (byCode) void startComickInBrowser()
+    else void connectComick()
+  }
 
-  const connectButtons = signingIn ? (
+  const connectButtons = awaitingCode ? (
+    <form
+      className="flex w-full flex-col gap-[8px]"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void finishComickInBrowser(pasted).then((ok) => ok && setPasted(''))
+      }}
+    >
+      <p className="m-0 max-w-none text-ink">Comick hat sich im Browser geöffnet. Melden Sie sich dort an, kopieren Sie den Code von der Seite, die danach erscheint, und fügen Sie ihn hier ein.</p>
+      <div className="flex flex-wrap items-center gap-[8px]">
+        <TextInput
+          aria-label="Code von Comick"
+          className="min-w-[220px] flex-1"
+          placeholder="Code einfügen"
+          autoComplete="off"
+          spellCheck={false}
+          value={pasted}
+          onChange={(event) => setPasted(event.target.value)}
+        />
+        <Button size="sm" type="submit" disabled={signingIn || !pasted.trim()}>
+          {signingIn ? 'Verbindet …' : 'Verbinden'}
+        </Button>
+        <Button size="sm" variant="ghost" type="button" onClick={() => (setPasted(''), cancelComickInBrowser())}>
+          Abbrechen
+        </Button>
+      </div>
+    </form>
+  ) : signingIn ? (
     <>
       <Button size="sm" disabled>
         Wartet auf Comick …
@@ -72,6 +115,18 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
       </Button>
     </>
   ) : null
+  const browserLink =
+    canBrowser && !byCode && !awaitingCode && !signingIn ? (
+      <Button
+        size="sm"
+        variant="quiet"
+        disabled={!COMICK_BUILT_IN && !clientId.trim()}
+        onClick={() => (!COMICK_BUILT_IN && setComickClientId(clientId), void startComickInBrowser())}
+        title="Für Konten, die mit Google oder Discord angemeldet sind"
+      >
+        Im Browser anmelden
+      </Button>
+    ) : null
 
   return (
     <div className="flex flex-col gap-[12px] text-small leading-[1.55] text-prose">
@@ -88,6 +143,12 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
           />
           <Toggle label="Fertig gelesene Kapitel von selbst melden" hint="Für jede Serie, die einem Comick-Titel zugeordnet ist." checked={settings.auto} onChange={setComickAuto} />
           <Toggle
+            label="Gelesenes von Comick übernehmen"
+            hint="Was bei Comick schon als gelesen steht, markiert Sondra auch hier — nur vorwärts, nie als ungelesen. Die Bewertung kommt mit, wenn Sie hier noch keine gesetzt haben."
+            checked={settings.pull}
+            onChange={setComickPull}
+          />
+          <Toggle
             label="Stand und Bewertung mitsenden"
             hint="Am Lesen, Später, Pausiert, Fertig, Abgebrochen und Ihre Sterne (als zehn Punkte) gehen an Comick, sobald Sie sie ändern."
             checked={settings.meta}
@@ -97,11 +158,13 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
             <p role="status" className="m-0 text-ink">
               Gleicht ab … {sync.done} von {sync.total}
               {sync.added > 0 ? ` · ${sync.added} neu bei Comick` : ''}
+              {sync.pulled > 0 ? ` · ${sync.pulled} Kapitel von Comick übernommen` : ''}
             </p>
           ) : sync.total > 0 ? (
             <p role="status" className="m-0">
               Abgeglichen: {sync.total} {sync.total === 1 ? 'Serie' : 'Serien'}
               {sync.added > 0 ? `, ${sync.added} neu bei Comick eingetragen` : ''}
+              {sync.pulled > 0 ? `, ${sync.pulled} Kapitel von Comick übernommen` : ''}
               {sync.unmatched.length > 0 ? `, ${sync.unmatched.length} ohne Treffer — die lassen sich auf der Seite der Serie von Hand zuordnen` : ''}.
             </p>
           ) : null}
@@ -142,9 +205,12 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
               </p>
               <div className="flex flex-wrap items-center gap-[8px]">
                 {connectButtons ?? (
-                  <Button size="sm" onClick={() => void connectComick()}>
-                    Mit Comick anmelden
-                  </Button>
+                  <>
+                    <Button size="sm" onClick={signIn}>
+                      Mit Comick anmelden
+                    </Button>
+                    {browserLink}
+                  </>
                 )}
               </div>
             </>
@@ -161,16 +227,12 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
                 onChange={(event) => setClientId(event.target.value)}
               />
               {connectButtons ?? (
-                <Button
-                  size="sm"
-                  disabled={!clientId.trim()}
-                  onClick={() => {
-                    setComickClientId(clientId)
-                    void connectComick()
-                  }}
-                >
-                  Mit Comick anmelden
-                </Button>
+                <>
+                  <Button size="sm" disabled={!clientId.trim()} onClick={signIn}>
+                    Mit Comick anmelden
+                  </Button>
+                  {browserLink}
+                </>
               )}
             </div>
           ) : null}
@@ -189,7 +251,7 @@ const hitFacts = (hit: ComickHit) => [COUNTRY[hit.country ?? ''] ?? hit.country?
  * the stand, the stars and the chapters read here; from then on finished
  * chapters follow by themselves. Without a sign-in it leads to the sign-in.
  */
-export function SeriesTracking({ series }: { series: Series }) {
+export function SeriesTracking({ series, onChanged }: { series: Series; onChanged?: () => void }) {
   const { settings, links, problem } = useComick()
   const connected = comickConnected(settings)
   const link = links[linkKey(series.title)] ?? null
@@ -236,6 +298,20 @@ export function SeriesTracking({ series }: { series: Series }) {
       setBusy(false)
     }
   }
+  const pull = async () => {
+    setBusy(true)
+    setFailure(null)
+    setNote(null)
+    try {
+      const marked = await pullProgress(series)
+      onChanged?.()
+      setNote(marked > 0 ? `${marked} ${marked === 1 ? 'Kapitel' : 'Kapitel'} von Comick übernommen.` : 'Bei Comick steht nichts weiter als gelesen.')
+    } catch (error) {
+      setFailure(comickProblem(error))
+    } finally {
+      setBusy(false)
+    }
+  }
   const pick = async (hit: ComickHit) => {
     linkComick(series.title, hit)
     setChanging(false)
@@ -243,8 +319,11 @@ export function SeriesTracking({ series }: { series: Series }) {
     setFailure(null)
     setNote(null)
     try {
+      // What Comick already holds for this title comes first; then this series is entered.
+      const marked = settings.pull ? await pullProgress(series) : 0
+      if (marked > 0) onChanged?.()
       await trackSeries(series, readStands())
-      setNote(`„${hit.title}“ ist verknüpft und steht in Ihrer Comick-Bibliothek.`)
+      setNote(`„${hit.title}“ ist verknüpft und steht in Ihrer Comick-Bibliothek.${marked > 0 ? ` ${marked} Kapitel hat Comick schon als gelesen — sie sind hier übernommen.` : ''}`)
     } catch (error) {
       setFailure(comickProblem(error))
     } finally {
@@ -272,6 +351,9 @@ export function SeriesTracking({ series }: { series: Series }) {
           <div className="flex flex-wrap items-center gap-[8px]">
             <Button size="sm" disabled={busy} onClick={() => void send()}>
               {busy ? 'Sendet …' : 'Jetzt übertragen'}
+            </Button>
+            <Button size="sm" variant="quiet" disabled={busy} onClick={() => void pull()}>
+              Von Comick holen
             </Button>
             <Button size="sm" variant="quiet" disabled={busy} onClick={() => (setChanging(true), setHits(null), setQuery(start))}>
               Anderen Titel wählen

@@ -57,6 +57,10 @@ export function LesenPanel() {
   useEffect(() => {
     void rememberedMangaFolder().then(setRemembered)
   }, [])
+  // A run of the Comick sync may have taken chapters over: the places have moved.
+  useEffect(() => {
+    if (!comickSync.running && comickSync.pulled > 0) setStands(readStands())
+  }, [comickSync.running, comickSync.pulled])
   // After reading, the places have moved.
   useEffect(() => {
     if (!reading) setStands(readStands())
@@ -337,7 +341,7 @@ export function LesenPanel() {
                     Aus Google Drive …
                   </Button>
                 </div>
-                <p className="text-micro leading-[1.5] text-muted">CBR (RAR) und PDF liest Sondra noch nicht.</p>
+                <p className="text-micro leading-[1.5] text-muted">CB7, 7z und EPUB liest Sondra noch nicht.</p>
               </div>
             </div>
           ) : null}
@@ -346,11 +350,11 @@ export function LesenPanel() {
             <div className="flex max-w-[34em] flex-col gap-[8px] border-t border-line pt-[20px]">
               <p className="text-subheading text-ink">In „{root.name}“ liegen keine Kapitel.</p>
               <p className="text-small leading-[1.55] text-prose">
-                Gesucht werden .cbz- und .zip-Dateien und Ordner mit Bildern. Bei Mihon wählen Sie den Ordner, der `downloads` und `local` enthält — oder einen dieser beiden selbst.
+                Gesucht werden .cbz-, .cbr- und .pdf-Dateien (auch .zip und .rar) und Ordner mit Bildern. Bei Mihon wählen Sie den Ordner, der `downloads` und `local` enthält — oder einen dieser beiden selbst.
               </p>
               {library.unsupported > 0 ? (
                 <p className="text-small text-prose">
-                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} im Format CBR oder PDF liest Sondra noch nicht.
+                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} im Format CB7, 7z oder EPUB liest Sondra noch nicht.
                 </p>
               ) : null}
             </div>
@@ -453,7 +457,7 @@ export function LesenPanel() {
               )}
               {library.unsupported > 0 ? (
                 <p className="m-0 text-small text-muted">
-                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CBR, PDF …) liest Sondra noch nicht.
+                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CB7, 7z, EPUB …) liest Sondra noch nicht.
                 </p>
               ) : null}
               {root.truncated ? <p className="m-0 text-small text-muted">Der Ordner ist sehr gross, es sind nicht alle Dateien erfasst.</p> : null}

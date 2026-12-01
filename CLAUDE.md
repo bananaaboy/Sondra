@@ -1012,9 +1012,26 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Titelbild neben dem Namen, „Lesen: Kapitel n“ geht über die ganze Breite; die Zeile über der
   Bibliothek bricht an ihren Leerzeichen um; die Leiste des Lesers hält Abstand zur Notch.
   Szenario „lesen“ (Naht `__sondraLesenRemembered` für den
-  gemerkten Ordner im Speicher). **Noch nicht:** CBR/PDF (bräuchte einen
-  RAR-Dekoder bzw. pdf.js — beides gross, und Mihons Downloads sind CBZ oder
-  Bilderordner).
+  gemerkten Ordner im Speicher).
+  **CBR und PDF** (1.2.7, `lib/comicFormats.ts`): `.cbr`/`.rar` und `.pdf` sind Kapitel wie `.cbz`
+  (`Chapter.type` `cbr`/`pdf`; nicht gelesen werden nur `.7z`, `.cb7`, `.epub` — die Seite zählt sie).
+  **Die ersten Bytes entscheiden, nicht der Name** (`sniffArchive`): ein `.cbr` ist oft ein ZIP,
+  ein `.cbz` ab und zu ein RAR. RAR liest `node-unrar-js` (MIT; der offizielle unRAR-Quelltext als
+  WebAssembly — dessen Lizenzabsatz steht in `comicFormats.ts` und `public/lizenzen/`, er verlangt
+  das), PDF `pdfjs-dist` (Apache-2.0): jede Seite wird auf eine Zeichenfläche gerendert und als
+  JPEG weitergereicht (höchstens 2 400 px breit, `PageSet.load`), das Dokument geht mit dem Kapitel
+  (`PageSet.dispose`). **Beide Bibliotheken werden erst beim Öffnen eines solchen Kapitels geholt**
+  (`import()`), unrar-.wasm und pdf.js samt Worker stehen **nicht** im Vorab-Cache
+  (`offlineList` in `vite.config.ts`); kein CDN, keine Schrift- oder cMap-Server (Schriften, die ein
+  PDF nicht einbettet, fehlen — Comics sind Bilder). **Beides wird ganz gelesen** (bis 600 MB;
+  RAR hat keinen wahlfreien Zugriff, ein PDF brauchte ihn nur teilweise): aus Drive heisst das, die
+  Datei einmal ganz zu laden. Ein Archiv mit Passwort ist ein Satz. `pdfjs-dist` listet
+  `@napi-rs/canvas` als optionale Abhängigkeit (nur für Node, ein Download, der ohne freien Zugang
+  scheitert): `overrides` ersetzt es durch `stubs/napi-rs-canvas`. Geprüft ohne echte `.rar`-/PDF-Dateien
+  aus der Welt: `scripts/rar-fixture.mjs` schreibt ein RAR 5 von Hand (gespeichert, nicht gepackt —
+  ein Packer wäre `rar`, den es hier nicht gibt; gelesen wird es vom echten unrar), `pdf-fixture.mjs`
+  ein PDF; **gepackte RAR (Methode 1–5, solid) sind nicht an echten Dateien erprobt**.
+  `verify:reader` (Kennung, Bibliothek), Szenario „lesen“ (RAR, ZIP als `.cbr`, PDF im Leser).
 - **Kalender** (`#kalender`, `CalendarPanel.tsx`, `lib/calendar.ts`,
   `lib/calendarReminders.ts`, 26.11.2026, Wunsch: ein Kalender-Tab, in den man
   auch selbst Sachen mit Zeit eintragen kann): die Woche, Montag bis Sonntag —
