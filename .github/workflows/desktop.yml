@@ -82,6 +82,8 @@ jobs:
         env:
           SONDRA_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           SONDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          SONDRA_GOOGLE_READ_CLIENT_ID: ${{ vars.GOOGLE_READ_CLIENT_ID || secrets.GOOGLE_READ_CLIENT_ID }}
+          SONDRA_GOOGLE_READ_CLIENT_SECRET: ${{ secrets.GOOGLE_READ_CLIENT_SECRET }}
 
       - name: Install silently and start the installed app
         shell: pwsh
@@ -221,6 +223,8 @@ jobs:
           SONDRA_STORE_DISPLAY_NAME: ${{ vars.STORE_DISPLAY_NAME || secrets.STORE_DISPLAY_NAME }}
           SONDRA_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           SONDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          SONDRA_GOOGLE_READ_CLIENT_ID: ${{ vars.GOOGLE_READ_CLIENT_ID || secrets.GOOGLE_READ_CLIENT_ID }}
+          SONDRA_GOOGLE_READ_CLIENT_SECRET: ${{ secrets.GOOGLE_READ_CLIENT_SECRET }}
         run: |
           node scripts/build-desktop.mjs --store --${{ matrix.arch }}
           if ($LASTEXITCODE -ne 0) { throw 'Store-Paket nicht gebaut.' }
