@@ -1,0 +1,493 @@
+// „Lesen“: empty until a folder is chosen; then the library of what lies in it (Mihon's layout: image folders
+// and .cbz), the series page, the reader in its three views, and the place where one stopped.
+import { deflateSync, gzipSync } from 'node:zlib'
+
+import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+
+/* -- Fixtures: real PNGs and a real CBZ, made here -------------------------------------------------- */
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n
+  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+  return c >>> 0
+})
+const crc32 = (buf) => {
+  let c = 0xffffffff
+  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+const chunk = (type, data) => {
+  const out = Buffer.alloc(12 + data.length)
+  out.writeUInt32BE(data.length, 0)
+  out.write(type, 4, 'ascii')
+  data.copy(out, 8)
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length)
+  return out
+}
+/** A solid-colour PNG of the given size. */
+const png = (w, h, [r, g, b]) => {
+  const row = Buffer.alloc(1 + w * 3)
+  for (let x = 0; x < w; x += 1) row.set([r, g, b], 1 + x * 3)
+  const raw = Buffer.concat(Array.from({ length: h }, () => row))
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(w, 0)
+  head.writeUInt32BE(h, 4)
+  head.set([8, 2, 0, 0, 0], 8)
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
+/** A stored ZIP. */
+const zip = (entries) => {
+  const parts = []
+  const central = []
+  let offset = 0
+  for (const [name, data] of entries) {
+    const n = Buffer.from(name)
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt32LE(crc32(data), 14)
+    local.writeUInt32LE(data.length, 18)
+    local.writeUInt32LE(data.length, 22)
+    local.writeUInt16LE(n.length, 26)
+    parts.push(local, n, data)
+    const c = Buffer.alloc(46)
+    c.writeUInt32LE(0x02014b50, 0)
+    c.writeUInt16LE(20, 4)
+    c.writeUInt16LE(20, 6)
+    c.writeUInt32LE(crc32(data), 16)
+    c.writeUInt32LE(data.length, 20)
+    c.writeUInt32LE(data.length, 24)
+    c.writeUInt16LE(n.length, 28)
+    c.writeUInt32LE(offset, 42)
+    central.push(c, n)
+    offset += 30 + n.length + data.length
+  }
+  const dir = Buffer.concat(central)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(entries.length, 8)
+  end.writeUInt16LE(entries.length, 10)
+  end.writeUInt32LE(dir.length, 12)
+  end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...parts, dir, end])
+}
+const colour = (i) => [40 + i * 30, 80 + ((i * 53) % 120), 160 - i * 20]
+const pages = (count, w = 400, h = 600) => Array.from({ length: count }, (_, i) => [`${String(i + 1).padStart(3, '0')}.png`, png(w, h, colour(i))])
+
+/** A Mihon backup as its protobuf describes it: Berserk with chapters 1 and 2 read, 10 not, and a series that is not here. */
+function mihonBackup() {
+  const varint = (n) => (n < 0x80 ? [n] : [(n % 0x80) | 0x80, ...varint(Math.floor(n / 0x80))])
+  const str = (f, t) => [...varint(f * 8 + 2), ...varint(Buffer.byteLength(t)), ...Buffer.from(t)]
+  const num = (f, n) => [...varint(f * 8), ...varint(n)]
+  const msg = (f, inner) => [...varint(f * 8 + 2), ...varint(inner.length), ...inner]
+  const float = (f, v) => {
+    const b = Buffer.alloc(4)
+    b.writeFloatLE(v)
+    return [...varint(f * 8 + 5), ...b]
+  }
+  const chapter = (name, number, read) => msg(16, [...str(2, name), ...num(4, read ? 1 : 0), ...float(9, number)])
+  const manga = (title, chapters) => msg(1, [...str(3, title), ...chapters.flat()])
+  return Buffer.from([...manga('Berserk', [chapter('Chapter 1', 1, true), chapter('Chapter 2', 2, true), chapter('Chapter 10', 10, false)]), ...manga('Nicht hier', [chapter('Chapter 1', 1, true)])])
+}
+
+/** The tree: a path → bytes. */
+const files = {
+  'downloads/MangaDex/Berserk/Chapter 1/001.png': png(400, 600, colour(0)),
+  'downloads/MangaDex/Berserk/Chapter 1/002.png': png(400, 600, colour(1)),
+  'downloads/MangaDex/Berserk/Chapter 1/003.png': png(400, 600, colour(2)),
+  'downloads/MangaDex/Berserk/Chapter 2/001.png': png(400, 600, colour(3)),
+  'downloads/MangaDex/Berserk/Chapter 2/002.png': png(400, 600, colour(4)),
+  'downloads/MangaDex/Berserk/Chapter 10/001.png': png(400, 600, colour(5)),
+  'downloads/MangaDex/Berserk/Chapter 3_tmp/001.png': png(400, 600, colour(6)),
+  'downloads/Asura/Solo Leveling/Asura Scans_Chapter 1.cbz': zip(pages(4, 300, 900)),
+  'downloads/Asura/Solo Leveling/Asura Scans_Chapter 2.cbz': zip(pages(2, 300, 900)),
+  'local/Eigener/cover.png': png(200, 280, [200, 60, 60]),
+  'local/Eigener/Kapitel 1.cbz': zip(pages(2)),
+  'autobackup/mihon_2026-11-29.tachibk': gzipSync(mihonBackup()),
+  'local/Alt/Buch.pdf': Buffer.from('%PDF'),
+}
+const encoded = Object.fromEntries(Object.entries(files).map(([path, data]) => [path, data.toString('base64')]))
+
+const browser = await launch()
+const errors = []
+const open = async (viewport = { width: 1280, height: 900 }) => {
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block' })
+  await context.addInitScript((tree) => {
+    // A folder kept in memory, with what the folder API gives for listing and reading.
+    const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const make = (name, prefix) => ({
+      name,
+      kind: 'directory',
+      async queryPermission() {
+        return 'granted'
+      },
+      async requestPermission() {
+        return 'granted'
+      },
+      async *values() {
+        const seen = new Set()
+        for (const path of Object.keys(tree)) {
+          if (!path.startsWith(prefix)) continue
+          const rest = path.slice(prefix.length).split('/')
+          if (seen.has(rest[0])) continue
+          seen.add(rest[0])
+          yield rest.length === 1 ? file(rest[0], prefix + rest[0]) : make(rest[0], `${prefix}${rest[0]}/`)
+        }
+      },
+      async getDirectoryHandle(part) {
+        return make(part, `${prefix}${part}/`)
+      },
+      async getFileHandle(part) {
+        return file(part, prefix + part)
+      },
+    })
+    const file = (name, path) => ({
+      name,
+      kind: 'file',
+      async getFile() {
+        return new File([bytes(tree[path])], name, { type: /\.png$/.test(name) ? 'image/png' : '' })
+      },
+    })
+    window.showDirectoryPicker = async () => make('Mihon', '')
+  }, encoded)
+  const page = await context.newPage()
+  page.on('pageerror', (e) => {
+    if (!harmless(e)) errors.push(String(e))
+  })
+  return { context, page }
+}
+const dialog = (page) => page.getByRole('dialog')
+const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
+
+/* -- Empty until a folder is chosen ----------------------------------------------------------------------- */
+{
+  const { context, page } = await open()
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('heading', { name: 'Lesen', exact: true }).waitFor({ timeout: 15_000 })
+  check('Der Reiter „Lesen“ ist der gewählte, die Seite ist leer: kein Ordner, keine Quelle', ((await page.locator('nav [aria-current="page"]').first().textContent()) ?? '').includes('Lesen') && (await page.getByRole('button', { name: 'Ordner wählen' }).count()) === 1 && (await page.locator('button:has(img)').count()) === 0)
+  check('Die Seite sagt, was nicht geht', (await page.getByText('CBR (RAR) und PDF liest Sondra noch nicht.').count()) === 1)
+  await page.screenshot({ path: `${OUT}lesen-leer.png` })
+
+  /* -- The library -------------------------------------------------------------------------------------- */
+  await page.getByRole('button', { name: 'Ordner wählen' }).click()
+  await page.getByText('3 Serien, 6 Kapitel').waitFor({ timeout: 15_000 }).catch(() => undefined)
+  const heading = (await page.locator('main header p').first().textContent()) ?? ''
+  check('Die Bibliothek: drei Serien, Mihons Sicherungen und _tmp zählen nicht', /Mihon · 3 Serien, 6 Kapitel/.test(heading), heading)
+  check('Titel und Quelle stehen an den Kacheln', (await page.getByText('Berserk', { exact: true }).count()) >= 1 && (await page.getByText('MangaDex', { exact: true }).count()) === 1 && (await page.getByText('Asura', { exact: true }).count()) === 1)
+  check('Was Sondra nicht liest, wird gezählt (PDF)', (await page.getByText('1 Datei (CBR, PDF …) liest Sondra noch nicht.').count()) === 1)
+  await page.waitForTimeout(800)
+  check('Titelbilder: cover.png wird genommen, sonst die erste Seite', (await page.locator('main button img[src^="blob:"]').count()) === 3)
+  await page.screenshot({ path: `${OUT}lesen-bibliothek.png` })
+
+  /* -- A series ------------------------------------------------------------------------------------------ */
+  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  const rows = await page.locator('ol li').allTextContents()
+  check('Kapitel natürlich sortiert (1, 2, 10) mit Art', rows.map((r) => r.replace(/\s+/g, ' ').trim()).join('|') === 'Chapter 1Ordner|Chapter 2Ordner|Chapter 10Ordner', rows.join('|'))
+  check('„Lesen: Chapter 1“ führt', (await page.getByRole('button', { name: 'Lesen: Chapter 1' }).count()) === 1)
+
+  /* -- The reader: strip ------------------------------------------------------------------------------------ */
+  await page.getByRole('button', { name: 'Lesen: Chapter 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(600)
+  // Pages are fetched when they come near the window, not all at once: the first two are in reach, the third is not.
+  check('Streifen: die Seiten in Reichweite kommen, die dritte noch nicht', (await loaded(page).count()) === 2)
+  await page.keyboard.press('End')
+  await page.waitForTimeout(800)
+  check('Streifen: ans Ende gescrollt, kommt auch die dritte', (await loaded(page).count()) === 3)
+  await page.keyboard.press('Home')
+  await page.waitForTimeout(500)
+  const boxes = await loaded(page).evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect()).map((r) => [Math.round(r.x), Math.round(r.y)]))
+  check('Streifen: gleiche Spalte, jede Seite tiefer', boxes.length >= 2 && boxes[0][0] === boxes[1][0] && boxes[1][1] > boxes[0][1], JSON.stringify(boxes))
+  check('Der Zähler beginnt bei 1/3', (await dialog(page).getByText('1/3').count()) === 1)
+  await page.screenshot({ path: `${OUT}lesen-streifen.png` })
+
+  /* -- Single page, keys ----------------------------------------------------------------------------------------- */
+  await dialog(page).getByRole('button', { name: 'Seite', exact: true }).click()
+  await page.waitForTimeout(400)
+  check('Einzelseite: eine Seite, 1/3', (await loaded(page).count()) >= 1 && (await dialog(page).getByText('1/3').count()) === 1)
+  await page.keyboard.press('ArrowRight')
+  await page.waitForTimeout(300)
+  check('Pfeil rechts: nächste Seite', (await dialog(page).getByText('2/3').count()) === 1)
+  await dialog(page).getByRole('button', { name: 'Von rechts' }).click()
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(300)
+  check('Von rechts: Pfeil links blättert vor', (await dialog(page).getByText('3/3').count()) === 1)
+  await dialog(page).getByRole('button', { name: 'Doppelseite' }).click()
+  await page.keyboard.press('Home')
+  await page.waitForTimeout(500)
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(500)
+  check('Doppelseite: Titelseite allein, dann zwei nebeneinander', (await dialog(page).getByText('2–3/3').count()) === 1 && (await loaded(page).count()) === 2, (await dialog(page).textContent())?.slice(0, 120))
+  await page.screenshot({ path: `${OUT}lesen-doppel.png` })
+
+  /* -- The place ------------------------------------------------------------------------------------------------------ */
+  await dialog(page).getByRole('button', { name: 'Seite', exact: true }).click()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(700)
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+  check('Escape schliesst den Leser', (await dialog(page).count()) === 0)
+  const stand = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'))
+  check('Der Stand liegt je Kapitel im Speicher', Object.keys(stand).some((k) => k === 'berserk|chapter 1') && stand['berserk|chapter 1'].total === 3, JSON.stringify(stand))
+  const chapterRow = (await page.locator('ol li').first().textContent()) ?? ''
+  check('Die Kapitelzeile nennt die Seite', /Seite \d von 3/.test(chapterRow), chapterRow)
+  await page.getByRole('button', { name: /^Weiterlesen: Chapter 1/ }).click()
+  await dialog(page).waitFor()
+  await page.waitForTimeout(500)
+  check('„Weiterlesen“ öffnet an der Stelle, nicht am Anfang', (await dialog(page).getByText('1/3').count()) === 0)
+  await page.keyboard.press('Escape')
+
+  /* -- A CBZ ----------------------------------------------------------------------------------------------------------- */
+  await page.getByRole('button', { name: /Bibliothek/ }).click()
+  await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  const cbzRows = ((await page.locator('ol li').allTextContents()) ?? []).map((r) => r.replace(/\s+/g, ' ').trim())
+  check('CBZ: Kapitel ohne Scanlator-Vorsatz, als CBZ gekennzeichnet', cbzRows.join('|') === 'Chapter 1CBZ|Chapter 2CBZ', cbzRows.join('|'))
+  await page.getByRole('button', { name: 'Lesen: Chapter 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(600)
+  check('CBZ: die vier Seiten kommen aus dem Archiv', (await dialog(page).getByText(/\d\/4/).count()) === 1)
+  await dialog(page).getByRole('button', { name: 'Nächstes Kapitel' }).click()
+  await page.waitForTimeout(600)
+  check('Nächstes Kapitel: zwei Seiten', (await dialog(page).getByText(/Chapter 2/).count()) >= 1 && (await dialog(page).getByText(/\d\/2/).count()) === 1)
+  await page.keyboard.press('Escape')
+  await context.close()
+}
+
+/* -- The phone ---------------------------------------------------------------------------------------------------------------- */
+{
+  const { context, page } = await open({ width: 390, height: 844 })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).click()
+  await page.getByText(/3 Serien/).first().waitFor({ timeout: 15_000 })
+  check('Handy: nichts läuft über den Rand', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+  const tiles = await page.locator('main button:has(div.aspect-\\[5\\/7\\])').evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().x)))
+  check('Handy: zwei Kacheln nebeneinander', new Set(tiles).size === 2, JSON.stringify(tiles))
+  await page.screenshot({ path: `${OUT}lesen-handy.png` })
+  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await page.getByRole('button', { name: 'Lesen: Chapter 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  check('Handy: der Leser passt in den Bildschirm', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+  await page.screenshot({ path: `${OUT}lesen-handy-leser.png` })
+  await context.close()
+}
+
+/* -- From Google Drive, read only ----------------------------------------------------------------------------------------------- */
+{
+  // Drive, as far as the reader asks: folders listed by parent, files with Range, every request with a token.
+  const folderPaths = new Set([''])
+  for (const path of Object.keys(files)) {
+    const parts = path.split('/')
+    for (let i = 1; i < parts.length; i += 1) folderPaths.add(parts.slice(0, i).join('/'))
+  }
+  const drive = { requests: [], ranges: 0, whole: 0 }
+  const serve = async (context) => {
+    await context.route('https://www.googleapis.com/drive/v3/**', async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const headers = request.headers()
+      drive.requests.push({ method: request.method(), auth: headers.authorization ?? '' })
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' }
+      const json = (body) => route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+      const media = /\/files\/([^/?]+)$/.exec(url.pathname)
+      if (media) {
+        const path = decodeURIComponent(media[1]).replace(/^f:/, '')
+        const data = files[path]
+        if (!data) return route.fulfill({ status: 404, headers: cors, body: '{}' })
+        const range = /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? '')
+        if (range) {
+          drive.ranges += 1
+          return route.fulfill({ status: 206, headers: cors, body: data.subarray(Number(range[1]), Number(range[2]) + 1) })
+        }
+        drive.whole += 1
+        return route.fulfill({ status: 200, headers: cors, body: data })
+      }
+      const q = url.searchParams.get('q') ?? ''
+      const parent = /^'([^']+)' in parents/.exec(q)?.[1]
+      if (parent === 'root') return json({ files: [{ id: 'F:', name: 'Mihon', mimeType: 'application/vnd.google-apps.folder' }] })
+      if (parent?.startsWith('F:')) {
+        const base = parent.slice(2)
+        const prefix = base ? `${base}/` : ''
+        const names = new Set()
+        const out = []
+        for (const path of [...folderPaths, ...Object.keys(files)]) {
+          if (!path.startsWith(prefix) || path === base) continue
+          const rest = path.slice(prefix.length)
+          if (rest.includes('/') || names.has(rest)) continue
+          names.add(rest)
+          out.push(folderPaths.has(path) ? { id: `F:${path}`, name: rest, mimeType: 'application/vnd.google-apps.folder' } : { id: `f:${path}`, name: rest, mimeType: 'application/octet-stream', size: String(files[path].length) })
+        }
+        return json({ files: out })
+      }
+      if (/sharedWithMe/.test(q)) return json({ files: [] })
+      if (/name contains/.test(q)) return json({ files: [{ id: 'F:', name: 'Mihon' }] })
+      return json({ files: [] })
+    })
+  }
+
+  // Not set up: the block says what it needs and the guide is open.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' })
+    const page = await context.newPage()
+    page.on('pageerror', (e) => {
+      if (!harmless(e)) errors.push(String(e))
+    })
+    await page.goto(`${BASE}#lesen`)
+    await page.getByRole('heading', { name: 'Aus Google Drive lesen' }).waitFor({ timeout: 15_000 })
+    const block = page.getByRole('region', { name: 'Aus Google Drive lesen' })
+    const text = (await block.textContent()) ?? ''
+    check('Drive: sagt vorher, was es braucht (nur Lesen, eigene Anmeldung)', /nur zum Lesen/.test(text) && /getrennt von „Drive“/.test(text) && /Dateien in Google Drive ansehen und herunterladen/.test(text))
+    check('Drive ohne Einrichtung: sagt es, kein toter Knopf', /noch nicht eingerichtet/.test(text) && (await block.getByRole('button', { name: 'Mit Drive verbinden' }).count()) === 0)
+    check('Drive: die Anleitung steht offen, mit der Weiterleitungs-URI zum Kopieren', (await block.locator('details[open]').count()) >= 1 && /google-drive\.html/.test(text) && /GOOGLE_READ_CLIENT_SECRET/.test(text))
+    check('Drive: ohne Lesezugang ändert sich am Ordner-Weg nichts', (await page.getByRole('button', { name: 'Ordner wählen' }).count()) === 1)
+    await page.screenshot({ path: `${OUT}lesen-drive-einrichten.png`, fullPage: true })
+    await context.close()
+  }
+
+  // Set up (as in the app): connect, find the folder, read it, read a chapter with Range.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' })
+    await context.addInitScript(() => {
+      window.sondraApp = {
+        updateState: async () => ({ status: 'off', version: '0' }),
+        checkForUpdates: async () => ({ status: 'off', version: '0' }),
+        installUpdate: async () => false,
+        onUpdate: () => () => {},
+        driveRead: async (action) => {
+          const connected = localStorage.getItem('fake-lesen-verbunden') === '1'
+          if (action === 'status') return { ok: true, configured: true, connected, lasting: true, waiting: false }
+          if (action === 'connect') return (localStorage.setItem('fake-lesen-verbunden', '1'), { ok: true, lasting: true })
+          if (action === 'token') return connected ? { ok: true, token: 'tok-lesen', expiresAt: Date.now() + 3_600_000 } : { ok: false, error: 'unauthorized' }
+          if (action === 'disconnect') return (localStorage.removeItem('fake-lesen-verbunden'), { ok: true })
+          return { ok: true }
+        },
+      }
+    })
+    await serve(context)
+    const page = await context.newPage()
+    page.on('pageerror', (e) => {
+      if (!harmless(e)) errors.push(String(e))
+    })
+    await page.goto(`${BASE}#lesen`)
+    const block = page.getByRole('region', { name: 'Aus Google Drive lesen' })
+    await block.getByRole('button', { name: 'Mit Drive verbinden' }).click()
+    await block.getByText('Mit Drive verbunden (nur lesen)').waitFor({ timeout: 15_000 })
+    check('Drive eingerichtet: die Anleitung ist eingeklappt', (await block.locator('details[open]').count()) === 0)
+    await block.getByRole('button', { name: 'Mihon', exact: true }).click()
+    await block.getByText(/sieht nach einem Mihon-Ordner aus/).waitFor({ timeout: 15_000 })
+    check('Drive: Mihons Ordner stehen zur Wahl', (await block.getByRole('button', { name: /downloads/ }).count()) === 1)
+    await page.screenshot({ path: `${OUT}lesen-drive-ordner.png`, fullPage: true })
+    await block.getByRole('button', { name: /„Mihon“ lesen/ }).click()
+    await page.getByText(/3 Serien/).first().waitFor({ timeout: 20_000 })
+    check('Drive: die Bibliothek aus den Namen, wie vom Gerät', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1 && (await page.getByRole('button', { name: /Solo Leveling/ }).count()) >= 1)
+    check('Drive: die Kopfzeile nennt die Quelle', ((await page.locator('main header p').first().textContent()) ?? '').startsWith('Drive · Mihon'))
+    await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+    await page.getByRole('button', { name: 'Lesen: Chapter 1' }).click()
+    await dialog(page).waitFor()
+    await loaded(page).first().waitFor({ timeout: 20_000 })
+    check('Drive: ein CBZ wird mit Bereichsanfragen gelesen, nicht ganz geladen', drive.ranges >= 2, JSON.stringify({ ranges: drive.ranges, whole: drive.whole }))
+    check('Drive: nur GET, jede Anfrage mit Token', drive.requests.filter((r) => r.method !== 'OPTIONS').every((r) => r.method === 'GET' && r.auth === 'Bearer tok-lesen'), JSON.stringify(drive.requests.slice(0, 3)))
+    await page.screenshot({ path: `${OUT}lesen-drive-leser.png` })
+    await page.keyboard.press('Escape')
+    await dialog(page).waitFor({ state: 'detached' })
+
+    // After a reload: still connected, and the folder is offered, not read by itself.
+    await page.goto(`${BASE}#lesen`)
+    await page.reload()
+    const again = page.getByRole('region', { name: 'Aus Google Drive lesen' })
+    await again.getByRole('button', { name: '„Mihon“ aus Drive öffnen' }).waitFor({ timeout: 15_000 })
+    check('Drive: nach dem Neuladen verbunden, der Ordner wird angeboten, nicht still gelesen', (await page.getByText(/3 Serien/).count()) === 0)
+    await again.getByRole('button', { name: 'Trennen' }).click()
+    await again.getByRole('button', { name: 'Mit Drive verbinden' }).waitFor()
+    check('Drive: Trennen vergisst den Ordner', (await page.evaluate(() => localStorage.getItem('sondra:lesen:drive:ordner'))) === null)
+    await context.close()
+  }
+}
+
+/* -- Comick: connect through the popup, link a series, a finished chapter is reported ---------------------------------------------- */
+{
+  const { context, page } = await open()
+  const comick = { puts: [], patches: [], tokenForm: null }
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+  await context.route('https://comick.dev/api/auth/oauth2/authorize*', (route) => {
+    const url = new URL(route.request().url())
+    comick.authorize = url
+    return route.fulfill({ status: 302, headers: { location: `${BASE}comick.html?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}&code=code-1` } })
+  })
+  await context.route('https://comick.dev/api/auth/oauth2/token', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    comick.tokenForm = Object.fromEntries(new URLSearchParams(route.request().postData() ?? ''))
+    return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({ access_token: 'acc-e2e', refresh_token: 'ref-e2e', expires_at: Math.floor(Date.now() / 1000) + 3600, scope: 'library:read library:write offline_access' }) })
+  })
+  await context.route('https://api.comick.dev/integrations/v1/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const headers = { ...cors, 'content-type': 'application/json' }
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    if (url.pathname.endsWith('/me')) return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: { id: 'u', username: 'leserin' } }) })
+    if (url.pathname.endsWith('/titles')) return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: [{ hid: 'Hid12345', title: 'Solo Leveling', year: 2018, country: 'kr' }] }) })
+    if (request.method() === 'PUT') comick.puts.push(request.postDataJSON())
+    if (request.method() === 'PATCH') comick.patches.push(request.postDataJSON())
+    if (request.method() === 'GET') return route.fulfill({ status: 404, headers, body: '{}' })
+    return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: { hid: 'Hid12345' } }) })
+  })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
+  await page.getByText(/3 Serien/).first().waitFor({ timeout: 15_000 })
+
+  const account = page.locator('details', { hasText: 'Gelesenes melden' })
+  await account.locator('summary').click()
+  check('Comick: sagt, dass das Gemeldete das Gerät verlässt (Titel und Nummer, nie eine Seite)', /verlässt dieses Gerät/.test((await account.textContent()) ?? '') && /nie eine Seite/.test((await account.textContent()) ?? ''))
+  check('Comick: ohne Client-ID kein Knopf zum Verbinden', await account.getByRole('button', { name: 'Mit Comick verbinden' }).isDisabled())
+  check('Comick: die Weiterleitung zum Kopieren steht da', /comick\.html/.test((await account.textContent()) ?? ''))
+  await account.getByLabel('Client-ID der Comick-App').fill('e2e-client')
+  await account.getByRole('button', { name: 'Mit Comick verbinden' }).click()
+  await page.locator('summary', { hasText: 'verbunden als leserin' }).waitFor({ timeout: 15_000 })
+  check('Comick: PKCE-Anfrage mit S256, Client-ID und den drei Bereichen', comick.authorize?.searchParams.get('code_challenge_method') === 'S256' && comick.authorize.searchParams.get('client_id') === 'e2e-client' && /library:write/.test(comick.authorize.searchParams.get('scope') ?? ''))
+  check('Comick: der Code wird ohne Secret mit dem Verifier getauscht', comick.tokenForm?.grant_type === 'authorization_code' && Boolean(comick.tokenForm.code_verifier) && !('client_secret' in comick.tokenForm))
+  await page.screenshot({ path: `${OUT}lesen-comick-konto.png` })
+
+  await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  await page.getByRole('button', { name: 'Mit einem Comick-Titel verknüpfen' }).click()
+  await page.getByRole('button', { name: /Solo Leveling\s*2018/ }).click()
+  await page.getByText(/Verknüpft mit/).waitFor()
+  await page.screenshot({ path: `${OUT}lesen-comick-serie.png` })
+  await page.getByRole('button', { name: 'Lesen: Chapter 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  check('Comick: ein Kapitel, das nur begonnen ist, wird nicht gemeldet', comick.puts.length === 0)
+  await page.keyboard.press('End')
+  await page.waitForTimeout(2800)
+  check('Comick: das fertig gelesene Kapitel 1 wird gemeldet (neuer Eintrag: Lese ich, Kapitel 1)', JSON.stringify(comick.puts) === JSON.stringify([{ status: 1, progress: { number: 1 } }]), JSON.stringify(comick.puts))
+  await page.keyboard.press('Escape')
+  await context.close()
+}
+
+/* -- Mihon's backup: what was read there is „gelesen“ here ---------------------------------------------------------------------- */
+{
+  const { context, page } = await open()
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
+  await page.getByText(/3 Serien/).first().waitFor({ timeout: 15_000 })
+  const block = page.locator('details', { hasText: 'Aus Mihon übernehmen' })
+  await block.locator('summary').click()
+  check('Mihon: die Sicherung im Ordner wird gefunden und angeboten', (await block.getByRole('button', { name: 'mihon_2026-11-29.tachibk' }).count()) === 1)
+  check('Mihon: sagt, dass das Format noch an keiner echten Sicherung geprüft ist', /noch an keiner echten Sicherung geprüft/.test((await block.textContent()) ?? ''))
+  await block.getByRole('button', { name: 'mihon_2026-11-29.tachibk' }).click()
+  await block.getByText(/2 Kapitel als gelesen markiert, in 1 von 2 Serien/).waitFor({ timeout: 10_000 })
+  await page.screenshot({ path: `${OUT}lesen-mihon.png`, fullPage: true })
+  check('Mihon: „Weiterlesen“ bietet Berserk an, bei Kapitel 10', (await page.getByRole('button', { name: /^Berserk\s*Chapter 10/ }).count()) === 1)
+  await page.locator('main button:has(div.aspect-\\[5\\/7\\])', { hasText: 'Berserk' }).first().click()
+  await page.locator('ol.border-t li').first().waitFor()
+  const gelesen = await page.locator('ol.border-t li').evaluateAll((rows) => rows.map((row) => /gelesen/.test(row.textContent ?? '')))
+  check('Mihon: Kapitel 1 und 2 stehen als „gelesen“, 10 nicht', JSON.stringify(gelesen) === JSON.stringify([true, true, false]), JSON.stringify(gelesen))
+  check('Mihon: „Weiterlesen“ geht auf das erste, das noch fehlt', (await page.getByRole('button', { name: /Lesen: Chapter 10/ }).count()) === 1)
+  await context.close()
+}
+
+check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))
+await browser.close()
+finish()

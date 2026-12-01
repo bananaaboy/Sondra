@@ -26,12 +26,16 @@ globalThis.fetch = async (url, init = {}) => {
   const fields = Object.fromEntries(new URLSearchParams(String(init.body)))
   google.calls.push(fields)
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-  if (fields.client_secret !== 'secret-new' && fields.client_secret !== 'secret-old') return json({ error: 'invalid_client' }, 401)
+  if (fields.client_secret !== 'secret-new' && fields.client_secret !== 'secret-old' && fields.client_secret !== 'secret-read') return json({ error: 'invalid_client' }, 401)
   if (fields.grant_type === 'authorization_code') {
     if (fields.code !== 'good-code') return json({ error: 'invalid_grant', error_description: 'Bad Request' }, 400)
+    if (fields.client_secret === 'secret-read') return json({ access_token: 'at-read', expires_in: 3599, scope: 'https://www.googleapis.com/auth/drive.readonly', refresh_token: 'rt-read' })
     return json({ access_token: 'at-1', expires_in: 3599, scope: 'https://www.googleapis.com/auth/drive.file', refresh_token: google.refresh })
   }
   if (fields.grant_type === 'refresh_token') {
+    if (fields.client_secret === 'secret-read') {
+      return fields.refresh_token === 'rt-read' ? json({ access_token: 'at-read-2', expires_in: 3599, scope: 'https://www.googleapis.com/auth/drive.readonly' }) : json({ error: 'invalid_grant' }, 400)
+    }
     if (fields.refresh_token !== google.refresh) return json({ error: 'invalid_grant' }, 400)
     return json({ access_token: 'at-2', expires_in: 3599, scope: 'https://www.googleapis.com/auth/drive.file' })
   }
@@ -118,6 +122,34 @@ process.env.GOOGLE_CLIENT_SECRET = 'secret-new'
   check(withdrawn.status === 401 && cookieValue(withdrawn.headers['set-cookie']) === '', 'bei Google zurückgezogen: 401, Cookie gelöscht')
   const out = await call({ body: { action: 'signout' }, cookie: 'sondra_drive=rt-2' })
   check(out.status === 200 && google.revoked.includes('rt-2') && /Max-Age=0/.test(out.headers['set-cookie']), 'Abmelden zieht bei Google zurück und löscht das Cookie')
+}
+
+// The reader's second access: its own client, secret and cookie.
+{
+  delete process.env.GOOGLE_READ_CLIENT_SECRET
+  process.env.GOOGLE_READ_CLIENT_ID = 'read-client.apps.googleusercontent.com'
+  const without = await call({ method: 'GET' })
+  check(without.body.read?.lasting === false && without.body.read?.clientId === '' && without.body.lasting === true, 'Lesezugang ohne Secret: nicht dauerhaft, der andere Zugang bleibt', JSON.stringify(without.body))
+  const nothing = await call({ body: { kind: 'read', action: 'code', code: 'good-code', redirectUri: 'https://sondra.lizge.ch/google-drive.html' } })
+  check(nothing.status === 404, 'Lesezugang ohne Secret: kein Tausch', `${nothing.status}`)
+
+  process.env.GOOGLE_READ_CLIENT_SECRET = 'secret-read'
+  const config = await call({ method: 'GET' })
+  check(config.body.read?.lasting === true && config.body.read.clientId === 'read-client.apps.googleusercontent.com', 'Lesezugang mit Secret: GET nennt seine Client-ID', JSON.stringify(config.body))
+  check(!JSON.stringify(config.body).includes('secret-read'), 'GET verrät das Lese-Secret nicht')
+  const code = await call({ body: { kind: 'read', action: 'code', code: 'good-code', redirectUri: 'https://sondra.lizge.ch/google-drive.html' } })
+  const setCookie = code.headers['set-cookie'] ?? ''
+  check(code.status === 200 && code.body.access_token === 'at-read' && google.calls.at(-1)?.client_id === 'read-client.apps.googleusercontent.com', 'Lesezugang: Code mit der eigenen Client-ID getauscht', JSON.stringify(code.body))
+  check(/^sondra_drive_read=rt-read/.test(setCookie) && !JSON.stringify(code.body).includes('rt-read'), 'Lesezugang: eigener Cookie, kein Refresh-Token in der Antwort', setCookie)
+  // A cookie of the one is no use to the other.
+  const crossed = await call({ body: { kind: 'read', action: 'refresh' }, cookie: 'sondra_drive=rt-2' })
+  check(crossed.status === 401, 'der Cookie des Datei-Zugangs gilt für den Lesezugang nicht', `${crossed.status}`)
+  const crossed2 = await call({ body: { action: 'refresh' }, cookie: 'sondra_drive_read=rt-read' })
+  check(crossed2.status === 401, 'und umgekehrt', `${crossed2.status}`)
+  const refresh = await call({ body: { kind: 'read', action: 'refresh' }, cookie: 'sondra_drive=rt-2; sondra_drive_read=rt-read' })
+  check(refresh.status === 200 && refresh.body.access_token === 'at-read-2', 'Lesezugang: eine neue Stunde aus seinem Cookie', JSON.stringify(refresh.body))
+  const out = await call({ body: { kind: 'read', action: 'signout' }, cookie: 'sondra_drive_read=rt-read' })
+  check(out.status === 200 && google.revoked.includes('rt-read') && /^sondra_drive_read=;/.test(out.headers['set-cookie']) && /Max-Age=0/.test(out.headers['set-cookie']), 'Lesezugang: Abmelden trifft nur seinen Cookie')
 }
 
 if (failures) {
