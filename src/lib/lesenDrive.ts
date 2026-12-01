@@ -1,0 +1,153 @@
+/**
+ * „Lesen“ in step with Google Drive, as the Merkliste is: one file,
+ * `Sondra/Lesen/Sondra-Lesen.json`, that every device of the account reads,
+ * merges (`lesenMerge.ts`: per thing the later change wins, nothing is asked)
+ * and writes back unless it holds exactly that already.
+ *
+ * What goes: the places in the chapters, the stars, notes, tags, covers and
+ * the way each series is read, the general settings, the links to Comick
+ * titles. Rounds run when Lesen opens and 2.5 s after any change.
+ *
+ * The talk to Drive is `LesenIo`, so the rounds can be tested without Drive
+ * (`npm run verify:lesen-drive`); `lesenDriveIo.ts` is the real one.
+ */
+
+import { getLesen, lesenTime, onLesenChange, setLesen } from './lesenStore'
+import { emptyLesen, lesenKey, mergeLesen, readLesenFile, type LesenFile } from './lesenMerge'
+import { useLesenSync } from './lesenSyncState'
+
+export interface LesenIo {
+  /** Signed in, switched on, and a token to use right now. */
+  ready(): boolean
+  /** Signs in (a click); answers whether it is possible now. */
+  connect(): Promise<boolean>
+  read(): Promise<string | null>
+  write(text: string): Promise<void>
+  /** A refusal or failure, in words; `expired` is not worth a message. */
+  problem(error: unknown): { code: string; text: string }
+}
+
+const KEYS = { stands: 'sondra:lesen:stand', removed: 'sondra:lesen:entfernt', series: 'sondra:lesen:serien', settings: 'sondra:lesen:einstellungen', links: 'sondra:comick:links' } as const
+const DELAY = 2500
+
+function parse<T>(key: string, fallback: T): T {
+  try {
+    const value = JSON.parse(getLesen(key) ?? 'null') as T | null
+    return value ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** This device's copy, as the file would hold it. */
+export function localLesen(): LesenFile {
+  const file = emptyLesen()
+  file.stands = parse(KEYS.stands, {})
+  file.removed = parse(KEYS.removed, {})
+  file.series = parse(KEYS.series, {})
+  const settings = getLesen(KEYS.settings)
+  file.settings = settings === null ? null : { value: settings, at: lesenTime(KEYS.settings) }
+  file.comickLinks = parse(KEYS.links, {})
+  return file
+}
+
+/** Set while a round puts the merged copy in place, so that is not taken for a change of the person's. */
+let applying = false
+const appliedHooks = new Set<() => void>()
+/** Told when a round brought something in, so what shows can be read again. */
+export function onLesenApplied(hook: () => void): () => void {
+  appliedHooks.add(hook)
+  return () => appliedHooks.delete(hook)
+}
+
+/** Puts the merged copy in place; answers whether anything changed. */
+function apply(file: LesenFile): boolean {
+  let changed = false
+  const put = (key: string, value: string | null) => {
+    if (value === null || getLesen(key) === value) return
+    setLesen(key, value)
+    changed = true
+  }
+  applying = true
+  try {
+    put(KEYS.stands, JSON.stringify(file.stands))
+    put(KEYS.removed, JSON.stringify(file.removed))
+    put(KEYS.series, JSON.stringify(file.series))
+    put(KEYS.settings, file.settings ? file.settings.value : null)
+    put(KEYS.links, JSON.stringify(file.comickLinks))
+  } finally {
+    applying = false
+  }
+  return changed
+}
+
+let round: Promise<void> | null = null
+let again = false
+
+async function once(io: LesenIo, quiet: boolean): Promise<void> {
+  if (!io.ready()) {
+    if (!quiet) useLesenSync.setState({ running: false, problem: 'Bei Google Drive ist die Anmeldung abgelaufen. Melden Sie sich neu an.' })
+    return
+  }
+  useLesenSync.setState({ running: true })
+  try {
+    const text = await io.read()
+    const remote = text === null ? null : readLesenFile(text)
+    if (text !== null && !remote) {
+      useLesenSync.setState({ running: false, problem: 'Die Datei „Sondra-Lesen.json“ in Drive ist keine Sicherung von „Lesen“ — sie wird nicht überschrieben.' })
+      return
+    }
+    const local = localLesen()
+    const merged = remote ? mergeLesen(local, remote) : { file: local, received: { stands: 0, series: 0 } }
+    const changed = remote ? apply(merged.file) : false
+    if (!remote || lesenKey(merged.file) !== lesenKey(remote)) {
+      merged.file.savedAt = Date.now()
+      await io.write(JSON.stringify(merged.file))
+    }
+    useLesenSync.setState({ running: false, at: Date.now(), received: merged.received.stands + merged.received.series, problem: null })
+    if (changed) for (const hook of appliedHooks) hook()
+  } catch (error) {
+    const { code, text } = io.problem(error)
+    useLesenSync.setState({ running: false, problem: code === 'expired' && quiet ? null : text })
+  }
+}
+
+/** One round; rounds never overlap — a call during one asks for another right after it. */
+export function syncLesen(io: LesenIo, { quiet = true }: { quiet?: boolean } = {}): Promise<void> {
+  if (round) {
+    again = true
+    return round
+  }
+  round = (async () => {
+    do {
+      again = false
+      await once(io, quiet)
+    } while (again)
+  })().finally(() => {
+    round = null
+  })
+  return round
+}
+
+/** A round from a click: signing in first where the hour of the website's sign-in is up. */
+export async function syncLesenNow(io: LesenIo): Promise<void> {
+  if (!io.ready() && !(await io.connect())) return
+  return syncLesen(io, { quiet: false })
+}
+
+/** Rounds after changes: watches what is kept, and syncs once things have been quiet for a moment. */
+export function watchLesen(io: LesenIo): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const stop = onLesenChange(() => {
+    if (applying || !io.ready()) return
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      void syncLesen(io, { quiet: true })
+    }, DELAY)
+  })
+  return () => {
+    stop()
+    if (timer) clearTimeout(timer)
+  }
+}

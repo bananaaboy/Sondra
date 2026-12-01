@@ -1,0 +1,186 @@
+/**
+ * „Lesen“ in step through Drive: the merge of two copies and the rounds, against
+ * a Drive that is only a file in memory.
+ *
+ *   npm run verify:lesen-drive
+ */
+
+const store = new Map<string, string>()
+const g = globalThis as unknown as Record<string, unknown>
+g.localStorage = {
+  getItem: (key: string) => store.get(key) ?? null,
+  setItem: (key: string, value: string) => void store.set(key, value),
+  removeItem: (key: string) => void store.delete(key),
+}
+
+const { setLesen, getLesen } = await import('../src/lib/lesenStore')
+const { syncLesen, watchLesen, onLesenApplied, localLesen } = await import('../src/lib/lesenDrive')
+const { useLesenSync } = await import('../src/lib/lesenSyncState')
+const { mergeLesen, emptyLesen, readLesenFile } = await import('../src/lib/lesenMerge')
+const { saveStands, removeStands, readStands, readRemovedStands } = await import('../src/lib/manga')
+const { setSeriesPrefs, prefsOf, reloadSeriesPrefs } = await import('../src/lib/mangaSeries')
+
+let failures = 0
+function check(label: string, actual: unknown, expected: unknown) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected)
+  if (!ok) failures += 1
+  console.log(`${ok ? 'ok  ' : 'FEHL'}  ${label}${ok ? '' : `  erwartet ${JSON.stringify(expected)}, war ${JSON.stringify(actual)}`}`)
+}
+
+/* -- Drive, as a file ---------------------------------------------------------------------------------- */
+const drive = { text: null as string | null, ready: true, reads: 0, writes: 0, fail: null as string | null }
+const io = {
+  ready: () => drive.ready,
+  connect: async () => {
+    drive.ready = true
+    return true
+  },
+  read: async () => {
+    drive.reads += 1
+    if (drive.fail) throw new Error(drive.fail)
+    return drive.text
+  },
+  write: async (text: string) => {
+    drive.writes += 1
+    drive.text = text
+  },
+  problem: (error: unknown) => ({ code: /expired/.test(String(error)) ? 'expired' : 'failed', text: `Nicht abgeglichen: ${String((error as Error).message)}` }),
+}
+const remoteFile = () => readLesenFile(drive.text ?? '')!
+const reset = () => {
+  store.clear()
+  drive.text = null
+  drive.ready = true
+  drive.reads = 0
+  drive.writes = 0
+  drive.fail = null
+  useLesenSync.setState({ running: false, at: 0, received: 0, problem: null })
+  reloadSeriesPrefs()
+}
+
+/* -- The merge, on its own ---------------------------------------------------------------------------------- */
+{
+  const a = emptyLesen()
+  const b = emptyLesen()
+  a.stands.x = { page: 3, total: 10, at: 5, mt: 100 }
+  b.stands.x = { page: 9, total: 10, at: 5, mt: 200 }
+  a.stands.y = { page: 1, total: 4, at: 1, mt: 50 }
+  b.removed.y = 60
+  a.series.s = { rating: 3, updatedAt: 10 }
+  b.series.s = { rating: 5, updatedAt: 20 }
+  a.series.t = { notes: 'nur hier', updatedAt: 1 }
+  b.series.u = { notes: 'nur dort', updatedAt: 1 }
+  a.settings = { value: '{"mode":"strip"}', at: 5 }
+  b.settings = { value: '{"mode":"single"}', at: 9 }
+  a.comickLinks = { s: { hid: 'a' } }
+  b.comickLinks = { s: { hid: 'b' }, t: { hid: 'c' } }
+  const { file, received } = mergeLesen(a, b)
+  check('Merge: der spätere Stand gewinnt', file.stands.x.page, 9)
+  check('Merge: ein Stand, den die andere Seite später wegnahm, bleibt weg', [file.stands.y, file.removed.y], [undefined, 60])
+  check('Merge: die spätere Änderung an einer Serie gewinnt, ganz', file.series.s, { rating: 5, updatedAt: 20 })
+  check('Merge: was nur eine Seite kennt, bleibt', [file.series.t?.notes, file.series.u?.notes], ['nur hier', 'nur dort'])
+  check('Merge: die späteren Einstellungen gewinnen', file.settings?.value, '{"mode":"single"}')
+  check('Merge: Zuordnungen zu Comick — die eigene Wahl, sonst die andere', file.comickLinks, { s: { hid: 'a' }, t: { hid: 'c' } })
+  check('Merge: gezählt wird, was von drüben kam', received.stands + received.series > 0, true)
+  const again = mergeLesen(file, file)
+  check('Merge: gleich mit gleich verändert nichts', JSON.stringify(again.file) === JSON.stringify(file) && again.received.stands === 0 && again.received.series === 0, true)
+  const back = emptyLesen()
+  back.stands.z = { page: 0, total: 1, at: 1, mt: 300 }
+  const gone = emptyLesen()
+  gone.removed.z = 250
+  check('Merge: neu gesetzt (nach der Entfernung) kommt zurück', mergeLesen(back, gone).file.stands.z?.mt, 300)
+}
+
+/* -- Rounds -------------------------------------------------------------------------------------------- */
+reset()
+saveStands({ 'berserk|chapter 1': { page: 4, total: 5, at: 100 } })
+setSeriesPrefs('Berserk', { rating: 4, notes: 'Meine Notiz' })
+await syncLesen(io)
+check('Runde: ohne Datei in Drive wird sie angelegt', drive.writes, 1)
+check('… mit Stand, Sternen und Notiz', [remoteFile().stands['berserk|chapter 1']?.page, remoteFile().series['berserk']?.rating, remoteFile().series['berserk']?.notes], [4, 4, 'Meine Notiz'])
+check('… und der Zustand sagt es', [useLesenSync.getState().at > 0, useLesenSync.getState().problem], [true, null])
+await syncLesen(io)
+check('Runde: ist nichts neu, wird nichts geschrieben', drive.writes, 1)
+
+// Another device: a later rating, a place in another chapter, a cover.
+{
+  const remote = remoteFile()
+  remote.series['berserk'] = { ...remote.series['berserk'], rating: 5, cover: 'data:image/jpeg;base64,AAA', updatedAt: Date.now() + 5 }
+  remote.stands['berserk|chapter 2'] = { page: 1, total: 8, at: 200, mt: Date.now() + 5 }
+  drive.text = JSON.stringify(remote)
+}
+let applied = 0
+const off = onLesenApplied(() => (applied += 1))
+const writesBefore = drive.writes
+await syncLesen(io)
+reloadSeriesPrefs()
+check('Runde: Bewertung und Cover von drüben sind hier', [prefsOf('Berserk').rating, prefsOf('Berserk').cover, prefsOf('Berserk').notes], [5, 'data:image/jpeg;base64,AAA', 'Meine Notiz'])
+check('… der Stand dort auch', readStands()['berserk|chapter 2']?.page, 1)
+check('… das Lesen weiss es (das Gezeigte wird neu gelesen)', applied, 1)
+check('… und es wird nichts zurückgeschrieben, was drüben schon so steht', drive.writes, writesBefore)
+check('… gezählt', useLesenSync.getState().received > 0, true)
+off()
+
+// A later change here goes over.
+await new Promise((resolve) => setTimeout(resolve, 30))
+setSeriesPrefs('Berserk', { rating: 2 })
+await syncLesen(io)
+check('Runde: die spätere Änderung hier geht nach Drive', remoteFile().series['berserk']?.rating, 2)
+
+// A place taken away here stays away there.
+await new Promise((resolve) => setTimeout(resolve, 30))
+removeStands(['berserk|chapter 1'])
+await syncLesen(io)
+check('Runde: ein Kapitel „ungelesen“ gemacht — der Stand fehlt in Drive und die Entfernung steht da', [remoteFile().stands['berserk|chapter 1'], typeof remoteFile().removed['berserk|chapter 1']], [undefined, 'number'])
+check('… hier ist es auch weg und wird nicht zurückgebracht', [readStands()['berserk|chapter 1'], typeof readRemovedStands()['berserk|chapter 1']], [undefined, 'number'])
+
+// Another device marks it read again, later.
+{
+  const remote = remoteFile()
+  remote.stands['berserk|chapter 1'] = { page: 0, total: 1, at: 1, mt: Date.now() + 40 }
+  drive.text = JSON.stringify(remote)
+}
+await syncLesen(io)
+check('Runde: später dort wieder gelesen markiert — kommt hierher', readStands()['berserk|chapter 1']?.total, 1)
+
+/* -- What is not Drive's to take ------------------------------------------------------------------------ */
+reset()
+drive.text = '{"kind":"etwas-anderes"}'
+setSeriesPrefs('Frieren', { rating: 5 })
+await syncLesen(io)
+check('Eine Datei, die keine von „Lesen“ ist, wird nie überschrieben', [drive.text, drive.writes, useLesenSync.getState().problem?.includes('keine Sicherung')], ['{"kind":"etwas-anderes"}', 0, true])
+
+reset()
+drive.ready = false
+await syncLesen(io)
+check('Ohne Anmeldung: leise nichts', [drive.reads, useLesenSync.getState().problem], [0, null])
+await syncLesen(io, { quiet: false })
+check('… von einem Klick gerufen: ein Satz', useLesenSync.getState().problem?.includes('abgelaufen'), true)
+
+reset()
+drive.fail = 'unerreichbar'
+await syncLesen(io)
+check('Ein Fehler bei Drive: ein Satz, nichts geht verloren', [useLesenSync.getState().running, useLesenSync.getState().problem?.includes('unerreichbar')], [false, true])
+
+/* -- Rounds by themselves, after changes ---------------------------------------------------------------- */
+reset()
+const stop = watchLesen(io)
+setSeriesPrefs('Dorohedoro', { rating: 3 })
+setSeriesPrefs('Dorohedoro', { rating: 4 })
+check('Nach einer Änderung: nicht sofort', drive.writes, 0)
+await new Promise((resolve) => setTimeout(resolve, 3000))
+check('… nach einer Weile Ruhe eine Runde, mit der letzten Fassung', [drive.writes, remoteFile().series['dorohedoro']?.rating], [1, 4])
+const wrote = drive.writes
+await new Promise((resolve) => setTimeout(resolve, 3000))
+check('… und keine Schleife: was die Runde selbst einsetzt, löst keine neue aus', drive.writes, wrote)
+stop()
+
+void getLesen
+void setLesen
+void localLesen
+if (failures) {
+  console.error(`\n${failures} Prüfung(en) fehlgeschlagen`)
+  process.exit(1)
+}
+console.log('\nLesen und Drive: alles in Ordnung')
+process.exit(0)

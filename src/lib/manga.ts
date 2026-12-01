@@ -340,6 +340,8 @@ export interface ReadStand {
   page: number
   total: number
   at: number
+  /** When it was last written here (`at` stays what the history counts): the newest wins when two devices meet. */
+  mt?: number
 }
 
 /** The same chapter read from `G:\` today and from Drive tomorrow keeps its place: by title, not by path. */
@@ -366,7 +368,9 @@ export function saveStand(key: string, stand: ReadStand): void {
 /** Several places at once (a backup taken over): one read, one write. */
 export function saveStands(batch: Record<string, ReadStand>): void {
   try {
-    const all = { ...readStands(), ...batch }
+    const now = Date.now()
+    const stamped = Object.fromEntries(Object.entries(batch).map(([key, stand]) => [key, { ...stand, mt: stand.mt ?? now }]))
+    const all = { ...readStands(), ...stamped }
     const kept = Object.entries(all)
       .sort((a, b) => b[1].at - a[1].at)
       .slice(0, STANDS_KEPT)
@@ -376,13 +380,34 @@ export function saveStands(batch: Record<string, ReadStand>): void {
   }
 }
 
+/** When a place was taken away (a chapter marked unread), per key: another device must not bring it back. */
+const REMOVED_KEY = 'sondra:lesen:entfernt'
+const REMOVED_KEPT = 2000
+export function readRemovedStands(): Record<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(getLesen(REMOVED_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
+}
+
 /** Places taken away again (a chapter marked unread). */
 export function removeStands(keys: string[]): void {
   if (keys.length === 0) return
   try {
     const all = readStands()
-    for (const key of keys) delete all[key]
+    const now = Date.now()
+    const removed = readRemovedStands()
+    for (const key of keys) {
+      delete all[key]
+      removed[key] = now
+    }
     setLesen(STAND_KEY, JSON.stringify(all))
+    const newest = Object.entries(removed)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, REMOVED_KEPT)
+    setLesen(REMOVED_KEY, JSON.stringify(Object.fromEntries(newest)))
   } catch {
     // Stays as it was.
   }

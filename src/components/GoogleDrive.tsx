@@ -46,6 +46,7 @@ import {
 } from '../lib/googleDrive'
 import { IN_ANDROID_APP } from '../lib/desktop'
 import { useMerkliste } from '../lib/merkliste'
+import { useLesenSync } from '../lib/lesenSyncState'
 import { useSession } from '../state/store'
 import { DeviceSendButton } from './DeviceSend'
 import { Button, Dialog, Notice, Toggle } from './ui/primitives'
@@ -377,6 +378,25 @@ function MerkSyncLine({ sync, count, busy, onSync }: { sync: MerkSync; count: nu
   )
 }
 
+function LesenSyncLine({ onSync }: { onSync: () => void }) {
+  const sync = useLesenSync()
+  return (
+    <div className="flex flex-col gap-[8px] pl-[40px]">
+      <p role="status" className="flex flex-wrap items-baseline gap-x-[14px] gap-y-[4px] text-small text-prose">
+        <span>{sync.running ? 'Gleicht ab …' : sync.at ? `Abgeglichen um ${clock(sync.at)}${sync.received ? ` · ${sync.received} aus Drive` : ''}` : 'Noch nicht abgeglichen — das geschieht, sobald „Lesen“ geöffnet ist.'}</span>
+        <button type="button" onClick={onSync} disabled={sync.running} className={`${linkClass} text-small`}>
+          Jetzt abgleichen
+        </button>
+      </p>
+      {sync.problem ? (
+        <Notice tone="warn" title="Abgleich von „Lesen“ mit Drive">
+          {sync.problem}
+        </Notice>
+      ) : null}
+    </div>
+  )
+}
+
 /* -------------------------------------------------------------------------- */
 /* The dialog                                                                 */
 /* -------------------------------------------------------------------------- */
@@ -610,6 +630,13 @@ function DriveDialog({ onClose }: { onClose: () => void }) {
                 {drive.settings.merkliste ? (
                   <MerkSyncLine sync={drive.merkSync} count={items.length} busy={busy === 'merkliste'} onSync={() => void syncList()} />
                 ) : null}
+                <Toggle
+                  label="„Lesen“ über Drive abgleichen"
+                  checked={drive.settings.lesen}
+                  onChange={(next) => setDriveSetting({ lesen: next })}
+                  hint="Gelesenes, Bewertungen, Notizen, Cover und die Einstellungen jeder Serie sind auf jedem Gerät mit diesem Google-Konto gleich — wie die Merkliste. Sie liegen als Sondra-Lesen.json im Ordner Lesen; die Seiten der Kapitel bleiben, wo sie sind."
+                />
+                {drive.settings.lesen ? <LesenSyncLine onSync={() => void act('lesen', async () => (await import('../lib/lesenDrive')).syncLesenNow((await import('../lib/lesenDriveIo')).driveIo))} /> : null}
               </div>
             </Section>
 
