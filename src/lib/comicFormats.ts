@@ -132,7 +132,8 @@ export interface OpenedPdf {
 
 export async function openPdf(source: ByteSource): Promise<OpenedPdf> {
   const data = await wholeFile(source)
-  const [pdfjs, workerUrl] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url').then((module) => module.default)])
+  // The legacy build: it carries what older WebViews and browsers lack (the Android app runs on whichever WebView the phone has).
+  const [pdfjs, workerUrl] = await Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url').then((module) => module.default)])
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
   const task = pdfjs.getDocument({ data, useWorkerFetch: false })
   let doc: Awaited<typeof task.promise>
