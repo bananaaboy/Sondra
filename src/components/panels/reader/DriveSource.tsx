@@ -21,7 +21,6 @@ import {
   listChildren,
   ownReadClient,
   readClientId,
-  readRedirectUri,
   READ_IN_APP,
   readProblem,
   reconnectRead,
@@ -91,68 +90,6 @@ function Needs({ folded }: { folded: boolean }) {
   )
 }
 
-/** Google's set-up, step by step, with the values to paste. */
-function Guide({ open }: { open: boolean }) {
-  const origin = typeof location === 'undefined' ? '' : location.origin
-  return (
-    <details open={open} className="rounded-nav ring-1 ring-inset ring-line">
-      <summary className="press cursor-pointer rounded-nav px-[12px] py-[10px] text-small font-medium text-ink">Einrichten (einmalig, in der Google Cloud Console)</summary>
-      <div className="flex flex-col gap-[12px] px-[12px] pb-[14px] text-small leading-[1.55] text-prose">
-        <p className="m-0 max-w-none">
-          Google gibt Lesezugriff auf alle Dateien nur an Programme, die ein Google-Projekt dafür haben. Das ist ein einmaliger Weg über die{' '}
-          <a className="text-ink underline decoration-rule hover:decoration-ink" href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">
-            Google Cloud Console
-          </a>
-          ; er kostet nichts.
-        </p>
-        <ol className="m-0 flex list-decimal flex-col gap-[8px] pl-[20px]">
-          <li className="max-w-none">
-            <span className="font-medium text-ink">Projekt:</span> ein neues anlegen (oder das von Sondras Drive nehmen) und unter „APIs und Dienste → Bibliothek“ die{' '}
-            <span className="font-medium text-ink">Google Drive API</span> aktivieren.
-          </li>
-          <li className="max-w-none">
-            <span className="font-medium text-ink">Zustimmungsbildschirm</span> („Google Auth Platform“): Typ „Extern“, Name „Sondra“. Bei „Bereiche“{' '}
-            <code className="value">…/auth/drive.readonly</code> hinzufügen. Zwei Wege:
-            <ul className="mt-[4px] flex list-disc flex-col gap-[4px] pl-[20px]">
-              <li className="max-w-none">
-                <span className="font-medium text-ink">Test:</span> Ihr Konto unter „Testnutzer“ eintragen. Einfach, aber Google lässt die Anmeldung dann nach 7 Tagen ablaufen.
-              </li>
-              <li className="max-w-none">
-                <span className="font-medium text-ink">In Produktion:</span> kein Ablauf. Solange Google die App nicht geprüft hat, zeigt es „Nicht bestätigt“ (Erweitert → Weiter) und lässt bis zu 100
-                Konten zu.
-              </li>
-            </ul>
-          </li>
-          <li className="max-w-none">
-            <span className="font-medium text-ink">Client „Webanwendung“</span> (für die Website) unter „Clients“ anlegen, mit diesen beiden Werten:
-            <div className="mt-[6px] flex flex-col gap-[6px]">
-              <CopyValue label="Autorisierter JavaScript-Ursprung" value={origin} />
-              <CopyValue label="Autorisierte Weiterleitungs-URI" value={readRedirectUri()} />
-            </div>
-          </li>
-          <li className="max-w-none">
-            <span className="font-medium text-ink">Client „Desktop-App“</span> (für die Windows-App): Typ „Desktop-App“, keine weiteren Angaben.
-          </li>
-          <li className="max-w-none">
-            <span className="font-medium text-ink">Eintragen:</span> die Werte der Clients gehören <em>nicht</em> in dieses Feld, sondern in die Bereitstellung —
-            <ul className="mt-[4px] flex list-disc flex-col gap-[4px] pl-[20px]">
-              <li className="max-w-none">
-                Website (Vercel → Environment Variables): <code className="value">GOOGLE_READ_CLIENT_ID</code> und <code className="value">GOOGLE_READ_CLIENT_SECRET</code> des Web-Clients, dann neu
-                bereitstellen.
-              </li>
-              <li className="max-w-none">
-                Windows-App (GitHub → Variables/Secrets): <code className="value">GOOGLE_READ_CLIENT_ID</code> (Variable) und <code className="value">GOOGLE_READ_CLIENT_SECRET</code> (Secret) des
-                Desktop-Clients; sie wirken ab dem nächsten Bau.
-              </li>
-              <li className="max-w-none">Das Secret des Web-Clients bleibt auf dem Server; die Seite bekommt nur die Client-ID.</li>
-            </ul>
-          </li>
-        </ol>
-      </div>
-    </details>
-  )
-}
-
 /** A client of one's own, for a copy of Sondra that was built without the reader's client. */
 function OwnClient() {
   const [value, setValue] = useState(ownReadClient())
@@ -163,8 +100,8 @@ function OwnClient() {
       <summary className="press cursor-pointer rounded-nav px-[12px] py-[10px] text-small font-medium text-ink">Eigene Client-ID eintragen</summary>
       <div className="flex flex-col gap-[8px] px-[12px] pb-[14px] text-small leading-[1.55] text-prose">
         <p className="m-0 max-w-none">
-          Nur für diesen Browser: die Client-ID eines „Webanwendung“-Clients aus Ihrem eigenen Google-Projekt (Schritt 3 oben). Ohne Server-Secret gilt die Anmeldung eine Stunde, danach melden Sie
-          sich mit einem Klick neu an.
+          Nur für diesen Browser: die Client-ID eines „Webanwendung“-Clients aus Ihrem eigenen Google-Projekt. Ohne Server-Secret gilt die Anmeldung eine Stunde, danach melden Sie sich mit einem Klick
+          neu an.
         </p>
         <div className="flex flex-wrap items-center gap-[8px]">
           <TextInput
@@ -373,7 +310,7 @@ export function DriveSource({ busy, onPick }: { busy: boolean; onPick: (folder: 
 
       {!configured ? (
         <p className="m-0 text-small leading-[1.55] text-prose">
-          <span className="font-medium text-ink">Hier ist der Lesezugang noch nicht eingerichtet.</span> Dafür braucht Sondra ein Google-Projekt — die Anleitung unten führt hindurch.
+          <span className="font-medium text-ink">Hier ist der Lesezugang noch nicht eingerichtet.</span> Wer diese Sondra betreibt, hinterlegt dafür einen Google-Client in der Bereitstellung.
         </p>
       ) : read.connected ? (
         <>
@@ -417,7 +354,6 @@ export function DriveSource({ busy, onPick }: { busy: boolean; onPick: (folder: 
 
       {configured && !read.lasting && !read.connected ? <p className="m-0 text-micro leading-[1.5] text-muted">Die Anmeldung gilt hier eine Stunde; danach genügt ein Klick.</p> : null}
 
-      <Guide open={!configured} />
       <OwnClient />
     </section>
   )
