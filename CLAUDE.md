@@ -866,8 +866,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `https://<Adresse>/comick.html`) steht mit ihrer **Client-ID in der Bereitstellung**
   (Vercel `COMICK_CLIENT_ID` oder `VITE_COMICK_CLIENT_ID`; öffentlicher PKCE-Client, kein
   Secret, also darf die ID in der Seite stehen; `COMICK_BUILT_IN`) — dann genügt „Mit Comick
-  anmelden“. Ohne sie bleibt das Feld für die eigene Client-ID (auch mit ihr unter „Mit einer
-  eigenen Comick-App anmelden“); Comicks Dokumentation war gesperrt, die Registrierung ist
+  anmelden“. Ohne sie bleibt das Feld für die eigene Client-ID — **eine Anleitung zur
+  Registrierung steht nicht im Dialog** (am 1.12.2026 auf Wunsch entfernt; die Werte stehen
+  hier); Comicks Dokumentation war gesperrt, die Registrierung ist
   nach Mihons TODO beschrieben und **nie ausprobiert** (ob Comick `https://…/comick.html` als
   Weiterleitung nimmt, ist offen — Mihon brauchte ein eigenes Schema, `app.mihon://`).
   **Ein Abgleich von selbst** (`syncComickLibrary`, Schalter „Meine Serien bei Comick eintragen“,
