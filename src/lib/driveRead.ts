@@ -24,7 +24,7 @@ import { create } from 'zustand'
 
 import { ANDROID_BRIDGE } from './android'
 import { APP_BRIDGE } from './desktop'
-import { MANGA_SCAN_LIMIT, skippedName, skippedTop, type MangaRoot } from './manga'
+import { MANGA_SCAN_LIMIT, skippedName, skippedScanTop, type MangaRoot } from './manga'
 import { blobSource, type ByteSource } from './zipRead'
 
 export const READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
@@ -638,7 +638,7 @@ export async function scanDriveFolder(
         listChildren(next.id, signal).then(
           (children) => {
             for (const child of children) {
-              if (skippedName(child.name) || (next.prefix === '' && skippedTop(child.name))) continue
+              if (skippedName(child.name) || (next.prefix === '' && skippedScanTop(child.name))) continue
               const path = next.prefix ? `${next.prefix}/${child.name}` : child.name
               if (child.folder) queue.push({ id: child.id, prefix: path })
               else if (files.size < MANGA_SCAN_LIMIT) files.set(path, child)

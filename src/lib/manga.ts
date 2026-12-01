@@ -77,6 +77,8 @@ export interface Library {
 /** A name a system or an app leaves behind, or a download that is not finished (`_tmp`). */
 export const skippedName = (name: string) => /^(\.|__macosx$|desktop\.ini$|thumbs\.db$)/i.test(name) || /_tmp$/i.test(name)
 /** Mihon's backups and caches sit beside `downloads`; they are no comics. */
+/** Not walked at all; Mihon's `autobackup` is walked (its backups can be imported) but never part of the library. */
+export const skippedScanTop = (name: string) => /^cache$/i.test(name)
 export const skippedTop = (name: string) => /^(autobackup|cache)$/i.test(name)
 
 const COVER_NAME = /^(cover|folder|poster|front)\.[a-z0-9]+$/i
@@ -249,7 +251,7 @@ export async function scanMangaFolder(root: DirectoryHandle, { onProgress, signa
         return
       }
       // Not walked at all: a hidden folder, a download not finished, Mihon's backups beside `downloads`.
-      if (skippedName(child.name) || (prefix === '' && skippedTop(child.name))) continue
+      if (skippedName(child.name) || (prefix === '' && skippedScanTop(child.name))) continue
       const path = prefix ? `${prefix}/${child.name}` : child.name
       if (child.kind === 'directory') await walk(child, path)
       else {
@@ -304,7 +306,8 @@ export function mangaFromFileList(list: ArrayLike<File>): MangaRoot {
 /* -------------------------------------------------------------------------- */
 
 const STAND_KEY = 'sondra:lesen:stand'
-const STANDS_KEPT = 800
+/** Enough for a Mihon backup's worth of read chapters; a stand is a few dozen bytes. */
+export const STANDS_KEPT = 5000
 
 export interface ReadStand {
   /** The page last shown, from 0. */
@@ -327,8 +330,13 @@ export function readStands(): Record<string, ReadStand> {
 }
 
 export function saveStand(key: string, stand: ReadStand): void {
+  saveStands({ [key]: stand })
+}
+
+/** Several places at once (a backup taken over): one read, one write. */
+export function saveStands(batch: Record<string, ReadStand>): void {
   try {
-    const all = { ...readStands(), [key]: stand }
+    const all = { ...readStands(), ...batch }
     const kept = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, STANDS_KEPT)
     localStorage.setItem(STAND_KEY, JSON.stringify(Object.fromEntries(kept)))
   } catch {

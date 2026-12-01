@@ -211,12 +211,13 @@ stand.rejectToken = ''
 requests.length = 0
 const root = await scanDriveFolder({ id: 'M', name: 'Mihon' })
 check('der Lauf liest nur Namen — keine Datei wird geholt', requests.filter((r) => /alt=media/.test(r.url)).length, 0)
-check('Mihons Sicherungen und unfertige Ordner fehlen', root.paths.some((p) => /autobackup|_tmp/.test(p)), false)
+check('unfertige Ordner (_tmp) fehlen; Mihons Sicherung ist da, damit sie sich übernehmen lässt', [root.paths.some((p) => /_tmp/.test(p)), root.paths.includes('autobackup/backup.tachibk')], [false, true])
 check('der Wurzelname ist der des Ordners', root.name, 'Mihon')
 check(
   'alle Dateien stehen mit ihrem Pfad da',
   [...root.paths].sort(),
   [
+    'autobackup/backup.tachibk',
     'downloads/Quelle (DE)/Frieren/Chapter 1.cbz',
     'downloads/Quelle (DE)/Frieren/Chapter 3/001.png',
     'downloads/Quelle (DE)/Frieren/Chapter 3/002.png',
@@ -228,6 +229,7 @@ check('nur GET geht nach Drive', [...new Set(requests.map((r) => r.method))], ['
 check('jede Anfrage trägt ein Token', requests.every((r) => /^Bearer tok-/.test(r.auth ?? '')), true)
 
 const library = buildLibrary(root.paths, root.name)
+check('die Sicherung gehört nicht zur Bibliothek', buildLibrary(root.paths, root.name).series.some((s) => /backup/i.test(s.title)), false)
 check('die Bibliothek erkennt die Serien aus den Drive-Pfaden', library.series.map((s) => s.title).sort(), ['Frieren', 'Verknüpfung'])
 const frieren = library.series.find((s) => s.title === 'Frieren')!
 check('Kapitel nach Nummer: CBZ und Bilderordner', frieren.chapters.map((c) => c.title), ['Chapter 1', 'Chapter 3'])
