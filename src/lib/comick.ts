@@ -24,8 +24,8 @@
 import { create } from 'zustand'
 
 import { getLesen, setLesen } from './lesenStore'
-import { chapterNumber, isFinished, standKey, unreadCount, type ReadStand, type Series } from './manga'
-import { prefsOf, statusFor, type ReadStatus, type SeriesKind } from './mangaSeries'
+import { chapterNumber, isFinished, markChapters, readStands, standKey, unreadCount, type ReadStand, type Series } from './manga'
+import { prefsOf, setSeriesPrefs, statusFor, type ReadStatus, type SeriesKind } from './mangaSeries'
 
 export const COMICK = {
   authorize: 'https://comick.dev/api/auth/oauth2/authorize',
@@ -97,6 +97,8 @@ export interface ComickSettings {
   meta: boolean
   /** The library is matched to Comick titles and entered there, by itself. */
   autoAdd: boolean
+  /** What Comick holds as read is taken over here — forward only. */
+  pull: boolean
 }
 
 export interface ComickLink {
@@ -104,9 +106,11 @@ export interface ComickLink {
   title: string
   /** The highest chapter reported from here, so the same one is not sent again. */
   reported?: number
+  /** When what Comick holds as read was last taken over. */
+  pulledAt?: number
 }
 
-const EMPTY: ComickSettings = { clientId: '', access: '', refresh: '', expiresAt: 0, user: '', auto: true, meta: true, autoAdd: true }
+const EMPTY: ComickSettings = { clientId: '', access: '', refresh: '', expiresAt: 0, user: '', auto: true, meta: true, autoAdd: true, pull: true }
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -133,13 +137,17 @@ export interface ComickSync {
   added: number
   /** Series that had no title of exactly that name at Comick: left for the person to link. */
   unmatched: string[]
+  /** Chapters taken over from Comick, in this run. */
+  pulled: number
 }
-const IDLE_SYNC: ComickSync = { running: false, done: 0, total: 0, added: 0, unmatched: [] }
+const IDLE_SYNC: ComickSync = { running: false, done: 0, total: 0, added: 0, unmatched: [], pulled: 0 }
 
 interface ComickState {
   settings: ComickSettings
   links: Record<string, ComickLink>
   signingIn: boolean
+  /** Signed in at another browser: Sondra waits for the code that page shows. */
+  awaitingCode: boolean
   problem: string | null
   sync: ComickSync
 }
@@ -154,6 +162,7 @@ export const useComick = create<ComickState>(() => ({
     }
   })(),
   signingIn: false,
+  awaitingCode: false,
   problem: null,
   sync: IDLE_SYNC,
 }))
@@ -183,6 +192,7 @@ export const setComickClientId = (id: string) => saveSettings({ clientId: id.tri
 export const setComickAuto = (auto: boolean) => saveSettings({ auto })
 export const setComickMeta = (meta: boolean) => saveSettings({ meta })
 export const setComickAutoAdd = (autoAdd: boolean) => saveSettings({ autoAdd })
+export const setComickPull = (pull: boolean) => saveSettings({ pull })
 /** The client in use: the person's own, else Sondra's. */
 export const comickClientId = (settings: ComickSettings = state().settings) => settings.clientId || BUILT_CLIENT
 /** Where Comick's app is told to send people back to: the website's page, which the app's own window catches. */
@@ -300,17 +310,26 @@ async function signInInApp(door: AppDoor, address: string, redirect: string, sta
   }
 }
 
-/** Connects: a popup to Comick (a click: it has to open within it), PKCE, no secret. */
-export async function connectComick(): Promise<boolean> {
+/** One sign-in being set up: what Comick will be asked, and what is needed to finish it. */
+interface Attempt {
+  clientId: string
+  redirect: string
+  verifier: string
+  stateId: string
+  address: string
+}
+
+/** PKCE, no secret: the address to open at Comick, and the verifier that goes with it. `copy` marks the state of a code to be pasted. */
+async function prepareSignIn(copy = false): Promise<Attempt | null> {
   const clientId = comickClientId()
   if (!clientId) {
     useComick.setState({ problem: comickProblem(new ComickError('not-configured')) })
-    return false
+    return null
   }
   const redirect = comickRedirectUri()
   const verifier = random(48)
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
-  const stateId = `comick.${random(16)}`
+  const stateId = `comick.${copy ? 'copy.' : ''}${random(16)}`
   const url = new URL(COMICK.authorize)
   url.search = new URLSearchParams({
     response_type: 'code',
@@ -322,18 +341,29 @@ export async function connectComick(): Promise<boolean> {
     code_challenge: challenge,
     code_challenge_method: 'S256',
   }).toString()
+  return { clientId, redirect, verifier, stateId, address: url.toString() }
+}
 
+/** Code for tokens, then who it is — the end of every way of signing in. */
+async function finishSignIn(attempt: Attempt, code: string): Promise<void> {
+  takeTokens(await tokenRequest({ grant_type: 'authorization_code', client_id: attempt.clientId, code, redirect_uri: attempt.redirect, code_verifier: attempt.verifier, resource: COMICK.api }))
+  try {
+    const me = (await api<{ data?: { username?: string }; username?: string }>('/me')) ?? {}
+    saveSettings({ user: me.data?.username ?? me.username ?? '' })
+  } catch {
+    // The name is only for show.
+  }
+}
+
+/** Connects: a popup to Comick (a click: it has to open within it), PKCE, no secret — in the app, a window of its own. */
+export async function connectComick(): Promise<boolean> {
+  const attempt = await prepareSignIn()
+  if (!attempt) return false
   useComick.setState({ signingIn: true, problem: null })
   try {
     const door = appDoor()
-    const code = door ? await signInInApp(door, url.toString(), redirect, stateId) : await signInInPopup(url.toString(), stateId)
-    takeTokens(await tokenRequest({ grant_type: 'authorization_code', client_id: clientId, code, redirect_uri: redirect, code_verifier: verifier, resource: COMICK.api }))
-    try {
-      const me = (await api<{ data?: { username?: string }; username?: string }>('/me')) ?? {}
-      saveSettings({ user: me.data?.username ?? me.username ?? '' })
-    } catch {
-      // The name is only for show.
-    }
+    const code = door ? await signInInApp(door, attempt.address, attempt.redirect, attempt.stateId) : await signInInPopup(attempt.address, attempt.stateId)
+    await finishSignIn(attempt, code)
     return true
   } catch (error) {
     if (!(error instanceof ComickError && error.code === 'cancelled')) useComick.setState({ problem: comickProblem(error) })
@@ -341,6 +371,105 @@ export async function connectComick(): Promise<boolean> {
   } finally {
     useComick.setState({ signingIn: false })
   }
+}
+
+/* -- Signing in at another browser: the code is carried over by hand ---------------------------------------------- */
+
+const PENDING_KEY = 'sondra:comick:anmeldung'
+let browserAttempt: Attempt | null = null
+
+function rememberAttempt(attempt: Attempt | null) {
+  browserAttempt = attempt
+  try {
+    if (attempt) sessionStorage.setItem(PENDING_KEY, JSON.stringify(attempt))
+    else sessionStorage.removeItem(PENDING_KEY)
+  } catch {
+    // Kept in memory only.
+  }
+}
+function recallAttempt(): Attempt | null {
+  if (browserAttempt) return browserAttempt
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null') as Attempt | null
+    if (stored?.verifier && stored.stateId) browserAttempt = stored
+  } catch {
+    // Nothing kept.
+  }
+  return browserAttempt
+}
+
+/**
+ * Opens Comick in the system's browser — where a Google or Discord sign-in is
+ * allowed, which a window inside the app is not — and waits for the code the
+ * website's page shows afterwards (`public/comick.html`, a state marked
+ * `comick.copy.`). The Android app has no other way: a popup there goes to the
+ * browser, and nothing comes back by itself.
+ */
+export async function startComickInBrowser(): Promise<boolean> {
+  const attempt = await prepareSignIn(true)
+  if (!attempt) return false
+  rememberAttempt(attempt)
+  useComick.setState({ awaitingCode: true, problem: null })
+  const door = appDoor()
+  try {
+    if (door) await door('browser', { url: attempt.address })
+    else if (!window.open(attempt.address, '_blank')) throw new ComickError('popup-blocked')
+    return true
+  } catch (error) {
+    rememberAttempt(null)
+    useComick.setState({ awaitingCode: false, problem: comickProblem(error) })
+    return false
+  }
+}
+
+/** What was pasted: the code itself, or the whole address of the page that showed it. */
+export function codeFromPasted(text: string): { code: string; state: string } | null {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  try {
+    const url = new URL(trimmed)
+    const code = url.searchParams.get('code')
+    return code ? { code, state: url.searchParams.get('state') ?? '' } : null
+  } catch {
+    return /^[\w\-.~%]{8,}$/.test(trimmed) ? { code: trimmed, state: '' } : null
+  }
+}
+
+/** The pasted code, exchanged as the other sign-ins do theirs. */
+export async function finishComickInBrowser(pasted: string): Promise<boolean> {
+  const attempt = recallAttempt()
+  const got = codeFromPasted(pasted)
+  if (!attempt) {
+    useComick.setState({ awaitingCode: false, problem: 'Die Anmeldung wurde nicht in dieser Sitzung begonnen. Bitte noch einmal von vorn.' })
+    return false
+  }
+  if (!got) {
+    useComick.setState({ problem: 'Das sieht nicht nach dem Code von Comick aus. Kopieren Sie ihn von der Seite, die sich nach der Anmeldung geöffnet hat.' })
+    return false
+  }
+  if (got.state && got.state !== attempt.stateId) {
+    useComick.setState({ problem: 'Dieser Code gehört zu einer anderen Anmeldung. Bitte beginnen Sie noch einmal.' })
+    return false
+  }
+  useComick.setState({ signingIn: true, problem: null })
+  try {
+    await finishSignIn(attempt, got.code)
+    rememberAttempt(null)
+    useComick.setState({ awaitingCode: false })
+    return true
+  } catch (error) {
+    // A code is used once: another has to be asked for.
+    rememberAttempt(null)
+    useComick.setState({ awaitingCode: false, problem: comickProblem(error) })
+    return false
+  } finally {
+    useComick.setState({ signingIn: false })
+  }
+}
+
+export function cancelComickInBrowser() {
+  rememberAttempt(null)
+  useComick.setState({ awaitingCode: false, problem: null })
 }
 
 export const cancelComickSignIn = () => cancelSignIn?.()
@@ -558,6 +687,45 @@ export const cancelComickSync = () => {
   stopSync = true
 }
 
+/** Hours between two takings-over from Comick for one series; asking costs a request each. */
+const PULL_HOURS = 6
+
+/**
+ * What Comick holds for a linked series, taken over here: the chapters up to
+ * the one it has as read are marked read (forward only — nothing is ever
+ * marked unread, and a chapter without a number is left alone), and the stars
+ * if none are set here. The stand is not taken: what Comick shows is mostly
+ * what Sondra sent it, and a stand set here would freeze. Stars and marks are
+ * written directly, not through the screen's handlers, so nothing is sent back.
+ * Answers how many chapters were newly marked.
+ */
+export async function pullProgress(series: Pick<Series, 'title' | 'chapters'>): Promise<number> {
+  const link = comickLinkOf(series.title)
+  if (!link) return 0
+  const body = await api<{ data?: Entry & { rating?: number | null } }>(`/me/library/${encodeURIComponent(link.hid)}`)
+  const entry = body?.data
+  const remote = Number(entry?.progress?.number ?? 0)
+  const current = comickLinkOf(series.title)
+  // What Comick holds is by definition already there: not sent back.
+  if (current) saveLinks({ ...state().links, [linkKey(series.title)]: { ...current, pulledAt: Date.now(), reported: Number.isFinite(remote) ? Math.max(current.reported ?? 0, remote) : current.reported } })
+  if (!entry) return 0
+  let marked = 0
+  if (Number.isFinite(remote) && remote > 0) {
+    const stands = readStands()
+    const todo = series.chapters.filter((chapter) => {
+      const number = chapterNumber(chapter.title)
+      return number !== null && number <= remote && !isFinished(stands[standKey(series.title, chapter.title)])
+    })
+    if (todo.length > 0) {
+      markChapters(series, todo, true)
+      marked = todo.length
+    }
+  }
+  const stars = typeof entry.rating === 'number' && entry.rating > 0 ? Math.max(1, Math.min(5, Math.round(entry.rating / 2))) : 0
+  if (stars && !prefsOf(series.title).rating) setSeriesPrefs(series.title, { rating: stars })
+  return marked
+}
+
 /**
  * Matches every series of the library to a Comick title and enters what is not
  * there yet — the stand, the stars, the chapters read — so that signing in is
@@ -569,23 +737,25 @@ export async function syncComickLibrary(shelf: Pick<Series, 'title' | 'chapters'
   const { settings, sync } = state()
   if (sync.running || !comickConnected(settings) || (!settings.autoAdd && !force)) return
   const misses = readMisses()
+  const pullDue = (link: ComickLink) => settings.pull && (force || Date.now() - (link.pulledAt ?? 0) > PULL_HOURS * 3_600_000)
   const due = (one: Pick<Series, 'title' | 'chapters'>) => {
     const link = comickLinkOf(one.title)
-    if (link) return (lastFinished(one, stands) ?? 0) > (link.reported ?? 0)
+    if (link) return (lastFinished(one, stands) ?? 0) > (link.reported ?? 0) || pullDue(link)
     return force || Date.now() - (misses[linkKey(one.title)] ?? 0) > MISS_DAYS * 86_400_000
   }
   const queue = shelf.filter(due)
   if (queue.length === 0) return
   stopSync = false
-  useComick.setState({ sync: { running: true, done: 0, total: queue.length, added: 0, unmatched: [] }, problem: null })
+  useComick.setState({ sync: { running: true, done: 0, total: queue.length, added: 0, unmatched: [], pulled: 0 }, problem: null })
   let added = 0
+  let pulled = 0
   const unmatched: string[] = []
   let done = 0
   try {
     for (const one of queue) {
       if (stopSync) break
-      const meta = state().settings.meta ? comickMeta(one, stands) : undefined
       let link = comickLinkOf(one.title)
+      const hadLink = link !== null
       if (!link) {
         if (await matchSeries(one)) link = comickLinkOf(one.title)
         else {
@@ -594,21 +764,31 @@ export async function syncComickLibrary(shelf: Pick<Series, 'title' | 'chapters'
         }
       }
       if (link) {
-        const number = lastFinished(one, stands) ?? 0
-        const result = await reportProgress(link.hid, number, meta)
-        if (result === 'added') added += 1
+        // What Comick already has comes first, so the push below never starts from an older place.
+        let live = stands
+        if (settings.pull && (force || Date.now() - (link.pulledAt ?? 0) > PULL_HOURS * 3_600_000)) {
+          const marked = await pullProgress(one)
+          pulled += marked
+          if (marked > 0) live = { ...stands, ...readStands() }
+        }
+        const number = lastFinished(one, live) ?? 0
         const current = comickLinkOf(one.title)
-        if (current) saveLinks({ ...state().links, [linkKey(one.title)]: { ...current, reported: Math.max(current.reported ?? 0, number) } })
+        if (!hadLink || number > (current?.reported ?? 0)) {
+          const result = await reportProgress(link.hid, number, state().settings.meta ? comickMeta(one, live) : undefined)
+          if (result === 'added') added += 1
+          const after = comickLinkOf(one.title)
+          if (after) saveLinks({ ...state().links, [linkKey(one.title)]: { ...after, reported: Math.max(after.reported ?? 0, number) } })
+        }
       }
       done += 1
-      useComick.setState({ sync: { running: true, done, total: queue.length, added, unmatched: [...unmatched] } })
+      useComick.setState({ sync: { running: true, done, total: queue.length, added, unmatched: [...unmatched], pulled } })
     }
   } catch (error) {
     // A refused sign-in, a limit, a blocked request: stop, and say so; what was done stays done.
     useComick.setState({ problem: comickProblem(error) })
   } finally {
     writeMisses(misses)
-    useComick.setState({ sync: { running: false, done, total: queue.length, added, unmatched } })
+    useComick.setState({ sync: { running: false, done, total: queue.length, added, unmatched, pulled } })
   }
 }
 

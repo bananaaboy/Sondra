@@ -29,29 +29,89 @@
         max-width: 32em;
         margin: 24px;
       }
+      #copy {
+        max-width: 32em;
+        margin: 0 24px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        font: 14px/1.4 ui-monospace, monospace;
+        padding: 8px 10px;
+        border: 1px solid currentColor;
+        border-radius: 10px;
+        background: transparent;
+        color: inherit;
+      }
+      button {
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: 10px;
+        border: 0;
+        background: var(--ink);
+        color: var(--canvas);
+        cursor: pointer;
+      }
     </style>
   </head>
   <body>
     <p id="text">Einen Moment …</p>
+    <div id="copy" hidden>
+      <p id="copyhint">Kopieren Sie diesen Code und fügen Sie ihn in Sondra ein. Er gilt nur kurz und nur dafür.</p>
+      <div class="row">
+        <input id="code" readonly aria-label="Code für Sondra" />
+        <button id="copybutton" type="button">Kopieren</button>
+      </div>
+    </div>
     <script>
-      // Comick's sign-in comes back here with a code in the query. It goes to the
-      // Sondra tab over a BroadcastChannel (the popup has no opener any more) and
-      // leaves this window's history, so the code is not kept in it.
+      // Comick's sign-in comes back here with a code in the query. Two ways on:
+      //  · a Sondra tab (a popup it opened) gets it over a BroadcastChannel — the popup has no opener any more —
+      //    and this window closes, so the code is not kept in its history;
+      //  · Sondra as an app, or in the phone's app, signed in at another browser (the state starts with
+      //    „comick.copy.“): nothing here is listening, so the code is shown to be copied over by hand.
       ;(function () {
         var query = new URLSearchParams(location.search)
         var answer = { state: query.get('state'), code: query.get('code'), error: query.get('error') }
         history.replaceState(null, '', location.pathname)
         var text = document.getElementById('text')
-        if (!answer.state || !('BroadcastChannel' in window)) {
+        if (!answer.state) {
+          text.textContent = 'Hier ist nichts zu tun. Sie können dieses Fenster schliessen.'
+          return
+        }
+        if (answer.error) {
+          text.textContent = 'Die Anmeldung bei Comick hat nicht geklappt. Sie können dieses Fenster schliessen.'
+        }
+        if (answer.state.indexOf('comick.copy.') === 0 && answer.code && !answer.error) {
+          text.textContent = 'Comick hat die Anmeldung bestätigt.'
+          document.getElementById('copy').hidden = false
+          var field = document.getElementById('code')
+          field.value = answer.code
+          document.getElementById('copybutton').addEventListener('click', function () {
+            field.select()
+            var done = function () {
+              document.getElementById('copybutton').textContent = 'Kopiert'
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(answer.code).then(done, function () { document.execCommand('copy'); done() })
+            else {
+              document.execCommand('copy')
+              done()
+            }
+          })
+          return
+        }
+        if (!('BroadcastChannel' in window)) {
           text.textContent = 'Hier ist nichts zu tun. Sie können dieses Fenster schliessen.'
           return
         }
         var channel = new BroadcastChannel('sondra-comick')
         channel.postMessage(answer)
         channel.close()
-        text.textContent = answer.error
-          ? 'Die Anmeldung bei Comick hat nicht geklappt. Sie können dieses Fenster schliessen.'
-          : 'Verbunden. Dieses Fenster schliesst sich — sonst können Sie es selbst schliessen.'
+        if (!answer.error) text.textContent = 'Verbunden. Dieses Fenster schliesst sich — sonst können Sie es selbst schliessen.'
         setTimeout(function () {
           window.close()
         }, 300)

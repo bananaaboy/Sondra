@@ -40,8 +40,8 @@ function crossOriginIsolation(): Plugin {
  * `offline.json`: every file this build put under assets/. The service worker
  * reads it to keep the whole app — every tool, not only the ones opened on the
  * first visit — and to drop what earlier builds left in its cache. The
- * WebAssembly cores are listed apart: they are cached when a device first
- * uses one, not all three up front.
+ * WebAssembly cores — and pdf.js — are listed apart: they are cached when a
+ * device first uses one, not all up front.
  */
 function offlineList(): Plugin {
   return {
@@ -49,12 +49,14 @@ function offlineList(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle).filter((name) => name.startsWith('assets/') && !name.endsWith('.map'))
+      // Also apart: what only reading a PDF needs (pdf.js and its worker, 1.7 MB).
+      const apart = (name: string) => name.endsWith('.wasm') || /^assets\/(pdf|pdf\.worker\.min)-[\w-]+\.m?js$/.test(name)
       this.emitFile({
         type: 'asset',
         fileName: 'offline.json',
         source: JSON.stringify({
-          keep: files.filter((name) => !name.endsWith('.wasm')),
-          onDemand: files.filter((name) => name.endsWith('.wasm')),
+          keep: files.filter((name) => !apart(name)),
+          onDemand: files.filter(apart),
         }),
       })
     },

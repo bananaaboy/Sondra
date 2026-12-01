@@ -637,7 +637,7 @@ export function SeriesPage({
         {editing ? <SeriesEditor series={series} auto={auto} onClose={() => setEditing(false)} onStands={onStands} /> : null}
       </Dialog>
       <Dialog open={tracking} onClose={() => setTracking(false)} title="Tracking" size="md">
-        {tracking ? <SeriesTracking series={series} /> : null}
+        {tracking ? <SeriesTracking series={series} onChanged={onStands} /> : null}
       </Dialog>
     </div>
   )
