@@ -1,6 +1,6 @@
 // „Lesen“: empty until a folder is chosen; then the library of what lies in it (Mihon's layout: image folders
 // and .cbz), the series page, the reader in its three views, and the place where one stopped.
-import { deflateSync } from 'node:zlib'
+import { deflateSync, gzipSync } from 'node:zlib'
 
 import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
 
@@ -73,6 +73,22 @@ const zip = (entries) => {
 const colour = (i) => [40 + i * 30, 80 + ((i * 53) % 120), 160 - i * 20]
 const pages = (count, w = 400, h = 600) => Array.from({ length: count }, (_, i) => [`${String(i + 1).padStart(3, '0')}.png`, png(w, h, colour(i))])
 
+/** A Mihon backup as its protobuf describes it: Berserk with chapters 1 and 2 read, 10 not, and a series that is not here. */
+function mihonBackup() {
+  const varint = (n) => (n < 0x80 ? [n] : [(n % 0x80) | 0x80, ...varint(Math.floor(n / 0x80))])
+  const str = (f, t) => [...varint(f * 8 + 2), ...varint(Buffer.byteLength(t)), ...Buffer.from(t)]
+  const num = (f, n) => [...varint(f * 8), ...varint(n)]
+  const msg = (f, inner) => [...varint(f * 8 + 2), ...varint(inner.length), ...inner]
+  const float = (f, v) => {
+    const b = Buffer.alloc(4)
+    b.writeFloatLE(v)
+    return [...varint(f * 8 + 5), ...b]
+  }
+  const chapter = (name, number, read) => msg(16, [...str(2, name), ...num(4, read ? 1 : 0), ...float(9, number)])
+  const manga = (title, chapters) => msg(1, [...str(3, title), ...chapters.flat()])
+  return Buffer.from([...manga('Berserk', [chapter('Chapter 1', 1, true), chapter('Chapter 2', 2, true), chapter('Chapter 10', 10, false)]), ...manga('Nicht hier', [chapter('Chapter 1', 1, true)])])
+}
+
 /** The tree: a path → bytes. */
 const files = {
   'downloads/MangaDex/Berserk/Chapter 1/001.png': png(400, 600, colour(0)),
@@ -86,7 +102,7 @@ const files = {
   'downloads/Asura/Solo Leveling/Asura Scans_Chapter 2.cbz': zip(pages(2, 300, 900)),
   'local/Eigener/cover.png': png(200, 280, [200, 60, 60]),
   'local/Eigener/Kapitel 1.cbz': zip(pages(2)),
-  'autobackup/mihon_2026-11-29.tachibk.gz': Buffer.from('sicherung'),
+  'autobackup/mihon_2026-11-29.tachibk': gzipSync(mihonBackup()),
   'local/Alt/Buch.pdf': Buffer.from('%PDF'),
 }
 const encoded = Object.fromEntries(Object.entries(files).map(([path, data]) => [path, data.toString('base64')]))
@@ -447,6 +463,28 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.waitForTimeout(2800)
   check('Comick: das fertig gelesene Kapitel 1 wird gemeldet (neuer Eintrag: Lese ich, Kapitel 1)', JSON.stringify(comick.puts) === JSON.stringify([{ status: 1, progress: { number: 1 } }]), JSON.stringify(comick.puts))
   await page.keyboard.press('Escape')
+  await context.close()
+}
+
+/* -- Mihon's backup: what was read there is „gelesen“ here ---------------------------------------------------------------------- */
+{
+  const { context, page } = await open()
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
+  await page.getByText(/3 Serien/).first().waitFor({ timeout: 15_000 })
+  const block = page.locator('details', { hasText: 'Aus Mihon übernehmen' })
+  await block.locator('summary').click()
+  check('Mihon: die Sicherung im Ordner wird gefunden und angeboten', (await block.getByRole('button', { name: 'mihon_2026-11-29.tachibk' }).count()) === 1)
+  check('Mihon: sagt, dass das Format noch an keiner echten Sicherung geprüft ist', /noch an keiner echten Sicherung geprüft/.test((await block.textContent()) ?? ''))
+  await block.getByRole('button', { name: 'mihon_2026-11-29.tachibk' }).click()
+  await block.getByText(/2 Kapitel als gelesen markiert, in 1 von 2 Serien/).waitFor({ timeout: 10_000 })
+  await page.screenshot({ path: `${OUT}lesen-mihon.png`, fullPage: true })
+  check('Mihon: „Weiterlesen“ bietet Berserk an, bei Kapitel 10', (await page.getByRole('button', { name: /^Berserk\s*Chapter 10/ }).count()) === 1)
+  await page.locator('main button:has(div.aspect-\\[5\\/7\\])', { hasText: 'Berserk' }).first().click()
+  await page.locator('ol.border-t li').first().waitFor()
+  const gelesen = await page.locator('ol.border-t li').evaluateAll((rows) => rows.map((row) => /gelesen/.test(row.textContent ?? '')))
+  check('Mihon: Kapitel 1 und 2 stehen als „gelesen“, 10 nicht', JSON.stringify(gelesen) === JSON.stringify([true, true, false]), JSON.stringify(gelesen))
+  check('Mihon: „Weiterlesen“ geht auf das erste, das noch fehlt', (await page.getByRole('button', { name: /Lesen: Chapter 10/ }).count()) === 1)
   await context.close()
 }
 

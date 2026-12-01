@@ -27,6 +27,8 @@ import {
   openChapter,
   readStands,
   saveStand,
+  saveStands,
+  STANDS_KEPT,
   standKey,
   type Chapter,
 } from '../src/lib/manga'
@@ -303,8 +305,8 @@ check('Weitermachen: das erste, das nicht fertig ist', nextChapter(berserk, read
 saveStand(standKey('Berserk', 'Chapter 2.5'), { page: 3, total: 20, at: 30 })
 check('Weitermachen: ein angefangenes Kapitel geht vor', nextChapter(berserk, readStands())?.title, 'Chapter 2.5')
 check('Stand: mittendrin ist nicht fertig', isFinished(readStands()[standKey('Berserk', 'Chapter 2.5')]), false)
-for (let i = 0; i < 900; i += 1) saveStand(`k${i}`, { page: 0, total: 1, at: 100 + i })
-check('Stand: höchstens 800 werden behalten, die neuesten', [Object.keys(readStands()).length, 'k899' in readStands(), 'k0' in readStands()], [800, true, false])
+saveStands(Object.fromEntries(Array.from({ length: STANDS_KEPT + 100 }, (_, i) => [`k${i}`, { page: 0, total: 1, at: 100 + i }])))
+check('Stand: höchstens so viele werden behalten, die neuesten', [Object.keys(readStands()).length, `k${STANDS_KEPT + 99}` in readStands(), 'k0' in readStands()], [STANDS_KEPT, true, false])
 
 if (failures > 0) {
   console.error(`\n${failures} Prüfung(en) fehlgeschlagen.`)
