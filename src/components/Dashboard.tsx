@@ -24,6 +24,7 @@ const TOOLS = {
   downloader: () => import('./panels/DownloaderPanel').then((m) => ({ default: m.DownloaderPanel })),
   merkliste: () => import('./panels/MerklistePanel').then((m) => ({ default: m.MerklistePanel })),
   calendar: () => import('./panels/CalendarPanel').then((m) => ({ default: m.CalendarPanel })),
+  reader: () => import('./panels/LesenPanel').then((m) => ({ default: m.LesenPanel })),
   converter: () => import('./panels/ConverterPanel').then((m) => ({ default: m.ConverterPanel })),
   audio: () => import('./panels/AudioEditorPanel').then((m) => ({ default: m.AudioEditorPanel })),
   video: () => import('./panels/VideoPanel').then((m) => ({ default: m.VideoPanel })),
@@ -45,6 +46,7 @@ const DevicesPanel = lazy(TOOLS.devices)
 const DownloaderPanel = lazy(TOOLS.downloader)
 const MerklistePanel = lazy(TOOLS.merkliste)
 const CalendarPanel = lazy(TOOLS.calendar)
+const LesenPanel = lazy(TOOLS.reader)
 const ConverterPanel = lazy(TOOLS.converter)
 const AudioEditorPanel = lazy(TOOLS.audio)
 const VideoPanel = lazy(TOOLS.video)
@@ -366,6 +368,7 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
     panel === 'downloader' ||
     panel === 'merkliste' ||
     panel === 'calendar' ||
+    panel === 'reader' ||
     panel === 'video' ||
     panel === 'images' ||
     panel === 'audio' ||
@@ -397,6 +400,7 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
 
                 {panel === 'merkliste' ? <MerklistePanel /> : null}
                 {panel === 'calendar' ? <CalendarPanel /> : null}
+                {panel === 'reader' ? <LesenPanel /> : null}
                 {panel === 'devices' ? <DevicesPanel /> : null}
                 {panel === 'converter' ? <ConverterPanel /> : null}
                 {panel === 'audio' ? <AudioEditorPanel /> : null}

@@ -64,6 +64,13 @@ export const PANELS: PanelMeta[] = [
     icon: <path d="M2 4.6c0-.6.5-1.1 1.1-1.1h3l1.4 1.5h5.4c.6 0 1.1.5 1.1 1.1v5.8c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z" />,
   },
   {
+    id: 'reader',
+    slug: 'lesen',
+    label: 'Lesen',
+    summary: 'Manga, Manhwa und Comics aus einem Ordner lesen — Streifen, Seite oder Doppelseite',
+    icon: <path d="M2.4 3.4c1.9-.5 3.7-.3 5.6.8 1.9-1.1 3.7-1.3 5.6-.8v8.8c-1.9-.5-3.7-.3-5.6.8-1.9-1.1-3.7-1.3-5.6-.8zM8 4.2v8.8" />,
+  },
+  {
     id: 'player',
     slug: 'abspielen',
     label: 'Abspielen',
@@ -205,6 +212,7 @@ export const TAB_ENTRIES: TabEntry[] = [
   single('merkliste'),
   single('calendar'),
   single('folder'),
+  single('reader'),
   single('player'),
   single('downloader'),
   single('devices'),
