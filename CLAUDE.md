@@ -263,7 +263,7 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   anders umgesetzt“; `TAB_ENTRIES` in `panelMeta.tsx`): Bearbeiten (Umwandeln,
   Video, Bilder, Untertitel), Ton (Ton, Mischen, Spuren trennen, Lautstärke,
   Zerschneiden, Tonart), Aufnehmen (Bildschirm, Handy spiegeln, Mikrofon) —
-  je ein Knopf mit Menü, zehn Einträge in der Zeile statt zwanzig (mit dem Kalender). Der Knopf
+  je ein Knopf mit Menü, elf Einträge in der Zeile statt einundzwanzig (mit Kalender und Lesen). Der Knopf
   einer Gruppe nennt das gewählte Werkzeug („Ton · Mischen“), der Strich
   gleitet darunter. Die Zeile ist ein `nav` mit Knöpfen und `aria-current`, kein
   `tablist` (ein Tab, der ein Menü öffnet, ist kein Tab); Pfeile bewegen den
@@ -784,6 +784,46 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `npm run verify:webdav` (Nachbau mit MKCOL, PUT, PROPFIND, 401, 507, 301 und
   den Server der App; Passwort nicht im Klartext auf der Platte, `..` klettert
   nicht, fremde Herkunft 403).
+- **Lesen** (`#lesen`, `LesenPanel.tsx`, `reader/MangaReader.tsx`, `lib/manga.ts`,
+  `lib/zipRead.ts`, `lib/mangaMemory.ts`, 29.11.2026, Wunsch: ein Manga-Leser,
+  weil die Mangas bisher über „Handy spiegeln“ aus Mihon gelesen wurden):
+  Manga, Manhwa und Comics aus einem Ordner auf diesem Gerät — **leer, bis ein
+  Ordner gewählt ist; es gibt keine eingebauten Quellen, und Sondra holt nichts
+  von Manga-Seiten** (Quellen und Erweiterungen bleiben in Mihon; ein eigener
+  Abruf fremder Seiten wurde bewusst nicht gebaut: gross, brüchig, und viele
+  Seiten liefern Inhalt ohne Erlaubnis). Gelesen wird, was Mihon schreibt
+  (`downloads/<Quelle>/<Titel>/<Kapitel>` als Bilderordner oder `.cbz`,
+  `local/<Titel>/…` mit `cover.jpg` daneben) und alles, was so liegt.
+  **Die Bibliothek sind reine Funktionen über Pfade** (`buildLibrary`): ein
+  Kapitel ist eine `.cbz`/`.zip` oder ein Ordner mit Bildern und ohne Bilderordner
+  darunter — ein `cover.jpg` neben Kapiteln ist das Titelbild, kein
+  Ein-Seiten-Kapitel; eine Serie ist der Ordner, in dem die Kapitel liegen;
+  `autobackup`, `cache`, `_tmp` (unfertiger Download), `.nomedia`, `__MACOSX`
+  zählen nicht; Kapitel nach Nummer („Chapter 12.5“, „Kapitel 3“, „Band 2“),
+  Mihons „Scanlator_“-Vorsatz fällt weg. CBR und PDF werden gezählt und
+  nicht gelesen — die Seite sagt es. **Der Ordner wird nur auf Namen gelesen**
+  (`scanMangaFolder`, bis 400 000), Seiten erst beim Öffnen eines Kapitels, die
+  Bytes einer Seite erst, wenn sie ins Bild kommt (nicht `scanHandle` aus dem
+  Ordner-Tab: dessen Grenze von 20 000 Dateien liesse eine Mihon-Bibliothek
+  still abgeschnitten). Der Ordner hat seinen **eigenen** Schlüssel in IndexedDB
+  (`sondra-lesen`), nicht den des Ordner-Tabs mit den Filmen; beim nächsten Mal
+  wird er nur angeboten. **Ein CBZ wird mit wahlfreiem Zugriff gelesen**
+  (`openZip` über `ByteSource { size, read(start, end) }`): das Verzeichnis am
+  Ende, dann nur die Seiten, die gebraucht werden — später derselbe Weg über
+  `Range` aus Drive. Gespeichert und gepackt (`deflate-raw` über
+  `DecompressionStream`), Zip64, Datenbeschreiber, Namen in UTF-8 und CP437; ein
+  Archiv mit Passwort oder anderer Packart ist ein Satz, kein Absturz.
+  **Der Leser** hängt im Body, nicht im Panel (die Einblende-Animation hielte
+  ein `fixed` gefangen): Streifen (Manhwa), Seite, Doppelseite, „Von rechts“ für
+  Manga, Höhe/Breite, Tasten (Pfeile, Leertaste, Bild, Pos1/Ende, `[` `]` für
+  das Kapitel, F Vollbild, Esc), Tippzonen. Seiten kommen in Reichweite des
+  Fensters und werden weit dahinter losgelassen (`URL.revokeObjectURL`), ein
+  Kapitel mit 200 Seiten hält nur eine Handvoll. **Der Stand** gehört dem Titel
+  und dem Kapitelnamen, nicht dem Pfad (`standKey`): dasselbe Kapitel, einmal von
+  `G:\` und später aus Drive gelesen, behält seine Stelle; höchstens 800.
+  Auf dem Handy beginnt die Leiste verborgen. `npm run verify:reader`, Szenario
+  „lesen“ (Ordner im Speicher, echte PNG und CBZ). **Noch nicht:** Drive als
+  Quelle, Comick-Tracking, CBR/PDF, Mihon-Sicherungen.
 - **Kalender** (`#kalender`, `CalendarPanel.tsx`, `lib/calendar.ts`,
   `lib/calendarReminders.ts`, 26.11.2026, Wunsch: ein Kalender-Tab, in den man
   auch selbst Sachen mit Zeit eintragen kann): die Woche, Montag bis Sonntag —
