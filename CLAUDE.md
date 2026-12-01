@@ -914,6 +914,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   aus der Seite. **Nie gegen Comick gelaufen**; das Fenster ist ein eingebetteter
   Browser: bietet Comick eine Anmeldung über einen Dienst an, der solche Fenster
   verbietet (Google tut es), geht dort nur E-Mail und Passwort. Android: noch nicht.
+  **Die Client-ID kommt in die App beim Bauen** (`COMICK_CLIENT_ID` als Repository-Variable oder
+  Secret, im Workflow „Desktop“ an den Bau gereicht — Vercel kennt der Bau der App nicht);
+  ohne sie fragt die App nach der Client-ID, wie die Seite ohne eingebaute.
   `verify:comick` (Stand-in mit der App-Tür, die Regeln), Szenario „lesen“.
   **Was in „Lesen“ getan wird, bleibt — sofort und mehrfach** (1.12.2026, „es speichert
   auch nichts … bewertung, bild, wo ich in welcher seite bin … und sofort“;

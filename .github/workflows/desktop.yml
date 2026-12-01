@@ -78,8 +78,11 @@ jobs:
       - run: npm run verify
       # The Google client for Drive (Google Cloud → „Desktop-App“). Without
       # it the app is built and says Drive is not set up.
+      # Sondra's app at Comick: only its (public) client id, which the page of the
+      # app needs for „Mit Comick anmelden“ — as on the website, where Vercel holds it.
       - run: npm run build:desktop -- --${{ matrix.arch }}
         env:
+          COMICK_CLIENT_ID: ${{ vars.COMICK_CLIENT_ID || secrets.COMICK_CLIENT_ID }}
           SONDRA_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           SONDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SONDRA_GOOGLE_READ_CLIENT_ID: ${{ vars.GOOGLE_READ_CLIENT_ID || secrets.GOOGLE_READ_CLIENT_ID }}
