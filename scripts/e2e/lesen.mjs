@@ -1,5 +1,6 @@
 // „Lesen“: empty until a folder is chosen; then the library of what lies in it (Mihon's layout: image folders
 // and .cbz), the series page, the reader in its three views, and the place where one stopped.
+import fs from 'node:fs'
 import { deflateSync, gzipSync } from 'node:zlib'
 
 import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
@@ -972,6 +973,121 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   check('Voller Speicher: der Stand nach dem Neuladen — Kapitel 1 ist gelesen, das nächste kommt', (await page.getByRole('button', { name: 'Lesen: Kapitel 2' }).count()) === 1)
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   check('Voller Speicher: die vier Sterne sind nach dem Neuladen noch da', (await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '4 von 5' }).getAttribute('aria-checked')) === 'true')
+  await context.close()
+}
+
+/* -- Pictures from the pages, and the gallery ------------------------------------------------------------------------------ */
+{
+  const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  // The gallery is there before anything was captured: Screenshots is the first tab, empty, and says how to fill it.
+  await page.getByRole('button', { name: 'Galerie', exact: true }).click()
+  const tabs = page.getByRole('tablist', { name: 'Ordner der Galerie' })
+  await tabs.getByRole('tab', { name: 'Screenshots' }).waitFor()
+  await page.getByText('Noch nichts aufgenommen').waitFor()
+  check('Galerie: „Screenshots“ ist von Anfang an da, als erster und gewählter Reiter', (await tabs.getByRole('tab').count()) === 1 && (await tabs.getByRole('tab', { name: 'Screenshots' }).getAttribute('aria-selected')) === 'true')
+  check('Galerie: leer, mit einem Satz, wie sie sich füllt', /Noch nichts aufgenommen/.test((await page.locator('main').textContent()) ?? ''))
+  await page.getByRole('button', { name: 'Zurück zu Lesen' }).click()
+
+  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(500)
+  check('Aufnehmen: im Streifen gibt es „Bild“, aber kein „Ganze Seite“ (dort nur ein Ausschnitt)', (await dialog(page).getByRole('button', { name: 'Bild', exact: true }).count()) === 1 && (await dialog(page).getByRole('button', { name: 'Ganze Seite' }).count()) === 0)
+
+  // Region: drag over a part of the first page.
+  await dialog(page).getByRole('button', { name: 'Bild', exact: true }).click()
+  check('Aufnehmen: „Bild“ sagt, was zu tun ist', (await dialog(page).getByText('Ziehen Sie den Ausschnitt').count()) === 1)
+  const first = await loaded(page).first().boundingBox()
+  await page.mouse.move(first.x + 40, first.y + 60)
+  await page.mouse.down()
+  await page.mouse.move(first.x + 160, first.y + 200, { steps: 6 })
+  await page.mouse.up()
+  await dialog(page).getByText('In der Galerie gespeichert').waitFor({ timeout: 10_000 })
+  check('Aufnehmen: nach dem Ziehen ist der Ausschnitt gespeichert, die Aufnahme ist aus', (await dialog(page).getByText('In der Galerie gespeichert').count()) === 1 && (await dialog(page).getByRole('button', { name: 'Bild', exact: true }).getAttribute('aria-pressed')) === 'false')
+  // A tiny drag is not a capture.
+  await dialog(page).getByRole('button', { name: 'Bild', exact: true }).click()
+  await page.mouse.move(first.x + 20, first.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(first.x + 24, first.y + 24)
+  await page.mouse.up()
+  await page.keyboard.press('Escape')
+  check('Aufnehmen: Escape bricht die Aufnahme ab, der Leser bleibt offen', (await dialog(page).count()) === 1 && (await dialog(page).getByRole('button', { name: 'Bild', exact: true }).getAttribute('aria-pressed')) === 'false')
+
+  // Whole page: only in the single-page view.
+  await dialog(page).getByRole('button', { name: 'Seite', exact: true }).click()
+  await page.waitForTimeout(500)
+  check('Aufnehmen: in der Einzelseite gibt es „Ganze Seite“', (await dialog(page).getByRole('button', { name: 'Ganze Seite' }).count()) === 1)
+  await dialog(page).getByRole('button', { name: 'Ganze Seite' }).click()
+  await page.waitForTimeout(700)
+  await dialog(page).getByRole('button', { name: 'Galerie ansehen' }).click()
+  await dialog(page).waitFor({ state: 'detached' })
+
+  const grid = page.locator('main ul li button')
+  await grid.first().waitFor({ timeout: 10_000 })
+  check('Galerie: beide Aufnahmen stehen in „Screenshots“, die neueste zuerst', (await grid.count()) === 2 && /Seite 1/.test((await grid.first().textContent()) ?? '') && /Ausschnitt/.test((await grid.nth(1).textContent()) ?? ''), (await grid.allTextContents()).join('|'))
+  await page.screenshot({ path: `${OUT}lesen-galerie.png` })
+
+  // The viewer: both pictures are real PNGs of the right size.
+  await grid.nth(1).click()
+  const viewer = dialog(page)
+  await viewer.locator('img').waitFor({ timeout: 10_000 })
+  const cut = await viewer.locator('img').evaluate((img) => ({ w: img.naturalWidth, h: img.naturalHeight }))
+  // The picture is cut from the page's own pixels (400 × 600 here, shown larger), so it is smaller than the 120 × 140 dragged on screen — in the same proportion.
+  check('Betrachter: der Ausschnitt hat die Form des gezogenen Bereichs (120 × 140), aus den Bildpunkten der Seite', cut.w >= 20 && cut.w <= 120 && Math.abs(cut.w / cut.h - 120 / 140) < 0.12, JSON.stringify(cut))
+  check('Betrachter: nennt Name und Stelle in der Reihe', /2 von 2/.test((await viewer.textContent()) ?? ''))
+  await page.keyboard.press('ArrowLeft')
+  await viewer.getByText('1 von 2').waitFor()
+  await viewer.locator('img').evaluate((img) => img.decode())
+  const whole = await viewer.locator('img').evaluate((img) => ({ w: img.naturalWidth, h: img.naturalHeight }))
+  check('Betrachter: die ganze Seite hat ihre eigene Grösse (400 × 600)', whole.w === 400 && whole.h === 600, JSON.stringify(whole))
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10_000 }), viewer.getByRole('button', { name: 'Auf Gerät speichern' }).click()])
+  const saved = fs.readFileSync(await download.path())
+  check('Betrachter: „Auf Gerät speichern“ gibt eine PNG mit dem Namen der Aufnahme', /Seite 1\.png$/i.test(download.suggestedFilename()) && saved.subarray(1, 4).toString() === 'PNG', download.suggestedFilename())
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+
+  // A folder of its own, a move into it, and deleting.
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Neuer Ordner …' }).click()
+  await page.getByLabel('Name des Ordners').fill('Lieblinge')
+  await page.getByRole('button', { name: 'Anlegen' }).click()
+  await tabs.getByRole('tab', { name: 'Lieblinge' }).waitFor()
+  check('Galerie: der neue Ordner ist ein Reiter und gewählt; der leere Ordner sagt es', (await tabs.getByRole('tab', { name: 'Lieblinge' }).getAttribute('aria-selected')) === 'true' && /Dieser Ordner ist leer/.test((await page.locator('main').textContent()) ?? ''))
+  await tabs.getByRole('tab', { name: 'Screenshots' }).click()
+  await grid.first().click()
+  await dialog(page).getByLabel('In einen anderen Ordner verschieben').selectOption({ label: 'Lieblinge' })
+  await page.waitForTimeout(500)
+  await page.keyboard.press('Escape')
+  check('Galerie: das Bild wanderte nach „Lieblinge“, in „Screenshots“ bleibt eines', (await grid.count()) === 1)
+  await tabs.getByRole('tab', { name: 'Lieblinge' }).click()
+  await page.waitForTimeout(300)
+  check('Galerie: „Lieblinge“ hält das verschobene', (await grid.count()) === 1)
+  await grid.first().click()
+  await dialog(page).getByRole('button', { name: 'Löschen' }).click()
+  check('Galerie: Löschen fragt noch einmal', (await dialog(page).getByRole('button', { name: 'Wirklich löschen' }).count()) === 1)
+  await dialog(page).getByRole('button', { name: 'Wirklich löschen' }).click()
+  await dialog(page).waitFor({ state: 'detached' })
+  check('Galerie: danach ist der Ordner leer', (await grid.count()) === 0)
+
+  // Folders survive a reload; Screenshots cannot be removed, others can.
+  await page.reload()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Galerie', exact: true }).click()
+  await tabs.getByRole('tab', { name: 'Lieblinge' }).waitFor()
+  check('Galerie: Ordner und Bilder bleiben nach dem Neuladen', (await tabs.getByRole('tab').count()) === 2)
+  await tabs.getByRole('tab', { name: 'Screenshots' }).click()
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click()
+  check('Galerie: „Screenshots“ lässt sich weder löschen noch umbenennen', (await page.getByRole('button', { name: /Ordner löschen|Ordner umbenennen/ }).count()) === 0)
+  await page.keyboard.press('Escape')
+  await tabs.getByRole('tab', { name: 'Lieblinge' }).click()
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Ordner löschen …' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Endgültig löschen' }).click()
+  await dialogsClosed(page)
+  check('Galerie: ein eigener Ordner lässt sich löschen, danach ist „Screenshots“ gewählt', (await tabs.getByRole('tab').count()) === 1 && (await grid.count()) === 1)
   await context.close()
 }
 
