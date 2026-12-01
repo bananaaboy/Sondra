@@ -13,6 +13,16 @@
  *   - `merkliste_history`: watch history log with timestamps
  *   - `merkliste_removals`: tombstone timestamps for cross-device sync
  *   - `app_state`: flexible key-value store for general application state
+ *   - `lesen_serien`: per series of „Lesen“ — cover (also from a file), frame, shape,
+ *     name, kind, status, rating, notes, tags, how it is read
+ *   - `lesen_staende`: the place in each chapter (page, total, when read, when changed)
+ *   - `lesen_entfernt`: places taken away (a chapter marked unread), for the sync
+ *   - `lesen_comick`: series linked to a Comick title
+ *   - `lesen_einstellungen`: the reader's general settings and when the data was saved
+ *
+ * One database for both: the Merkliste and „Lesen“ live in the same file, on
+ * the device and in Drive. A file without the `lesen_*` tables (written by an
+ * older Sondra) simply has no „Lesen“ in it — never „everything removed“.
  */
 
 const PAGE_SIZE = 4096
@@ -96,6 +106,33 @@ export const SONDRA_TABLES: Record<string, SqlTableDefinition> = {
     name: 'app_state',
     createSql: 'CREATE TABLE app_state (key TEXT NOT NULL, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL)',
     columns: ['key', 'value_json', 'updated_at'],
+  },
+  lesen_serien: {
+    name: 'lesen_serien',
+    createSql:
+      'CREATE TABLE lesen_serien (serien_key TEXT NOT NULL, name TEXT, kind TEXT, cover TEXT, cover_frame_json TEXT, format TEXT, status TEXT, rating REAL, notes TEXT, tags_json TEXT, reader_json TEXT, updated_at INTEGER, extra_json TEXT)',
+    columns: ['serien_key', 'name', 'kind', 'cover', 'cover_frame_json', 'format', 'status', 'rating', 'notes', 'tags_json', 'reader_json', 'updated_at', 'extra_json'],
+  },
+  lesen_staende: {
+    name: 'lesen_staende',
+    createSql:
+      'CREATE TABLE lesen_staende (stand_key TEXT NOT NULL, serie TEXT NOT NULL, kapitel TEXT NOT NULL, page INTEGER NOT NULL, total INTEGER NOT NULL, read_at INTEGER NOT NULL, changed_at INTEGER)',
+    columns: ['stand_key', 'serie', 'kapitel', 'page', 'total', 'read_at', 'changed_at'],
+  },
+  lesen_entfernt: {
+    name: 'lesen_entfernt',
+    createSql: 'CREATE TABLE lesen_entfernt (stand_key TEXT NOT NULL, removed_at INTEGER NOT NULL)',
+    columns: ['stand_key', 'removed_at'],
+  },
+  lesen_comick: {
+    name: 'lesen_comick',
+    createSql: 'CREATE TABLE lesen_comick (serien_key TEXT NOT NULL, link_json TEXT NOT NULL)',
+    columns: ['serien_key', 'link_json'],
+  },
+  lesen_einstellungen: {
+    name: 'lesen_einstellungen',
+    createSql: 'CREATE TABLE lesen_einstellungen (key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL)',
+    columns: ['key', 'value', 'updated_at'],
   },
 }
 
@@ -782,10 +819,30 @@ export interface SqliteAppStateEntry {
   updatedAt: number
 }
 
+/** A place in a chapter of „Lesen“, as `lib/manga.ts` keeps it. */
+export interface SqliteLesenStand {
+  page: number
+  total: number
+  at: number
+  mt?: number
+}
+
+/** What „Lesen“ keeps, as the database holds it (the shape of `LesenFile` in `lesenMerge.ts`). */
+export interface SqliteLesenSnapshot {
+  savedAt: number
+  stands: Record<string, SqliteLesenStand>
+  removed: Record<string, number>
+  series: Record<string, Record<string, unknown>>
+  settings: { value: string; at: number } | null
+  comickLinks: Record<string, unknown>
+}
+
 export interface SqliteMerklisteSnapshot<TItem = Record<string, unknown>> {
   items: TItem[]
   removed: Record<string, number>
   appState?: Record<string, SqliteAppStateEntry>
+  /** „Lesen“ in the same file; absent (undefined or null) when the file has none. */
+  lesen?: SqliteLesenSnapshot | null
 }
 
 function safeJsonParse<T>(raw: SqlValue): T | undefined {
@@ -898,8 +955,96 @@ export function serializeSondraSqlite(snapshot: SqliteMerklisteSnapshot<Record<s
       { definition: SONDRA_TABLES.merkliste_history, rows: historyRows },
       { definition: SONDRA_TABLES.merkliste_removals, rows: removalRows },
       { definition: SONDRA_TABLES.app_state, rows: appStateRows },
+      ...(snapshot.lesen ? lesenTables(snapshot.lesen) : []),
     ],
   })
+}
+
+/** The fields of a series of „Lesen“ that have their own column; anything else goes to `extra_json`. */
+const SERIES_COLUMNS = ['name', 'kind', 'cover', 'coverFrame', 'format', 'status', 'rating', 'notes', 'tags', 'reader', 'updatedAt'] as const
+
+function lesenTables(lesen: SqliteLesenSnapshot): { definition: SqlTableDefinition; rows: SqlValue[][] }[] {
+  const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null)
+  const json = (value: unknown) => (value === undefined || value === null ? null : JSON.stringify(value))
+  const seriesRows: SqlValue[][] = Object.entries(lesen.series).map(([key, prefs]) => {
+    const extra = Object.fromEntries(Object.entries(prefs).filter(([field]) => !(SERIES_COLUMNS as readonly string[]).includes(field)))
+    return [
+      key,
+      text(prefs.name),
+      text(prefs.kind),
+      text(prefs.cover),
+      json(prefs.coverFrame),
+      text(prefs.format),
+      text(prefs.status),
+      typeof prefs.rating === 'number' ? prefs.rating : null,
+      text(prefs.notes),
+      Array.isArray(prefs.tags) ? JSON.stringify(prefs.tags) : null,
+      prefs.reader && typeof prefs.reader === 'object' ? JSON.stringify(prefs.reader) : null,
+      typeof prefs.updatedAt === 'number' ? prefs.updatedAt : null,
+      Object.keys(extra).length > 0 ? JSON.stringify(extra) : null,
+    ]
+  })
+  const standRows: SqlValue[][] = Object.entries(lesen.stands).map(([key, stand]) => {
+    const split = key.indexOf('|')
+    return [key, split < 0 ? key : key.slice(0, split), split < 0 ? '' : key.slice(split + 1), stand.page, stand.total, stand.at, typeof stand.mt === 'number' ? stand.mt : null]
+  })
+  const removedRows: SqlValue[][] = Object.entries(lesen.removed).map(([key, at]) => [key, at])
+  const comickRows: SqlValue[][] = Object.entries(lesen.comickLinks).map(([key, link]) => [key, JSON.stringify(link ?? null)])
+  const settingRows: SqlValue[][] = [['saved_at', String(lesen.savedAt), lesen.savedAt]]
+  if (lesen.settings) settingRows.push(['reader', lesen.settings.value, lesen.settings.at])
+  return [
+    { definition: SONDRA_TABLES.lesen_serien, rows: seriesRows },
+    { definition: SONDRA_TABLES.lesen_staende, rows: standRows },
+    { definition: SONDRA_TABLES.lesen_entfernt, rows: removedRows },
+    { definition: SONDRA_TABLES.lesen_comick, rows: comickRows },
+    { definition: SONDRA_TABLES.lesen_einstellungen, rows: settingRows },
+  ]
+}
+
+/** „Lesen“ read back from the database — null when the file has no `lesen_*` tables (an older Sondra wrote it). */
+export function readLesenTables(db: ParsedSqliteDatabase): SqliteLesenSnapshot | null {
+  const seriesTable = db.tables.get('lesen_serien')
+  const standsTable = db.tables.get('lesen_staende')
+  if (!seriesTable && !standsTable) return null
+  const lesen: SqliteLesenSnapshot = { savedAt: 0, stands: {}, removed: {}, series: {}, settings: null, comickLinks: {} }
+  for (const row of seriesTable?.rows ?? []) {
+    const key = typeof row[0] === 'string' ? row[0] : ''
+    if (!key) continue
+    const prefs: Record<string, unknown> = { ...(safeJsonParse<Record<string, unknown>>(row[12]) ?? {}) }
+    if (typeof row[1] === 'string' && row[1]) prefs.name = row[1]
+    if (typeof row[2] === 'string' && row[2]) prefs.kind = row[2]
+    if (typeof row[3] === 'string' && row[3]) prefs.cover = row[3]
+    const frame = safeJsonParse<Record<string, unknown>>(row[4])
+    if (frame) prefs.coverFrame = frame
+    if (typeof row[5] === 'string' && row[5]) prefs.format = row[5]
+    if (typeof row[6] === 'string' && row[6]) prefs.status = row[6]
+    if (typeof row[7] === 'number') prefs.rating = row[7]
+    if (typeof row[8] === 'string' && row[8]) prefs.notes = row[8]
+    const tags = safeJsonParse<unknown[]>(row[9])
+    if (Array.isArray(tags)) prefs.tags = tags.filter((tag) => typeof tag === 'string')
+    const reader = safeJsonParse<Record<string, unknown>>(row[10])
+    if (reader && typeof reader === 'object') prefs.reader = reader
+    if (typeof row[11] === 'number') prefs.updatedAt = row[11]
+    lesen.series[key] = prefs
+  }
+  for (const row of standsTable?.rows ?? []) {
+    const key = typeof row[0] === 'string' ? row[0] : ''
+    if (!key || typeof row[3] !== 'number' || typeof row[4] !== 'number' || typeof row[5] !== 'number') continue
+    lesen.stands[key] = { page: Math.max(0, Math.floor(row[3])), total: Math.max(1, Math.floor(row[4])), at: row[5], ...(typeof row[6] === 'number' ? { mt: row[6] } : {}) }
+  }
+  for (const row of db.tables.get('lesen_entfernt')?.rows ?? []) {
+    if (typeof row[0] === 'string' && row[0] && typeof row[1] === 'number') lesen.removed[row[0]] = row[1]
+  }
+  for (const row of db.tables.get('lesen_comick')?.rows ?? []) {
+    if (typeof row[0] !== 'string' || !row[0]) continue
+    const link = safeJsonParse<unknown>(row[1])
+    if (link && typeof link === 'object') lesen.comickLinks[row[0]] = link
+  }
+  for (const row of db.tables.get('lesen_einstellungen')?.rows ?? []) {
+    if (row[0] === 'saved_at' && typeof row[2] === 'number') lesen.savedAt = row[2]
+    if (row[0] === 'reader' && typeof row[1] === 'string' && typeof row[2] === 'number') lesen.settings = { value: row[1], at: row[2] }
+  }
+  return lesen
 }
 
 /**
@@ -1026,6 +1171,6 @@ export function deserializeSondraSqlite(input: Uint8Array | string): SqliteMerkl
     }
   }
 
-  return { items, removed, appState }
+  return { items, removed, appState, lesen: readLesenTables(db) }
 }
 

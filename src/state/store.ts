@@ -57,6 +57,7 @@ export type PanelId =
   | 'start'
   | 'folder'
   | 'reader'
+  | 'gallery'
   | 'downloader'
   | 'merkliste'
   | 'calendar'

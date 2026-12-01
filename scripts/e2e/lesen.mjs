@@ -903,11 +903,20 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await dialogsClosed(page)
   await fromMenu('Sicherung …')
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Sicherung speichern' }).click()])
-  const saved = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'))
-  check('Sicherung: eine Datei mit Ständen und den Einstellungen der Serie', saved.kind === 'sondra-lesen' && Object.keys(saved.stands).length >= 1 && Object.values(saved.series).some((entry) => entry.rating === 4), JSON.stringify(Object.keys(saved)))
-  await page.locator('input[type=file][accept*="json"]').setInputFiles({ name: 'sicherung.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(saved)) })
+  const backup = fs.readFileSync(await download.path())
+  const backupText = backup.toString('latin1')
+  check(
+    'Sicherung: eine SQLite-Datenbank (wie die der Merkliste) mit den Tabellen von „Lesen“ und der Merkliste',
+    /^Sondra-\d{4}-\d{2}-\d{2}\.sqlite$/.test(download.suggestedFilename()) && backup.subarray(0, 16).toString('latin1') === 'SQLite format 3\0' && /CREATE TABLE lesen_serien/.test(backupText) && /CREATE TABLE lesen_staende/.test(backupText) && /CREATE TABLE merkliste_items/.test(backupText),
+    download.suggestedFilename(),
+  )
+  check('Sicherung: Stand und Serie stehen darin', /berserk\|chapter 1/.test(backupText) && /berserk/.test(backupText))
+  await page.locator('input[type=file][accept*="sqlite"]').setInputFiles({ name: 'sicherung.sqlite', mimeType: 'application/vnd.sqlite3', buffer: backup })
   await page.getByText('Alles aus dieser Sicherung ist schon da.').waitFor({ timeout: 5000 })
-  await page.locator('input[type=file][accept*="json"]').setInputFiles({ name: 'falsch.json', mimeType: 'application/json', buffer: Buffer.from('{"kind":"anderes"}') })
+  // A backup of the earlier kind (JSON) still goes in.
+  await page.locator('input[type=file][accept*="sqlite"]').setInputFiles({ name: 'alt.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'sondra-lesen', version: 1, savedAt: 1, stands: { 'alt|kapitel 1': { page: 0, total: 1, at: 5 } }, series: {} })) })
+  await page.getByText('1 gelesene Stände und 0 Serieneinstellungen kamen dazu.').waitFor({ timeout: 5000 })
+  await page.locator('input[type=file][accept*="sqlite"]').setInputFiles({ name: 'falsch.json', mimeType: 'application/json', buffer: Buffer.from('{"kind":"anderes"}') })
   await page.getByText('Das ist keine Sicherung von „Lesen“.').waitFor({ timeout: 5000 })
   check('Sicherung: was keine ist, wird abgelehnt, was schon da ist, nicht doppelt eingelesen', true)
   await page.keyboard.press('Escape')
@@ -981,14 +990,16 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
-  // The gallery is there before anything was captured: Screenshots is the first tab, empty, and says how to fill it.
-  await page.getByRole('button', { name: 'Galerie', exact: true }).click()
+  // The gallery is a tab of its own, there before anything was captured: Screenshots is its first folder, empty, and says how to fill it.
+  const navTab = (name) => page.locator('nav').getByRole('button', { name, exact: true })
+  check('Galerie: ein eigener Reiter in der Leiste, gleich nach „Lesen“', (await navTab('Galerie').count()) === 1)
+  await navTab('Galerie').click()
   const tabs = page.getByRole('tablist', { name: 'Ordner der Galerie' })
   await tabs.getByRole('tab', { name: 'Screenshots' }).waitFor()
   await page.getByText('Noch nichts aufgenommen').waitFor()
   check('Galerie: „Screenshots“ ist von Anfang an da, als erster und gewählter Reiter', (await tabs.getByRole('tab').count()) === 1 && (await tabs.getByRole('tab', { name: 'Screenshots' }).getAttribute('aria-selected')) === 'true')
-  check('Galerie: leer, mit einem Satz, wie sie sich füllt', /Noch nichts aufgenommen/.test((await page.locator('main').textContent()) ?? ''))
-  await page.getByRole('button', { name: 'Zurück zu Lesen' }).click()
+  check('Galerie: leer, mit einem Satz, wie sie sich füllt — die Adresse ist #galerie', /Noch nichts aufgenommen/.test((await page.locator('main').textContent()) ?? '') && page.url().endsWith('#galerie'))
+  await navTab('Lesen').click()
 
   await page.getByRole('button', { name: /Berserk/ }).first().click()
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
@@ -1024,6 +1035,8 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.waitForTimeout(700)
   await dialog(page).getByRole('button', { name: 'Galerie ansehen' }).click()
   await dialog(page).waitFor({ state: 'detached' })
+  await tabs.waitFor()
+  check('„Galerie ansehen“ im Leser öffnet den Reiter „Galerie“', page.url().endsWith('#galerie'))
 
   const grid = page.locator('main ul li button')
   await grid.first().waitFor({ timeout: 10_000 })
@@ -1040,7 +1053,8 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   check('Betrachter: nennt Name und Stelle in der Reihe', /2 von 2/.test((await viewer.textContent()) ?? ''))
   await page.keyboard.press('ArrowLeft')
   await viewer.getByText('1 von 2').waitFor()
-  await viewer.locator('img').evaluate((img) => img.decode())
+  // The viewer loads the next picture; until then the last one may still show.
+  await page.waitForFunction(() => (document.querySelector('div[role="dialog"] img')?.naturalWidth ?? 0) > 100, null, { timeout: 5000 }).catch(() => undefined)
   const whole = await viewer.locator('img').evaluate((img) => ({ w: img.naturalWidth, h: img.naturalHeight }))
   check('Betrachter: die ganze Seite hat ihre eigene Grösse (400 × 600)', whole.w === 400 && whole.h === 600, JSON.stringify(whole))
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10_000 }), viewer.getByRole('button', { name: 'Auf Gerät speichern' }).click()])
@@ -1051,7 +1065,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
 
   // A folder of its own, a move into it, and deleting.
   await page.getByRole('button', { name: 'Mehr', exact: true }).click()
-  await page.getByRole('button', { name: 'Neuer Ordner …' }).click()
+  await page.getByRole('button', { name: 'Neuer leerer Ordner …' }).click()
   await page.getByLabel('Name des Ordners').fill('Lieblinge')
   await page.getByRole('button', { name: 'Anlegen' }).click()
   await tabs.getByRole('tab', { name: 'Lieblinge' }).waitFor()
@@ -1074,8 +1088,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
 
   // Folders survive a reload; Screenshots cannot be removed, others can.
   await page.reload()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
-  await page.getByRole('button', { name: 'Galerie', exact: true }).click()
+  await navTab('Galerie').click()
   await tabs.getByRole('tab', { name: 'Lieblinge' }).waitFor()
   check('Galerie: Ordner und Bilder bleiben nach dem Neuladen', (await tabs.getByRole('tab').count()) === 2)
   await tabs.getByRole('tab', { name: 'Screenshots' }).click()
@@ -1088,6 +1101,123 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.getByRole('dialog').getByRole('button', { name: 'Endgültig löschen' }).click()
   await dialogsClosed(page)
   check('Galerie: ein eigener Ordner lässt sich löschen, danach ist „Screenshots“ gewählt', (await tabs.getByRole('tab').count()) === 1 && (await grid.count()) === 1)
+
+  // Pictures added by hand go into the folder shown.
+  await page.locator('input[type=file][accept="image/*"][multiple]').setInputFiles([{ name: 'eigenes.png', mimeType: 'image/png', buffer: png(300, 450, [40, 160, 90]) }])
+  await page.getByText('1 Bild in „Screenshots“.').waitFor({ timeout: 10_000 })
+  check('Galerie: „Bilder hinzufügen“ legt das Bild in den gezeigten Ordner', (await grid.count()) === 2)
+
+  // A folder of this device to read from: a tab of its own, its subfolders included.
+  await page.getByRole('button', { name: 'Ordner hinzufügen' }).click()
+  await tabs.getByRole('tab', { name: /Mihon/ }).waitFor({ timeout: 10_000 })
+  await grid.first().waitFor({ timeout: 10_000 })
+  const deviceNames = await grid.allTextContents()
+  check('Galerie: „Ordner hinzufügen“ — ein Reiter „Mihon · Gerät“, mit den Bildern aller Unterordner', (await tabs.getByRole('tab', { name: 'Mihon · Gerät' }).getAttribute('aria-selected')) === 'true' && deviceNames.length >= 8 && deviceNames.some((name) => /cover\.png/.test(name)), deviceNames.slice(0, 6).join('|'))
+  await page.getByRole('button', { name: 'Ordner hinzufügen' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('[aria-label="Ordner der Galerie"] [role="tab"]').length === 3, null, { timeout: 5000 }).catch(() => undefined)
+  check('Galerie: mehrere Ordner vom Gerät, jeder ein Reiter', (await tabs.getByRole('tab').count()) === 3)
+  await page.waitForTimeout(800)
+  check('Galerie: Vorschaubilder der Gerätedateien entstehen, wenn die Kachel ins Bild kommt', (await page.locator('main ul li img[src^="blob:"]').count()) >= 4)
+  await page.screenshot({ path: `${OUT}lesen-galerie-ordner.png` })
+
+  // A picture as a cover: from the viewer, for a series of „Lesen“.
+  await tabs.getByRole('tab', { name: 'Screenshots' }).click()
+  await grid.first().waitFor()
+  await grid.nth(1).click()
+  await dialog(page).getByRole('button', { name: 'Als Cover verwenden …' }).click()
+  const target = page.locator('dialog[open]')
+  await target.getByRole('button', { name: /Berserk/ }).waitFor()
+  check('Als Cover: die Serie, aus der das Bild stammt, steht oben', /Bild stammt von hier/.test((await target.getByRole('button', { name: /Berserk/ }).textContent()) ?? '') && (await target.locator('section[aria-label="Merkliste"]').count()) === 1)
+  await target.getByRole('button', { name: /Berserk/ }).click()
+  await dialog(page).getByText(/Ist jetzt das Cover von „Berserk“/).waitFor({ timeout: 10_000 })
+  check('Als Cover: der Betrachter sagt, wofür das Bild jetzt Cover ist', true)
+  const coverNow = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk?.cover ?? '')
+  check('Als Cover: das Bild ist jetzt das Cover von Berserk, klein gemacht wie ein Cover aus einer Datei', /^data:image\/(webp|jpeg);base64,/.test(coverNow), coverNow.slice(0, 30))
+  await dialog(page).getByRole('button', { name: 'Schließen' }).click()
+  await dialog(page).waitFor({ state: 'detached' })
+
+  // The other way: „Aus der Galerie“ in the cover field of a series.
+  await navTab('Lesen').click()
+  await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Aus der Galerie' }).click()
+  const picker = page.locator('dialog[open]').filter({ hasText: 'Cover aus der Galerie' })
+  await picker.getByRole('button', { name: /als Cover nehmen/ }).first().click()
+  await picker.waitFor({ state: 'hidden' })
+  await page.waitForTimeout(400)
+  const soloCover = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}')['solo leveling']?.cover ?? '')
+  check('Cover-Feld: „Aus der Galerie“ setzt das gewählte Bild als Cover', /^data:image\//.test(soloCover), soloCover.slice(0, 30))
+  await page.keyboard.press('Escape')
+  await dialogsClosed(page)
+  await context.close()
+}
+
+/* -- Everything of a series is kept, as in the Merkliste — and it comes back from the SQLite database -------------- */
+{
+  const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  const editor = page.getByRole('dialog')
+  // A cover from a file (a large picture: it is made small, and still well over the tables' page size).
+  await editor.locator('input[type=file][accept="image/*"]').setInputFiles({ name: 'gross.png', mimeType: 'image/png', buffer: png(1400, 2000, [120, 40, 160]) })
+  await page.waitForTimeout(800)
+  await editor.getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '3 von 5' }).click()
+  await editor.getByRole('button', { name: 'Pausiert', exact: true }).click()
+  await editor.getByPlaceholder('Wo es spannend wurde, wo Sie weiterlesen wollen …').fill('Kapitel 30 war stark')
+  await editor.getByPlaceholder('Action, Isekai, Favoriten …').fill('Dark Fantasy, Klassiker')
+  await editor.getByRole('button', { name: 'Manhwa', exact: true }).click()
+  await editor.getByRole('button', { name: 'Speichern', exact: true }).click()
+  await editor.getByText(/Gespeichert um \d\d:\d\d · auf diesem Gerät/).waitFor({ timeout: 10_000 })
+  check('Speichern: der Knopf sagt, wann und wohin gespeichert wurde', true)
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk ?? {})
+  const want = (prefs) => [/^data:image\//.test(prefs.cover ?? ''), prefs.rating, prefs.status, prefs.notes, (prefs.tags ?? []).join(','), prefs.kind]
+  const expected = [true, 3, 'paused', 'Kapitel 30 war stark', 'Dark Fantasy,Klassiker', 'manhwa']
+  check('Alles einer Serie steht gespeichert: Cover aus einer Datei, Sterne, Stand, Notiz, Schlagwörter, Art', JSON.stringify(want(before)) === JSON.stringify(expected), JSON.stringify(want(before)))
+  await page.keyboard.press('Escape')
+  await dialogsClosed(page)
+
+  // The database on the device holds it — the same SQLite file as the Merkliste.
+  const db = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const request = indexedDB.open('sondra-datenbank')
+        request.onsuccess = () => {
+          const get = request.result.transaction('dateien', 'readonly').objectStore('dateien').get('Sondra.sqlite')
+          get.onsuccess = () => {
+            const bytes = get.result?.bytes
+            resolve(bytes ? { size: bytes.length, head: String.fromCharCode(...bytes.slice(0, 15)), text: new TextDecoder('latin1').decode(bytes) } : null)
+          }
+          get.onerror = () => resolve(null)
+        }
+        request.onerror = () => resolve(null)
+      }),
+  )
+  check('Die Datenbank „Sondra.sqlite“ auf diesem Gerät: SQLite, mit Merkliste und „Lesen“ in einer Datei', db?.head === 'SQLite format 3' && /CREATE TABLE lesen_serien/.test(db.text) && /CREATE TABLE merkliste_items/.test(db.text) && /Kapitel 30 war stark/.test(db.text), db ? `${db.size} Bytes` : 'keine')
+
+  // Reloaded: all there.
+  await page.reload()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(600)
+  const afterReload = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk ?? {})
+  check('Nach dem Neuladen: alles noch da', JSON.stringify(want(afterReload)) === JSON.stringify(expected), JSON.stringify(want(afterReload)))
+
+  // The browser's small storage and the per-key copies gone: everything comes back from the SQLite database.
+  await page.goto(`${BASE}lizenz.html`)
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        for (const key of Object.keys(localStorage)) if (key.startsWith('sondra:lesen:') || key.startsWith('sondra:comick:')) localStorage.removeItem(key)
+        const request = indexedDB.deleteDatabase('sondra-lesen-daten')
+        request.onsuccess = request.onerror = request.onblocked = () => resolve(null)
+      }),
+  )
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: /Ordner wählen|wieder öffnen|Berserk/ }).first().waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(1500)
+  const restored = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk ?? {})
+  check('Speicher des Browsers geleert: Cover, Sterne, Stand, Notiz, Schlagwörter und Art kommen aus „Sondra.sqlite“ zurück', JSON.stringify(want(restored)) === JSON.stringify(expected), JSON.stringify(want(restored)))
   await context.close()
 }
 

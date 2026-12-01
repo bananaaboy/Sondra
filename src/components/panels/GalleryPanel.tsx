@@ -1,7 +1,14 @@
 /**
- * The gallery of „Lesen“ (`lib/gallery.ts`): folders as tabs, the pictures of
- * the chosen one as a grid, a viewer for one picture. „Screenshots“ is always
- * the first tab — it is where the reader puts what it captures.
+ * „Galerie“ (`#galerie`, `lib/gallery.ts`): pictures in folders that show as
+ * tabs. „Screenshots“ is always the first — the reader puts what it captures
+ * there. Others are made here, or are folders of this device added to read
+ * from (as many as one likes, each a tab, its subfolders included): kept and
+ * offered again where the browser can keep a folder (Edge, Chrome, the Windows
+ * app), copied in once where it cannot (Firefox, Safari, the Android app).
+ *
+ * A picture opens in a viewer: through the folder with the arrows, saved to
+ * the device or to Drive, moved, deleted — and „Als Cover verwenden“ for a
+ * series of „Lesen“ or an entry of the Merkliste.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -10,6 +17,7 @@ import {
   addDeviceFolder,
   createFolder,
   folderReadable,
+  importImages,
   listFolders,
   listItems,
   moveImage,
@@ -20,56 +28,21 @@ import {
   type FileSystemDirectoryHandleLike,
   type GalleryFolder,
   type GalleryItem,
-} from '../../../lib/gallery'
-import { saveBytes } from '../../../lib/download'
-import { saveResultToDrive } from '../../../lib/googleDrive'
-import { Button, Card, Dialog, TextInput } from '../../ui/primitives'
-import { MenuItem, MoreMenu } from '../../MerkParts'
+} from '../../lib/gallery'
+import { saveBytes } from '../../lib/download'
+import { saveResultToDrive } from '../../lib/googleDrive'
+import { CoverTarget } from '../GalleryPicker'
+import { GalleryThumb, useObjectUrl } from '../GalleryThumb'
+import { MenuItem, MoreMenu } from '../MerkParts'
+import { Button, Card, Dialog, TextInput } from '../ui/primitives'
 
 type PickerWindow = Window & { showDirectoryPicker?: (options?: { mode?: 'read' }) => Promise<FileSystemDirectoryHandleLike> }
 const canPick = typeof window !== 'undefined' && typeof (window as PickerWindow).showDirectoryPicker === 'function'
 
 const mimeOf = (name: string) => (/\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : /\.gif$/i.test(name) ? 'image/gif' : 'image/jpeg')
-const fileName = (item: GalleryItem) => (/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(item.name) ? item.name : `${item.name}.png`)
-
-/** A picture's address for as long as it is shown. */
-function useObjectUrl(blob: Blob | null): string | null {
-  const [url, setUrl] = useState<string | null>(null)
-  useEffect(() => {
-    if (!blob) {
-      setUrl(null)
-      return undefined
-    }
-    const made = URL.createObjectURL(blob)
-    setUrl(made)
-    return () => URL.revokeObjectURL(made)
-  }, [blob])
-  return url
-}
-
-function Thumb({ item, onOpen }: { item: GalleryItem; onOpen: () => void }) {
-  const [full, setFull] = useState<Blob | null>(null)
-  // A device folder has no stored preview: the file itself is read when the tile is made.
-  useEffect(() => {
-    if (item.thumb) return
-    let live = true
-    void item
-      .blob()
-      .then((blob) => live && setFull(blob))
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [item])
-  const url = useObjectUrl(item.thumb ?? full)
-  return (
-    <button type="button" onClick={onOpen} className="press group flex min-w-0 flex-col gap-[6px] text-left" aria-label={`${item.name} ansehen`}>
-      <span className="cv-tile block aspect-[3/4] w-full overflow-hidden rounded-card bg-panel-soft">
-        {url ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" /> : null}
-      </span>
-      <span className="truncate text-small text-prose group-hover:text-ink">{item.name}</span>
-    </button>
-  )
+const fileName = (item: GalleryItem) => {
+  const base = item.name.split('/').pop() ?? item.name
+  return /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(base) ? base : `${base}.png`
 }
 
 function Viewer({
@@ -94,9 +67,13 @@ function Viewer({
   const item = items[index]
   const [blob, setBlob] = useState<Blob | null>(null)
   const [asking, setAsking] = useState(false)
+  const [covering, setCovering] = useState(false)
+  /** What „Als Cover verwenden“ did, said in the viewer itself. */
+  const [said, setSaid] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     setBlob(null)
+    setAsking(false)
     void item?.blob().then((value) => live && setBlob(value))
     return () => {
       live = false
@@ -110,14 +87,12 @@ function Viewer({
   const go = (step: number) => onIndex(Math.min(items.length - 1, Math.max(0, index + step)))
   const editable = folder.kind === 'app'
   const targets = folders.filter((other) => other.kind === 'app' && other.id !== folder.id)
-  const remove = async () => {
-    await removeImage(item.id)
-    setAsking(false)
+  const after = () => {
     onChanged()
     if (items.length <= 1) onClose()
     else onIndex(Math.min(index, items.length - 2))
   }
-  const btn = 'press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20'
+  const btn = 'press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-40'
   return (
     <div
       ref={root}
@@ -126,6 +101,7 @@ function Viewer({
       aria-label="Bild ansehen"
       tabIndex={-1}
       onKeyDown={(event) => {
+        if (covering) return
         if (event.key === 'Escape') onClose()
         else if (event.key === 'ArrowLeft') go(-1)
         else if (event.key === 'ArrowRight') go(1)
@@ -144,20 +120,16 @@ function Viewer({
             {item.width && item.height ? ` · ${item.width} × ${item.height}` : ''}
           </span>
         </span>
-        <button type="button" disabled={index === 0} onClick={() => go(-1)} className={`${btn} disabled:opacity-40`} aria-label="Voriges Bild">
+        <button type="button" disabled={index === 0} onClick={() => go(-1)} className={btn} aria-label="Voriges Bild">
           ‹
         </button>
-        <button type="button" disabled={index >= items.length - 1} onClick={() => go(1)} className={`${btn} disabled:opacity-40`} aria-label="Nächstes Bild">
+        <button type="button" disabled={index >= items.length - 1} onClick={() => go(1)} className={btn} aria-label="Nächstes Bild">
           ›
         </button>
-        <button
-          type="button"
-          disabled={!blob}
-          onClick={() => {
-            if (blob) saveBytes(blob, fileName(item), blob.type || mimeOf(item.name))
-          }}
-          className={`${btn} disabled:opacity-40`}
-        >
+        <button type="button" disabled={!blob} onClick={() => setCovering(true)} className={`${btn} font-semibold`}>
+          Als Cover verwenden …
+        </button>
+        <button type="button" disabled={!blob} onClick={() => blob && saveBytes(blob, fileName(item), blob.type || mimeOf(item.name))} className={btn}>
           Auf Gerät speichern
         </button>
         <button
@@ -168,7 +140,7 @@ function Viewer({
             saveResultToDrive({ name: fileName(item), bytes: blob, mime: blob.type || mimeOf(item.name), folder: 'images' })
             onNote('Geht nach Drive (Sondra/Dateien/Bilder).')
           }}
-          className={`${btn} disabled:opacity-40`}
+          className={btn}
         >
           In Drive
         </button>
@@ -180,9 +152,7 @@ function Viewer({
               const target = event.target.value
               if (!target) return
               await moveImage(item.id, target)
-              onChanged()
-              if (items.length <= 1) onClose()
-              else onIndex(Math.min(index, items.length - 2))
+              after()
             }}
             className="press rounded-nav bg-white/10 px-[10px] py-[6px] text-stage-ink"
           >
@@ -197,7 +167,14 @@ function Viewer({
         {editable ? (
           asking ? (
             <>
-              <button type="button" onClick={() => void remove()} className="press rounded-nav bg-stage-ink px-[10px] py-[6px] font-semibold text-stage">
+              <button
+                type="button"
+                onClick={async () => {
+                  await removeImage(item.id)
+                  after()
+                }}
+                className="press rounded-nav bg-stage-ink px-[10px] py-[6px] font-semibold text-stage"
+              >
                 Wirklich löschen
               </button>
               <button type="button" onClick={() => setAsking(false)} className={btn}>
@@ -211,20 +188,36 @@ function Viewer({
           )
         ) : null}
       </div>
+      {said ? (
+        <p role="status" className="m-0 px-[max(12px,env(safe-area-inset-left))] pt-[8px] text-small">
+          {said}
+        </p>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 items-center justify-center p-[12px]">{url ? <img src={url} alt={item.name} className="max-h-full max-w-full object-contain" /> : null}</div>
+      {covering ? (
+        <CoverTarget
+          item={item}
+          open
+          onClose={() => (setCovering(false), window.setTimeout(() => root.current?.focus(), 0))}
+          onDone={(text) => (setSaid(text), onNote(text))}
+        />
+      ) : null}
     </div>
   )
 }
 
-export function Gallery({ onBack }: { onBack: () => void }) {
+export function GalleryPanel() {
   const [folders, setFolders] = useState<GalleryFolder[]>([])
   const [current, setCurrent] = useState<string>(SCREENSHOTS)
   const [items, setItems] = useState<GalleryItem[] | null>(null)
   const [viewing, setViewing] = useState<number | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
   const [dialog, setDialog] = useState<'new' | 'rename' | 'remove' | null>(null)
   const [name, setName] = useState('')
   const [locked, setLocked] = useState(false)
+  const filesInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
 
   const folder = folders.find((entry) => entry.id === current) ?? folders[0] ?? null
 
@@ -255,18 +248,52 @@ export function Gallery({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     if (!note) return undefined
-    const timer = window.setTimeout(() => setNote(null), 6000)
+    const timer = window.setTimeout(() => setNote(null), 7000)
     return () => window.clearTimeout(timer)
   }, [note])
 
-  const addFromDevice = async () => {
+  /** A folder of this device to read from: kept where the browser can keep one, copied in where it cannot. */
+  const addFolder = async () => {
+    if (!canPick) {
+      folderInput.current?.click()
+      return
+    }
     try {
       const handle = await (window as PickerWindow).showDirectoryPicker!({ mode: 'read' })
       const made = await addDeviceFolder(handle)
       await reloadFolders()
       setCurrent(made.id)
+      setNote(`„${made.name}“ ist jetzt ein Reiter — mit allen Bildern darin, auch in Unterordnern.`)
     } catch {
       // Cancelled.
+    }
+  }
+  const takeFolderFiles = async (list: FileList | null) => {
+    if (!list || list.length === 0) return
+    const first = (list[0] as File & { webkitRelativePath?: string }).webkitRelativePath ?? ''
+    const made = await createFolder(first.split('/')[0] || 'Ordner')
+    setBusy('Bilder werden übernommen …')
+    try {
+      const count = await importImages(made.id, Array.from(list), (done) => setBusy(`Bilder werden übernommen … ${done}`))
+      await reloadFolders()
+      setCurrent(made.id)
+      setNote(count > 0 ? `${count} Bilder aus „${made.name}“ übernommen.` : `In „${made.name}“ lagen keine Bilder.`)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const takeFiles = async (list: FileList | null) => {
+    if (!list || list.length === 0) return
+    const target = folder && folder.kind === 'app' ? folder : (folders[0] ?? null)
+    if (!target) return
+    setBusy('Bilder werden übernommen …')
+    try {
+      const count = await importImages(target.id, Array.from(list))
+      if (target.id !== folder?.id) setCurrent(target.id)
+      else await reloadItems()
+      setNote(count > 0 ? `${count} ${count === 1 ? 'Bild' : 'Bilder'} in „${target.name}“.` : 'Das waren keine Bilder.')
+    } finally {
+      setBusy(null)
     }
   }
   const confirmName = async () => {
@@ -289,18 +316,36 @@ export function Gallery({ onBack }: { onBack: () => void }) {
     await reloadFolders()
     setDialog(null)
   }
+  const deviceCount = folders.filter((entry) => entry.kind === 'device').length
 
   return (
     <div className="flex flex-col gap-[24px]">
+      <input ref={filesInput} type="file" accept="image/*" multiple className="hidden" aria-hidden tabIndex={-1} onChange={(event) => (void takeFiles(event.target.files), (event.target.value = ''))} />
+      <input
+        ref={folderInput}
+        type="file"
+        multiple
+        className="hidden"
+        aria-hidden
+        tabIndex={-1}
+        {...({ webkitdirectory: '' } as object)}
+        onChange={(event) => (void takeFolderFiles(event.target.files), (event.target.value = ''))}
+      />
       <Card tone="cream">
         <div className="mt-[8px] flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
           <div className="min-w-0">
             <h2 className="display-md">Galerie</h2>
-            <p className="mt-[4px] text-body text-prose">Bilder aus dem Leser und eigene Ordner — jeder Ordner ein Reiter.</p>
+            <p className="mt-[4px] text-body text-prose">
+              Bilder aus dem Leser und aus Ordnern dieses Geräts — jeder Ordner ein Reiter.
+              {deviceCount > 0 ? <span className="text-muted"> · {deviceCount === 1 ? 'ein Ordner' : `${deviceCount} Ordner`} vom Gerät</span> : null}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-[8px]">
-            <Button size="sm" variant="quiet" onClick={onBack}>
-              Zurück zu Lesen
+            <Button size="sm" onClick={() => void addFolder()}>
+              Ordner hinzufügen
+            </Button>
+            <Button size="sm" variant="quiet" onClick={() => filesInput.current?.click()}>
+              Bilder hinzufügen
             </Button>
             <MoreMenu>
               <MenuItem
@@ -309,9 +354,8 @@ export function Gallery({ onBack }: { onBack: () => void }) {
                   setDialog('new')
                 }}
               >
-                Neuer Ordner …
+                Neuer leerer Ordner …
               </MenuItem>
-              {canPick ? <MenuItem onClick={() => void addFromDevice()}>Ordner dieses Geräts hinzufügen …</MenuItem> : null}
               {folder && folder.id !== SCREENSHOTS ? (
                 <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
                   {folder.kind === 'app' ? (
@@ -342,17 +386,19 @@ export function Gallery({ onBack }: { onBack: () => void }) {
               role="tab"
               aria-selected={active}
               onClick={() => setCurrent(entry.id)}
+              title={entry.kind === 'device' ? 'Ordner auf diesem Gerät' : undefined}
               className={`press rounded-pill px-[12px] py-[6px] text-small ${active ? 'bg-ink font-semibold text-on-ink' : 'text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'}`}
             >
               {entry.name}
+              {entry.kind === 'device' ? <span className={active ? 'opacity-80' : 'text-muted'}> · Gerät</span> : null}
             </button>
           )
         })}
       </div>
 
-      {note ? (
+      {busy || note ? (
         <p role="status" className="m-0 text-small text-prose">
-          {note}
+          {busy ?? note}
         </p>
       ) : null}
 
@@ -373,34 +419,30 @@ export function Gallery({ onBack }: { onBack: () => void }) {
           Lädt …
         </p>
       ) : items.length === 0 ? (
-        <p className="m-0 max-w-[48ch] text-body text-prose">
+        <p className="m-0 max-w-[52ch] text-body text-prose">
           {folder?.id === SCREENSHOTS
-            ? 'Noch nichts aufgenommen. Im Leser nimmt „Bild“ einen Ausschnitt auf, „Ganze Seite“ die ganze Seite — beides landet hier.'
+            ? 'Noch nichts aufgenommen. Im Leser nimmt „Bild“ einen Ausschnitt auf, „Ganze Seite“ die ganze Seite — beides landet hier. Mit „Ordner hinzufügen“ liest die Galerie auch Ordner dieses Geräts.'
             : folder?.kind === 'device'
               ? 'In diesem Ordner liegen keine Bilder.'
-              : 'Dieser Ordner ist leer. Bilder lassen sich aus dem Betrachter hierher verschieben.'}
+              : 'Dieser Ordner ist leer. „Bilder hinzufügen“ legt Bilder hier hinein, und aus dem Betrachter lassen sich Bilder hierher verschieben.'}
         </p>
       ) : (
-        <ul className="m-0 grid list-none grid-cols-2 gap-x-[12px] gap-y-[16px] p-0 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-          {items.map((item, index) => (
-            <li key={item.id} className="min-w-0 max-w-none">
-              <Thumb item={item} onOpen={() => setViewing(index)} />
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="m-0 text-small text-muted">
+            {items.length.toLocaleString('de-DE')} {items.length === 1 ? 'Bild' : 'Bilder'}
+          </p>
+          <ul className="m-0 grid list-none grid-cols-2 gap-x-[12px] gap-y-[16px] p-0 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+            {items.map((item, index) => (
+              <li key={item.id} className="cv-tile min-w-0 max-w-none">
+                <GalleryThumb item={item} onOpen={() => setViewing(index)} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {viewing !== null && items && folder ? (
-        <Viewer
-          items={items}
-          index={Math.min(viewing, items.length - 1)}
-          folders={folders}
-          folder={folder}
-          onIndex={setViewing}
-          onClose={() => setViewing(null)}
-          onChanged={() => void reloadItems()}
-          onNote={setNote}
-        />
+        <Viewer items={items} index={Math.min(viewing, items.length - 1)} folders={folders} folder={folder} onIndex={setViewing} onClose={() => setViewing(null)} onChanged={() => void reloadItems()} onNote={setNote} />
       ) : null}
 
       <Dialog open={dialog === 'new' || dialog === 'rename'} onClose={() => setDialog(null)} title={dialog === 'rename' ? 'Ordner umbenennen' : 'Neuer Ordner'} size="md">

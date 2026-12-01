@@ -18,6 +18,7 @@ import { WhatsNewDialog, WhatsNewLine } from './components/WhatsNew'
 import { watchCalendarReminders } from './lib/calendarReminders'
 import { initDevices } from './lib/devices'
 import { initPauseOnMinimize } from './lib/pauseOnMinimize'
+import { startSondraDb } from './lib/sondraDb'
 
 export default function App() {
   const { choice, resolved, setChoice } = useTheme()
@@ -29,6 +30,8 @@ export default function App() {
   useEffect(() => initDevices(), [])
   useEffect(() => initPauseOnMinimize(), [])
   useEffect(() => watchCalendarReminders(), [])
+  // The one database of this device (Merkliste and „Lesen“ in `Sondra.sqlite`), kept in step from the start.
+  useEffect(() => startSondraDb(), [])
 
   return (
     <ErrorBoundary>

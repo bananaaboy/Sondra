@@ -26,7 +26,7 @@ export interface GalleryFolder {
 /** What is used of a directory handle. */
 export interface FileSystemDirectoryHandleLike {
   name: string
-  values(): AsyncIterable<{ kind: 'file' | 'directory'; name: string; getFile?: () => Promise<File> }>
+  values(): AsyncIterable<{ kind: 'file' | 'directory'; name: string; getFile?: () => Promise<File>; values?: FileSystemDirectoryHandleLike['values'] }>
   queryPermission?(options: { mode: 'read' }): Promise<'granted' | 'denied' | 'prompt'>
   requestPermission?(options: { mode: 'read' }): Promise<'granted' | 'denied' | 'prompt'>
 }
@@ -191,14 +191,28 @@ function itemOf(record: ImageRecord): GalleryItem {
 }
 
 /** The pictures of a folder, newest first (a device folder: by name). */
+/** At most this many pictures of a device folder, its subfolders included. */
+export const DEVICE_LIMIT = 5000
+/** Folders a device folder's walk passes over: Sondra's own bin, system folders. */
+const SKIPPED_DIRS = /^(\.|__MACOSX$|Sondra-Papierkorb$|\$RECYCLE\.BIN$|System Volume Information$)/
+
 export async function listItems(folder: GalleryFolder): Promise<GalleryItem[]> {
   if (folder.kind === 'device' && folder.handle) {
+    // The folder and every folder in it: a gallery of „Bilder“ has its years and trips below.
     const items: GalleryItem[] = []
-    for await (const entry of folder.handle.values()) {
-      if (entry.kind !== 'file' || !IMAGE_EXT.test(entry.name) || !entry.getFile) continue
-      const getFile = entry.getFile.bind(entry)
-      items.push({ id: `${folder.id}/${entry.name}`, name: entry.name, createdAt: 0, blob: getFile, thumb: null })
+    const walk = async (handle: FileSystemDirectoryHandleLike, prefix: string, depth: number) => {
+      for await (const entry of handle.values()) {
+        if (items.length >= DEVICE_LIMIT) return
+        if (entry.kind === 'directory') {
+          if (depth < 8 && !SKIPPED_DIRS.test(entry.name) && entry.values) await walk(entry as unknown as FileSystemDirectoryHandleLike, `${prefix}${entry.name}/`, depth + 1)
+          continue
+        }
+        if (!IMAGE_EXT.test(entry.name) || !entry.getFile) continue
+        const getFile = entry.getFile.bind(entry)
+        items.push({ id: `${folder.id}/${prefix}${entry.name}`, name: `${prefix}${entry.name}`, createdAt: 0, blob: getFile, thumb: null })
+      }
     }
+    await walk(folder.handle, '', 0)
     return items.sort((a, b) => naturalCompare(a.name, b.name))
   }
   const records = await run<ImageRecord[]>(
@@ -255,4 +269,29 @@ export async function folderReadable(folder: GalleryFolder, ask: boolean): Promi
   } catch {
     return false
   }
+}
+
+/**
+ * Pictures taken into a folder of this gallery (they are copied: the folder
+ * they came from may go away) — from „Bilder hinzufügen“, or a whole folder
+ * where the browser cannot keep one (Firefox, Safari, the Android app). Answers
+ * how many were images.
+ */
+export async function importImages(folder: string, files: Iterable<File>, onProgress?: (done: number) => void): Promise<number> {
+  let done = 0
+  for (const file of files) {
+    if (!IMAGE_EXT.test(file.name) && !file.type.startsWith('image/')) continue
+    const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath
+    // The folder's own name is the tab's; below it, the path stays part of the name.
+    const name = path && path.includes('/') ? path.slice(path.indexOf('/') + 1) : file.name
+    await addImage(folder, file, name)
+    done += 1
+    onProgress?.(done)
+  }
+  return done
+}
+
+/** A small picture for the grid, made from a file of a device folder (only when its tile comes into view). */
+export async function thumbOf(blob: Blob): Promise<Blob | null> {
+  return (await measure(blob)).thumb
 }

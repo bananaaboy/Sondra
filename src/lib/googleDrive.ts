@@ -50,6 +50,9 @@ import {
 } from './merkliste'
 import type { EpisodeHint } from './episodeMatch'
 import { hintProperties, seasonPath } from './folder'
+import { lesenStep } from './lesenDrive'
+import { lesenFromTables, lesenKey, lesenToTables, mergeLesen, readLesenFile, type LesenFile } from './lesenMerge'
+import { useLesenSync } from './lesenSyncState'
 import { buildProjectFile, loadProjectBytes } from './project'
 import { useSession, type Asset, type AssetKind } from '../state/store'
 
@@ -609,7 +612,7 @@ export function onDriveAutoLoad(listener: () => void): () => void {
 }
 
 function notifyDriveAutoLoad(): void {
-  if (state().settings.merkliste) void syncMerklisteWithDrive()
+  if (state().settings.merkliste || state().settings.lesen) void syncMerklisteWithDrive()
   autoLoadListeners.forEach((listener) => listener())
 }
 
@@ -966,22 +969,34 @@ export function inStepWithDrive(items: SavedLinkItem[]): boolean {
 }
 
 /**
- * One round: read „Sondra-Merkliste.sqlite“ (or migrate from legacy
- * „Sondra-Merkliste.json“), merge it into this device's list (`mergeShared`:
- * per series the side changed last wins, removals stay removed, pictures
- * from files stay on their device), write the merged list back unless the
- * file already holds exactly that.
+ * One round for the shared file „Sondra-Merkliste.sqlite“, which holds the
+ * Merkliste and „Lesen“ side by side (or migrate from legacy
+ * „Sondra-Merkliste.json“): read it, merge each half whose switch is on into
+ * this device (`mergeShared` for the list — per series the side changed last
+ * wins, removals stay removed, pictures from files stay on their device —,
+ * `lesenStep` for „Lesen“), and write the file back unless it already holds
+ * exactly that. A half whose switch is off goes back as the file held it, never
+ * as this device's copy or as nothing — so switching one on never wipes the
+ * other in Drive. A file without „Lesen“ in it (an older Sondra wrote it) has
+ * no „Lesen“, it does not say that everything was removed.
  */
-async function merkRound(quiet: boolean): Promise<void> {
+async function sharedRound(quiet: boolean): Promise<void> {
   const current = state()
   if (!driveLinked(current)) return
+  const merkOn = current.settings.merkliste
+  const lesenOn = current.settings.lesen
+  if (!merkOn && !lesenOn) return
   if (!canRun()) {
     // The website's hour is up: said where the list is shown, asked for by a click.
-    if (!quiet) setSync({ running: false, problem: { code: 'expired' } })
+    if (!quiet) {
+      if (merkOn) setSync({ running: false, problem: { code: 'expired' } })
+      if (lesenOn) useLesenSync.setState({ running: false, problem: 'Bei Google Drive ist die Anmeldung abgelaufen. Melden Sie sich neu an.' })
+    }
     return
   }
   const started = connection
-  setSync({ running: true })
+  if (merkOn) setSync({ running: true })
+  if (lesenOn) useLesenSync.setState({ running: true })
   try {
     let file = await client.find('merkliste', MERKLISTE_FILE)
     let isLegacy = false
@@ -991,44 +1006,79 @@ async function merkRound(quiet: boolean): Promise<void> {
     }
     const remote = file ? readSharedFile(await client.read(file.id)) : null
     if (file && !remote) {
-      setSync({ running: false, problem: { code: 'unreadable' } })
+      if (merkOn) setSync({ running: false, problem: { code: 'unreadable' } })
+      if (lesenOn) useLesenSync.setState({ running: false, problem: `„${file.name}“ in Google Drive ist keine Datenbank von Sondra — sie wird nicht überschrieben.` })
       log(`${file.name} in Google Drive ist keine Merkliste — nicht überschrieben`, 'warn')
       return
     }
     if (started !== connection) return
+
+    // The Merkliste half.
     let received = 0
-    if (remote) {
-      const before = merkItems()
-      const merged = mergeShared(before, remote)
-      const known = new Map(before.map((item) => [item.id, item.updatedAt]))
-      received = merged.items.filter((item) => known.get(item.id) !== item.updatedAt).length
-      applying = true
-      try {
-        if (received > 0 || merged.items.length !== before.length) setMerkItems(merged.items)
-        adoptRemovals(merged.removed)
-      } finally {
-        applying = false
+    let merkDirty = false
+    let list = remote?.items ?? []
+    let removed = remote?.removed ?? {}
+    if (merkOn) {
+      if (remote) {
+        const before = merkItems()
+        const merged = mergeShared(before, remote)
+        const known = new Map(before.map((item) => [item.id, item.updatedAt]))
+        received = merged.items.filter((item) => known.get(item.id) !== item.updatedAt).length
+        applying = true
+        try {
+          if (received > 0 || merged.items.length !== before.length) setMerkItems(merged.items)
+          adoptRemovals(merged.removed)
+        } finally {
+          applying = false
+        }
       }
+      list = merkItems()
+      removed = merkRemovals()
+      merkDirty = !remote || isLegacy || remote.key !== sharedKey(list, removed)
     }
-    const key = sharedKey(merkItems(), merkRemovals())
-    if (!remote || isLegacy || remote.key !== key) {
-      const sqliteBytes = sharedSqliteBytes(merkItems(), merkRemovals())
+
+    // The „Lesen“ half: what the file holds, and what a Sondra 1.2.7 still writes to „Sondra-Lesen.json“ (read, never written).
+    let lesen: LesenFile | null = remote?.lesen ? lesenFromTables(remote.lesen) : null
+    let lesenDirty = false
+    let lesenReceived = 0
+    if (lesenOn) {
+      const inFile = lesen
+      let remoteLesen = inFile
+      const legacy = await readLegacyLesen()
+      if (legacy) remoteLesen = remoteLesen ? mergeLesen(remoteLesen, legacy).file : legacy
+      const step = lesenStep(remoteLesen)
+      lesen = step.file
+      lesenReceived = step.received
+      lesenDirty = !inFile || lesenKey(step.file) !== lesenKey(inFile)
+    }
+
+    if (!remote || isLegacy || merkDirty || lesenDirty) {
+      if (lesen && lesenDirty) lesen.savedAt = Date.now()
+      const sqliteBytes = sharedSqliteBytes(list, removed, lesen ? lesenToTables(lesen) : null)
       await client.put('merkliste', MERKLISTE_FILE, new Blob([sqliteBytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.sqlite3' }), { mode: 'replace', mime: 'application/vnd.sqlite3' })
       if (started !== connection) return
-      log(`Merkliste in Google Drive abgeglichen (${merkItems().length} Einträge${received ? `, ${received} von dort` : ''})`)
+      log(
+        `${[merkOn ? `Merkliste (${list.length} Einträge${received ? `, ${received} von dort` : ''})` : null, lesenOn ? `Lesen${lesenReceived ? ` (${lesenReceived} von dort)` : ''}` : null]
+          .filter(Boolean)
+          .join(' und ')} in Google Drive abgeglichen`,
+      )
     } else if (received > 0) {
       log(`Merkliste aus Google Drive: ${received} ${received === 1 ? 'Serie' : 'Serien'} neu oder geändert`)
     }
-    inDrive = key
+    if (merkOn) inDrive = sharedKey(list, removed)
     const at = Date.now()
-    setSync({ running: false, at, received, problem: null })
-    saveSettings({ merklisteAt: at })
+    if (merkOn) {
+      setSync({ running: false, at, received, problem: null })
+      saveSettings({ merklisteAt: at })
+    }
+    if (lesenOn) useLesenSync.setState({ running: false, at, received: lesenReceived, problem: null })
   } catch (error) {
     if (started !== connection) return
     const code = error instanceof DriveError ? error.code : 'failed'
     const detail = error instanceof DriveError ? error.detail : String((error as Error)?.message ?? error)
-    setSync({ running: false, problem: { code, detail } })
-    if (code !== 'expired') log(`Merkliste nicht mit Google Drive abgeglichen: ${DRIVE_PROBLEM[code]}${detail ? ` (${detail})` : ''}`, 'warn')
+    if (merkOn) setSync({ running: false, problem: { code, detail } })
+    if (lesenOn) useLesenSync.setState({ running: false, problem: code === 'expired' && quiet ? null : `Nicht mit Google Drive abgeglichen: ${DRIVE_PROBLEM[code]}` })
+    if (code !== 'expired') log(`Nicht mit Google Drive abgeglichen: ${DRIVE_PROBLEM[code]}${detail ? ` (${detail})` : ''}`, 'warn')
   } finally {
     lastRound = Date.now()
   }
@@ -1041,7 +1091,7 @@ async function merkRound(quiet: boolean): Promise<void> {
  */
 export function syncMerklisteWithDrive({ quiet = false }: { quiet?: boolean } = {}): Promise<void> {
   const current = state()
-  if (!current.settings.merkliste || !driveLinked(current)) return Promise.resolve()
+  if ((!current.settings.merkliste && !current.settings.lesen) || !driveLinked(current)) return Promise.resolve()
   if (round) {
     roundAgain = true
     return round
@@ -1049,7 +1099,7 @@ export function syncMerklisteWithDrive({ quiet = false }: { quiet?: boolean } = 
   round = (async () => {
     do {
       roundAgain = false
-      await merkRound(quiet)
+      await sharedRound(quiet)
     } while (roundAgain)
   })().finally(() => {
     round = null
@@ -1083,7 +1133,7 @@ export function setDriveSetting(
   patch: Partial<Pick<DriveSettings, 'autoDownloads' | 'merkliste' | 'lesen' | 'clientId'>>,
 ): void {
   saveSettings(patch)
-  if (patch.merkliste) void syncMerklisteWithDrive()
+  if (patch.merkliste || patch.lesen) void syncMerklisteWithDrive()
   if (patch.merkliste === false) setSync({ running: false, problem: null })
 }
 
@@ -1091,21 +1141,23 @@ export function setDriveSetting(
 /* „Lesen“, kept in step through Drive                                         */
 /* -------------------------------------------------------------------------- */
 
-/** The one file that holds what is kept in „Lesen“ (`lesenDrive.ts` makes and merges it). */
-export const LESEN_FILE = 'Sondra-Lesen.json'
+/**
+ * What Sondra 1.2.7 kept for „Lesen“ in Drive, before it moved into the shared
+ * SQLite file: read in every round and merged, never written again, so a
+ * device still on 1.2.7 is not left out.
+ */
+const LEGACY_LESEN_FILE = 'Sondra-Lesen.json'
 
 /** Whether Drive can be used right now without a click to sign in. */
 export const lesenDriveReady = (): boolean => state().settings.lesen && driveLinked() && canRun()
 
-/** The file's text, or null when there is none yet. Throws a `DriveError`. */
-export async function readLesenFile(): Promise<string | null> {
-  const file = await client.find('lesen', LESEN_FILE)
-  return file ? new TextDecoder().decode(await client.read(file.id)) : null
+async function readLegacyLesen(): Promise<LesenFile | null> {
+  const file = await client.find('lesen', LEGACY_LESEN_FILE)
+  return file ? readLesenFile(new TextDecoder().decode(await client.read(file.id))) : null
 }
 
-export async function writeLesenFile(text: string): Promise<void> {
-  await client.put('lesen', LESEN_FILE, new Blob([text], { type: 'application/json' }), { mode: 'replace', mime: 'application/json' })
-}
+/** A round of the shared file now, for „Lesen“ (its watcher and its buttons). */
+export const lesenRound = (quiet: boolean): Promise<void> => syncMerklisteWithDrive({ quiet })
 
 /** A sentence for a refused or failed call, as the dialog words it. */
 export const driveProblemText = (error: unknown): string => (error instanceof DriveError ? DRIVE_PROBLEM[error.code] : String((error as Error)?.message ?? error))

@@ -12,6 +12,7 @@
 
 import type { ReadStand } from './manga'
 import type { SeriesPrefs } from './mangaSeries'
+import type { SqliteLesenSnapshot } from './sqlite'
 
 export interface LesenFile {
   kind: 'sondra-lesen'
@@ -111,3 +112,23 @@ export function lesenKey(file: LesenFile): string {
   const sorted = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1)))
   return JSON.stringify({ stands: sorted(file.stands), removed: sorted(file.removed), series: sorted(file.series), settings: file.settings, comickLinks: sorted(file.comickLinks) })
 }
+
+/** The tables of the shared SQLite file (`lib/sqlite.ts`) as a file of „Lesen“, and back. */
+export const lesenFromTables = (tables: SqliteLesenSnapshot): LesenFile => ({
+  kind: 'sondra-lesen',
+  version: 1,
+  savedAt: tables.savedAt,
+  stands: tables.stands,
+  removed: tables.removed,
+  series: tables.series as Record<string, SeriesPrefs>,
+  settings: tables.settings,
+  comickLinks: tables.comickLinks,
+})
+export const lesenToTables = (file: LesenFile): SqliteLesenSnapshot => ({
+  savedAt: file.savedAt,
+  stands: file.stands,
+  removed: file.removed,
+  series: file.series as Record<string, Record<string, unknown>>,
+  settings: file.settings,
+  comickLinks: file.comickLinks,
+})
