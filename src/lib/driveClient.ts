@@ -38,7 +38,7 @@ export class DriveError extends Error {
 }
 
 /** Where things go. Names as Drive shows them; the keys are Sondra's own. */
-export type DriveFolder = 'root' | 'projects' | 'files' | 'audio' | 'video' | 'images' | 'other' | 'downloads' | 'merkliste'
+export type DriveFolder = 'root' | 'projects' | 'files' | 'audio' | 'video' | 'images' | 'other' | 'downloads' | 'merkliste' | 'lesen'
 
 export const DRIVE_TREE: Record<DriveFolder, { name: string; parent: DriveFolder | null }> = {
   root: { name: 'Sondra', parent: null },
@@ -50,6 +50,7 @@ export const DRIVE_TREE: Record<DriveFolder, { name: string; parent: DriveFolder
   other: { name: 'Andere', parent: 'files' },
   downloads: { name: 'Heruntergeladen', parent: 'root' },
   merkliste: { name: 'Merkliste', parent: 'root' },
+  lesen: { name: 'Lesen', parent: 'root' },
 }
 
 /** The folder's path as Drive shows it, „Sondra/Dateien/Ton". */

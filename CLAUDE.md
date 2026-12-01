@@ -935,6 +935,23 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Seiten gezeigt werden: `shownChapter`, sonst stünde beim Kapitelwechsel die Seite des
   vorigen dort). `verify:lesen-store`, Szenario „lesen“ (localStorage verweigert alles von
   „Lesen“, Neuladen).
+  **„Lesen“ über Drive abgleichen** (1.12.2026, „es speichert die sachen von lesen nicht in der
+  drive wie bei der merkliste zb bilder bewertung einstellungen“; `lib/lesenDrive.ts`,
+  `lesenMerge.ts`, `lesenDriveIo.ts`, `lesenSyncState.ts`): eine Datei, `Sondra/Lesen/Sondra-Lesen.json`
+  (`kind: 'sondra-lesen'`), die jedes Gerät des Kontos liest, **zusammenführt** (je Ding gewinnt die
+  spätere Änderung, nichts wird gefragt) und nur zurückschreibt, wenn sie nicht schon genau das hält.
+  Darin: die Stände (`mt` = wann zuletzt geschrieben; `at` bleibt, was der Verlauf zählt), was ein Kapitel
+  „ungelesen“ machte (`sondra:lesen:entfernt`, damit ein anderes Gerät es nicht zurückbringt — ein
+  später neu gesetzter Stand gewinnt), jede Serie mit **Cover, Sternen, Notiz, Schlagwörtern, Stand
+  und Lesart** (`SeriesPrefs.updatedAt`; eine geleerte Serie bleibt als Zeitstempel stehen), die
+  allgemeinen Leseeinstellungen und die Zuordnungen zu Comick-Titeln. **Nicht** darin: woher die
+  Bibliothek gelesen wird, wie sie gezeigt wird, die Anmeldung bei Comick (Gerätesache), und nicht
+  die Seiten der Kapitel. Runden beim Öffnen von „Lesen“ und 2,5 s nach jeder Änderung
+  (`watchLesen`, über `onLesenChange` im `lesenStore`; was eine Runde selbst einsetzt, löst keine neue
+  aus); Schalter „„Lesen“ über Drive abgleichen“ im Drive-Fenster (`DriveSettings.lesen`, an) mit
+  der Zeile „Abgeglichen um …“ und „Jetzt abgleichen“. Eine Datei in Drive, die keine von „Lesen“ ist,
+  wird nie überschrieben. Der Teil, der mit Drive spricht, ist `LesenIo` — so läuft die Prüfung ohne
+  Drive: `verify:lesen-drive`. **Nie gegen echtes Google gelaufen.**
   **Bibliothek, Cover, Serien** (1.12.2026, „cover viel zu oversharpened“,
   „customization wie bei der Merkliste“, „jedes Mal automatisch aufrufen“,
   „Kapitelnummer, nicht random string“, „Buttons oben im Reader“): Cover

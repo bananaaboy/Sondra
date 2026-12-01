@@ -18,7 +18,7 @@ const DB = 'sondra-lesen-daten'
 const STORE = 'werte'
 
 /** Every key this keeps; nothing else is mirrored. */
-export const LESEN_KEYS = ['sondra:lesen:stand', 'sondra:lesen:serien', 'sondra:lesen:einstellungen', 'sondra:lesen:quelle', 'sondra:lesen:ansicht', 'sondra:comick:links'] as const
+export const LESEN_KEYS = ['sondra:lesen:stand', 'sondra:lesen:entfernt', 'sondra:lesen:serien', 'sondra:lesen:einstellungen', 'sondra:lesen:quelle', 'sondra:lesen:ansicht', 'sondra:comick:links'] as const
 
 interface Entry {
   value: string
@@ -31,6 +31,22 @@ const appStore = (): AppDurable | null => (typeof window === 'undefined' ? null 
 /** What `hydrateLesen` found newer than `localStorage` — read in its place while localStorage cannot hold it. */
 const restored = new Map<string, string>()
 const atKey = (key: string) => `${key}@`
+
+/** Told when something is kept (by whoever keeps it in step elsewhere). */
+const listeners = new Set<(key: string) => void>()
+export function onLesenChange(listener: (key: string) => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/** When a key was last kept here, as `setLesen` stamped it — 0 for a value that was never stamped. */
+export function lesenTime(key: string): number {
+  try {
+    return Number(localStorage.getItem(atKey(key))) || 0
+  } catch {
+    return 0
+  }
+}
 
 /** The value of a key: the restored one if there is one, else what `localStorage` holds. */
 export function getLesen(key: string): string | null {
@@ -119,6 +135,7 @@ export function setLesen(key: string, value: string): boolean {
   }
   void idbPut(key, { value, at })
   void appStore()?.('write', key, value, at)?.catch(() => undefined)
+  for (const listener of listeners) listener(key)
   return kept
 }
 

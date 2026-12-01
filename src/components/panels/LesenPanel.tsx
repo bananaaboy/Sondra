@@ -57,6 +57,30 @@ export function LesenPanel() {
   useEffect(() => {
     void rememberedMangaFolder().then(setRemembered)
   }, [])
+  // Kept in step with Google Drive (when it is linked and switched on): a round now, and after each change.
+  useEffect(() => {
+    let stop = () => undefined as void
+    let off = () => undefined as void
+    let live = true
+    void (async () => {
+      const [{ syncLesen, watchLesen, onLesenApplied }, { driveIo }] = await Promise.all([import('../../lib/lesenDrive'), import('../../lib/lesenDriveIo')])
+      await hydrateLesen().catch(() => [])
+      if (!live) return
+      off = onLesenApplied(() => {
+        reloadSeriesPrefs()
+        reloadComickLinks()
+        setStands(readStands())
+        setView(readView())
+      })
+      stop = watchLesen(driveIo)
+      void syncLesen(driveIo)
+    })()
+    return () => {
+      live = false
+      stop()
+      off()
+    }
+  }, [])
   // A run of the Comick sync may have taken chapters over: the places have moved.
   useEffect(() => {
     if (!comickSync.running && comickSync.pulled > 0) setStands(readStands())
