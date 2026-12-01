@@ -9,16 +9,44 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-import { chapterLabel, isFinished, markChapters, nextChapter, openChapter, seriesKey, standKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../../lib/manga'
-import { displayName, KIND_LABEL, readerFor, setSeriesPrefs, setSeriesReader, useSeriesPrefs, type SeriesKind, type SeriesPrefs } from '../../../lib/mangaSeries'
+import {
+  chapterLabel,
+  isFinished,
+  markChapters,
+  nextChapter,
+  openChapter,
+  readStands,
+  seriesKey,
+  standKey,
+  unreadCount,
+  type Chapter,
+  type MangaRoot,
+  type ReadStand,
+  type Series,
+} from '../../../lib/manga'
+import {
+  displayName,
+  KIND_LABEL,
+  parseTags,
+  READ_STATUS_OPTIONS,
+  readerFor,
+  setSeriesPrefs,
+  setSeriesReader,
+  statusFor,
+  useSeriesPrefs,
+  type ReadStatus,
+  type SeriesKind,
+  type SeriesPrefs,
+} from '../../../lib/mangaSeries'
 import type { TileFormat } from '../../../lib/merkliste'
 import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
 import { CoverImage } from '../../CoverImage'
 import { ChoiceRow } from '../../editor/EditorShell'
-import { Button, TextInput } from '../../ui/primitives'
-import { MenuItem, MoreMenu, NamePoster, ProgressBar } from '../../MerkParts'
+import { Button, Select, TextInput } from '../../ui/primitives'
+import { MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, Stars } from '../../MerkParts'
 import { Card, Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
+import { pushComickMeta } from '../../../lib/comick'
 import { ComickSeries } from './ComickTracking'
 
 /** Covers are made two at a time, and only for tiles that are on the screen. */
@@ -111,8 +139,14 @@ export function SeriesTile({ root, series, stands, onOpen, onMark }: { root: Man
             <NamePoster title={name} />
           </span>
         )}
+        {prefs.rating ? (
+          <span className="absolute right-[8px] top-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/85 px-[6px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15 backdrop-blur-xs">
+            <span className="text-stage-accent">★</span>
+            <span>{prefs.rating}</span>
+          </span>
+        ) : null}
         {unread > 0 && read > 0 ? (
-          <span className="value absolute right-[8px] top-[8px] z-10 rounded-pill bg-stage/85 px-[7px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">{unread}</span>
+          <span className="value absolute left-[8px] top-[8px] z-10 rounded-pill bg-stage/85 px-[7px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">{unread}</span>
         ) : null}
         <span
           aria-hidden
@@ -135,7 +169,6 @@ export function SeriesTile({ root, series, stands, onOpen, onMark }: { root: Man
           className="press truncate text-left text-body font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline"
           title={name}
         >
-          {prefs.favorite ? '★ ' : ''}
           {name}
         </button>
         <div className="flex min-h-[22px] items-center justify-between gap-[6px] text-small text-prose">
@@ -158,9 +191,64 @@ export function SeriesTile({ root, series, stands, onOpen, onMark }: { root: Man
         <ProgressBar fraction={fraction} label={`${name}: gelesen`} />
         <div className="flex min-h-[1.25em] items-center justify-between gap-[4px] text-micro">
           <span className="truncate font-mono text-muted">{series.source || '\u00A0'}</span>
+          {prefs.tags && prefs.tags.length > 0 ? <span className="truncate font-sans text-muted/70">#{prefs.tags[0]}</span> : null}
         </div>
       </div>
     </div>
+  )
+}
+
+/** The same series as one line: a small poster, name, where it stands, a bar, the stars. */
+export function SeriesRow({ root, series, stands, onOpen, onMark }: { root: MangaRoot; series: Series; stands: Record<string, ReadStand>; onOpen: () => void; onMark: (chapter: Chapter) => void }) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const [holder, cover] = useCover(root, series, prefs)
+  const next = nextChapter(series, stands)
+  const nextIndex = next ? series.chapters.indexOf(next) : 0
+  const stand = next ? stands[standKey(series.title, next.title)] : undefined
+  const unread = unreadCount(series, stands)
+  const read = series.chapters.length - unread
+  const name = displayName(series.title, prefs)
+  const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
+  const stateLine = unread === 0 ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
+  return (
+    <li className="flex max-w-none items-center gap-[14px] border-b border-line py-[10px]">
+      <button
+        ref={holder as React.RefObject<HTMLButtonElement>}
+        type="button"
+        onClick={onOpen}
+        tabIndex={-1}
+        aria-hidden
+        className="relative block w-[44px] shrink-0 overflow-hidden rounded-nav bg-panel-mid"
+        style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
+      >
+        {cover ? <CoverImage src={cover} frame={prefs.coverFrame} /> : null}
+      </button>
+      <button type="button" onClick={onOpen} className="press flex min-w-0 flex-1 flex-col gap-[3px] text-left">
+        <span className="flex min-w-0 items-center gap-[8px]">
+          <span className="truncate text-body font-semibold text-ink">{name}</span>
+          <Stars value={prefs.rating} size="size-[12px]" />
+        </span>
+        <span className="truncate text-small text-prose">
+          {stateLine}
+          <span className="text-muted">
+            {' · '}
+            {read} von {series.chapters.length} gelesen
+          </span>
+        </span>
+        <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} />
+      </button>
+      {unread > 0 && next ? (
+        <button
+          type="button"
+          onClick={() => onMark(next)}
+          aria-label={`${name}: ${nextLabel} als gelesen markieren`}
+          title={`${nextLabel} als gelesen markieren`}
+          className="press shrink-0 rounded-pill bg-panel-soft px-[8px] py-[1px] text-micro font-medium text-ink ring-1 ring-inset ring-line hover:bg-ink hover:text-on-ink hover:ring-ink"
+        >
+          +1
+        </button>
+      ) : null}
+    </li>
   )
 }
 
@@ -169,11 +257,22 @@ export function SeriesTile({ root, series, stands, onOpen, onMark }: { root: Man
  * its shape on the left, the name, the kind and how it is read on the right,
  * „Fertig“ below. Everything is kept as it is changed.
  */
-function SeriesEditor({ series, auto, onClose }: { series: Series; auto: string | null; onClose: () => void }) {
+function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; auto: string | null; onClose: () => void; onStands: () => void }) {
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
   const own = readerFor(prefs)
   const full = useSeriesPrefs((state) => state.full)
   const changed = Boolean(prefs.reader && Object.keys(prefs.reader).length > 0)
+  const stands = readStands()
+  const unread = unreadCount(series, stands)
+  const standNow = statusFor(
+    prefs,
+    unread,
+    series.chapters.length,
+    series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
+  )
+  // Rebuilt from the stored tags, a comma vanished the moment it was typed; the field keeps what was typed.
+  const [tagText, setTagText] = useState((prefs.tags ?? []).join(', '))
+  const lastRead = series.chapters.reduce((last, chapter, index) => (isFinished(stands[standKey(series.title, chapter.title)]) ? index : last), -1)
 
   return (
     <div className="grid grid-cols-1 gap-[24px] md:grid-cols-[280px_1fr]">
@@ -190,20 +289,43 @@ function SeriesEditor({ series, auto, onClose }: { series: Series; auto: string 
         {full ? <span className="text-small font-medium text-ink">! Für dieses Bild ist auf dem Gerät kein Platz mehr. Eine Bildadresse braucht keinen.</span> : null}
 
         <div className="flex flex-col gap-[14px] border-t border-line pt-[16px]">
-          <Group label="Favorit">
-            <ChoiceRow<'no' | 'yes'>
-              value={prefs.favorite ? 'yes' : 'no'}
-              options={[
-                { value: 'no', label: 'Nein' },
-                { value: 'yes', label: 'Ja' },
-              ]}
-              onChange={(value) => setSeriesPrefs(series.title, { favorite: value === 'yes' ? true : undefined })}
-            />
+          <Group label="Stand">
+            <ChoiceRow<ReadStatus> value={standNow} options={READ_STATUS_OPTIONS} onChange={(status) => (setSeriesPrefs(series.title, { status }), pushComickMeta(series, readStands()))} />
+            {prefs.status ? (
+              <span className="flex flex-wrap items-baseline gap-x-[10px] text-small leading-[1.45] text-muted">
+                Von Ihnen gesetzt.
+                <button
+                  type="button"
+                  onClick={() => (setSeriesPrefs(series.title, { status: undefined }), pushComickMeta(series, readStands()))}
+                  className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                >
+                  Sondra raten lassen
+                </button>
+              </span>
+            ) : (
+              <span className="text-small leading-[1.45] text-muted">Nach dem Gelesenen geschätzt, bis Sie einen Stand wählen.</span>
+            )}
+          </Group>
+          <Group label="Bewertung">
+            <Rating value={prefs.rating ?? 0} onChange={(rating) => (setSeriesPrefs(series.title, { rating: rating || undefined }), pushComickMeta(series, readStands()))} />
           </Group>
           <div className="border-t border-line/50 pt-[10px]">
             <button
               type="button"
-              onClick={() => setSeriesPrefs(series.title, { cover: undefined, coverFrame: undefined, format: undefined, name: undefined, kind: undefined, reader: {}, favorite: undefined })}
+              onClick={() =>
+                setSeriesPrefs(series.title, {
+                  cover: undefined,
+                  coverFrame: undefined,
+                  format: undefined,
+                  name: undefined,
+                  kind: undefined,
+                  reader: {},
+                  status: undefined,
+                  rating: undefined,
+                  notes: undefined,
+                  tags: undefined,
+                })
+              }
               className="press inline-flex items-center gap-[6px] rounded-nav text-small font-semibold text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
             >
               Alles zurücksetzen
@@ -219,6 +341,50 @@ function SeriesEditor({ series, auto, onClose }: { series: Series; auto: string 
             onChange={(event) => setSeriesPrefs(series.title, { name: event.target.value === series.title ? undefined : event.target.value })}
             className="font-sans"
           />
+        </Group>
+
+        <Group label="Notiz">
+          <textarea
+            value={prefs.notes ?? ''}
+            rows={2}
+            onChange={(event) => setSeriesPrefs(series.title, { notes: event.target.value })}
+            placeholder="Wo es spannend wurde, wo Sie weiterlesen wollen …"
+            className="min-h-[84px] w-full rounded-nav border-0 bg-raised px-[12px] py-[8px] text-small leading-[1.5] text-prose outline-none ring-1 ring-inset ring-rule hover:ring-muted focus:ring-2 focus:ring-ink"
+          />
+        </Group>
+
+        <Group label="Schlagwörter (durch Komma getrennt)">
+          <TextInput
+            value={tagText}
+            placeholder="Action, Isekai, Favoriten …"
+            onChange={(event) => {
+              setTagText(event.target.value)
+              setSeriesPrefs(series.title, { tags: parseTags(event.target.value) })
+            }}
+            className="font-sans"
+          />
+        </Group>
+
+        <Group label="Gelesen bis">
+          <Select
+            aria-label="Gelesen bis Kapitel"
+            value={lastRead}
+            onChange={(event) => {
+              const index = Number(event.target.value)
+              markChapters(series, series.chapters.slice(0, index + 1), true)
+              markChapters(series, series.chapters.slice(index + 1), false)
+              onStands()
+            }}
+            className="font-sans"
+          >
+            <option value={-1}>Noch nichts</option>
+            {series.chapters.map((chapter, index) => (
+              <option key={chapter.id} value={index}>
+                {chapterLabel(chapter, index).label}
+              </option>
+            ))}
+          </Select>
+          <span className="text-small leading-[1.45] text-muted">Alles bis dahin gilt als gelesen, alles danach als ungelesen.</span>
         </Group>
 
         <Group label="Art">
@@ -335,6 +501,12 @@ export function SeriesPage({
     markChapters(series, chapters, value)
     onStands()
   }
+  const status = statusFor(
+    prefs,
+    unread,
+    series.chapters.length,
+    series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
+  )
 
   return (
     <div className="flex flex-col gap-[32px]">
@@ -354,10 +526,10 @@ export function SeriesPage({
             {poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : <NamePoster title={name} large />}
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-[10px]">
-            <h2 className="display-md min-w-0 break-words">
-              {prefs.favorite ? '★ ' : ''}
-              {name}
-            </h2>
+            <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[4px]">
+              <h2 className="display-md min-w-0 break-words">{name}</h2>
+              <Stars value={prefs.rating} size="size-[16px]" />
+            </div>
             <div className="flex max-w-[520px] flex-col gap-[6px]">
               <p className="text-body text-prose">
                 {unread === 0 ? 'Alles gelesen' : next ? `${chapterLabel(next, nextIndex).label}${stand && !isFinished(stand) ? `, Seite ${stand.page + 1}` : ''}` : ''}
@@ -367,12 +539,31 @@ export function SeriesPage({
                 </span>
               </p>
               <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} />
-              <p className="text-small text-muted">{[prefs.kind ? KIND_LABEL[prefs.kind] : null, series.source || null, last ? `zuletzt ${last}` : null].filter(Boolean).join(' · ')}</p>
+              <p className="text-small text-muted">
+                {[READ_STATUS_OPTIONS.find((option) => option.value === status)?.label, prefs.kind ? KIND_LABEL[prefs.kind] : null, series.source || null, last ? `zuletzt ${last}` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
             </div>
+            {prefs.notes ? <p className="max-w-[72ch] text-small leading-[1.55] text-prose">{prefs.notes}</p> : null}
+            {prefs.tags && prefs.tags.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-[8px]">
+                {prefs.tags.map((tag) => (
+                  <span key={tag} className="font-sans text-micro font-medium text-muted">
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
             <div className="mt-[4px] flex flex-wrap items-center gap-[8px]">
               {next ? (
                 <Button onClick={() => onRead(nextIndex)}>
                   {stand && !isFinished(stand) ? `Weiterlesen: ${chapterLabel(next, nextIndex).label}` : `Lesen: ${chapterLabel(next, nextIndex).label}`}
+                </Button>
+              ) : null}
+              {next ? (
+                <Button variant="quiet" onClick={() => mark([next], true)}>
+                  {chapterLabel(next, nextIndex).label} gelesen
                 </Button>
               ) : null}
               <Button variant="quiet" onClick={() => setEditing(true)}>
@@ -433,7 +624,7 @@ export function SeriesPage({
       </section>
 
       <Dialog open={editing} onClose={() => setEditing(false)} title={name} size="lg">
-        {editing ? <SeriesEditor series={series} auto={auto} onClose={() => setEditing(false)} /> : null}
+        {editing ? <SeriesEditor series={series} auto={auto} onClose={() => setEditing(false)} onStands={onStands} /> : null}
       </Dialog>
       <Dialog open={comick} onClose={() => setComick(false)} title="Comick" size="md">
         {comick ? <ComickSeries series={series} /> : null}

@@ -17,6 +17,16 @@ import { DEFAULT_SETTINGS, readSettings, type ReaderSettings } from './mangaMemo
 
 export type SeriesKind = 'manga' | 'manhwa' | 'comic'
 
+/** Where the person says a series stands — their word, not Sondra's guess (the guess is only the start). */
+export type ReadStatus = 'reading' | 'later' | 'paused' | 'done' | 'dropped'
+export const READ_STATUS_OPTIONS: { value: ReadStatus; label: string }[] = [
+  { value: 'reading', label: 'Am Lesen' },
+  { value: 'later', label: 'Später' },
+  { value: 'paused', label: 'Pausiert' },
+  { value: 'done', label: 'Fertig' },
+  { value: 'dropped', label: 'Abgebrochen' },
+]
+
 export interface SeriesPrefs {
   /** An address or a small data URL; the folder's own `cover.jpg` is used when absent. */
   cover?: string
@@ -28,7 +38,12 @@ export interface SeriesPrefs {
   kind?: SeriesKind
   /** How this series is read, over the kind's and the general setting. */
   reader?: Partial<ReaderSettings>
-  favorite?: boolean
+  /** Set by hand; without it the series stands where its reading says (`statusFor`). */
+  status?: ReadStatus
+  /** 1–5 stars. */
+  rating?: number
+  notes?: string
+  tags?: string[]
 }
 
 const KEY = 'sondra:lesen:serien'
@@ -36,7 +51,13 @@ const KEY = 'sondra:lesen:serien'
 function load(): Record<string, SeriesPrefs> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}')
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, SeriesPrefs>) : {}
+    const map = parsed && typeof parsed === 'object' ? (parsed as Record<string, SeriesPrefs & { favorite?: boolean }>) : {}
+    // An earlier fassung had a favourite mark; it is a rating of five now.
+    for (const entry of Object.values(map)) {
+      if (entry.favorite) entry.rating ??= 5
+      delete entry.favorite
+    }
+    return map as Record<string, SeriesPrefs>
   } catch {
     return {}
   }
@@ -67,7 +88,15 @@ export function setSeriesPrefs(title: string, patch: Partial<SeriesPrefs>): void
   const key = seriesKey(title)
   const next: SeriesPrefs = { ...(useSeriesPrefs.getState().map[key] ?? {}), ...patch }
   for (const field of Object.keys(next) as (keyof SeriesPrefs)[]) {
-    if (next[field] === undefined || next[field] === '' || (field === 'reader' && Object.keys(next.reader ?? {}).length === 0)) delete next[field]
+    if (
+      next[field] === undefined ||
+      next[field] === '' ||
+      next[field] === 0 ||
+      (field === 'reader' && Object.keys(next.reader ?? {}).length === 0) ||
+      (field === 'tags' && (next.tags ?? []).length === 0)
+    ) {
+      delete next[field]
+    }
   }
   const map = { ...useSeriesPrefs.getState().map }
   if (Object.keys(next).length === 0) delete map[key]
@@ -91,6 +120,30 @@ export const KIND_LABEL: Record<SeriesKind, string> = { manga: 'Manga', manhwa: 
 /** How a series is read: the general setting, then its kind, then what was set for it. */
 export function readerFor(prefs: SeriesPrefs, general: ReaderSettings = readSettings()): ReaderSettings {
   return { ...DEFAULT_SETTINGS, ...general, ...(prefs.kind ? KIND_DEFAULTS[prefs.kind] : {}), ...(prefs.reader ?? {}) }
+}
+
+/** Tags as typed („Action, Isekai“): trimmed, without repeats, in the order given. */
+export function parseTags(text: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of text.split(/[,;\n]/)) {
+    const tag = part.trim().replace(/^#/, '')
+    if (tag && !seen.has(tag.toLowerCase())) {
+      seen.add(tag.toLowerCase())
+      out.push(tag)
+    }
+  }
+  return out
+}
+
+/**
+ * Where a series stands: what was set for it, else what its reading says —
+ * read to the end is „Fertig“, begun is „Am Lesen“, untouched is „Später“.
+ */
+export function statusFor(prefs: SeriesPrefs, unread: number, total: number, begun: boolean): ReadStatus {
+  if (prefs.status) return prefs.status
+  if (total > 0 && unread === 0) return 'done'
+  return unread < total || begun ? 'reading' : 'later'
 }
 
 /** The title to show. */
