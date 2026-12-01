@@ -27,7 +27,7 @@ import { createAnytype } from './anytype.mjs'
 import { createPower } from './power.mjs'
 import { createPush } from './push.mjs'
 import { createWebdav } from './webdav.mjs'
-import { createGoogleDrive } from './googleDrive.mjs'
+import { createGoogleDrive, DRIVE_READ_SCOPE } from './googleDrive.mjs'
 import { discordRpc } from './discord.mjs'
 import { startDownloader } from './downloader.mjs'
 import { offerFile, startServer } from './server.mjs'
@@ -265,12 +265,40 @@ ipcMain.handle('sondra:webdav', (_event, action, ...args) => webdavLink().handle
  * it asks and sends the files itself. The client comes in with the build
  * (scripts/build-desktop.mjs); without one the page says Drive is not set up.
  */
-/* global SONDRA_GOOGLE_CLIENT_ID_BUILT, SONDRA_GOOGLE_CLIENT_SECRET_BUILT */
+/* global SONDRA_GOOGLE_CLIENT_ID_BUILT, SONDRA_GOOGLE_CLIENT_SECRET_BUILT, SONDRA_GOOGLE_READ_CLIENT_ID_BUILT, SONDRA_GOOGLE_READ_CLIENT_SECRET_BUILT */
 const GOOGLE_BUILT = {
   clientId: typeof SONDRA_GOOGLE_CLIENT_ID_BUILT === 'string' ? SONDRA_GOOGLE_CLIENT_ID_BUILT : '',
   clientSecret: typeof SONDRA_GOOGLE_CLIENT_SECRET_BUILT === 'string' ? SONDRA_GOOGLE_CLIENT_SECRET_BUILT : '',
 }
+/** The reader's second access (Drive read only, „Lesen“): its own client, its own key file. */
+const GOOGLE_READ_BUILT = {
+  clientId: typeof SONDRA_GOOGLE_READ_CLIENT_ID_BUILT === 'string' ? SONDRA_GOOGLE_READ_CLIENT_ID_BUILT : '',
+  clientSecret: typeof SONDRA_GOOGLE_READ_CLIENT_SECRET_BUILT === 'string' ? SONDRA_GOOGLE_READ_CLIENT_SECRET_BUILT : '',
+}
 let googleDrive = null
+let googleDriveRead = null
+const focusWindow = () => {
+  if (!window) return
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+}
+ipcMain.handle('sondra:drive-read', (_event, action, ...args) => {
+  googleDriveRead ??= createGoogleDrive({
+    dataDir: app.getPath('userData'),
+    encrypt: (text) => safeStorage.encryptString(text),
+    decrypt: (data) => safeStorage.decryptString(data),
+    canEncrypt: () => safeStorage.isEncryptionAvailable(),
+    openExternal: (url) => shell.openExternal(url),
+    clientId: process.env.SONDRA_GOOGLE_READ_CLIENT_ID || GOOGLE_READ_BUILT.clientId || '',
+    clientSecret: process.env.SONDRA_GOOGLE_READ_CLIENT_SECRET || GOOGLE_READ_BUILT.clientSecret || '',
+    scope: DRIVE_READ_SCOPE,
+    keyName: 'google-drive-lesen-schluessel.bin',
+    focus: focusWindow,
+    log,
+  })
+  return googleDriveRead.handle(String(action), args)
+})
 ipcMain.handle('sondra:drive', (_event, action, ...args) => {
   googleDrive ??= createGoogleDrive({
     dataDir: app.getPath('userData'),

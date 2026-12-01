@@ -24,6 +24,9 @@ import path from 'node:path'
 
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 
+/** The reader's access: Drive read only, to find files Mihon and other apps put there. */
+export const DRIVE_READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
+
 export const GOOGLE_ENDPOINTS = {
   auth: 'https://accounts.google.com/o/oauth2/v2/auth',
   token: 'https://oauth2.googleapis.com/token',
@@ -60,6 +63,8 @@ function answerPage(ok) {
  * @param {(url: string) => unknown} options.openExternal
  * @param {string} options.clientId
  * @param {string} options.clientSecret  Google's „Desktop app“ client; not a secret in an installed program, as Google says
+ * @param {string} [options.scope]  what is asked for; `drive.file` unless the reader's read-only access is meant
+ * @param {string} [options.keyName]  the file the encrypted refresh token lives in, one per access
  * @param {(message: string) => void} [options.log]
  * @param {() => void} [options.focus]  brings the window back after the sign-in
  * @param {typeof GOOGLE_ENDPOINTS} [options.endpoints]
@@ -73,12 +78,14 @@ export function createGoogleDrive({
   openExternal,
   clientId,
   clientSecret,
+  scope = DRIVE_SCOPE,
+  keyName = 'google-drive-schluessel.bin',
   log = () => {},
   focus = () => {},
   endpoints = GOOGLE_ENDPOINTS,
   fetch: request = fetch,
 }) {
-  const keyFile = path.join(dataDir, 'google-drive-schluessel.bin')
+  const keyFile = path.join(dataDir, keyName)
   const configured = Boolean(clientId && clientSecret)
 
   /** The refresh token, and the access token made from it with its end. */
@@ -131,8 +138,8 @@ export function createGoogleDrive({
     return body
   }
 
-  function grantedDrive(scope) {
-    return typeof scope !== 'string' || scope.split(/\s+/).includes(DRIVE_SCOPE)
+  function grantedDrive(granted) {
+    return typeof granted !== 'string' || granted.split(/\s+/).includes(scope)
   }
 
   /**
@@ -227,7 +234,7 @@ export function createGoogleDrive({
         client_id: clientId,
         redirect_uri: redirect,
         response_type: 'code',
-        scope: DRIVE_SCOPE,
+        scope,
         code_challenge: challenge,
         code_challenge_method: 'S256',
         state,

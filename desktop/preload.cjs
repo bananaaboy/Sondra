@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('sondraApp', {
   pickCaptureSource: (id, audio) => ipcRenderer.invoke('sondra:capture-pick', id, audio),
   anytype: (action, ...args) => ipcRenderer.invoke('sondra:anytype', action, ...args),
   drive: (action, ...args) => ipcRenderer.invoke('sondra:drive', action, ...args),
+  driveRead: (action, ...args) => ipcRenderer.invoke('sondra:drive-read', action, ...args),
   webdav: (action, ...args) => ipcRenderer.invoke('sondra:webdav', action, ...args),
   power: (action) => ipcRenderer.invoke('sondra:power', action),
   push: (action, ...args) => ipcRenderer.invoke('sondra:push', action, ...args),
