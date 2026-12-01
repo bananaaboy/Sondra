@@ -937,7 +937,17 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Erlaubnis lässt sich nur aus einem Klick erbitten; der Knopf „… wieder öffnen“
   ist dann der erste. Die Leiste des Lesers steht **von Anfang an oben, auch am
   Handy** (ein Tipp in die Mitte blendet sie aus und wieder ein), mit
-  Kapitel-Sprung. Szenario „lesen“ (Naht `__sondraLesenRemembered` für den
+  Kapitel-Sprung. **Die Bühne des Lesers ist dunkel in
+  beiden Themen: ihre Schrift ist `stage-ink`, nie `on-ink`** (im dunklen Thema fast
+  schwarz — am 1.12.2026 stand die Leiste dort unlesbar auf Schwarz; das Szenario
+  misst jetzt den Kontrast jeder Beschriftung). **Zoom** (1–4×): Mausrad über einer
+  Seite, im Streifen Strg + Mausrad (das Mausrad allein scrollt dort; ein Pinch
+  auf dem Trackpad ist Strg + Rad), „+“ „−“ „0“, die Knöpfe in der Leiste,
+  Doppelklick (1 ↔ 2,5×), zwei Finger; vergrössert wird um den Zeiger, ein Zug
+  verschiebt das Bild, ein Tippen blättert dann nicht. **Schmal, Mittel, Breit**
+  sind 55, 75, 100 % des Fensters mit einer Obergrenze, die mitwächst
+  (`stripWidth`: 770, 1050, 1400 px) — mit einer Grenze für alle waren Mittel und
+  Breit auf einem breiten Monitor dieselbe Spalte. Szenario „lesen“ (Naht `__sondraLesenRemembered` für den
   gemerkten Ordner im Speicher). **Noch nicht:** CBR/PDF (bräuchte einen
   RAR-Dekoder bzw. pdf.js — beides gross, und Mihons Downloads sind CBZ oder
   Bilderordner).
