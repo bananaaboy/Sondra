@@ -36,7 +36,8 @@ import {
   standKey,
   type Chapter,
 } from '../src/lib/manga'
-import { displayName, prefsOf, readerFor, setSeriesPrefs, setSeriesReader } from '../src/lib/mangaSeries'
+import { displayName, parseTags, prefsOf, readerFor, setSeriesPrefs, setSeriesReader, statusFor } from '../src/lib/mangaSeries'
+import { exportBackup, importBackup, readingLog, readingStats } from '../src/lib/mangaLog'
 import { blobSource, openZip, ZipError, type ByteSource } from '../src/lib/zipRead'
 
 let failures = 0
