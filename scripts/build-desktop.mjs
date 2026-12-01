@@ -107,6 +107,8 @@ await build({
   define: {
     SONDRA_GOOGLE_CLIENT_ID_BUILT: JSON.stringify(process.env.SONDRA_GOOGLE_CLIENT_ID ?? ''),
     SONDRA_GOOGLE_CLIENT_SECRET_BUILT: JSON.stringify(process.env.SONDRA_GOOGLE_CLIENT_SECRET ?? ''),
+    SONDRA_GOOGLE_READ_CLIENT_ID_BUILT: JSON.stringify(process.env.SONDRA_GOOGLE_READ_CLIENT_ID ?? ''),
+    SONDRA_GOOGLE_READ_CLIENT_SECRET_BUILT: JSON.stringify(process.env.SONDRA_GOOGLE_READ_CLIENT_SECRET ?? ''),
   },
   outfile: path.join(STAGE, 'main.cjs'),
   logLevel: 'warning',
