@@ -144,6 +144,8 @@ export default defineConfig(({ mode }) => {
     ''
 
   // The reader's client id — a second, separate Google client — is public like the first, and read the same way: with or without `VITE_`.
+  // Comick's OAuth client for Sondra: a public client (PKCE, no secret), so the id may stand in the page.
+  const comickClientId = env.VITE_COMICK_CLIENT_ID || env.COMICK_CLIENT_ID || process.env.VITE_COMICK_CLIENT_ID || process.env.COMICK_CLIENT_ID || ''
   const readClientId = env.VITE_GOOGLE_READ_CLIENT_ID || env.GOOGLE_READ_CLIENT_ID || process.env.VITE_GOOGLE_READ_CLIENT_ID || process.env.GOOGLE_READ_CLIENT_ID || ''
 
   return {
@@ -156,6 +158,7 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(clientId),
       'import.meta.env.GOOGLE_CLIENT_ID': JSON.stringify(clientId),
       'import.meta.env.VITE_GOOGLE_READ_CLIENT_ID': JSON.stringify(readClientId),
+      'import.meta.env.VITE_COMICK_CLIENT_ID': JSON.stringify(comickClientId),
     },
     plugins: [
       react(),
