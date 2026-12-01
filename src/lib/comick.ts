@@ -24,7 +24,7 @@
 import { create } from 'zustand'
 
 import { chapterNumber, isFinished, standKey, unreadCount, type ReadStand, type Series } from './manga'
-import { prefsOf, statusFor, type ReadStatus } from './mangaSeries'
+import { prefsOf, statusFor, type ReadStatus, type SeriesKind } from './mangaSeries'
 
 export const COMICK = {
   authorize: 'https://comick.dev/api/auth/oauth2/authorize',
@@ -32,6 +32,9 @@ export const COMICK = {
   api: 'https://api.comick.dev/integrations/v1',
   scope: 'library:read library:write offline_access',
 }
+/** The client id of Sondra's own app at Comick, from the build; a person may enter another. */
+const BUILT_CLIENT: string = (import.meta.env.VITE_COMICK_CLIENT_ID || '').trim()
+export const COMICK_BUILT_IN = BUILT_CLIENT !== ''
 const CHANNEL = 'sondra-comick'
 const SETTINGS_KEY = 'sondra:comick'
 const LINKS_KEY = 'sondra:comick:links'
@@ -91,6 +94,8 @@ export interface ComickSettings {
   auto: boolean
   /** Where a series stands and its stars go along (for a linked series). */
   meta: boolean
+  /** The library is matched to Comick titles and entered there, by itself. */
+  autoAdd: boolean
 }
 
 export interface ComickLink {
@@ -100,7 +105,7 @@ export interface ComickLink {
   reported?: number
 }
 
-const EMPTY: ComickSettings = { clientId: '', access: '', refresh: '', expiresAt: 0, user: '', auto: true, meta: true }
+const EMPTY: ComickSettings = { clientId: '', access: '', refresh: '', expiresAt: 0, user: '', auto: true, meta: true, autoAdd: true }
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -118,11 +123,24 @@ function write(key: string, value: unknown) {
   }
 }
 
+/** The library being matched to Comick, by itself, in the background. */
+export interface ComickSync {
+  running: boolean
+  done: number
+  total: number
+  /** Series that went into the Comick library new, in this run. */
+  added: number
+  /** Series that had no title of exactly that name at Comick: left for the person to link. */
+  unmatched: string[]
+}
+const IDLE_SYNC: ComickSync = { running: false, done: 0, total: 0, added: 0, unmatched: [] }
+
 interface ComickState {
   settings: ComickSettings
   links: Record<string, ComickLink>
   signingIn: boolean
   problem: string | null
+  sync: ComickSync
 }
 
 export const useComick = create<ComickState>(() => ({
@@ -130,6 +148,7 @@ export const useComick = create<ComickState>(() => ({
   links: read<Record<string, ComickLink>>(LINKS_KEY, {}),
   signingIn: false,
   problem: null,
+  sync: IDLE_SYNC,
 }))
 const state = () => useComick.getState()
 
@@ -147,6 +166,9 @@ export const comickConnected = (settings: ComickSettings = state().settings) => 
 export const setComickClientId = (id: string) => saveSettings({ clientId: id.trim() })
 export const setComickAuto = (auto: boolean) => saveSettings({ auto })
 export const setComickMeta = (meta: boolean) => saveSettings({ meta })
+export const setComickAutoAdd = (autoAdd: boolean) => saveSettings({ autoAdd })
+/** The client in use: the person's own, else Sondra's. */
+export const comickClientId = (settings: ComickSettings = state().settings) => settings.clientId || BUILT_CLIENT
 export const comickRedirectUri = (): string => (typeof document === 'undefined' ? '' : new URL('comick.html', document.baseURI).toString())
 
 /** Titles compare without case, accents and punctuation, as the reader's places do. */
@@ -205,7 +227,7 @@ let cancelSignIn: (() => void) | null = null
 
 /** Connects: a popup to Comick (a click: it has to open within it), PKCE, no secret. */
 export async function connectComick(): Promise<boolean> {
-  const clientId = state().settings.clientId
+  const clientId = comickClientId()
   if (!clientId) {
     useComick.setState({ problem: comickProblem(new ComickError('not-configured')) })
     return false
@@ -287,7 +309,8 @@ function paced<T>(job: () => Promise<T>): Promise<T> {
 }
 
 async function freshToken(force = false): Promise<string> {
-  const { access, refresh, expiresAt, clientId } = state().settings
+  const { access, refresh, expiresAt } = state().settings
+  const clientId = comickClientId()
   if (!access && !refresh) throw new ComickError('unauthorized')
   if (!force && access && expiresAt - 60_000 > Date.now()) return access
   if (!refresh) throw new ComickError('unauthorized')
@@ -436,6 +459,101 @@ export function pushComickMeta(series: Pick<Series, 'title' | 'chapters'>, stand
   )
 }
 
+/* -- The library, matched to Comick by itself ------------------------------------------------------------ */
+
+const MISSES_KEY = 'sondra:comick:ohne'
+/** A series that found no title is not asked about again for a week — unless the person asks. */
+const MISS_DAYS = 7
+
+/**
+ * The Comick title for a series: only one of exactly that name counts (case,
+ * accents and punctuation aside; where Comick has several, the country of its
+ * kind first). A near match would put the wrong title in someone's list.
+ */
+export function pickHit(name: string, hits: ComickHit[], kind?: SeriesKind): ComickHit | null {
+  const want = linkKey(name)
+  const same = hits.filter((hit) => linkKey(hit.title) === want)
+  if (same.length === 0) return null
+  const country = kind === 'manhwa' ? 'kr' : kind === 'manga' ? 'jp' : undefined
+  return same.find((hit) => country && hit.country === country) ?? same[0]
+}
+
+/** Looks the series up at Comick and links it if exactly one name fits; answers whether it did. */
+export async function matchSeries(series: Pick<Series, 'title'>): Promise<boolean> {
+  const prefs = prefsOf(series.title)
+  const names = [...new Set([prefs.name?.trim(), series.title].filter((name): name is string => Boolean(name)))]
+  for (const name of names) {
+    const hit = pickHit(name, await searchComick(name), prefs.kind)
+    if (hit) {
+      linkComick(series.title, hit)
+      return true
+    }
+  }
+  return false
+}
+
+const readMisses = (): Record<string, number> => read<Record<string, number>>(MISSES_KEY, {})
+const writeMisses = (misses: Record<string, number>) => write(MISSES_KEY, misses)
+
+let stopSync = false
+export const cancelComickSync = () => {
+  stopSync = true
+}
+
+/**
+ * Matches every series of the library to a Comick title and enters what is not
+ * there yet — the stand, the stars, the chapters read — so that signing in is
+ * all it takes. One series at a time, a few requests each (Comick allows 55 a
+ * minute), in the background; a series that is linked and has read nothing new
+ * costs nothing. `force` asks again about series that found no title.
+ */
+export async function syncComickLibrary(shelf: Pick<Series, 'title' | 'chapters'>[], stands: Record<string, ReadStand>, { force = false }: { force?: boolean } = {}): Promise<void> {
+  const { settings, sync } = state()
+  if (sync.running || !comickConnected(settings) || (!settings.autoAdd && !force)) return
+  const misses = readMisses()
+  const due = (one: Pick<Series, 'title' | 'chapters'>) => {
+    const link = comickLinkOf(one.title)
+    if (link) return (lastFinished(one, stands) ?? 0) > (link.reported ?? 0)
+    return force || Date.now() - (misses[linkKey(one.title)] ?? 0) > MISS_DAYS * 86_400_000
+  }
+  const queue = shelf.filter(due)
+  if (queue.length === 0) return
+  stopSync = false
+  useComick.setState({ sync: { running: true, done: 0, total: queue.length, added: 0, unmatched: [] }, problem: null })
+  let added = 0
+  const unmatched: string[] = []
+  let done = 0
+  try {
+    for (const one of queue) {
+      if (stopSync) break
+      const meta = state().settings.meta ? comickMeta(one, stands) : undefined
+      let link = comickLinkOf(one.title)
+      if (!link) {
+        if (await matchSeries(one)) link = comickLinkOf(one.title)
+        else {
+          misses[linkKey(one.title)] = Date.now()
+          unmatched.push(one.title)
+        }
+      }
+      if (link) {
+        const number = lastFinished(one, stands) ?? 0
+        const result = await reportProgress(link.hid, number, meta)
+        if (result === 'added') added += 1
+        const current = comickLinkOf(one.title)
+        if (current) saveLinks({ ...state().links, [linkKey(one.title)]: { ...current, reported: Math.max(current.reported ?? 0, number) } })
+      }
+      done += 1
+      useComick.setState({ sync: { running: true, done, total: queue.length, added, unmatched: [...unmatched] } })
+    }
+  } catch (error) {
+    // A refused sign-in, a limit, a blocked request: stop, and say so; what was done stays done.
+    useComick.setState({ problem: comickProblem(error) })
+  } finally {
+    writeMisses(misses)
+    useComick.setState({ sync: { running: false, done, total: queue.length, added, unmatched } })
+  }
+}
+
 /* -- From the reader ------------------------------------------------------------------------------- */
 
 /** The highest chapter number among the finished chapters of a series, or null. */
@@ -468,10 +586,16 @@ export async function syncSeries(series: Pick<Series, 'title' | 'chapters'>, sta
 export async function reportFinished(seriesTitle: string, chapterTitle: string, series?: Pick<Series, 'title' | 'chapters'>, stands?: Record<string, ReadStand>): Promise<void> {
   const { settings } = state()
   if (!settings.auto || !comickConnected(settings)) return
-  const link = comickLinkOf(seriesTitle)
+  let link = comickLinkOf(seriesTitle)
   const number = chapterNumber(chapterTitle)
-  if (!link || number === null || number <= (link.reported ?? 0)) return
+  if (number === null) return
   try {
+    // A series not linked yet is looked up now, once, when the library is to be entered by itself.
+    if (!link && settings.autoAdd && series && !(readMisses()[linkKey(seriesTitle)] > Date.now() - MISS_DAYS * 86_400_000)) {
+      if (await matchSeries(series)) link = comickLinkOf(seriesTitle)
+      else writeMisses({ ...readMisses(), [linkKey(seriesTitle)]: Date.now() })
+    }
+    if (!link || number <= (link.reported ?? 0)) return
     await reportProgress(link.hid, number, settings.meta && series && stands ? comickMeta(series, stands) : undefined)
     const current = comickLinkOf(seriesTitle)
     if (current) saveLinks({ ...state().links, [linkKey(seriesTitle)]: { ...current, reported: Math.max(current.reported ?? 0, number) } })
