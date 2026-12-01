@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 
 import { isFinished, openChapter, readStands, saveStand, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
 import { readSettings, saveSettings, type ReaderSettings, type ReadMode } from '../../../lib/mangaMemory'
+import { ReadError, readProblem } from '../../../lib/driveRead'
 import { zipProblem } from '../../../lib/zipRead'
 import { Button } from '../../ui/primitives'
 
@@ -21,6 +22,8 @@ interface Slot {
   /** width / height once the picture is known. */
   ratio?: number
   failed?: boolean
+  /** Why, where it is worth saying (Drive's sign-in ended). */
+  reason?: string
 }
 
 const MODES: { id: ReadMode; label: string; title: string }[] = [
@@ -92,7 +95,7 @@ export function MangaReader({
         setPage(at)
         setPages(opened)
       },
-      (failure) => live && setProblem(zipProblem(failure)),
+      (failure) => live && setProblem(failure instanceof ReadError ? readProblem(failure) : zipProblem(failure)),
     )
     return () => {
       live = false
@@ -121,9 +124,10 @@ export function MangaReader({
           probe.src = url
           loading.current.delete(index)
         },
-        () => {
+        (failure: unknown) => {
           loading.current.delete(index)
-          setSlots((all) => all.map((slot, i) => (i === index ? { failed: true } : slot)))
+          const reason = failure instanceof ReadError ? readProblem(failure) : undefined
+          setSlots((all) => all.map((slot, i) => (i === index ? { failed: true, reason } : slot)))
         },
       )
     },
@@ -272,7 +276,7 @@ export function MangaReader({
       return (
         <div className="grid min-h-[200px] place-items-center p-[16px] text-center text-small text-on-ink">
           <span>
-            Seite {index + 1} lässt sich nicht lesen.{' '}
+            Seite {index + 1} lässt sich nicht lesen.{slot.reason ? ` ${slot.reason}` : ''}{' '}
             <button type="button" className="underline" onClick={() => (setSlots((all) => all.map((s, i) => (i === index ? {} : s))), ensure(index))}>
               Noch einmal
             </button>
