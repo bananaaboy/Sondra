@@ -128,6 +128,8 @@ export interface DriveSettings {
   autoDownloads: boolean
   /** The Merkliste is kept in step with the file in „Merkliste“. */
   merkliste: boolean
+  /** What is kept in „Lesen“ — places, stars, covers, settings — is kept in step with the file in „Lesen“. */
+  lesen: boolean
   /** Connected before (the website keeps no token, only the fact). */
   linked: boolean
   email: string
@@ -143,6 +145,7 @@ export interface DriveSettings {
 const DEFAULT_SETTINGS: DriveSettings = {
   autoDownloads: true,
   merkliste: true,
+  lesen: true,
   linked: false,
   email: '',
   name: '',
@@ -1077,11 +1080,42 @@ function scheduleMerkliste() {
 }
 
 export function setDriveSetting(
-  patch: Partial<Pick<DriveSettings, 'autoDownloads' | 'merkliste' | 'clientId'>>,
+  patch: Partial<Pick<DriveSettings, 'autoDownloads' | 'merkliste' | 'lesen' | 'clientId'>>,
 ): void {
   saveSettings(patch)
   if (patch.merkliste) void syncMerklisteWithDrive()
   if (patch.merkliste === false) setSync({ running: false, problem: null })
+}
+
+/* -------------------------------------------------------------------------- */
+/* „Lesen“, kept in step through Drive                                         */
+/* -------------------------------------------------------------------------- */
+
+/** The one file that holds what is kept in „Lesen“ (`lesenDrive.ts` makes and merges it). */
+export const LESEN_FILE = 'Sondra-Lesen.json'
+
+/** Whether Drive can be used right now without a click to sign in. */
+export const lesenDriveReady = (): boolean => state().settings.lesen && driveLinked() && canRun()
+
+/** The file's text, or null when there is none yet. Throws a `DriveError`. */
+export async function readLesenFile(): Promise<string | null> {
+  const file = await client.find('lesen', LESEN_FILE)
+  return file ? new TextDecoder().decode(await client.read(file.id)) : null
+}
+
+export async function writeLesenFile(text: string): Promise<void> {
+  await client.put('lesen', LESEN_FILE, new Blob([text], { type: 'application/json' }), { mode: 'replace', mime: 'application/json' })
+}
+
+/** A sentence for a refused or failed call, as the dialog words it. */
+export const driveProblemText = (error: unknown): string => (error instanceof DriveError ? DRIVE_PROBLEM[error.code] : String((error as Error)?.message ?? error))
+export const driveProblemCode = (error: unknown): string => (error instanceof DriveError ? error.code : 'failed')
+
+/** A „Lesen“ round now, from a click — on the website signing in first when its hour is up. */
+export async function connectForLesen(): Promise<boolean> {
+  if (canRun()) return true
+  if (IN_APP) return false
+  return connectDrive()
 }
 
 /* -------------------------------------------------------------------------- */

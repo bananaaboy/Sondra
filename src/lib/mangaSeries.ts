@@ -45,6 +45,8 @@ export interface SeriesPrefs {
   rating?: number
   notes?: string
   tags?: string[]
+  /** When it was last changed — the newest wins when two devices meet (`lesenMerge.ts`). */
+  updatedAt?: number
 }
 
 const KEY = 'sondra:lesen:serien'
@@ -90,6 +92,7 @@ export function setSeriesPrefs(title: string, patch: Partial<SeriesPrefs>): void
   for (const field of Object.keys(next) as (keyof SeriesPrefs)[]) {
     if (
       next[field] === undefined ||
+      field === 'updatedAt' ||
       next[field] === '' ||
       next[field] === 0 ||
       (field === 'reader' && Object.keys(next.reader ?? {}).length === 0) ||
@@ -99,8 +102,9 @@ export function setSeriesPrefs(title: string, patch: Partial<SeriesPrefs>): void
     }
   }
   const map = { ...useSeriesPrefs.getState().map }
-  if (Object.keys(next).length === 0) delete map[key]
-  else map[key] = next
+  delete next.updatedAt
+  // Emptied, it stays as a stamp: a device that still holds the old settings must not bring them back.
+  map[key] = { ...next, updatedAt: Date.now() }
   write(map)
 }
 
