@@ -9,6 +9,8 @@
  * as read, but belongs to no day and stays out of the log and the periods.
  */
 
+import { buildSondraDb } from './sondraDb'
+import { coerceToSqliteBytes, deserializeSondraSqlite } from './sqlite'
 import { chapterLabel, isFinished, readStands, saveStands, standKey, type ReadStand, type Series } from './manga'
 import { setLesen } from './lesenStore'
 import { useSeriesPrefs, type SeriesPrefs } from './mangaSeries'
@@ -76,23 +78,41 @@ export function readingStats(series: Series[], stands: Record<string, ReadStand>
 
 const KIND = 'sondra-lesen'
 
-export function exportBackup(): string {
-  return JSON.stringify({ kind: KIND, version: 1, savedAt: Date.now(), stands: readStands(), series: useSeriesPrefs.getState().map })
+/**
+ * The backup: Sondra's one database (`Sondra.sqlite`, `sondraDb.ts`) — the
+ * same SQLite file the Merkliste and Drive use, with everything of „Lesen“ in
+ * its `lesen_*` tables and the Merkliste beside it.
+ */
+export function exportBackup(): Uint8Array {
+  return buildSondraDb()
 }
 
 export class BackupFileError extends Error {}
 
 /**
- * Takes a backup file in. What is here already stays: a place that exists is
- * kept, a series that has settings keeps them; only what is missing is added.
+ * Takes a backup file in — the SQLite database, or the JSON file earlier
+ * versions wrote. What is here already stays: a place that exists is kept, a
+ * series that has settings keeps them; only what is missing is added.
  * Answers how many places and series were new.
  */
-export function importBackup(text: string): { stands: number; series: number } {
+export function importBackup(input: string | Uint8Array): { stands: number; series: number } {
   let data: { kind?: unknown; stands?: unknown; series?: unknown }
-  try {
-    data = JSON.parse(text)
-  } catch {
-    throw new BackupFileError('not-json')
+  const sqlite = coerceToSqliteBytes(input)
+  if (sqlite) {
+    let lesen: ReturnType<typeof deserializeSondraSqlite>['lesen']
+    try {
+      lesen = deserializeSondraSqlite(sqlite).lesen
+    } catch {
+      throw new BackupFileError('not-sqlite')
+    }
+    if (!lesen) throw new BackupFileError('not-ours')
+    data = { kind: KIND, stands: lesen.stands, series: lesen.series }
+  } else {
+    try {
+      data = JSON.parse(typeof input === 'string' ? input : new TextDecoder().decode(input))
+    } catch {
+      throw new BackupFileError('not-json')
+    }
   }
   if (!data || data.kind !== KIND || typeof data.stands !== 'object' || typeof data.series !== 'object' || !data.stands || !data.series) throw new BackupFileError('not-ours')
   const have = readStands()

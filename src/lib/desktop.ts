@@ -145,7 +145,7 @@ export interface AppBridge {
   /** The reader's read-only access to Drive (its own client and key); missing in apps older than the reader. */
   driveRead?: (action: string, ...args: unknown[]) => Promise<unknown>
   /** What „Lesen“ keeps, as files of the app's own (desktop/durable.mjs); missing before 1.2.7. */
-  durable?: (action: 'read' | 'write', ...args: unknown[]) => Promise<unknown>
+  durable?: (action: 'read' | 'write' | 'db-read' | 'db-write', ...args: unknown[]) => Promise<unknown>
   /** Comick (desktop/comick.mjs): its sign-in window, and requests to its two hosts made by the app; missing before 1.2.7. */
   comick?: (action: 'signin' | 'fetch' | 'cancel' | 'browser', ...args: unknown[]) => Promise<unknown>
   /** Discord Rich Presence controls (optional, user toggleable). */

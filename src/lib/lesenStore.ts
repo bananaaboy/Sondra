@@ -152,12 +152,12 @@ function localEntry(key: string): Entry | null {
 }
 
 /**
- * Takes, for each key, the newest of `localStorage`, IndexedDB and the app's
- * file, and makes it the one that is read. Answers the keys whose value changed,
+ * Takes, for each key, the newest of `localStorage`, IndexedDB, the app's
+ * file and the SQLite database (`extra`), and makes it the one that is read. Answers the keys whose value changed,
  * so the caller reads those again. What only `localStorage` holds (from before
  * this existed) is copied to the other two.
  */
-export async function hydrateLesen(): Promise<string[]> {
+export async function hydrateLesen(extra: Record<string, Entry> = {}): Promise<string[]> {
   const [fromDb, fromApp] = await Promise.all([
     idbAll(),
     (async () => {
@@ -173,7 +173,8 @@ export async function hydrateLesen(): Promise<string[]> {
   for (const key of LESEN_KEYS) {
     const local = localEntry(key)
     let best: Entry | null = local
-    for (const other of [fromDb[key], fromApp[key]]) {
+    // `extra`: the one SQLite database of this device (`sondraDb.ts`), stamped with the time it was saved.
+    for (const other of [fromDb[key], fromApp[key], extra[key]]) {
       if (other && typeof other.value === 'string' && typeof other.at === 'number' && (!best || other.at > best.at)) best = other
     }
     if (!best) continue

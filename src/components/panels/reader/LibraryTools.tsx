@@ -4,6 +4,7 @@
  * file of places and settings. Each is the body of a dialog.
  */
 
+import { saveBytes } from '../../../lib/download'
 import { useMemo, useRef, useState } from 'react'
 
 import { chapterLabel, nextChapter, seriesKey, standKey, unreadCount, type ReadStand, type Series } from '../../../lib/manga'
@@ -127,19 +128,12 @@ export function BackupTools({ onImported }: { onImported: () => void }) {
   const picker = useRef<HTMLInputElement>(null)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const save = () => {
-    const url = URL.createObjectURL(new Blob([exportBackup()], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `Sondra-Lesen-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 2000)
-    setNote({ ok: true, text: 'Die Sicherung ist gespeichert.' })
+    saveBytes(exportBackup(), `Sondra-${new Date().toISOString().slice(0, 10)}.sqlite`, 'application/vnd.sqlite3')
+    setNote({ ok: true, text: 'Die Sicherung ist gespeichert — eine SQLite-Datenbank mit „Lesen“ und der Merkliste.' })
   }
   const load = async (file: File) => {
     try {
-      const result = importBackup(await file.text())
+      const result = importBackup(new Uint8Array(await file.arrayBuffer()))
       onImported()
       setNote({ ok: true, text: result.stands === 0 && result.series === 0 ? 'Alles aus dieser Sicherung ist schon da.' : `${result.stands} gelesene Stände und ${result.series} Serieneinstellungen kamen dazu.` })
     } catch (error) {
@@ -149,11 +143,11 @@ export function BackupTools({ onImported }: { onImported: () => void }) {
   return (
     <div className="flex flex-col gap-[14px]">
       <p className="m-0 max-w-[60ch] text-small leading-[1.55] text-prose">
-        Alles, was Sie hier eingestellt und gelesen haben — Stände, Bewertungen, Notizen, Schlagwörter, eigene Cover und Ansichten — in eine Datei, zum Aufheben oder für ein anderes Gerät. Beim Einlesen bleibt, was schon da ist; es kommt nur hinzu, was fehlt. Die Datei verlässt dieses Gerät nur, wenn Sie sie selbst weitergeben.
+        Alles, was Sie hier eingestellt und gelesen haben — Stände, Bewertungen, Notizen, Schlagwörter, eigene Cover und Ansichten — in eine Datei, zum Aufheben oder für ein anderes Gerät. Beim Einlesen bleibt, was schon da ist; es kommt nur hinzu, was fehlt. Die Datei ist eine SQLite-Datenbank (wie die der Merkliste); ältere Sicherungen als JSON lassen sich weiter einlesen. Sie verlässt dieses Gerät nur, wenn Sie sie selbst weitergeben.
       </p>
       <div className="flex flex-wrap items-center gap-[8px]">
         <Button onClick={save}>Sicherung speichern</Button>
-        <input ref={picker} type="file" accept=".json,application/json" className="hidden" aria-hidden tabIndex={-1} onChange={(event) => (event.target.files?.[0] && void load(event.target.files[0]), (event.target.value = ''))} />
+        <input ref={picker} type="file" accept=".sqlite,.sqlite3,.db,.json,application/vnd.sqlite3,application/x-sqlite3,application/json" className="hidden" aria-hidden tabIndex={-1} onChange={(event) => (event.target.files?.[0] && void load(event.target.files[0]), (event.target.value = ''))} />
         <Button variant="quiet" onClick={() => picker.current?.click()}>
           Sicherung einlesen …
         </Button>

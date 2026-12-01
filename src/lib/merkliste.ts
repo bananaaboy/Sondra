@@ -36,6 +36,7 @@ import {
   serializeSondraSqlite,
   sqliteBytesToBase64,
   type SqliteAppStateEntry,
+  type SqliteLesenSnapshot,
 } from './sqlite'
 import type {
   AniworldLanguagePref,
@@ -1631,11 +1632,13 @@ export function takeShared(current: SavedLinkItem[], remote: { items: SavedLinkI
  * The list as the SQLite 3 database file in Google Drive (`Sondra-Merkliste.sqlite`):
  * entries as they travel, what was removed, and flexible app state.
  */
-export function sharedSqliteBytes(list: SavedLinkItem[], removed: Record<string, number>): Uint8Array {
+export function sharedSqliteBytes(list: SavedLinkItem[], removed: Record<string, number>, lesen: SqliteLesenSnapshot | null = null): Uint8Array {
   return serializeSondraSqlite({
     items: list.map(travelling) as unknown as Record<string, unknown>[],
     removed,
     appState: appStateStore,
+    // „Lesen“ lives in the same file; absent, the file simply has none.
+    lesen,
   })
 }
 
@@ -1653,7 +1656,7 @@ export function sharedKey(list: SavedLinkItem[], removed: Record<string, number>
  * (`Sondra-Merkliste.sqlite`) and legacy JSON files (`Sondra-Merkliste.json`).
  * Null when it is no Merkliste at all.
  */
-export function readSharedFile(input: string | Uint8Array): { items: SavedLinkItem[]; removed: Record<string, number>; key: string } | null {
+export function readSharedFile(input: string | Uint8Array): { items: SavedLinkItem[]; removed: Record<string, number>; key: string; lesen: SqliteLesenSnapshot | null } | null {
   const sqliteBytes = coerceToSqliteBytes(input)
   if (sqliteBytes) {
     try {
@@ -1663,7 +1666,7 @@ export function readSharedFile(input: string | Uint8Array): { items: SavedLinkIt
       if (snap.appState && Object.keys(snap.appState).length > 0) {
         appStateStore = { ...appStateStore, ...snap.appState }
       }
-      return { items, removed, key: sharedKey(items, removed) }
+      return { items, removed, key: sharedKey(items, removed), lesen: snap.lesen ?? null }
     } catch {
       return null
     }
@@ -1685,7 +1688,7 @@ export function readSharedFile(input: string | Uint8Array): { items: SavedLinkIt
     .filter((item): item is Partial<SavedLinkItem> => Boolean(item) && typeof item === 'object')
     .map((item) => createMerkItem(item))
   // As written, so a file this device wrote compares equal to its own list.
-  return { items, removed, key: JSON.stringify({ items: raw.items, removed: raw.removed ?? {} }) }
+  return { items, removed, key: JSON.stringify({ items: raw.items, removed: raw.removed ?? {} }), lesen: null }
 }
 
 /** Takes the merged removals as this device's own. */

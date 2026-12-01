@@ -5,9 +5,11 @@
  * tile of the real shape, drawn at the device's own pixels (`CoverImage`).
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, lazy, Suspense } from 'react'
 
 import { merkSaveFailed, coverFromFile, type CoverFrame, type TileFormat } from '../lib/merkliste'
+
+const GalleryPicker = lazy(() => import('./GalleryPicker').then((module) => ({ default: module.GalleryPicker })))
 import { ChoiceRow } from './editor/EditorShell'
 import { CoverImage, MIDDLE } from './CoverImage'
 import { Slider, TextInput } from './ui/primitives'
@@ -98,6 +100,8 @@ export function CoverField({
     onChange(picture, undefined)
   }
   const zoom = live?.zoom ?? 1
+  // The gallery as a source of covers; its code is fetched only when it is opened.
+  const [picking, setPicking] = useState(false)
 
   return (
     <div className="flex flex-col gap-[8px] w-full">
@@ -150,6 +154,13 @@ export function CoverField({
             >
               Bild vom Gerät
             </button>
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+            >
+              Aus der Galerie
+            </button>
             {value ? (
               <button
                 type="button"
@@ -185,6 +196,20 @@ export function CoverField({
                 ) : null}
               </span>
             </div>
+          ) : null}
+          {picking ? (
+            <Suspense fallback={null}>
+              <GalleryPicker
+                open
+                onClose={() => setPicking(false)}
+                onPick={(picture) => {
+                  setDraft('')
+                  setProblem(null)
+                  pick(picture)
+                  if (merkSaveFailed()) setProblem('Für dieses Bild ist auf dem Gerät kein Platz mehr. Eine Bildadresse braucht keinen.')
+                }}
+              />
+            </Suspense>
           ) : null}
           <input
             ref={fileRef}
