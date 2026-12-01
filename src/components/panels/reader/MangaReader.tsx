@@ -64,6 +64,8 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
   const [problem, setProblem] = useState<string | null>(null)
   const [slots, setSlots] = useState<Slot[]>([])
   const [page, setPage] = useState(0)
+  /** The chapter whose pages are the ones shown: a place is only saved for that one. */
+  const shownChapter = useRef<string | null>(null)
   // The bar is there from the start, on a phone too; a tap in the middle of a page hides it, and brings it back.
   const [chrome, setChrome] = useState(true)
   const scroller = useRef<HTMLDivElement>(null)
@@ -147,6 +149,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
   /* -- The chapter ------------------------------------------------------------------- */
   useEffect(() => {
     let live = true
+    shownChapter.current = null
     setPages(null)
     setProblem(null)
     setSlots([])
@@ -161,6 +164,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
         const stand = readStands()[standKey(series.title, chapter.title)]
         const at = stand && !isFinished(stand) ? Math.min(stand.page, opened.count - 1) : 0
         setSlots(Array.from({ length: opened.count }, () => ({})))
+        shownChapter.current = chapter.title
         setPage(at)
         setPages(opened)
       },
@@ -234,15 +238,13 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
   }, [settings.mode, pages, setZoom])
 
   /* -- Where one stopped ------------------------------------------------------------------ */
+  // At once, with every page: a timer here lost the place of someone who turned a page and closed the reader (or the app) within it.
   useEffect(() => {
-    if (!pages) return
-    const timer = window.setTimeout(() => {
-      const stand = { page, total: pages.count, at: Date.now() }
-      saveStand(standKey(series.title, chapter.title), stand)
-      // The last page reached: Comick hears of it, where the series is linked.
-      if (isFinished(stand)) void reportFinished(series.title, chapter.title, series, readStands())
-    }, 400)
-    return () => window.clearTimeout(timer)
+    if (!pages || shownChapter.current !== chapter.title) return
+    const stand = { page, total: pages.count, at: Date.now() }
+    saveStand(standKey(series.title, chapter.title), stand)
+    // The last page reached: Comick hears of it, where the series is linked.
+    if (isFinished(stand)) void reportFinished(series.title, chapter.title, series, readStands())
   }, [page, pages, series.title, chapter.title])
 
   /* -- Strip: which pages are near (to fetch), which one is being read (to remember) ------------------- */

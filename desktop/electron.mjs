@@ -27,6 +27,8 @@ import { createAnytype } from './anytype.mjs'
 import { createPower } from './power.mjs'
 import { createPush } from './push.mjs'
 import { createWebdav } from './webdav.mjs'
+import { createComick } from './comick.mjs'
+import { createDurable } from './durable.mjs'
 import { createGoogleDrive, DRIVE_READ_SCOPE } from './googleDrive.mjs'
 import { discordRpc } from './discord.mjs'
 import { startDownloader } from './downloader.mjs'
@@ -276,6 +278,16 @@ const GOOGLE_READ_BUILT = {
   clientSecret: typeof SONDRA_GOOGLE_READ_CLIENT_SECRET_BUILT === 'string' ? SONDRA_GOOGLE_READ_CLIENT_SECRET_BUILT : '',
 }
 let googleDrive = null
+let comickLink = null
+let durable = null
+ipcMain.handle('sondra:durable', (_event, action, ...args) => {
+  durable ??= createDurable({ dataDir: app.getPath('userData'), log })
+  return durable.handle(String(action), args)
+})
+ipcMain.handle('sondra:comick', (_event, action, ...args) => {
+  comickLink ??= createComick({ getWindow: () => window, openExternal: (url) => shell.openExternal(url), log })
+  return comickLink.handle(String(action), args)
+})
 let googleDriveRead = null
 const focusWindow = () => {
   if (!window) return

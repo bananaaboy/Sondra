@@ -13,6 +13,7 @@ import { create } from 'zustand'
 
 import type { CoverFrame, TileFormat } from './merkliste'
 import { seriesKey } from './manga'
+import { getLesen, setLesen } from './lesenStore'
 import { DEFAULT_SETTINGS, readSettings, type ReaderSettings } from './mangaMemory'
 
 export type SeriesKind = 'manga' | 'manhwa' | 'comic'
@@ -50,7 +51,7 @@ const KEY = 'sondra:lesen:serien'
 
 function load(): Record<string, SeriesPrefs> {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+    const parsed: unknown = JSON.parse(getLesen(KEY) ?? '{}')
     const map = parsed && typeof parsed === 'object' ? (parsed as Record<string, SeriesPrefs & { favorite?: boolean }>) : {}
     // An earlier fassung had a favourite mark; it is a rating of five now.
     for (const entry of Object.values(map)) {
@@ -72,14 +73,13 @@ interface SeriesState {
 export const useSeriesPrefs = create<SeriesState>(() => ({ map: load(), full: false }))
 
 function write(map: Record<string, SeriesPrefs>) {
-  let full = false
-  try {
-    localStorage.setItem(KEY, JSON.stringify(map))
-  } catch {
-    full = true
-  }
+  // Also kept where the browser's small storage is not the limit (`lesenStore`); `full` only says localStorage could not take it.
+  const full = !setLesen(KEY, JSON.stringify(map))
   useSeriesPrefs.setState({ map, full })
 }
+
+/** After `hydrateLesen` found the settings newer elsewhere. */
+export const reloadSeriesPrefs = () => useSeriesPrefs.setState({ map: load() })
 
 export const prefsOf = (title: string, map = useSeriesPrefs.getState().map): SeriesPrefs => map[seriesKey(title)] ?? {}
 

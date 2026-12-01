@@ -10,6 +10,7 @@
  */
 
 import { chapterLabel, isFinished, readStands, saveStands, standKey, type ReadStand, type Series } from './manga'
+import { setLesen } from './lesenStore'
 import { useSeriesPrefs, type SeriesPrefs } from './mangaSeries'
 
 const REAL = 1_000
@@ -111,12 +112,7 @@ export function importBackup(text: string): { stands: number; series: number } {
     added += 1
   }
   if (added > 0) {
-    try {
-      localStorage.setItem('sondra:lesen:serien', JSON.stringify(map))
-    } catch {
-      // Too much for the browser's storage; the places came in, the settings did not.
-      added = 0
-    }
+    setLesen('sondra:lesen:serien', JSON.stringify(map))
     useSeriesPrefs.setState({ map })
   }
   return { stands: Object.keys(stands).length, series: added }

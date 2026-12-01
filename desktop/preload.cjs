@@ -7,7 +7,7 @@
  * forget — never the password) and what may follow a finished download (shut
  * down or hibernate Windows, named, never a command) and notices on the
  * phone (ntfy, Telegram or Pushover: configure, test, send — never a secret
- * back). Nothing else of Electron or Node reaches the page.
+ * back) and what „Lesen“ keeps (places, stars, covers: files of the app's own) and Comick (its sign-in window and requests to its two hosts). Nothing else of Electron or Node reaches the page.
  */
 
 const { contextBridge, ipcRenderer } = require('electron')
@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('sondraApp', {
   anytype: (action, ...args) => ipcRenderer.invoke('sondra:anytype', action, ...args),
   drive: (action, ...args) => ipcRenderer.invoke('sondra:drive', action, ...args),
   driveRead: (action, ...args) => ipcRenderer.invoke('sondra:drive-read', action, ...args),
+  durable: (action, ...args) => ipcRenderer.invoke('sondra:durable', action, ...args),
+  comick: (action, ...args) => ipcRenderer.invoke('sondra:comick', action, ...args),
   webdav: (action, ...args) => ipcRenderer.invoke('sondra:webdav', action, ...args),
   power: (action) => ipcRenderer.invoke('sondra:power', action),
   push: (action, ...args) => ipcRenderer.invoke('sondra:push', action, ...args),

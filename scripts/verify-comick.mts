@@ -326,6 +326,69 @@ check('zurückgezogen: getrennt, mit Satz', [comick.comickConnected(), comick.us
 comick.unlinkComick('Solo Leveling')
 check('Verknüpfung lösen', comick.comickLinkOf('Solo Leveling'), null)
 
+/* -- What the app lets through ----------------------------------------------------------------------------------------- */
+{
+  const rules = await import('../desktop/comick-rules.mjs')
+  check('die App spricht nur mit Comicks zwei Hosts, über https', ['https://comick.dev/api/auth/oauth2/token', 'https://api.comick.dev/integrations/v1/me', 'http://comick.dev/x', 'https://evil.example/x', 'https://comick.dev.evil.example/x', 'https://user:pw@comick.dev/x', 'file:///etc/passwd', 'nicht-eine-adresse'].map((a) => rules.comickAddress(a)), [true, true, false, false, false, false, false, false])
+  check('die Weiterleitung ist eine https-Adresse auf …/comick.html', ['https://sondra.lizge.ch/comick.html', 'https://sondra.lizge.ch/comick.html?x=1', 'http://sondra.lizge.ch/comick.html', 'https://sondra.lizge.ch/anderes.html', 'https://u:p@sondra.lizge.ch/comick.html'].map((a) => rules.redirectBase(a)), ['https://sondra.lizge.ch/comick.html', 'https://sondra.lizge.ch/comick.html', null, null, null])
+  const base = 'https://sondra.lizge.ch/comick.html'
+  check('die Antwort wird aus der Adresse gelesen: Code und state', rules.readRedirect(`${base}?code=abc&state=comick.x`, base), { code: 'abc', state: 'comick.x', error: '' })
+  check('… ein Fehler auch', rules.readRedirect(`${base}?error=access_denied&state=comick.x`, base), { code: '', state: 'comick.x', error: 'access_denied' })
+  check('jede andere Adresse ist keine Antwort', [rules.readRedirect('https://comick.dev/login', base), rules.readRedirect('https://sondra.lizge.ch/comick.html.evil/x?code=a', base), rules.readRedirect('https://evil.example/comick.html?code=a', base)], [null, null, null])
+  check('nur diese Kopfzeilen und Verben gehen mit', [[...rules.KEPT_HEADERS].sort(), [...rules.METHODS].sort()], [['accept', 'authorization', 'content-type'], ['DELETE', 'GET', 'PATCH', 'POST', 'PUT']])
+}
+
+/* -- In the Windows app: its own window and its own requests ------------------------------------------------ */
+{
+  comick.disconnectComick()
+  const door: string[] = []
+  let signin: { url: string; redirect: string } | null = null
+  let answer: 'ok' | 'denied' | 'closed' | 'wrong-state' = 'ok'
+  let direct = 0
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    direct += 1
+    return realFetch(...args)
+  }) as typeof fetch
+  ;(globalThis as Record<string, unknown>).__sondraComickTest = async (action: string, options?: Record<string, unknown>) => {
+    door.push(action)
+    if (action === 'signin') {
+      signin = options as { url: string; redirect: string }
+      const url = new URL(signin.url)
+      // The stand-in checks the code against the challenge the page sent.
+      tokens.challenge = url.searchParams.get('code_challenge') ?? ''
+      if (answer === 'closed') return { cancelled: true }
+      if (answer === 'denied') return { state: url.searchParams.get('state'), error: 'access_denied' }
+      return { state: answer === 'wrong-state' ? 'comick.other' : url.searchParams.get('state'), code: 'code-1' }
+    }
+    if (action === 'fetch') {
+      const { url, method, headers, body } = options as { url: string; method: string; headers: Record<string, string>; body?: string }
+      const response = await realFetch(url, { method, headers, body })
+      return { status: response.status, text: await response.text() }
+    }
+    return { ok: true }
+  }
+  const connectInApp = (mode: typeof answer) => {
+    answer = mode
+    return comick.connectComick()
+  }
+  comick.setComickClientId('app-client')
+  check('in der App ist die Weiterleitung die der Website (die bei Comick eingetragene)', comick.comickRedirectUri(), 'https://sondra.lizge.ch/comick.html')
+  check('in der App: abgelehnt wird gesagt', [await connectInApp('denied'), comick.useComick.getState().problem?.includes('abgelehnt')], [false, true])
+  check('in der App: das geschlossene Fenster ist keine Fehlermeldung', [await connectInApp('closed'), comick.useComick.getState().problem], [false, null])
+  check('in der App: eine fremde Antwort (falscher state) wird nicht genommen', [await connectInApp('wrong-state'), comick.comickConnected()], [false, false])
+  signin = null
+  check('in der App: die Anmeldung gelingt', [await connectInApp('ok'), comick.comickConnected()], [true, true])
+  check('… mit dem Fenster der App, der Weiterleitung der Website und PKCE', [(signin as { redirect: string } | null)?.redirect, new URL((signin as { url: string } | null)?.url ?? 'x:/').searchParams.get('code_challenge_method')], ['https://sondra.lizge.ch/comick.html', 'S256'])
+  check('… und der Austausch des Codes und die Anfrage nach dem Namen gingen durch die App, nie die Seite selbst', [door.filter((action) => action === 'fetch').length >= 2, direct], [true, 0])
+  const before = direct
+  await comick.searchComick('Frieren')
+  check('eine Suche geht ebenfalls durch die App, nicht durch die Seite', [door.filter((action) => action === 'fetch').length >= 3, direct - before], [true, 0])
+  delete (globalThis as Record<string, unknown>).__sondraComickTest
+  globalThis.fetch = realFetch
+  comick.disconnectComick()
+}
+
 if (failures) {
   console.error(`\n${failures} Prüfung(en) fehlgeschlagen`)
   process.exit(1)

@@ -850,6 +850,43 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await context.close()
 }
 
+/* -- What was done is kept at once, and also where the browser's small storage is full ----------------------------------------- */
+{
+  const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
+  // localStorage refuses everything of „Lesen“, as it does when the Merkliste's covers have filled it.
+  await context.addInitScript(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (String(key).startsWith('sondra:lesen:')) throw new DOMException('full', 'QuotaExceededError')
+      return set.call(this, key, value)
+    }
+  })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '4 von 5' }).click()
+  await page.keyboard.press('Escape')
+  await dialogsClosed(page)
+  await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  await page.keyboard.press('End')
+  // The page is reached; the reader is closed straight away. A place saved after a timer (it was 400 ms) would be lost.
+  await page.waitForTimeout(150)
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+  await page.waitForTimeout(400)
+  check('Voller Speicher: der Browser nimmt nichts von „Lesen“ (so ist der Test gemeint)', await page.evaluate(() => { try { localStorage.setItem('sondra:lesen:probe', '1'); return false } catch { return true } }))
+  await page.reload()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  check('Voller Speicher: der Stand nach dem Neuladen — Kapitel 1 ist gelesen, das nächste kommt', (await page.getByRole('button', { name: 'Lesen: Kapitel 2' }).count()) === 1)
+  await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  check('Voller Speicher: die vier Sterne sind nach dem Neuladen noch da', (await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '4 von 5' }).getAttribute('aria-checked')) === 'true')
+  await context.close()
+}
+
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))
 await browser.close()
 finish()
