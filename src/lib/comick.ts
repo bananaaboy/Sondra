@@ -579,6 +579,21 @@ export async function syncSeries(series: Pick<Series, 'title' | 'chapters'>, sta
 }
 
 /**
+ * Enters a linked series in the person's Comick library right away — as
+ * Mihon does when a title is picked for tracking — with the stand, the stars
+ * and the last finished chapter it has now. Nothing read yet is a title with
+ * no progress.
+ */
+export async function trackSeries(series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): Promise<'added' | 'updated' | 'already' | 'unlinked'> {
+  const link = comickLinkOf(series.title)
+  if (!link) return 'unlinked'
+  const number = lastFinished(series, stands)
+  const result = await reportProgress(link.hid, number ?? 0, state().settings.meta ? comickMeta(series, stands) : undefined)
+  if (number !== null) saveLinks({ ...state().links, [linkKey(series.title)]: { ...link, reported: Math.max(link.reported ?? 0, number) } })
+  return result
+}
+
+/**
  * A chapter was finished in the reader: reported when Comick is connected,
  * the series is linked and automatic reporting is on. Quiet on failure — a
  * reader is no place for a tracker's errors; the series page shows them.
