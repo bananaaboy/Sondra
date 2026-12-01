@@ -17,6 +17,7 @@ import { rememberMangaFolder, rememberedMangaFolder } from '../../lib/mangaMemor
 import { Button, TextInput } from '../ui/primitives'
 import { ComickAccount, ComickSeries } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
+import { MihonImport } from './reader/MihonImport'
 import { MangaReader } from './reader/MangaReader'
 
 /** Covers are made two at a time, and only for tiles that are on the screen. */
@@ -394,6 +395,7 @@ export function LesenPanel() {
                   {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CBR, PDF …) liest Sondra noch nicht.
                 </p>
               ) : null}
+              <MihonImport root={root} library={library} onDone={() => setStands(readStands())} />
               <ComickAccount />
               {root.truncated ? <p className="m-0 text-small text-muted">Der Ordner ist sehr gross, es sind nicht alle Dateien erfasst.</p> : null}
             </>
