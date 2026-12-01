@@ -974,7 +974,13 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   verschiebt das Bild, ein Tippen blättert dann nicht. **Schmal, Mittel, Breit**
   sind 55, 75, 100 % des Fensters mit einer Obergrenze, die mitwächst
   (`stripWidth`: 770, 1050, 1400 px) — mit einer Grenze für alle waren Mittel und
-  Breit auf einem breiten Monitor dieselbe Spalte. Szenario „lesen“ (Naht `__sondraLesenRemembered` für den
+  Breit auf einem breiten Monitor dieselbe Spalte.
+  **Auf dem Handy** (1.12.2026, „noch responsive machen“; Szenario „lesen“, 390 × 844):
+  `MoreMenu` öffnet zu der Seite, auf der es ganz Platz hat, und wird sonst in den
+  Bildschirm zurückgeschoben (vorher lief es links aus dem Bild); auf der Serienseite steht das
+  Titelbild neben dem Namen, „Lesen: Kapitel n“ geht über die ganze Breite; die Zeile über der
+  Bibliothek bricht an ihren Leerzeichen um; die Leiste des Lesers hält Abstand zur Notch.
+  Szenario „lesen“ (Naht `__sondraLesenRemembered` für den
   gemerkten Ordner im Speicher). **Noch nicht:** CBR/PDF (bräuchte einen
   RAR-Dekoder bzw. pdf.js — beides gross, und Mihons Downloads sind CBZ oder
   Bilderordner).
