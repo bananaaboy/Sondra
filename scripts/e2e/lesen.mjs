@@ -451,6 +451,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.getByRole('button', { name: 'Comick …' }).click()
   const account = page.getByRole('dialog')
   check('Comick: sagt, dass das Gemeldete das Gerät verlässt (Titel und Nummer, nie eine Seite)', /verlässt dieses Gerät/.test((await account.textContent()) ?? '') && /nie eine Seite/.test((await account.textContent()) ?? ''))
+  check('Comick: ohne eingebaute App steht das Feld für die Client-ID da (Sondra liefert hier keine mit)', (await account.getByLabel('Client-ID der Comick-App').count()) === 1)
   check('Comick: ohne Client-ID kein Knopf zum Verbinden', await account.getByRole('button', { name: 'Mit Comick verbinden' }).isDisabled())
   check('Comick: die Weiterleitung zum Kopieren steht da', /comick\.html/.test((await account.textContent()) ?? ''))
   await account.getByLabel('Client-ID der Comick-App').fill('e2e-client')
@@ -462,12 +463,18 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.keyboard.press('Escape')
   await dialogsClosed(page)
 
+  // Signed in: the library is matched and entered by itself — Solo Leveling has a title of exactly that name, the others do not.
+  for (let waited = 0; waited < 30_000 && comick.puts.length === 0; waited += 500) await page.waitForTimeout(500)
+  check('Comick: nach der Anmeldung wird Solo Leveling von selbst zugeordnet und eingetragen („Plan to read“, noch nichts gelesen)', JSON.stringify(comick.puts) === JSON.stringify([{ status: 5, progress: null }]), JSON.stringify(comick.puts))
+  await page.locator('main').getByText(/Comick gleicht ab/).waitFor({ state: 'detached', timeout: 30_000 })
+  comick.puts.length = 0
+  comick.patches.length = 0
+
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
   await page.getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('button', { name: 'Comick …' }).click()
-  await page.getByRole('button', { name: 'Mit einem Comick-Titel verknüpfen' }).click()
-  await page.getByRole('button', { name: /Solo Leveling\s*2018/ }).click()
   await page.getByText(/Verknüpft mit/).waitFor()
+  check('Comick: die Serie steht schon als verknüpft da, ohne dass man etwas gesucht hat', (await page.getByRole('button', { name: 'Mit einem Comick-Titel verknüpfen' }).count()) === 0)
   await page.screenshot({ path: `${OUT}lesen-comick-serie.png` })
   await page.keyboard.press('Escape')
   await dialogsClosed(page)

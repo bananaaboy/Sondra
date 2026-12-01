@@ -860,12 +860,29 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   (mihonapp/mihon#4056: `comick.dev/api/auth/oauth2/…`,
   `api.comick.dev/integrations/v1/me/library/{hid}`, PKCE ohne Secret, Bereiche
   `library:read library:write offline_access`, PUT neu, PATCH weiter, 55 Anfragen
-  je Minute). **Nichts ist eingebaut:** wer meldet, legt bei
-  comick.dev/developers/apps eine eigene App an und trägt die Client-ID ein;
-  Comicks eigene Dokumentation war für automatische Abrufe gesperrt (403), die
-  Felder stammen also aus dem Mihon-Code und sind nie gegen Comick geprüft. Je
-  Serie ein zugeordneter Titel (Suche); fertig gelesene Kapitel gehen von selbst
-  (schaltbar) und nur vorwärts; Abgeschlossenes bleibt abgeschlossen, die
+  je Minute). **Anmelden wie bei Mihon** (1.12.2026: „sich anmelden, dann wird alles getrackt und
+  hinzugefügt“): Sondras App bei Comick (`comick.dev/developers/apps`, Typ „Browser or
+  mobile app without a private backend“, Erlaubnis `library:write`, Weiterleitung
+  `https://<Adresse>/comick.html`) steht mit ihrer **Client-ID in der Bereitstellung**
+  (Vercel `COMICK_CLIENT_ID` oder `VITE_COMICK_CLIENT_ID`; öffentlicher PKCE-Client, kein
+  Secret, also darf die ID in der Seite stehen; `COMICK_BUILT_IN`) — dann genügt „Mit Comick
+  anmelden“. Ohne sie bleibt das Feld für die eigene Client-ID (auch mit ihr unter „Mit einer
+  eigenen Comick-App anmelden“); Comicks Dokumentation war gesperrt, die Registrierung ist
+  nach Mihons TODO beschrieben und **nie ausprobiert** (ob Comick `https://…/comick.html` als
+  Weiterleitung nimmt, ist offen — Mihon brauchte ein eigenes Schema, `app.mihon://`).
+  **Ein Abgleich von selbst** (`syncComickLibrary`, Schalter „Meine Serien bei Comick eintragen“,
+  an): nach der Anmeldung und bei jedem Lesen eines Ordners sucht Sondra jede Serie bei Comick
+  (`matchSeries`: nur ein Titel mit **genau** dem Namen zählt — `pickHit`, bei zwei gleichnamigen
+  das Land der Art —, nie ein Näherungstreffer, sonst stünde der falsche Titel in einer fremden
+  Liste), ordnet zu und trägt ein, was fehlt (Stand, Sterne, gelesene Kapitel; Später = Plan to
+  read). Eine Serie nach der anderen im Abstand von 1,2 s (55 Anfragen je Minute), im Hintergrund,
+  mit Anzeige in der Kopfzeile und im Comick-Dialog; eine Serie ohne Treffer wird eine Woche nicht
+  erneut gefragt („Jetzt abgleichen“ fragt doch), steht aber als „Ohne Treffer“ da und lässt sich
+  auf ihrer Seite von Hand zuordnen. Ein gelesenes Kapitel einer noch nicht zugeordneten Serie
+  versucht es einmal selbst. Comicks eigene Dokumentation war für automatische Abrufe
+  gesperrt (403), die Felder stammen aus dem Mihon-Code und sind nie gegen Comick
+  geprüft. Fertig gelesene Kapitel gehen von selbst (schaltbar) und nur vorwärts;
+  Abgeschlossenes bleibt abgeschlossen.
   Mit der Serie gehen **Stand und Bewertung** an Comick
   (`comickMeta`: Am Lesen = Reading, Später = Plan to read, Pausiert = On hold,
   Fertig = Completed, Abgebrochen = Dropped; Sterne × 2 als Wertung 2–10),
