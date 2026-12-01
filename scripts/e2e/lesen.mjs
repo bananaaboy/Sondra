@@ -109,8 +109,8 @@ const encoded = Object.fromEntries(Object.entries(files).map(([path, data]) => [
 
 const browser = await launch()
 const errors = []
-const open = async (viewport = { width: 1280, height: 900 }, { remembered = false } = {}) => {
-  const context = await browser.newContext({ viewport, serviceWorkers: 'block' })
+const open = async (viewport = { width: 1280, height: 900 }, { remembered = false, colorScheme = 'light' } = {}) => {
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block', colorScheme })
   await context.addInitScript(({ tree, remember }) => {
     // A folder kept in memory, with what the folder API gives for listing and reading.
     const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
@@ -517,6 +517,128 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   const gelesen = await page.locator('ol li').evaluateAll((rows) => rows.map((row) => /gelesen/.test(row.textContent ?? '')))
   check('Mihon: Kapitel 1 und 2 stehen als „gelesen“, 10 nicht', JSON.stringify(gelesen) === JSON.stringify([true, true, false]), JSON.stringify(gelesen))
   check('Mihon: „Weiterlesen“ geht auf das erste, das noch fehlt', (await page.getByRole('button', { name: /Lesen: Kapitel 10/ }).count()) === 1)
+  await context.close()
+}
+
+/* -- The reader in the dark theme, and zoom ---------------------------------------------------------------------------------------- */
+{
+  const { context, page } = await open({ width: 1280, height: 900 }, { colorScheme: 'dark' })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+
+  // Every control of the bar must be readable on the dark stage: light ink on dark, in both themes.
+  const unreadable = await dialog(page).evaluate((root) => {
+    // Any computed colour (rgb, color(srgb …), oklab …) as 0–255 channels plus alpha, through a canvas.
+    const pixel = document.createElement('canvas')
+    pixel.width = pixel.height = 1
+    const paint = pixel.getContext('2d', { willReadFrequently: true })
+    const rgba = (css) => {
+      paint.clearRect(0, 0, 1, 1)
+      paint.fillStyle = '#000'
+      paint.fillStyle = css
+      paint.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = paint.getImageData(0, 0, 1, 1).data
+      return [r, g, b, a / 255]
+    }
+    const lum = ([r, g, b]) => {
+      const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    }
+    const backdrop = (node) => {
+      for (let n = node; n; n = n.parentElement) {
+        const [r, g, b, a] = rgba(getComputedStyle(n).backgroundColor)
+        if (a > 0.5) return [r, g, b]
+      }
+      return [13, 16, 17]
+    }
+    const bad = []
+    for (const node of root.querySelectorAll('button, select, span')) {
+      if (!node.textContent?.trim() || node.closest('[data-page]')) continue
+      if (node.getBoundingClientRect().top > 120) continue
+      const [br, bg, bb, ba] = rgba(getComputedStyle(node).backgroundColor)
+      const base = backdrop(node.parentElement ?? node)
+      // Over a translucent chip the stage shows through; text with its own alpha blends the same way.
+      const surface = base.map((c, i) => Math.round(c * (1 - ba) + [br, bg, bb][i] * ba))
+      const [fr, fg, fb, fa] = rgba(getComputedStyle(node).color)
+      const ink = surface.map((c, i) => Math.round(c * (1 - fa) + [fr, fg, fb][i] * fa))
+      const [l1, l2] = [lum(ink), lum(surface)].sort((x, y) => y - x)
+      const ratio = (l1 + 0.05) / (l2 + 0.05)
+      if (ratio < 3.2) bad.push(`${node.textContent.trim().slice(0, 16)} ${ratio.toFixed(1)}`)
+    }
+    return bad
+  })
+  check('Dunkles Thema: jede Beschriftung der Leiste ist lesbar (Kontrast ≥ 3,2)', unreadable.length === 0, unreadable.join(' | '))
+  await page.screenshot({ path: `${OUT}lesen-leser-dunkel.png` })
+
+  // Zoom, in the strip: the wheel scrolls, Ctrl + wheel zooms, the buttons and keys zoom.
+  const zoomText = async () => ((await dialog(page).getByRole('button', { name: /^Zoom \d+ Prozent/ }).textContent()) ?? '').trim()
+  check('Zoom: beginnt bei 100 %', (await zoomText()) === '100 %')
+  // „Schmal“, „Mittel“, „Breit“: three different columns.
+  const columnWidth = async () => Math.round(await dialog(page).locator('[data-page]').first().evaluate((node) => node.getBoundingClientRect().width))
+  const widths = []
+  for (const label of ['Schmal', 'Mittel', 'Breit']) {
+    await dialog(page).getByRole('button', { name: label, exact: true }).click()
+    await page.waitForTimeout(250)
+    widths.push(await columnWidth())
+  }
+  check('Schmal, Mittel, Breit: drei verschiedene, wachsende Spaltenbreiten (≈ 55 %, 75 %, 100 % des Fensters)', widths[0] < widths[1] - 100 && widths[1] < widths[2] - 100 && Math.abs(widths[0] - 704) < 40 && Math.abs(widths[1] - 960) < 40, JSON.stringify(widths))
+  check('Breit füllt die Breite', widths[2] > 1200, JSON.stringify(widths))
+  await page.mouse.move(640, 450)
+  const before = await dialog(page).locator('div.overflow-auto').evaluate((node) => node.scrollTop)
+  await page.mouse.wheel(0, 300)
+  await page.waitForTimeout(200)
+  check('Streifen: das Mausrad scrollt, es zoomt nicht', (await zoomText()) === '100 %' && (await dialog(page).locator('div.overflow-auto').evaluate((node) => node.scrollTop)) > before)
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, -300)
+  await page.keyboard.up('Control')
+  await page.waitForTimeout(200)
+  check('Streifen: Strg + Mausrad zoomt', parseInt(await zoomText(), 10) > 100, await zoomText())
+  await dialog(page).getByRole('button', { name: 'Zoom zurücksetzen' }).or(dialog(page).getByRole('button', { name: /Prozent, zurücksetzen/ })).first().click()
+  check('Zoom zurücksetzen: 100 %', (await zoomText()) === '100 %')
+  await page.keyboard.press('+')
+  await page.keyboard.press('+')
+  check('Taste „+“ vergrössert (100 → 156 %)', (await zoomText()) === '156 %', await zoomText())
+  await page.keyboard.press('0')
+  check('Taste „0“ setzt zurück', (await zoomText()) === '100 %')
+
+  // Zoom, on a page: the plain wheel zooms around the pointer, a drag moves the picture, a double click toggles.
+  await page.keyboard.press('Home')
+  await page.waitForTimeout(600)
+  await dialog(page).getByRole('button', { name: 'Seite', exact: true }).click()
+  await page.waitForTimeout(400)
+  const viewport = dialog(page).locator('div.touch-none, div[style*="touch-action: none"]').first()
+  const scale = () => viewport.locator('> div').first().evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).a)
+  check('Seite: unvergrössert', Math.abs((await scale()) - 1) < 0.01)
+  await page.mouse.move(640, 450)
+  await page.mouse.wheel(0, -400)
+  await page.waitForTimeout(200)
+  const zoomed = await scale()
+  check('Seite: das Mausrad vergrössert', zoomed > 1.2, String(zoomed))
+  const panBefore = await viewport.locator('> div').first().evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).e)
+  await page.mouse.down()
+  await page.mouse.move(540, 450, { steps: 6 })
+  await page.mouse.up()
+  const panAfter = await viewport.locator('> div').first().evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).e)
+  check('Seite: ziehen verschiebt das vergrösserte Bild', Math.abs(panAfter - panBefore) > 20, `${panBefore} → ${panAfter}`)
+  check('Seite: ein Zug blättert nicht um (noch Seite 1)', /1\/3/.test((await dialog(page).textContent()) ?? ''), ((await dialog(page).textContent()) ?? '').slice(0, 120))
+  await page.mouse.wheel(0, -4000)
+  await page.waitForTimeout(250)
+  check('Seite: höchstens vierfach', Math.abs((await scale()) - 4) < 0.01, String(await scale()))
+  await page.mouse.wheel(0, 4000)
+  await page.waitForTimeout(250)
+  check('Seite: das Mausrad zurück bringt es auf 100 %, nicht darunter', Math.abs((await scale()) - 1) < 0.01, String(await scale()))
+  await page.mouse.dblclick(640, 450)
+  await page.waitForTimeout(300)
+  check('Seite: Doppelklick vergrössert', (await scale()) > 2, String(await scale()))
+  await page.mouse.dblclick(640, 450)
+  await page.waitForTimeout(300)
+  check('Seite: noch ein Doppelklick geht auf 100 % zurück', Math.abs((await scale()) - 1) < 0.01, String(await scale()))
+  await page.keyboard.press('Escape')
   await context.close()
 }
 
