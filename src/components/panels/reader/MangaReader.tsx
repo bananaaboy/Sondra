@@ -504,7 +504,7 @@ export function MangaReader({ root, series, chapters, start, onClose }: { root: 
   return createPortal(
     <div ref={frame} role="dialog" aria-label={`${name}, ${chapterLabel(chapter, chapterIndex).label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {chrome ? (
-        <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px] border-b border-white/10 bg-stage px-[12px] py-[8px] text-small">
+        <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px] border-b border-white/10 bg-stage px-[max(12px,env(safe-area-inset-left))] pb-[8px] pt-[max(8px,env(safe-area-inset-top))] text-small">
           <Button size="sm" variant="quiet" onClick={onClose}>
             Schliessen
           </Button>

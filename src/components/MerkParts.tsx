@@ -4,7 +4,7 @@
  * poster that is only a name.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from './ui/primitives'
 
@@ -18,10 +18,7 @@ export function ProgressBar({ fraction, label }: { fraction: number | null; labe
       aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
       className="block h-[4px] w-full overflow-hidden rounded-pill bg-panel-strong"
     >
-      <span
-        className="block h-full rounded-pill bg-ink transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-settle)]"
-        style={{ width: `${Math.round((fraction ?? 0) * 100)}%` }}
-      />
+      <span className="block h-full rounded-pill bg-ink transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-settle)]" style={{ width: `${Math.round((fraction ?? 0) * 100)}%` }} />
     </span>
   )
 }
@@ -33,7 +30,20 @@ export function ProgressBar({ fraction, label }: { fraction: number | null; labe
  */
 export function MoreMenu({ children, align = 'right', size = 'sm' }: { children: ReactNode; align?: 'left' | 'right'; size?: 'sm' | 'md' }) {
   const [open, setOpen] = useState(false)
+  const [place, setPlace] = useState<{ side: 'left' | 'right'; shift: number }>({ side: align, shift: 0 })
   const box = useRef<HTMLSpanElement>(null)
+  // The menu opens to the side that has room. On a narrow screen the button can sit so that neither side holds the
+  // whole menu; then it is pushed back inside the screen instead of running off its edge.
+  useLayoutEffect(() => {
+    if (!open || !box.current) return
+    const rect = box.current.getBoundingClientRect()
+    const width = Math.min(260, window.innerWidth - 16)
+    const room = { right: rect.right - width >= 8, left: rect.left + width <= window.innerWidth - 8 }
+    const other = align === 'left' ? 'right' : 'left'
+    if (room[align]) setPlace({ side: align, shift: 0 })
+    else if (room[other]) setPlace({ side: other, shift: 0 })
+    else setPlace({ side: 'left', shift: Math.min(0, window.innerWidth - 8 - width - rect.left) })
+  }, [open, align])
   useEffect(() => {
     if (!open) return undefined
     const away = (event: MouseEvent) => {
@@ -65,7 +75,8 @@ export function MoreMenu({ children, align = 'right', size = 'sm' }: { children:
             // An action closes it; a choice inside (the view, the order) leaves it open.
             if ((event.target as HTMLElement).closest('[data-closes]')) setOpen(false)
           }}
-          className={`drop elevate-lift absolute ${align === 'left' ? 'left-0' : 'right-0'} top-full z-30 mt-[6px] flex w-[260px] flex-col gap-[2px] rounded-card bg-raised p-[6px] ring-1 ring-inset ring-rule`}
+          style={place.shift ? { left: place.shift } : undefined}
+          className={`drop elevate-lift absolute ${place.side === 'left' ? 'left-0' : 'right-0'} top-full z-30 mt-[6px] flex w-[260px] max-w-[calc(100vw-16px)] flex-col gap-[2px] rounded-card bg-raised p-[6px] ring-1 ring-inset ring-rule`}
         >
           {children}
         </div>
@@ -88,12 +99,7 @@ export function MenuItem({ children, onClick, pressed }: { children: ReactNode; 
 /** A poster without a cover: the name itself, set on the tint. */
 export function NamePoster({ title, large = false }: { title: string; large?: boolean }) {
   return (
-    <span
-      aria-hidden
-      className={`absolute inset-0 flex items-center justify-center p-[12%] text-center font-semibold leading-[1.15] text-ink/45 ${
-        large ? 'text-heading-sm' : 'text-subheading'
-      }`}
-    >
+    <span aria-hidden className={`absolute inset-0 flex items-center justify-center p-[12%] text-center font-semibold leading-[1.15] text-ink/45 ${large ? 'text-heading-sm' : 'text-subheading'}`}>
       <span className="line-clamp-4 break-words">{title}</span>
     </span>
   )

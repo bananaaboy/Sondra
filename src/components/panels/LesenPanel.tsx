@@ -235,19 +235,18 @@ export function LesenPanel() {
               <div className="min-w-0">
                 <h2 className="display-md">Lesen</h2>
                 {root && library && library.series.length > 0 ? (
-                  <p className="mt-[4px] flex flex-wrap items-center gap-x-[8px] gap-y-[4px] text-body text-prose">
+                  <p className="mt-[4px] text-body text-prose">
                     <span className="font-semibold text-ink">{counts.reading} am Lesen</span>
-                    {counts.later > 0 ? <span className="text-muted">· {counts.later} später</span> : null}
-                    <span>
-                      · {chaptersRead.toLocaleString('de-DE')} {chaptersRead === 1 ? 'Kapitel' : 'Kapitel'} gelesen
-                    </span>
+                    {counts.later > 0 ? <span className="text-muted"> · {counts.later} später</span> : null}
+                    <span> · {chaptersRead.toLocaleString('de-DE')} Kapitel gelesen</span>
                     <span className="text-muted">
-                      · {source === 'drive' ? 'Drive · ' : ''}
+                      {' · '}
+                      {source === 'drive' ? 'Drive · ' : ''}
                       {root.name}
                     </span>
                     {comickSync.running ? (
                       <span className="text-muted">
-                        · Comick gleicht ab ({comickSync.done}/{comickSync.total})
+                        {' · '}Comick gleicht ab ({comickSync.done}/{comickSync.total})
                       </span>
                     ) : null}
                   </p>
