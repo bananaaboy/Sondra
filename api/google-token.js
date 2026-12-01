@@ -8,10 +8,15 @@
  * the secret, keeps the refresh token in an httpOnly cookie the page cannot
  * read, and answers with nothing but the hour-long access token.
  *
- *   GET                       → { lasting, clientId }   whether there is a secret here
+ *   GET                       → { lasting, clientId, read: { lasting, clientId } }   whether there is a secret here
  *   POST { action: 'code', code, redirectUri }          → access token, cookie set
  *   POST { action: 'refresh' }                          → access token from the cookie
  *   POST { action: 'signout' }                          → refresh token withdrawn, cookie gone
+ *
+ * Every POST may carry `kind: 'read'`: then it is the reader's second access
+ * (Google Drive, read only, for „Lesen“) — its own client, its own secret
+ * (`GOOGLE_READ_CLIENT_SECRET`), its own cookie. The two never mix: a cookie
+ * of the one is no use to the other, and signing out of one leaves the other.
  *
  * Without a secret in the environment the page signs in for an hour, as
  * before, and never calls anything but GET. Rotating the secret is changing
@@ -25,6 +30,7 @@
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 const COOKIE = 'sondra_drive'
+const READ_COOKIE = 'sondra_drive_read'
 const COOKIE_PATH = '/api/google-token'
 /** Google drops a refresh token unused for six months; the cookie need not outlive it. */
 const COOKIE_DAYS = 180
@@ -39,11 +45,25 @@ export function googleClient() {
   }
 }
 
-function readCookie(request) {
+/** The reader's own client: Drive read only, kept apart from the one that saves files. */
+export function googleReadClient() {
+  return {
+    clientId: first('VITE_GOOGLE_READ_CLIENT_ID', 'GOOGLE_READ_CLIENT_ID'),
+    clientSecret: first('GOOGLE_READ_CLIENT_SECRET'),
+  }
+}
+
+/** Which of the two accesses a request is about, with its client and the cookie it keeps its token in. */
+function accessOf(body) {
+  const read = body?.kind === 'read'
+  return { read, cookieName: read ? READ_COOKIE : COOKIE, ...(read ? googleReadClient() : googleClient()) }
+}
+
+function readCookie(request, cookieName = COOKIE) {
   const header = request.headers?.cookie ?? ''
   for (const part of header.split(';')) {
     const [name, ...rest] = part.trim().split('=')
-    if (name === COOKIE) {
+    if (name === cookieName) {
       try {
         return decodeURIComponent(rest.join('='))
       } catch {
@@ -55,8 +75,8 @@ function readCookie(request) {
 }
 
 /** Always `Secure`: browsers keep such a cookie on plain-http localhost too (`dev:service`). */
-function cookie(value, maxAge) {
-  return `${COOKIE}=${encodeURIComponent(value)}; Path=${COOKIE_PATH}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`
+function cookie(value, maxAge, cookieName = COOKIE) {
+  return `${cookieName}=${encodeURIComponent(value)}; Path=${COOKIE_PATH}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`
 }
 
 function hostOf(request) {
@@ -104,10 +124,17 @@ async function google(fields) {
 
 export default async function handler(request, response) {
   response.setHeader('cache-control', 'no-store')
-  const { clientId, clientSecret } = googleClient()
-  const lasting = Boolean(clientId && clientSecret)
-
-  if (request.method === 'GET') return response.status(200).json({ lasting, clientId: lasting ? clientId : '' })
+  if (request.method === 'GET') {
+    const own = googleClient()
+    const read = googleReadClient()
+    const lastingOwn = Boolean(own.clientId && own.clientSecret)
+    const lastingRead = Boolean(read.clientId && read.clientSecret)
+    return response.status(200).json({
+      lasting: lastingOwn,
+      clientId: lastingOwn ? own.clientId : '',
+      read: { lasting: lastingRead, clientId: lastingRead ? read.clientId : '' },
+    })
+  }
   if (request.method !== 'POST') return response.status(405).json({ error: 'method' })
   if (!sameSite(request)) return response.status(403).json({ error: 'origin' })
 
@@ -118,14 +145,17 @@ export default async function handler(request, response) {
     return response.status(400).json({ error: 'body' })
   }
 
+  const { cookieName, clientId, clientSecret } = accessOf(body)
+  const lasting = Boolean(clientId && clientSecret)
+
   // Signing out works with or without a secret here: a cookie from before
   // the secret was taken away goes too.
   if (body.action === 'signout') {
-    const refreshToken = readCookie(request)
+    const refreshToken = readCookie(request, cookieName)
     if (refreshToken) {
       await fetch(`${REVOKE_URL}?${new URLSearchParams({ token: refreshToken })}`, { method: 'POST' }).catch(() => {})
     }
-    response.setHeader('set-cookie', cookie('', 0))
+    response.setHeader('set-cookie', cookie('', 0, cookieName))
     return response.status(200).json({ ok: true })
   }
 
@@ -146,18 +176,18 @@ export default async function handler(request, response) {
     // No refresh token when Google already gave one for this account and
     // nobody asked again: the cookie there may still hold the earlier one.
     if (typeof answer.body.refresh_token === 'string') {
-      response.setHeader('set-cookie', cookie(answer.body.refresh_token, COOKIE_DAYS * 86_400))
+      response.setHeader('set-cookie', cookie(answer.body.refresh_token, COOKIE_DAYS * 86_400, cookieName))
     }
     return response.status(200).json({
       access_token: answer.body.access_token,
       expires_in: answer.body.expires_in,
       scope: answer.body.scope,
-      lasting: typeof answer.body.refresh_token === 'string' || Boolean(readCookie(request)),
+      lasting: typeof answer.body.refresh_token === 'string' || Boolean(readCookie(request, cookieName)),
     })
   }
 
   if (body.action === 'refresh') {
-    const refreshToken = readCookie(request)
+    const refreshToken = readCookie(request, cookieName)
     if (!refreshToken) return response.status(401).json({ error: 'expired' })
     const answer = await google({
       client_id: clientId,
@@ -168,7 +198,7 @@ export default async function handler(request, response) {
     if (answer.ok) return response.status(200).json({ access_token: answer.body.access_token, expires_in: answer.body.expires_in, scope: answer.body.scope })
     // Withdrawn at Google, or expired: the cookie is worth nothing any more.
     if (answer.body.error === 'invalid_grant') {
-      response.setHeader('set-cookie', cookie('', 0))
+      response.setHeader('set-cookie', cookie('', 0, cookieName))
       return response.status(401).json({ error: 'expired' })
     }
     return response.status(502).json({ error: 'google', detail: answer.body.error_description || answer.body.error || `HTTP ${answer.status}` })
