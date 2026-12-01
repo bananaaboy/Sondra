@@ -34,6 +34,14 @@ const MODES: { id: ReadMode; label: string; title: string }[] = [
   { id: 'double', label: 'Doppelseite', title: 'Zwei Seiten nebeneinander' },
 ]
 
+/**
+ * How wide the strip's column is: a share of the window, capped — and the cap
+ * grows with the share (55 % → 770 px, 75 % → 1050 px, 100 % → 1400 px), so
+ * „Schmal“, „Mittel“ and „Breit“ differ on a wide monitor too. One cap for all
+ * three made „Mittel“ and „Breit“ the same column on anything wider than 1400 px.
+ */
+const stripWidth = (width: number) => `min(${width}%, ${Math.round(width * 14)}px)`
+
 /** The pages the spread at `index` shows; a cover and a wide page stand alone. */
 function spreadAt(index: number, count: number, slots: Slot[]): number[] {
   if (index <= 0 || index + 1 >= count) return [index]
@@ -41,19 +49,7 @@ function spreadAt(index: number, count: number, slots: Slot[]): number[] {
   return wide(index) || wide(index + 1) ? [index] : [index, index + 1]
 }
 
-export function MangaReader({
-  root,
-  series,
-  chapters,
-  start,
-  onClose,
-}: {
-  root: MangaRoot
-  series: Series
-  chapters: Chapter[]
-  start: number
-  onClose: () => void
-}) {
+export function MangaReader({ root, series, chapters, start, onClose }: { root: MangaRoot; series: Series; chapters: Chapter[]; start: number; onClose: () => void }) {
   const [chapterIndex, setChapterIndex] = useState(start)
   const chapter = chapters[chapterIndex]
   // How this series is read: the general setting, its kind, what was set for it. A change made here is for this series.
@@ -72,6 +68,75 @@ export function MangaReader({
   slotsRef.current = slots
   const pageRef = useRef(0)
   pageRef.current = page
+
+  /* -- Zoom: the wheel, +/−, a double click, two fingers ----------------------------------------------- */
+  const [zoom, setZoomState] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const zoomRef = useRef(1)
+  const panRef = useRef({ x: 0, y: 0 })
+  zoomRef.current = zoom
+  panRef.current = pan
+  const viewport = useRef<HTMLDivElement>(null)
+  const dragged = useRef(false)
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ distance: number; zoom: number } | null>(null)
+  const clampPan = (x: number, y: number, z: number) => {
+    const box = viewport.current
+    const w = box?.clientWidth ?? 0
+    const h = box?.clientHeight ?? 0
+    // The picture may travel as far as its enlarged edge reaches the window's edge.
+    const mx = ((z - 1) * w) / 2
+    const my = ((z - 1) * h) / 2
+    return { x: Math.max(-mx, Math.min(mx, x)), y: Math.max(-my, Math.min(my, y)) }
+  }
+  /**
+   * Sets the zoom (1–4). In pages, around `at` — a point in pixels from the middle of the window — so what is
+   * under the pointer stays there; in the strip, the scroll follows the point so the place being looked at stays put.
+   */
+  const setZoom = useCallback(
+    (next: number, at?: { x: number; y: number }) => {
+      const old = zoomRef.current
+      const z = Math.max(1, Math.min(4, Math.round(next * 100) / 100))
+      if (z === old) return
+      zoomRef.current = z
+      setZoomState(z)
+      if (settings.mode === 'strip') {
+        const box = scroller.current
+        if (!box) return
+        const rect = box.getBoundingClientRect()
+        const cx = at ? at.x + rect.width / 2 : rect.width / 2
+        const cy = at ? at.y + rect.height / 2 : rect.height / 2
+        const ratio = z / old
+        const x = (box.scrollLeft + cx) * ratio - cx
+        const y = (box.scrollTop + cy) * ratio - cy
+        window.requestAnimationFrame(() => {
+          box.scrollLeft = x
+          box.scrollTop = y
+        })
+        return
+      }
+      const origin = at ?? { x: 0, y: 0 }
+      const p = panRef.current
+      const ratio = z / old
+      const next2 = z === 1 ? { x: 0, y: 0 } : clampPan(origin.x - ratio * (origin.x - p.x), origin.y - ratio * (origin.y - p.y), z)
+      panRef.current = next2
+      setPan(next2)
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    },
+    [settings.mode],
+  )
+  const zoomBy = (factor: number) => setZoom(zoomRef.current * factor)
+  // A new chapter or another way of reading starts unzoomed; a turned page starts at its middle.
+  useEffect(() => {
+    zoomRef.current = 1
+    setZoomState(1)
+    panRef.current = { x: 0, y: 0 }
+    setPan({ x: 0, y: 0 })
+  }, [chapter.id, settings.mode])
+  useEffect(() => {
+    panRef.current = { x: 0, y: 0 }
+    setPan({ x: 0, y: 0 })
+  }, [page])
 
   const update = (next: Partial<ReaderSettings>) => setSeriesReader(series.title, next)
 
@@ -149,6 +214,21 @@ export function MangaReader({
     })
   }, [])
 
+  // The wheel: over a page it zooms; in the strip it scrolls as ever and zooms with Ctrl (a pinch on a trackpad is Ctrl + wheel).
+  useEffect(() => {
+    const target = settings.mode === 'strip' ? scroller.current : viewport.current
+    if (!target) return
+    const onWheel = (event: WheelEvent) => {
+      if (settings.mode === 'strip' && !(event.ctrlKey || event.metaKey)) return
+      event.preventDefault()
+      const rect = target.getBoundingClientRect()
+      const unit = event.deltaMode === 1 ? 16 : 1
+      setZoom(zoomRef.current * Math.exp((-event.deltaY * unit) / (event.ctrlKey ? 100 : 400)), { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 })
+    }
+    target.addEventListener('wheel', onWheel, { passive: false })
+    return () => target.removeEventListener('wheel', onWheel)
+  }, [settings.mode, pages, setZoom])
+
   /* -- Where one stopped ------------------------------------------------------------------ */
   useEffect(() => {
     if (!pages) return
@@ -161,31 +241,47 @@ export function MangaReader({
     return () => window.clearTimeout(timer)
   }, [page, pages, series.title, chapter.title])
 
-  /* -- Strip: which page is in view, which are near ------------------------------------------ */
+  /* -- Strip: which pages are near (to fetch), which one is being read (to remember) ------------------- */
   useEffect(() => {
     if (!pages || settings.mode !== 'strip' || !scroller.current) return
     const box = scroller.current
-    const seen = new Map<number, number>()
+    // Near the window — a margin round it, so a page is there before it is reached.
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) {
-          const index = Number((entry.target as HTMLElement).dataset.page)
-          if (entry.isIntersecting) {
-            seen.set(index, entry.intersectionRatio)
-            ensure(index)
-          } else seen.delete(index)
-        }
-        if (seen.size > 0) {
-          const top = [...seen.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]
-          setPage(top)
-          release(top, 10)
-        }
+        for (const entry of entries) if (entry.isIntersecting) ensure(Number((entry.target as HTMLElement).dataset.page))
       },
-      { root: box, rootMargin: '1600px 0px', threshold: [0, 0.25, 0.5, 0.75, 1] },
+      { root: box, rootMargin: '1600px 0px', threshold: 0 },
     )
     box.querySelectorAll('[data-page]').forEach((node) => observer.observe(node))
-    return () => observer.disconnect()
-  }, [pages, settings.mode, ensure, release])
+
+    // The page being read is the last one whose top has passed a line a third down the window — not the one most
+    // inside the margin above, which is what an observer's ratio says — and the last page counts once its end shows.
+    let frame = 0
+    const look = () => {
+      frame = 0
+      const rect = box.getBoundingClientRect()
+      const line = rect.top + rect.height * 0.35
+      const nodes = box.querySelectorAll<HTMLElement>('[data-page]')
+      let current = 0
+      nodes.forEach((node, index) => {
+        if (node.getBoundingClientRect().top <= line) current = index
+      })
+      const last = nodes[nodes.length - 1]
+      if (last && last.getBoundingClientRect().bottom <= rect.bottom + 8) current = nodes.length - 1
+      setPage(current)
+      release(current, 10)
+    }
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(look)
+    }
+    // Not at once: the place found is scrolled to first, and only a scroll says the reading moved.
+    box.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      observer.disconnect()
+      box.removeEventListener('scroll', onScroll)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
+  }, [pages, settings.mode, ensure, release, slots.length])
 
   // In the strip, the place found is scrolled to once the first pages have a shape.
   const scrolledTo = useRef<string>('')
@@ -249,6 +345,9 @@ export function MangaReader({
       const back = settings.rtl ? 'ArrowRight' : 'ArrowLeft'
       if (event.key === 'Escape') onClose()
       else if (event.key === 'f' || event.key === 'F') void toggleFullscreen()
+      else if (event.key === '+' || event.key === '=') zoomBy(1.25)
+      else if (event.key === '-') zoomBy(0.8)
+      else if (event.key === '0') setZoom(1)
       else if (event.key === ']') goChapter(1)
       else if (event.key === '[') goChapter(-1)
       else if (event.key === 'Home') settings.mode === 'strip' ? scroller.current?.scrollTo({ top: 0 }) : setPage(0)
@@ -279,7 +378,7 @@ export function MangaReader({
     const slot = slots[index]
     if (slot?.failed) {
       return (
-        <div className="grid min-h-[200px] place-items-center p-[16px] text-center text-small text-on-ink">
+        <div className="grid min-h-[200px] place-items-center p-[16px] text-center text-small text-stage-ink">
           <span>
             Seite {index + 1} lässt sich nicht lesen.{slot.reason ? ` ${slot.reason}` : ''}{' '}
             <button type="button" className="underline" onClick={() => (setSlots((all) => all.map((s, i) => (i === index ? {} : s))), ensure(index))}>
@@ -289,42 +388,117 @@ export function MangaReader({
         </div>
       )
     }
-    return slot?.url ? <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} className={className} /> : <div className="grid min-h-[200px] place-items-center text-small text-on-ink/70">Lädt …</div>
+    return slot?.url ? (
+      <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} className={className} />
+    ) : (
+      <div className="grid min-h-[200px] place-items-center text-small text-stage-ink/70">Lädt …</div>
+    )
   }
 
   const body = !pages ? (
-    <div className="grid flex-1 place-items-center p-[24px] text-center text-body text-on-ink">{problem ?? 'Das Kapitel wird geöffnet …'}</div>
+    <div className="grid flex-1 place-items-center p-[24px] text-center text-body text-stage-ink">{problem ?? 'Das Kapitel wird geöffnet …'}</div>
   ) : settings.mode === 'strip' ? (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" style={{ touchAction: 'pan-y pinch-zoom' }} onClick={() => setChrome((c) => !c)}>
-      <div className="mx-auto flex flex-col" style={{ width: `min(${settings.width}%, 1000px)` }}>
+    <div ref={scroller} className="min-h-0 flex-1 overflow-auto" style={{ touchAction: 'pan-x pan-y pinch-zoom' }} onClick={() => setChrome((c) => !c)}>
+      <div className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})` }}>
         {slots.map((slot, index) => (
           <div key={index} data-page={index} style={{ aspectRatio: slot.ratio ?? 0.7 }} className="w-full bg-stage">
             {picture(index, 'block h-auto w-full select-none')}
           </div>
         ))}
-        <div className="flex flex-col items-center gap-[12px] px-[16px] py-[40px] text-center text-on-ink">
+        <div className="flex flex-col items-center gap-[12px] px-[16px] py-[40px] text-center text-stage-ink">
           <p className="m-0 text-body">Ende von {chapterLabel(chapter, chapterIndex).label}.</p>
-          {chapterIndex + 1 < chapters.length ? <Button onClick={() => goChapter(1)}>Nächstes Kapitel: {chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label}</Button> : <p className="m-0 text-small text-on-ink/70">Das war das letzte Kapitel.</p>}
+          {chapterIndex + 1 < chapters.length ? (
+            <Button onClick={() => goChapter(1)}>Nächstes Kapitel: {chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label}</Button>
+          ) : (
+            <p className="m-0 text-small text-stage-ink/70">Das war das letzte Kapitel.</p>
+          )}
         </div>
       </div>
     </div>
   ) : (
-    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden" onClick={() => setChrome((c) => !c)}>
-      <div className={`flex h-full w-full items-center justify-center ${settings.rtl && settings.mode === 'double' ? 'flex-row-reverse' : ''}`}>
+    <div
+      ref={viewport}
+      className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      style={{ touchAction: 'none' }}
+      onClick={() => {
+        if (dragged.current) return
+        setChrome((c) => !c)
+      }}
+      onDoubleClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect()
+        setZoom(zoomRef.current > 1 ? 1 : 2.5, { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 })
+      }}
+      onPointerDown={(event) => {
+        dragged.current = false
+        pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        if (pointers.current.size === 2) {
+          const [a, b] = [...pointers.current.values()]
+          pinch.current = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom: zoomRef.current }
+        }
+        if (zoomRef.current > 1 || pointers.current.size === 2) event.currentTarget.setPointerCapture(event.pointerId)
+      }}
+      onPointerMove={(event) => {
+        const before = pointers.current.get(event.pointerId)
+        if (!before) return
+        pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        if (pointers.current.size === 2 && pinch.current) {
+          const [a, b] = [...pointers.current.values()]
+          const rect = event.currentTarget.getBoundingClientRect()
+          dragged.current = true
+          setZoom(pinch.current.zoom * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.current.distance), {
+            x: (a.x + b.x) / 2 - rect.left - rect.width / 2,
+            y: (a.y + b.y) / 2 - rect.top - rect.height / 2,
+          })
+          return
+        }
+        if (zoomRef.current > 1 && pointers.current.size === 1) {
+          const dx = event.clientX - before.x
+          const dy = event.clientY - before.y
+          if (Math.abs(dx) + Math.abs(dy) > 0) dragged.current = dragged.current || Math.abs(dx) + Math.abs(dy) > 2
+          const next = clampPan(panRef.current.x + dx, panRef.current.y + dy, zoomRef.current)
+          panRef.current = next
+          setPan(next)
+        }
+      }}
+      onPointerUp={(event) => {
+        pointers.current.delete(event.pointerId)
+        if (pointers.current.size < 2) pinch.current = null
+        // The click that ends a drag is not a tap.
+        window.setTimeout(() => (dragged.current = false), 0)
+      }}
+      onPointerCancel={(event) => {
+        pointers.current.delete(event.pointerId)
+        pinch.current = null
+      }}
+    >
+      <div
+        className={`flex h-full w-full items-center justify-center ${settings.rtl && settings.mode === 'double' ? 'flex-row-reverse' : ''}`}
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '50% 50%' }}
+      >
         {shown.map((index) => (
           <div key={index} className={`flex min-h-0 items-center justify-center ${settings.fit === 'width' ? 'h-full w-full overflow-y-auto' : 'h-full'}`}>
             {picture(index, settings.fit === 'width' ? 'block w-full max-w-[1000px] select-none' : 'block max-h-full w-auto max-w-full select-none object-contain')}
           </div>
         ))}
       </div>
-      {/* Tap zones: the outer thirds turn the page, the middle shows or hides the bar. */}
-      <button type="button" aria-label={settings.rtl ? 'Nächste Seite' : 'Vorherige Seite'} onClick={(e) => (e.stopPropagation(), step(settings.rtl ? 1 : -1))} className="absolute inset-y-0 left-0 w-[28%] cursor-w-resize opacity-0" />
-      <button type="button" aria-label={settings.rtl ? 'Vorherige Seite' : 'Nächste Seite'} onClick={(e) => (e.stopPropagation(), step(settings.rtl ? -1 : 1))} className="absolute inset-y-0 right-0 w-[28%] cursor-e-resize opacity-0" />
+      {/* Tap zones: the outer thirds turn the page (not while zoomed — then a drag moves the picture), the middle shows or hides the bar. */}
+      <button
+        type="button"
+        aria-label={settings.rtl ? 'Nächste Seite' : 'Vorherige Seite'}
+        onClick={(e) => (e.stopPropagation(), !dragged.current && step(settings.rtl ? 1 : -1))}
+        className={`absolute inset-y-0 left-0 w-[28%] cursor-w-resize opacity-0 ${zoom > 1 ? 'pointer-events-none' : ''}`}
+      />
+      <button
+        type="button"
+        aria-label={settings.rtl ? 'Vorherige Seite' : 'Nächste Seite'}
+        onClick={(e) => (e.stopPropagation(), !dragged.current && step(settings.rtl ? -1 : 1))}
+        className={`absolute inset-y-0 right-0 w-[28%] cursor-e-resize opacity-0 ${zoom > 1 ? 'pointer-events-none' : ''}`}
+      />
     </div>
   )
 
   return createPortal(
-    <div ref={frame} role="dialog" aria-label={`${name}, ${chapterLabel(chapter, chapterIndex).label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-on-ink">
+    <div ref={frame} role="dialog" aria-label={`${name}, ${chapterLabel(chapter, chapterIndex).label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {chrome ? (
         <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px] border-b border-white/10 bg-stage px-[12px] py-[8px] text-small">
           <Button size="sm" variant="quiet" onClick={onClose}>
@@ -332,37 +506,98 @@ export function MangaReader({
           </Button>
           <span className="min-w-0 flex-1 truncate" title={`${name} — ${chapter.title}`}>
             <span className="font-semibold">{name}</span> · {chapterLabel(chapter, chapterIndex).label}
-            {pages ? <span className="value ml-[8px] text-micro text-on-ink/70">{settings.mode === 'strip' ? `${page + 1}/${pages.count}` : `${shown.map((i) => i + 1).join('–')}/${pages.count}`}</span> : null}
+            {pages ? (
+              <span className="value ml-[8px] text-micro text-stage-ink/70">{settings.mode === 'strip' ? `${page + 1}/${pages.count}` : `${shown.map((i) => i + 1).join('–')}/${pages.count}`}</span>
+            ) : null}
           </span>
           <div className="flex flex-wrap items-center gap-[4px]" role="group" aria-label="Ansicht">
             {MODES.map((mode) => (
-              <button key={mode.id} type="button" title={mode.title} aria-pressed={settings.mode === mode.id} onClick={() => update({ mode: mode.id })} className={`press rounded-nav px-[10px] py-[6px] ${settings.mode === mode.id ? 'bg-on-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}>
+              <button
+                key={mode.id}
+                type="button"
+                title={mode.title}
+                aria-pressed={settings.mode === mode.id}
+                onClick={() => update({ mode: mode.id })}
+                className={`press rounded-nav px-[10px] py-[6px] ${settings.mode === mode.id ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}
+              >
                 {mode.label}
               </button>
             ))}
             {settings.mode !== 'strip' ? (
-              <button type="button" aria-pressed={settings.rtl} title="Manga: die nächste Seite liegt links" onClick={() => update({ rtl: !settings.rtl })} className={`press rounded-nav px-[10px] py-[6px] ${settings.rtl ? 'bg-on-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}>
+              <button
+                type="button"
+                aria-pressed={settings.rtl}
+                title="Manga: die nächste Seite liegt links"
+                onClick={() => update({ rtl: !settings.rtl })}
+                className={`press rounded-nav px-[10px] py-[6px] ${settings.rtl ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}
+              >
                 Von rechts
               </button>
             ) : (
               <div className="flex items-center gap-[4px]" role="group" aria-label="Breite der Seiten">
-                {([['Schmal', 55], ['Mittel', 75], ['Breit', 100]] as const).map(([label, width]) => (
-                  <button key={label} type="button" aria-pressed={settings.width === width} onClick={() => update({ width })} className={`press rounded-nav px-[10px] py-[6px] ${settings.width === width ? 'bg-on-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}>
+                {(
+                  [
+                    ['Schmal', 55],
+                    ['Mittel', 75],
+                    ['Breit', 100],
+                  ] as const
+                ).map(([label, width]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={settings.width === width}
+                    onClick={() => update({ width })}
+                    className={`press rounded-nav px-[10px] py-[6px] ${settings.width === width ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}
+                  >
                     {label}
                   </button>
                 ))}
               </div>
             )}
             {settings.mode === 'single' ? (
-              <button type="button" onClick={() => update({ fit: settings.fit === 'height' ? 'width' : 'height' })} className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20" title="Die Seite füllt die Höhe oder die Breite">
+              <button
+                type="button"
+                onClick={() => update({ fit: settings.fit === 'height' ? 'width' : 'height' })}
+                className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20"
+                title="Die Seite füllt die Höhe oder die Breite"
+              >
                 {settings.fit === 'height' ? 'Höhe' : 'Breite'}
               </button>
             ) : null}
+            <div className="flex items-center gap-[2px]" role="group" aria-label="Zoom" title="Mausrad: zoomen (im Streifen Strg + Mausrad) · Doppelklick · + und −">
+              <button
+                type="button"
+                onClick={() => zoomBy(0.8)}
+                disabled={zoom <= 1}
+                aria-label="Verkleinern"
+                className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                aria-label={`Zoom ${Math.round(zoom * 100)} Prozent, zurücksetzen`}
+                title="Zoom zurücksetzen (0)"
+                className="press value min-w-[4.2em] rounded-nav bg-white/10 px-[8px] py-[6px] text-center hover:bg-white/20"
+              >
+                {Math.round(zoom * 100)} %
+              </button>
+              <button
+                type="button"
+                onClick={() => zoomBy(1.25)}
+                disabled={zoom >= 4}
+                aria-label="Vergrössern"
+                className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
+              >
+                +
+              </button>
+            </div>
             <select
               aria-label="Zu Kapitel springen"
               value={chapterIndex}
               onChange={(event) => setChapterIndex(Number(event.target.value))}
-              className="max-w-[9em] rounded-nav border-0 bg-white/10 px-[8px] py-[6px] text-small text-on-ink outline-none hover:bg-white/20"
+              className="max-w-[9em] rounded-nav border-0 bg-white/10 px-[8px] py-[6px] text-small text-stage-ink outline-none hover:bg-white/20"
             >
               {chapters.map((entry, index) => (
                 <option key={entry.id} value={index} className="text-ink">
@@ -370,10 +605,24 @@ export function MangaReader({
                 </option>
               ))}
             </select>
-            <button type="button" onClick={() => goChapter(-1)} disabled={chapterIndex === 0} aria-label="Vorheriges Kapitel" title="Vorheriges Kapitel ([)" className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30">
+            <button
+              type="button"
+              onClick={() => goChapter(-1)}
+              disabled={chapterIndex === 0}
+              aria-label="Vorheriges Kapitel"
+              title="Vorheriges Kapitel ([)"
+              className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
+            >
               ‹
             </button>
-            <button type="button" onClick={() => goChapter(1)} disabled={chapterIndex + 1 >= chapters.length} aria-label="Nächstes Kapitel" title="Nächstes Kapitel (])" className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30">
+            <button
+              type="button"
+              onClick={() => goChapter(1)}
+              disabled={chapterIndex + 1 >= chapters.length}
+              aria-label="Nächstes Kapitel"
+              title="Nächstes Kapitel (])"
+              className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
+            >
               ›
             </button>
             <button type="button" onClick={() => void toggleFullscreen()} className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20" title="Vollbild (F)">
