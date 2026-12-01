@@ -22,6 +22,9 @@ import {
   linkComick,
   searchComick,
   setComickAuto,
+  setComickAutoAdd,
+  cancelComickSync,
+  COMICK_BUILT_IN,
   setComickMeta,
   setComickClientId,
   syncSeries,
@@ -37,7 +40,9 @@ function NotLocal() {
   return (
     <div role="note" className="rounded-nav bg-panel-cool px-[12px] py-[8px] text-small leading-[1.5] text-ink ring-1 ring-inset ring-rule">
       <span className="font-semibold">Was Sie bei Comick melden, verlässt dieses Gerät.</span>{' '}
-      <span className="text-prose">Es gehen der Titel, die Nummer des zuletzt gelesenen Kapitels und — solange Sie es nicht abschalten — Stand und Bewertung an Comick, nie eine Seite.</span>
+      <span className="text-prose">
+        Es gehen die Titel Ihrer Serien (zum Suchen und Eintragen), die Nummer des zuletzt gelesenen Kapitels und — solange Sie es nicht abschalten — Stand und Bewertung an Comick, nie eine Seite.
+      </span>
     </div>
   )
 }
@@ -52,10 +57,21 @@ function Problem({ text }: { text: string }) {
 }
 
 /** The account: connect with the client id of one's own Comick app, or see who is connected. */
-export function ComickAccount() {
-  const { settings, signingIn, problem } = useComick()
+export function ComickAccount({ onSync }: { onSync?: () => void }) {
+  const { settings, signingIn, problem, sync } = useComick()
   const connected = comickConnected(settings)
   const [clientId, setClientId] = useState(settings.clientId)
+
+  const connectButtons = signingIn ? (
+    <>
+      <Button size="sm" disabled>
+        Wartet auf Comick …
+      </Button>
+      <Button size="sm" variant="quiet" onClick={cancelComickSignIn}>
+        Abbrechen
+      </Button>
+    </>
+  ) : null
 
   return (
     <div className="flex flex-col gap-[12px] text-small leading-[1.55] text-prose">
@@ -64,77 +80,128 @@ export function ComickAccount() {
 
       {connected ? (
         <>
-          <Toggle label="Fertig gelesene Kapitel von selbst melden" hint="Nur für Serien, die Sie unten mit einem Comick-Titel verknüpft haben." checked={settings.auto} onChange={setComickAuto} />
+          <Toggle
+            label="Meine Serien bei Comick eintragen"
+            hint="Sondra sucht jede Serie Ihrer Bibliothek bei Comick — nur ein Titel mit genau diesem Namen zählt — und trägt sie mit Stand, Bewertung und den gelesenen Kapiteln ein. Was Sie später lesen, geht von selbst mit."
+            checked={settings.autoAdd}
+            onChange={setComickAutoAdd}
+          />
+          <Toggle label="Fertig gelesene Kapitel von selbst melden" hint="Für jede Serie, die einem Comick-Titel zugeordnet ist." checked={settings.auto} onChange={setComickAuto} />
           <Toggle
             label="Stand und Bewertung mitsenden"
-            hint="Am Lesen, Später, Pausiert, Fertig, Abgebrochen und Ihre Sterne (als zehn Punkte) gehen bei einer verknüpften Serie an Comick, sobald Sie sie ändern."
+            hint="Am Lesen, Später, Pausiert, Fertig, Abgebrochen und Ihre Sterne (als zehn Punkte) gehen an Comick, sobald Sie sie ändern."
             checked={settings.meta}
             onChange={setComickMeta}
           />
-          <div>
-            <Button size="sm" variant="quiet" onClick={disconnectComick}>
+          {sync.running ? (
+            <p role="status" className="m-0 text-ink">
+              Gleicht ab … {sync.done} von {sync.total}
+              {sync.added > 0 ? ` · ${sync.added} neu bei Comick` : ''}
+            </p>
+          ) : sync.total > 0 ? (
+            <p role="status" className="m-0">
+              Abgeglichen: {sync.total} {sync.total === 1 ? 'Serie' : 'Serien'}
+              {sync.added > 0 ? `, ${sync.added} neu bei Comick eingetragen` : ''}
+              {sync.unmatched.length > 0 ? `, ${sync.unmatched.length} ohne Treffer — die lassen sich auf der Seite der Serie von Hand zuordnen` : ''}.
+            </p>
+          ) : null}
+          {sync.unmatched.length > 0 && !sync.running ? (
+            <details className="text-micro text-muted">
+              <summary className="press cursor-pointer text-small text-prose">Ohne Treffer bei Comick ({sync.unmatched.length})</summary>
+              <ul className="mt-[6px] flex max-w-none list-none flex-col gap-[2px] p-0">
+                {sync.unmatched.slice(0, 40).map((title) => (
+                  <li key={title} className="max-w-none truncate">
+                    {title}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-[8px]">
+            {sync.running ? (
+              <Button size="sm" variant="quiet" onClick={cancelComickSync}>
+                Abgleich anhalten
+              </Button>
+            ) : (
+              <Button size="sm" variant="quiet" disabled={!onSync} onClick={onSync} title={onSync ? undefined : 'Erst einen Ordner öffnen'}>
+                Jetzt abgleichen
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={disconnectComick}>
               Von Comick trennen
             </Button>
           </div>
         </>
       ) : (
         <>
-          <p className="m-0 max-w-none">
-            Sondra hat kein eigenes Comick-Konto und keine eingebaute Anmeldung: Sie legen bei Comick eine kleine App an und tragen ihre Client-ID hier ein. Es gibt kein Passwort und kein Secret —
-            Comick fragt Sie im Browser, ob Sondra Ihre Bibliothek ändern darf.
-          </p>
-          <ol className="m-0 flex list-decimal flex-col gap-[6px] pl-[20px]">
-            <li className="max-w-none">
-              Auf{' '}
-              <a className="text-ink underline decoration-rule hover:decoration-ink" href="https://comick.dev/developers/apps" target="_blank" rel="noreferrer">
-                comick.dev/developers/apps
-              </a>{' '}
-              eine App registrieren, mit der Erlaubnis „Bibliothek ändern“ (<code className="value">library:write</code>), als App ohne eigenen Server („Browser or mobile app without a private
-              backend“).
-            </li>
-            <li className="max-w-none">
-              Als Weiterleitung diese Adresse eintragen:
-              <div className="mt-[6px]">
-                <CopyValue label="Weiterleitungs-URI" value={comickRedirectUri()} />
+          {COMICK_BUILT_IN ? (
+            <>
+              <p className="m-0 max-w-none">
+                Melden Sie sich bei Comick an, mehr ist nicht nötig. Danach sucht Sondra Ihre Serien bei Comick, trägt ein, was dort noch fehlt, und meldet, was Sie lesen — Stand, Bewertung und
+                Kapitel. Comick fragt Sie im Browser, ob Sondra Ihre Bibliothek ändern darf; ein Passwort sieht Sondra nie.
+              </p>
+              <div className="flex flex-wrap items-center gap-[8px]">
+                {connectButtons ?? (
+                  <Button size="sm" onClick={() => void connectComick()}>
+                    Mit Comick anmelden
+                  </Button>
+                )}
               </div>
-            </li>
-            <li className="max-w-none">Die Client-ID hier eintragen und verbinden.</li>
-          </ol>
-          <div className="flex flex-wrap items-center gap-[8px]">
-            <TextInput
-              aria-label="Client-ID der Comick-App"
-              className="min-w-[240px] flex-1"
-              placeholder="Client-ID"
-              autoComplete="off"
-              spellCheck={false}
-              value={clientId}
-              onChange={(event) => setClientId(event.target.value)}
-            />
-            {signingIn ? (
-              <>
-                <Button size="sm" disabled>
-                  Wartet auf Comick …
-                </Button>
-                <Button size="sm" variant="quiet" onClick={cancelComickSignIn}>
-                  Abbrechen
-                </Button>
-              </>
-            ) : (
-              <Button
-                size="sm"
-                disabled={!clientId.trim()}
-                onClick={() => {
-                  setComickClientId(clientId)
-                  void connectComick()
-                }}
-              >
-                Mit Comick verbinden
-              </Button>
-            )}
-          </div>
+            </>
+          ) : null}
+          <details open={!COMICK_BUILT_IN} className={COMICK_BUILT_IN ? 'rounded-nav ring-1 ring-inset ring-line' : ''}>
+            {COMICK_BUILT_IN ? <summary className="press cursor-pointer rounded-nav px-[12px] py-[10px] text-small font-medium text-ink">Mit einer eigenen Comick-App anmelden</summary> : null}
+            <div className={`flex flex-col gap-[12px] ${COMICK_BUILT_IN ? 'px-[12px] pb-[12px]' : ''}`}>
+              <p className="m-0 max-w-none">
+                {COMICK_BUILT_IN
+                  ? 'Wer lieber eine eigene App bei Comick hat:'
+                  : 'In dieser Fassung von Sondra ist keine Comick-App eingebaut: Sie legen bei Comick eine kleine App an und tragen ihre Client-ID hier ein. Es gibt kein Passwort und kein Secret.'}
+              </p>
+              <ol className="m-0 flex list-decimal flex-col gap-[6px] pl-[20px]">
+                <li className="max-w-none">
+                  Auf{' '}
+                  <a className="text-ink underline decoration-rule hover:decoration-ink" href="https://comick.dev/developers/apps" target="_blank" rel="noreferrer">
+                    comick.dev/developers/apps
+                  </a>{' '}
+                  eine App registrieren, mit der Erlaubnis „Bibliothek ändern“ (<code className="value">library:write</code>), als App ohne eigenen Server („Browser or mobile app without a private
+                  backend“).
+                </li>
+                <li className="max-w-none">
+                  Als Weiterleitung diese Adresse eintragen:
+                  <div className="mt-[6px]">
+                    <CopyValue label="Weiterleitungs-URI" value={comickRedirectUri()} />
+                  </div>
+                </li>
+                <li className="max-w-none">Die Client-ID hier eintragen und anmelden.</li>
+              </ol>
+              <div className="flex flex-wrap items-center gap-[8px]">
+                <TextInput
+                  aria-label="Client-ID der Comick-App"
+                  className="min-w-[240px] flex-1"
+                  placeholder="Client-ID"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={clientId}
+                  onChange={(event) => setClientId(event.target.value)}
+                />
+                {connectButtons ?? (
+                  <Button
+                    size="sm"
+                    disabled={!clientId.trim()}
+                    onClick={() => {
+                      setComickClientId(clientId)
+                      void connectComick()
+                    }}
+                  >
+                    Mit Comick verbinden
+                  </Button>
+                )}
+              </div>
+            </div>
+          </details>
           <p className="m-0 max-w-none text-micro leading-[1.5] text-muted">
-            Nach Mihons Tracker gebaut; Comicks eigene Seiten waren für diese Prüfung nicht lesbar. Meldet Comick beim Verbinden einen Fehler, steht hier, welcher. In der Windows- und der Android-App
-            geht das Verbinden noch nicht — dort öffnet sich kein Anmeldefenster.
+            Nach Mihons Tracker gebaut; Comicks eigene Seiten waren für diese Prüfung nicht lesbar. Meldet Comick beim Anmelden einen Fehler, steht hier, welcher. In der Windows- und der Android-App
+            geht das Anmelden noch nicht — dort öffnet sich kein Anmeldefenster.
           </p>
         </>
       )}
