@@ -146,7 +146,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
 {
   const { context, page } = await open()
   await page.goto(`${BASE}#lesen`)
-  await page.getByRole('heading', { name: 'Lesen' }).waitFor({ timeout: 15_000 })
+  await page.getByRole('heading', { name: 'Lesen', exact: true }).waitFor({ timeout: 15_000 })
   check('Der Reiter „Lesen“ ist der gewählte, die Seite ist leer: kein Ordner, keine Quelle', ((await page.locator('nav [aria-current="page"]').first().textContent()) ?? '').includes('Lesen') && (await page.getByRole('button', { name: 'Ordner wählen' }).count()) === 1 && (await page.locator('button:has(img)').count()) === 0)
   check('Die Seite sagt, was nicht geht', (await page.getByText('CBR (RAR) und PDF liest Sondra noch nicht.').count()) === 1)
   await page.screenshot({ path: `${OUT}lesen-leer.png` })
@@ -256,6 +256,139 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   check('Handy: der Leser passt in den Bildschirm', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
   await page.screenshot({ path: `${OUT}lesen-handy-leser.png` })
   await context.close()
+}
+
+/* -- From Google Drive, read only ----------------------------------------------------------------------------------------------- */
+{
+  // Drive, as far as the reader asks: folders listed by parent, files with Range, every request with a token.
+  const folderPaths = new Set([''])
+  for (const path of Object.keys(files)) {
+    const parts = path.split('/')
+    for (let i = 1; i < parts.length; i += 1) folderPaths.add(parts.slice(0, i).join('/'))
+  }
+  const drive = { requests: [], ranges: 0, whole: 0 }
+  const serve = async (context) => {
+    await context.route('https://www.googleapis.com/drive/v3/**', async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const headers = request.headers()
+      drive.requests.push({ method: request.method(), auth: headers.authorization ?? '' })
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*' }
+      const json = (body) => route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+      const media = /\/files\/([^/?]+)$/.exec(url.pathname)
+      if (media) {
+        const path = decodeURIComponent(media[1]).replace(/^f:/, '')
+        const data = files[path]
+        if (!data) return route.fulfill({ status: 404, headers: cors, body: '{}' })
+        const range = /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? '')
+        if (range) {
+          drive.ranges += 1
+          return route.fulfill({ status: 206, headers: cors, body: data.subarray(Number(range[1]), Number(range[2]) + 1) })
+        }
+        drive.whole += 1
+        return route.fulfill({ status: 200, headers: cors, body: data })
+      }
+      const q = url.searchParams.get('q') ?? ''
+      const parent = /^'([^']+)' in parents/.exec(q)?.[1]
+      if (parent === 'root') return json({ files: [{ id: 'F:', name: 'Mihon', mimeType: 'application/vnd.google-apps.folder' }] })
+      if (parent?.startsWith('F:')) {
+        const base = parent.slice(2)
+        const prefix = base ? `${base}/` : ''
+        const names = new Set()
+        const out = []
+        for (const path of [...folderPaths, ...Object.keys(files)]) {
+          if (!path.startsWith(prefix) || path === base) continue
+          const rest = path.slice(prefix.length)
+          if (rest.includes('/') || names.has(rest)) continue
+          names.add(rest)
+          out.push(folderPaths.has(path) ? { id: `F:${path}`, name: rest, mimeType: 'application/vnd.google-apps.folder' } : { id: `f:${path}`, name: rest, mimeType: 'application/octet-stream', size: String(files[path].length) })
+        }
+        return json({ files: out })
+      }
+      if (/sharedWithMe/.test(q)) return json({ files: [] })
+      if (/name contains/.test(q)) return json({ files: [{ id: 'F:', name: 'Mihon' }] })
+      return json({ files: [] })
+    })
+  }
+
+  // Not set up: the block says what it needs and the guide is open.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' })
+    const page = await context.newPage()
+    page.on('pageerror', (e) => {
+      if (!harmless(e)) errors.push(String(e))
+    })
+    await page.goto(`${BASE}#lesen`)
+    await page.getByRole('heading', { name: 'Aus Google Drive lesen' }).waitFor({ timeout: 15_000 })
+    const block = page.getByRole('region', { name: 'Aus Google Drive lesen' })
+    const text = (await block.textContent()) ?? ''
+    check('Drive: sagt vorher, was es braucht (nur Lesen, eigene Anmeldung)', /nur zum Lesen/.test(text) && /getrennt von „Drive“/.test(text) && /Dateien in Google Drive ansehen und herunterladen/.test(text))
+    check('Drive ohne Einrichtung: sagt es, kein toter Knopf', /noch nicht eingerichtet/.test(text) && (await block.getByRole('button', { name: 'Mit Drive verbinden' }).count()) === 0)
+    check('Drive: die Anleitung steht offen, mit der Weiterleitungs-URI zum Kopieren', (await block.locator('details[open]').count()) >= 1 && /google-drive\.html/.test(text) && /GOOGLE_READ_CLIENT_SECRET/.test(text))
+    check('Drive: ohne Lesezugang ändert sich am Ordner-Weg nichts', (await page.getByRole('button', { name: 'Ordner wählen' }).count()) === 1)
+    await page.screenshot({ path: `${OUT}lesen-drive-einrichten.png`, fullPage: true })
+    await context.close()
+  }
+
+  // Set up (as in the app): connect, find the folder, read it, read a chapter with Range.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' })
+    await context.addInitScript(() => {
+      window.sondraApp = {
+        updateState: async () => ({ status: 'off', version: '0' }),
+        checkForUpdates: async () => ({ status: 'off', version: '0' }),
+        installUpdate: async () => false,
+        onUpdate: () => () => {},
+        driveRead: async (action) => {
+          const connected = localStorage.getItem('fake-lesen-verbunden') === '1'
+          if (action === 'status') return { ok: true, configured: true, connected, lasting: true, waiting: false }
+          if (action === 'connect') return (localStorage.setItem('fake-lesen-verbunden', '1'), { ok: true, lasting: true })
+          if (action === 'token') return connected ? { ok: true, token: 'tok-lesen', expiresAt: Date.now() + 3_600_000 } : { ok: false, error: 'unauthorized' }
+          if (action === 'disconnect') return (localStorage.removeItem('fake-lesen-verbunden'), { ok: true })
+          return { ok: true }
+        },
+      }
+    })
+    await serve(context)
+    const page = await context.newPage()
+    page.on('pageerror', (e) => {
+      if (!harmless(e)) errors.push(String(e))
+    })
+    await page.goto(`${BASE}#lesen`)
+    const block = page.getByRole('region', { name: 'Aus Google Drive lesen' })
+    await block.getByRole('button', { name: 'Mit Drive verbinden' }).click()
+    await block.getByText('Mit Drive verbunden (nur lesen)').waitFor({ timeout: 15_000 })
+    check('Drive eingerichtet: die Anleitung ist eingeklappt', (await block.locator('details[open]').count()) === 0)
+    await block.getByRole('button', { name: 'Mihon', exact: true }).click()
+    await block.getByText(/sieht nach einem Mihon-Ordner aus/).waitFor({ timeout: 15_000 })
+    check('Drive: Mihons Ordner stehen zur Wahl', (await block.getByRole('button', { name: /downloads/ }).count()) === 1)
+    await page.screenshot({ path: `${OUT}lesen-drive-ordner.png`, fullPage: true })
+    await block.getByRole('button', { name: /„Mihon“ lesen/ }).click()
+    await page.getByText(/3 Serien/).first().waitFor({ timeout: 20_000 })
+    check('Drive: die Bibliothek aus den Namen, wie vom Gerät', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1 && (await page.getByRole('button', { name: /Solo Leveling/ }).count()) >= 1)
+    check('Drive: die Kopfzeile nennt die Quelle', ((await page.locator('main header p').first().textContent()) ?? '').startsWith('Drive · Mihon'))
+    await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+    await page.getByRole('button', { name: 'Lesen: Chapter 1' }).click()
+    await dialog(page).waitFor()
+    await loaded(page).first().waitFor({ timeout: 20_000 })
+    check('Drive: ein CBZ wird mit Bereichsanfragen gelesen, nicht ganz geladen', drive.ranges >= 2, JSON.stringify({ ranges: drive.ranges, whole: drive.whole }))
+    check('Drive: nur GET, jede Anfrage mit Token', drive.requests.filter((r) => r.method !== 'OPTIONS').every((r) => r.method === 'GET' && r.auth === 'Bearer tok-lesen'), JSON.stringify(drive.requests.slice(0, 3)))
+    await page.screenshot({ path: `${OUT}lesen-drive-leser.png` })
+    await page.keyboard.press('Escape')
+    await dialog(page).waitFor({ state: 'detached' })
+
+    // After a reload: still connected, and the folder is offered, not read by itself.
+    await page.goto(`${BASE}#lesen`)
+    await page.reload()
+    const again = page.getByRole('region', { name: 'Aus Google Drive lesen' })
+    await again.getByRole('button', { name: '„Mihon“ aus Drive öffnen' }).waitFor({ timeout: 15_000 })
+    check('Drive: nach dem Neuladen verbunden, der Ordner wird angeboten, nicht still gelesen', (await page.getByText(/3 Serien/).count()) === 0)
+    await again.getByRole('button', { name: 'Trennen' }).click()
+    await again.getByRole('button', { name: 'Mit Drive verbinden' }).waitFor()
+    check('Drive: Trennen vergisst den Ordner', (await page.evaluate(() => localStorage.getItem('sondra:lesen:drive:ordner'))) === null)
+    await context.close()
+  }
 }
 
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))

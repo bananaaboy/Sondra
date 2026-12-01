@@ -12,8 +12,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { buildLibrary, isFinished, mangaFromFileList, nextChapter, openChapter, readStands, scanMangaFolder, standKey, type MangaRoot, type Series } from '../../lib/manga'
+import { readProblem, rememberDriveFolder, scanDriveFolder, type DriveFolderChoice } from '../../lib/driveRead'
 import { rememberMangaFolder, rememberedMangaFolder } from '../../lib/mangaMemory'
 import { Button, TextInput } from '../ui/primitives'
+import { DriveSource } from './reader/DriveSource'
 import { MangaReader } from './reader/MangaReader'
 
 /** Covers are made two at a time, and only for tiles that are on the screen. */
@@ -74,9 +76,20 @@ function SeriesTile({ root, series, stands, onOpen }: { root: MangaRoot; series:
   const sub = stand && !isFinished(stand) ? `${next?.title} · Seite ${stand.page + 1}` : read > 0 ? `${read} von ${series.chapters.length} gelesen` : `${series.chapters.length} Kapitel`
   return (
     <button type="button" onClick={onOpen} className="press group flex min-w-0 flex-col gap-[8px] text-left">
-      <div ref={holder} className="relative aspect-[5/7] w-full overflow-hidden rounded-card bg-panel-soft ring-1 ring-inset ring-line transition-colors duration-[var(--dur-fast)] group-hover:ring-ink">
-        {cover ? <img src={cover} alt="" draggable={false} className="size-full object-cover" /> : <span className="absolute inset-0 grid place-items-center px-[10px] text-center text-small text-muted">{series.title}</span>}
-        {read > 0 ? <span className="absolute inset-x-0 bottom-0 h-[3px] bg-line"><span className="block h-full bg-ink" style={{ width: `${(read / series.chapters.length) * 100}%` }} /></span> : null}
+      <div
+        ref={holder}
+        className="relative aspect-[5/7] w-full overflow-hidden rounded-card bg-panel-soft ring-1 ring-inset ring-line transition-colors duration-[var(--dur-fast)] group-hover:ring-ink"
+      >
+        {cover ? (
+          <img src={cover} alt="" draggable={false} className="size-full object-cover" />
+        ) : (
+          <span className="absolute inset-0 grid place-items-center px-[10px] text-center text-small text-muted">{series.title}</span>
+        )}
+        {read > 0 ? (
+          <span className="absolute inset-x-0 bottom-0 h-[3px] bg-line">
+            <span className="block h-full bg-ink" style={{ width: `${(read / series.chapters.length) * 100}%` }} />
+          </span>
+        ) : null}
       </div>
       <span className="flex min-w-0 flex-col">
         <span className="line-clamp-2 text-small font-semibold leading-[1.3] text-ink" title={series.title}>
@@ -131,7 +144,9 @@ function SeriesPage({ root, series, onBack, onRead }: { root: MangaRoot; series:
               <button type="button" onClick={() => onRead(index)} className="press flex w-full min-w-0 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft">
                 <span className={`size-[8px] shrink-0 rounded-pill ${finished ? 'bg-ink' : chapterStand ? 'ring-2 ring-inset ring-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
                 <span className={`min-w-0 flex-1 truncate text-small ${finished ? 'text-muted' : 'text-ink'}`}>{chapter.title}</span>
-                <span className="value shrink-0 text-micro text-muted">{finished ? 'gelesen' : chapterStand ? `Seite ${chapterStand.page + 1} von ${chapterStand.total}` : chapter.type === 'cbz' ? 'CBZ' : 'Ordner'}</span>
+                <span className="value shrink-0 text-micro text-muted">
+                  {finished ? 'gelesen' : chapterStand ? `Seite ${chapterStand.page + 1} von ${chapterStand.total}` : chapter.type === 'cbz' ? 'CBZ' : 'Ordner'}
+                </span>
               </button>
             </li>
           )
@@ -143,12 +158,17 @@ function SeriesPage({ root, series, onBack, onRead }: { root: MangaRoot; series:
 
 export function LesenPanel() {
   const [root, setRoot] = useState<MangaRoot | null>(null)
+  /** Where the library was read from: this device or Drive. */
+  const [source, setSource] = useState<'device' | 'drive'>('device')
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [remembered, setRemembered] = useState<DirectoryHandle | null>(null)
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
-  const [reading, setReading] = useState<{ series: Series; start: number } | null>(null)
+  const [reading, setReading] = useState<{
+    series: Series
+    start: number
+  } | null>(null)
   const [stands, setStands] = useState(readStands)
   const picker = useRef<HTMLInputElement>(null)
 
@@ -171,8 +191,11 @@ export function LesenPanel() {
         setProblem('Ohne Erlaubnis kann Sondra den Ordner nicht lesen.')
         return
       }
-      const scanned = await scanMangaFolder(handle, { onProgress: (names) => setBusy(`Liest den Ordner … ${names.toLocaleString('de-DE')} Dateien`) })
+      const scanned = await scanMangaFolder(handle, {
+        onProgress: (names) => setBusy(`Liest den Ordner … ${names.toLocaleString('de-DE')} Dateien`),
+      })
       setRoot(scanned)
+      setSource('device')
       setOpenId(null)
       void rememberMangaFolder(handle)
       setRemembered(handle)
@@ -183,10 +206,32 @@ export function LesenPanel() {
     }
   }
 
+  const readDrive = async (folder: DriveFolderChoice) => {
+    setProblem(null)
+    setBusy('Liest den Ordner in Drive …')
+    try {
+      const scanned = await scanDriveFolder(folder, {
+        onProgress: (names) => setBusy(`Liest den Ordner in Drive … ${names.toLocaleString('de-DE')} Dateien`),
+      })
+      setRoot(scanned)
+      setSource('drive')
+      setOpenId(null)
+      rememberDriveFolder(folder)
+    } catch (failure) {
+      setProblem(failure instanceof DOMException && failure.name === 'AbortError' ? null : readProblem(failure))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const choose = async () => {
     if (!canPickFolder) return picker.current?.click()
     try {
-      const handle = await (window as unknown as { showDirectoryPicker: (options: { id: string; mode: 'read' }) => Promise<DirectoryHandle> }).showDirectoryPicker({ id: 'sondra-lesen', mode: 'read' })
+      const handle = await (
+        window as unknown as {
+          showDirectoryPicker: (options: { id: string; mode: 'read' }) => Promise<DirectoryHandle>
+        }
+      ).showDirectoryPicker({ id: 'sondra-lesen', mode: 'read' })
       await read(handle)
     } catch (failure) {
       if (!(failure instanceof DOMException && failure.name === 'AbortError')) setProblem('Der Ordner liess sich nicht öffnen.')
@@ -197,6 +242,7 @@ export function LesenPanel() {
     if (!list || list.length === 0) return
     setProblem(null)
     setRoot(mangaFromFileList(list))
+    setSource('device')
     setOpenId(null)
   }
 
@@ -205,7 +251,10 @@ export function LesenPanel() {
   const shown = library ? library.series.filter((series) => !needle || `${series.title} ${series.source}`.toLowerCase().includes(needle)) : []
   const lastRead = library
     ? library.series
-        .map((series) => ({ series, at: Math.max(0, ...series.chapters.map((chapter) => stands[standKey(series.title, chapter.title)]?.at ?? 0)) }))
+        .map((series) => ({
+          series,
+          at: Math.max(0, ...series.chapters.map((chapter) => stands[standKey(series.title, chapter.title)]?.at ?? 0)),
+        }))
         .filter((entry) => entry.at > 0)
         .sort((a, b) => b.at - a.at)
         .slice(0, 3)
@@ -213,7 +262,16 @@ export function LesenPanel() {
 
   return (
     <div className="flex flex-col gap-[20px]">
-      <input ref={picker} type="file" className="hidden" multiple {...({ webkitdirectory: '' } as object)} onChange={(event) => (fromList(event.target.files), (event.target.value = ''))} aria-hidden tabIndex={-1} />
+      <input
+        ref={picker}
+        type="file"
+        className="hidden"
+        multiple
+        {...({ webkitdirectory: '' } as object)}
+        onChange={(event) => (fromList(event.target.files), (event.target.value = ''))}
+        aria-hidden
+        tabIndex={-1}
+      />
       {reading && root ? <MangaReader root={root} series={reading.series} chapters={reading.series.chapters} start={reading.start} onClose={() => setReading(null)} /> : null}
 
       {opened && root ? (
@@ -224,14 +282,18 @@ export function LesenPanel() {
             <div className="flex min-w-0 flex-col gap-[2px]">
               <h2 className="m-0 text-subheading font-semibold text-ink">Lesen</h2>
               <p className="m-0 text-small text-prose">
-                {root && library ? `${root.name} · ${library.series.length} ${library.series.length === 1 ? 'Serie' : 'Serien'}, ${total} Kapitel` : 'Manga, Manhwa und Comics aus einem Ordner'}
+                {root && library
+                  ? `${source === 'drive' ? 'Drive · ' : ''}${root.name} · ${library.series.length} ${library.series.length === 1 ? 'Serie' : 'Serien'}, ${total} Kapitel`
+                  : 'Manga, Manhwa und Comics aus einem Ordner'}
               </p>
             </div>
             {root ? (
               <div className="flex flex-wrap items-center gap-[8px]">
-                {library && library.series.length > 11 ? <TextInput aria-label="Serie suchen" placeholder="Serie suchen" value={query} onChange={(event) => setQuery(event.target.value)} className="w-[200px]!" /> : null}
-                <Button size="sm" variant="quiet" disabled={busy !== null} onClick={() => void choose()}>
-                  Anderer Ordner
+                {library && library.series.length > 11 ? (
+                  <TextInput aria-label="Serie suchen" placeholder="Serie suchen" value={query} onChange={(event) => setQuery(event.target.value)} className="w-[200px]!" />
+                ) : null}
+                <Button size="sm" variant="quiet" disabled={busy !== null} onClick={() => (source === 'drive' ? setRoot(null) : void choose())}>
+                  {source === 'drive' ? 'Anderer Ordner oder Quelle' : 'Anderer Ordner'}
                 </Button>
               </div>
             ) : null}
@@ -250,28 +312,39 @@ export function LesenPanel() {
           ) : null}
 
           {!root && !busy ? (
-            <div className="flex max-w-[34em] flex-col gap-[12px] rounded-card bg-panel-soft p-[16px]">
-              <p className="m-0 text-body font-semibold text-ink">Wählen Sie einen Ordner mit Ihren Kapiteln.</p>
-              <p className="m-0 text-small leading-[1.55] text-prose">
-                Sondra liest CBZ-Dateien und Ordner voller Bilder — zum Beispiel die Downloads von Mihon. Die Bibliothek ist, was in dem Ordner liegt; es gibt keine eingebauten Quellen, und nichts wird hochgeladen.
-              </p>
-              <div className="flex flex-wrap items-center gap-[8px]">
-                <Button onClick={() => void choose()}>Ordner wählen</Button>
-                {remembered ? (
-                  <Button variant="quiet" onClick={() => void read(remembered)}>
-                    „{remembered.name}“ wieder öffnen
-                  </Button>
-                ) : null}
+            <div className="grid items-start gap-[16px] lg:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-[12px] rounded-card bg-panel-soft p-[16px]">
+                <p className="m-0 text-body font-semibold text-ink">Wählen Sie einen Ordner mit Ihren Kapiteln.</p>
+                <p className="m-0 text-small leading-[1.55] text-prose">
+                  Sondra liest CBZ-Dateien und Ordner voller Bilder — zum Beispiel die Downloads von Mihon. Die Bibliothek ist, was in dem Ordner liegt; es gibt keine eingebauten Quellen, und nichts
+                  wird hochgeladen.
+                </p>
+                <div className="flex flex-wrap items-center gap-[8px]">
+                  <Button onClick={() => void choose()}>Ordner wählen</Button>
+                  {remembered ? (
+                    <Button variant="quiet" onClick={() => void read(remembered)}>
+                      „{remembered.name}“ wieder öffnen
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="m-0 text-micro leading-[1.5] text-muted">CBR (RAR) und PDF liest Sondra noch nicht.</p>
               </div>
-              <p className="m-0 text-micro leading-[1.5] text-muted">CBR (RAR) und PDF liest Sondra noch nicht.</p>
+
+              <DriveSource busy={busy !== null} onPick={(folder) => void readDrive(folder)} />
             </div>
           ) : null}
 
           {root && library && library.series.length === 0 && !busy ? (
             <div className="flex max-w-[34em] flex-col gap-[8px] rounded-card bg-panel-soft p-[16px]">
               <p className="m-0 text-body font-semibold text-ink">In „{root.name}“ liegen keine Kapitel.</p>
-              <p className="m-0 text-small leading-[1.55] text-prose">Gesucht werden .cbz- und .zip-Dateien und Ordner mit Bildern. Bei Mihon wählen Sie den Ordner, der `downloads` und `local` enthält — oder einen dieser beiden selbst.</p>
-              {library.unsupported > 0 ? <p className="m-0 text-small text-prose">{library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} im Format CBR oder PDF liest Sondra noch nicht.</p> : null}
+              <p className="m-0 text-small leading-[1.55] text-prose">
+                Gesucht werden .cbz- und .zip-Dateien und Ordner mit Bildern. Bei Mihon wählen Sie den Ordner, der `downloads` und `local` enthält — oder einen dieser beiden selbst.
+              </p>
+              {library.unsupported > 0 ? (
+                <p className="m-0 text-small text-prose">
+                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} im Format CBR oder PDF liest Sondra noch nicht.
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -285,7 +358,18 @@ export function LesenPanel() {
                       const next = nextChapter(series, stands)
                       const stand = next ? stands[standKey(series.title, next.title)] : undefined
                       return (
-                        <button key={series.id} type="button" onClick={() => next && setReading({ series, start: series.chapters.indexOf(next) })} className="press min-w-0 max-w-[320px] rounded-nav bg-panel-soft px-[12px] py-[8px] text-left ring-1 ring-inset ring-line hover:bg-panel-mid">
+                        <button
+                          key={series.id}
+                          type="button"
+                          onClick={() =>
+                            next &&
+                            setReading({
+                              series,
+                              start: series.chapters.indexOf(next),
+                            })
+                          }
+                          className="press min-w-0 max-w-[320px] rounded-nav bg-panel-soft px-[12px] py-[8px] text-left ring-1 ring-inset ring-line hover:bg-panel-mid"
+                        >
                           <span className="block truncate text-small font-semibold text-ink">{series.title}</span>
                           <span className="block truncate text-micro text-prose">
                             {next?.title}
@@ -303,7 +387,11 @@ export function LesenPanel() {
                 ))}
               </div>
               {shown.length === 0 ? <p className="m-0 text-small text-muted">Keine Serie passt zu „{query}“.</p> : null}
-              {library.unsupported > 0 ? <p className="m-0 text-small text-muted">{library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CBR, PDF …) liest Sondra noch nicht.</p> : null}
+              {library.unsupported > 0 ? (
+                <p className="m-0 text-small text-muted">
+                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CBR, PDF …) liest Sondra noch nicht.
+                </p>
+              ) : null}
               {root.truncated ? <p className="m-0 text-small text-muted">Der Ordner ist sehr gross, es sind nicht alle Dateien erfasst.</p> : null}
             </>
           ) : null}
