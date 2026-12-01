@@ -23,7 +23,8 @@
 
 import { create } from 'zustand'
 
-import { chapterNumber, isFinished, standKey, type ReadStand, type Series } from './manga'
+import { chapterNumber, isFinished, standKey, unreadCount, type ReadStand, type Series } from './manga'
+import { prefsOf, statusFor, type ReadStatus } from './mangaSeries'
 
 export const COMICK = {
   authorize: 'https://comick.dev/api/auth/oauth2/authorize',
@@ -88,6 +89,8 @@ export interface ComickSettings {
   user: string
   /** Every chapter finished in the reader is reported by itself. */
   auto: boolean
+  /** Where a series stands and its stars go along (for a linked series). */
+  meta: boolean
 }
 
 export interface ComickLink {
@@ -97,7 +100,7 @@ export interface ComickLink {
   reported?: number
 }
 
-const EMPTY: ComickSettings = { clientId: '', access: '', refresh: '', expiresAt: 0, user: '', auto: true }
+const EMPTY: ComickSettings = { clientId: '', access: '', refresh: '', expiresAt: 0, user: '', auto: true, meta: true }
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -143,6 +146,7 @@ function saveLinks(links: Record<string, ComickLink>) {
 export const comickConnected = (settings: ComickSettings = state().settings) => Boolean(settings.refresh || settings.access)
 export const setComickClientId = (id: string) => saveSettings({ clientId: id.trim() })
 export const setComickAuto = (auto: boolean) => saveSettings({ auto })
+export const setComickMeta = (meta: boolean) => saveSettings({ meta })
 export const comickRedirectUri = (): string => (typeof document === 'undefined' ? '' : new URL('comick.html', document.baseURI).toString())
 
 /** Titles compare without case, accents and punctuation, as the reader's places do. */
@@ -355,22 +359,81 @@ interface Entry {
   progress?: { number?: string | number | null } | null
 }
 
+/** What Comick calls the stands a person sets (Mihon's mapping: Plan to read for „Später“). */
+export const COMICK_STATUS: Record<ReadStatus, number> = { reading: STATUS.reading, later: STATUS.plan, paused: STATUS.onHold, done: STATUS.completed, dropped: STATUS.dropped }
+
+/** One to five stars as Comick's ten-point score. */
+export const comickRating = (stars: number | undefined) => (stars && stars >= 1 && stars <= 5 ? Math.round(stars) * 2 : undefined)
+
+/** What goes along with the progress: where the series stands and its stars. */
+export interface ComickMeta {
+  status: number
+  rating?: number
+}
+
+/** The stand and the stars of a series as Comick will have them — the person's own, else what the reading says. */
+export function comickMeta(series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): ComickMeta {
+  const prefs = prefsOf(series.title)
+  const unread = unreadCount(series, stands)
+  const begun = series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)])
+  return { status: COMICK_STATUS[statusFor(prefs, unread, series.chapters.length, begun)], rating: comickRating(prefs.rating) }
+}
+
 /**
- * Reports `chapter` as read for `hid`: a new entry (reading) when the title is
- * not in the library, else the progress moved forward — never back, and a
- * completed title stays completed.
+ * Reports `chapter` as read for `hid`: a new entry when the title is not in
+ * the library, else the progress moved forward — never back. With `meta`
+ * the entry takes the person's stand and stars; without it a title stays as
+ * Comick has it (completed stays completed, anything else is „reading“).
  */
-export async function reportProgress(hid: string, chapter: number): Promise<'added' | 'updated' | 'already'> {
-  const have = await api<{ data?: Entry }>(`/me/library/${encodeURIComponent(hid)}`)
+export async function reportProgress(hid: string, chapter: number, meta?: ComickMeta): Promise<'added' | 'updated' | 'already'> {
+  const path = `/me/library/${encodeURIComponent(hid)}`
+  const have = await api<{ data?: Entry }>(path)
   const entry = have?.data
   if (!entry) {
-    await api(`/me/library/${encodeURIComponent(hid)}`, { method: 'PUT', body: { status: STATUS.reading, progress: chapter > 0 ? { number: Math.floor(chapter) } : null } })
+    await api(path, { method: 'PUT', body: { status: meta?.status ?? STATUS.reading, progress: chapter > 0 ? { number: Math.floor(chapter) } : null } })
+    if (meta?.rating) await api(path, { method: 'PATCH', body: { rating: meta.rating } })
     return 'added'
   }
-  if (Number(entry.progress?.number ?? 0) >= chapter) return 'already'
-  const status = entry.status === STATUS.completed ? STATUS.completed : STATUS.reading
-  await api(`/me/library/${encodeURIComponent(hid)}`, { method: 'PATCH', body: { status, progress: { number: String(chapter) } } })
+  if (Number(entry.progress?.number ?? 0) >= chapter) {
+    // Nothing to move, but a changed stand or score may still be due.
+    if (meta && (entry.status !== meta.status || (meta.rating && (entry as { rating?: number }).rating !== meta.rating))) {
+      await api(path, { method: 'PATCH', body: { status: meta.status, ...(meta.rating ? { rating: meta.rating } : {}) } })
+    }
+    return 'already'
+  }
+  const status = meta?.status ?? (entry.status === STATUS.completed ? STATUS.completed : STATUS.reading)
+  await api(path, { method: 'PATCH', body: { status, progress: { number: String(chapter) }, ...(meta?.rating ? { rating: meta.rating } : {}) } })
   return 'updated'
+}
+
+/**
+ * The stand and the stars alone, for a linked series: after the person
+ * changed either. Made once their last change has rested, so a row of clicks
+ * on the stars is one request.
+ */
+const pushing = new Map<string, number>()
+export function pushComickMeta(series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): void {
+  const { settings } = state()
+  const link = comickLinkOf(series.title)
+  if (!settings.meta || !comickConnected(settings) || !link) return
+  const key = linkKey(series.title)
+  window.clearTimeout(pushing.get(key))
+  pushing.set(
+    key,
+    window.setTimeout(async () => {
+      pushing.delete(key)
+      const meta = comickMeta(series, stands)
+      try {
+        const path = `/me/library/${encodeURIComponent(link.hid)}`
+        const have = await api<{ data?: Entry }>(path)
+        if (!have?.data) await api(path, { method: 'PUT', body: { status: meta.status, progress: null } })
+        else await api(path, { method: 'PATCH', body: { status: meta.status, ...(meta.rating ? { rating: meta.rating } : {}) } })
+        if (!have?.data && meta.rating) await api(path, { method: 'PATCH', body: { rating: meta.rating } })
+      } catch (error) {
+        useComick.setState({ problem: comickProblem(error) })
+      }
+    }, pace.gap === 0 ? 0 : 1500),
+  )
 }
 
 /* -- From the reader ------------------------------------------------------------------------------- */
@@ -392,7 +455,7 @@ export async function syncSeries(series: Pick<Series, 'title' | 'chapters'>, sta
   if (!link) return 'unlinked'
   const number = lastFinished(series, stands)
   if (number === null) return 'nothing'
-  const result = await reportProgress(link.hid, number)
+  const result = await reportProgress(link.hid, number, state().settings.meta ? comickMeta(series, stands) : undefined)
   saveLinks({ ...state().links, [linkKey(series.title)]: { ...link, reported: Math.max(link.reported ?? 0, number) } })
   return result
 }
@@ -402,14 +465,14 @@ export async function syncSeries(series: Pick<Series, 'title' | 'chapters'>, sta
  * the series is linked and automatic reporting is on. Quiet on failure — a
  * reader is no place for a tracker's errors; the series page shows them.
  */
-export async function reportFinished(seriesTitle: string, chapterTitle: string): Promise<void> {
+export async function reportFinished(seriesTitle: string, chapterTitle: string, series?: Pick<Series, 'title' | 'chapters'>, stands?: Record<string, ReadStand>): Promise<void> {
   const { settings } = state()
   if (!settings.auto || !comickConnected(settings)) return
   const link = comickLinkOf(seriesTitle)
   const number = chapterNumber(chapterTitle)
   if (!link || number === null || number <= (link.reported ?? 0)) return
   try {
-    await reportProgress(link.hid, number)
+    await reportProgress(link.hid, number, settings.meta && series && stands ? comickMeta(series, stands) : undefined)
     const current = comickLinkOf(seriesTitle)
     if (current) saveLinks({ ...state().links, [linkKey(seriesTitle)]: { ...current, reported: Math.max(current.reported ?? 0, number) } })
   } catch (error) {
