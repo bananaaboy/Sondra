@@ -871,6 +871,15 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   hier); Comicks Dokumentation war gesperrt, die Registrierung ist
   nach Mihons TODO beschrieben und **nie ausprobiert** (ob Comick `https://…/comick.html` als
   Weiterleitung nimmt, ist offen — Mihon brauchte ein eigenes Schema, `app.mihon://`).
+  **Tracking von Hand, wie bei Mihon** (1.12.2026: „für jedes … manuell hinzufügen … den richtigen
+  Manga/Manhwa suchen“): auf jeder Serienseite steht **„Tracking“** (`SeriesTracking` in
+  `ComickTracking.tsx`; vorher versteckt unter „Mehr → Comick …“ und ohne Anmeldung leer) und die
+  Zeile darüber nennt „Comick: <Titel>“. Der Dialog sucht beim Öffnen von selbst nach dem Namen der
+  Serie, zeigt Treffer mit Cover, Art (Manga/Manhwa/Manhua nach Land) und Jahr; ein Klick verknüpft
+  **und trägt sofort in die Comick-Bibliothek ein** (`trackSeries`: Stand, Sterne, zuletzt gelesenes
+  Kapitel; nichts gelesen = Titel ohne Fortschritt). Danach „Jetzt übertragen“, „Anderen Titel
+  wählen“, „Lösen“. Ohne Anmeldung führt derselbe Dialog zur Anmeldung. Gilt für jede Serie, auch für
+  eine, die der Abgleich von selbst falsch oder gar nicht zugeordnet hat.
   **Ein Abgleich von selbst** (`syncComickLibrary`, Schalter „Meine Serien bei Comick eintragen“,
   an): nach der Anmeldung und bei jedem Lesen eines Ordners sucht Sondra jede Serie bei Comick
   (`matchSeries`: nur ein Titel mit **genau** dem Namen zählt — `pickHit`, bei zwei gleichnamigen

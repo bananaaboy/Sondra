@@ -471,10 +471,25 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   comick.patches.length = 0
 
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
-  await page.getByRole('button', { name: 'Mehr', exact: true }).click()
-  await page.getByRole('button', { name: 'Comick …' }).click()
+  check('Tracking: die Serienseite nennt den verknüpften Comick-Titel', /Comick: Solo Leveling/.test((await page.locator('main').textContent()) ?? ''))
+  await page.locator('main').getByRole('button', { name: 'Tracking', exact: true }).click()
   await page.getByText(/Verknüpft mit/).waitFor()
-  check('Comick: die Serie steht schon als verknüpft da, ohne dass man etwas gesucht hat', (await page.getByRole('button', { name: 'Mit einem Comick-Titel verknüpfen' }).count()) === 0)
+  check('Tracking: die Serie steht schon als verknüpft da, ohne dass man etwas gesucht hat', (await page.getByRole('list', { name: 'Treffer bei Comick' }).count()) === 0)
+  await page.getByRole('button', { name: 'Anderen Titel wählen' }).click()
+  const treffer = page.getByRole('list', { name: 'Treffer bei Comick' })
+  await treffer.waitFor()
+  check('Tracking: die Suche beginnt mit dem Namen der Serie und zeigt Art und Jahr', /Manhwa · 2018/.test((await treffer.textContent()) ?? '') && (await page.getByLabel('Titel bei Comick suchen').inputValue()) === 'Solo Leveling')
+  comick.puts.length = 0
+  await treffer.getByRole('button', { name: /Solo Leveling/ }).click()
+  await page.getByText(/steht in Ihrer Comick-Bibliothek/).waitFor({ timeout: 15_000 })
+  check('Tracking: der gewählte Titel wird gleich in die Comick-Bibliothek eingetragen', JSON.stringify(comick.puts) === JSON.stringify([{ status: 5, progress: null }]), JSON.stringify(comick.puts))
+  await page.getByRole('button', { name: 'Lösen' }).click()
+  await page.getByRole('list', { name: 'Treffer bei Comick' }).waitFor()
+  check('Tracking: nach „Lösen“ wird gleich wieder zur Auswahl gesucht', true)
+  await page.getByRole('list', { name: 'Treffer bei Comick' }).getByRole('button', { name: /Solo Leveling/ }).click()
+  await page.getByText(/steht in Ihrer Comick-Bibliothek/).waitFor({ timeout: 15_000 })
+  comick.puts.length = 0
+  comick.patches.length = 0
   await page.screenshot({ path: `${OUT}lesen-comick-serie.png` })
   await page.keyboard.press('Escape')
   await dialogsClosed(page)

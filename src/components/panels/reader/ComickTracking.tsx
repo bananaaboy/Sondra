@@ -27,11 +27,13 @@ import {
   setComickMeta,
   setComickClientId,
   syncSeries,
+  trackSeries,
   unlinkComick,
   useComick,
   type ComickHit,
 } from '../../../lib/comick'
 import { readStands, type Series } from '../../../lib/manga'
+import { displayName, prefsOf } from '../../../lib/mangaSeries'
 import { Button, TextInput, Toggle } from '../../ui/primitives'
 
 function NotLocal() {
@@ -178,39 +180,45 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
   )
 }
 
-/** On a series' page: the Comick title it belongs to, and sending what was read. */
-export function ComickSeries({ series }: { series: Series }) {
+const COUNTRY: Record<string, string> = { jp: 'Manga', kr: 'Manhwa', cn: 'Manhua' }
+const hitFacts = (hit: ComickHit) => [COUNTRY[hit.country ?? ''] ?? hit.country?.toUpperCase(), hit.year].filter(Boolean).join(' · ')
+
+/**
+ * „Tracking“ on a series' page, as in Mihon: search the right title at Comick
+ * by hand and pick it. The pick is entered in the Comick library at once with
+ * the stand, the stars and the chapters read here; from then on finished
+ * chapters follow by themselves. Without a sign-in it leads to the sign-in.
+ */
+export function SeriesTracking({ series }: { series: Series }) {
   const { settings, links, problem } = useComick()
   const connected = comickConnected(settings)
   const link = links[linkKey(series.title)] ?? null
-  const [searching, setSearching] = useState(false)
-  const [query, setQuery] = useState(series.title)
+  const start = displayName(series.title, prefsOf(series.title))
+  const [changing, setChanging] = useState(false)
+  const [query, setQuery] = useState(start)
   const [hits, setHits] = useState<ComickHit[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const searching = !link || changing
 
-  useEffect(() => {
-    setSearching(false)
-    setHits(null)
-    setNote(null)
-    setFailure(null)
-    setQuery(series.title)
-  }, [series.title])
-
-  if (!connected) return null
-
-  const search = async () => {
+  const search = async (text = query) => {
     setBusy(true)
     setFailure(null)
     try {
-      setHits(await searchComick(query))
+      setHits(await searchComick(text))
     } catch (error) {
       setFailure(comickProblem(error))
     } finally {
       setBusy(false)
     }
   }
+  // Looks for the series' own name as soon as there is something to choose.
+  useEffect(() => {
+    if (connected && searching && hits === null) void search(start)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected, searching])
+
   const send = async () => {
     setBusy(true)
     setFailure(null)
@@ -228,25 +236,54 @@ export function ComickSeries({ series }: { series: Series }) {
       setBusy(false)
     }
   }
+  const pick = async (hit: ComickHit) => {
+    linkComick(series.title, hit)
+    setChanging(false)
+    setBusy(true)
+    setFailure(null)
+    setNote(null)
+    try {
+      await trackSeries(series, readStands())
+      setNote(`„${hit.title}“ ist verknüpft und steht in Ihrer Comick-Bibliothek.`)
+    } catch (error) {
+      setFailure(comickProblem(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!connected) {
+    return (
+      <div className="flex flex-col gap-[12px]">
+        <p className="m-0 text-body text-prose">Melden Sie sich bei Comick an, dann suchen Sie hier den richtigen Titel für diese Serie aus. Gelesene Kapitel, Stand und Bewertung gehen danach mit.</p>
+        <ComickAccount />
+      </div>
+    )
+  }
 
   return (
-    <div className="flex max-w-[44em] flex-col gap-[8px] border-t border-line pt-[12px]">
-      <h3 className="m-0 text-small font-semibold text-ink">Comick</h3>
-      {link ? (
-        <div className="flex flex-wrap items-center gap-[8px] text-small text-prose">
-          <span className="min-w-0">
+    <div className="flex flex-col gap-[12px]">
+      {link && !changing ? (
+        <div className="flex flex-col gap-[10px]">
+          <p className="m-0 text-body text-prose">
             Verknüpft mit <span className="font-medium text-ink">{link.title}</span>
             {link.reported ? ` · gemeldet bis Kapitel ${link.reported}` : ''}
-          </span>
-          <Button size="sm" variant="quiet" disabled={busy} onClick={() => void send()}>
-            {busy ? 'Sendet …' : 'Jetzt übertragen'}
-          </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => unlinkComick(series.title)}>
-            Lösen
-          </Button>
+          </p>
+          <div className="flex flex-wrap items-center gap-[8px]">
+            <Button size="sm" disabled={busy} onClick={() => void send()}>
+              {busy ? 'Sendet …' : 'Jetzt übertragen'}
+            </Button>
+            <Button size="sm" variant="quiet" disabled={busy} onClick={() => (setChanging(true), setHits(null), setQuery(start))}>
+              Anderen Titel wählen
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => (unlinkComick(series.title), setHits(null), setNote(null))}>
+              Lösen
+            </Button>
+          </div>
         </div>
-      ) : searching ? (
-        <div className="flex flex-col gap-[8px]">
+      ) : (
+        <div className="flex flex-col gap-[10px]">
+          <p className="m-0 text-body text-prose">Wählen Sie den Titel, der zu dieser Serie gehört.</p>
           <form
             className="flex flex-wrap items-center gap-[8px]"
             onSubmit={(event) => {
@@ -258,36 +295,33 @@ export function ComickSeries({ series }: { series: Series }) {
             <Button size="sm" type="submit" disabled={busy || !query.trim()}>
               {busy ? 'Sucht …' : 'Suchen'}
             </Button>
-            <Button size="sm" variant="ghost" type="button" onClick={() => setSearching(false)}>
-              Abbrechen
-            </Button>
+            {changing ? (
+              <Button size="sm" variant="ghost" type="button" onClick={() => setChanging(false)}>
+                Abbrechen
+              </Button>
+            ) : null}
           </form>
-          {hits && hits.length === 0 ? <p className="m-0 text-small text-muted">Comick kennt keinen Titel zu „{query}“.</p> : null}
+          {hits && hits.length === 0 ? <p className="m-0 text-small text-muted">Comick kennt keinen Titel zu „{query}“. Versuchen Sie den englischen oder den Originalnamen.</p> : null}
           {hits && hits.length > 0 ? (
-            <ul className="m-0 flex max-h-[280px] list-none flex-col overflow-y-auto p-0">
+            <ul className="m-0 flex max-h-[360px] list-none flex-col overflow-y-auto p-0" aria-label="Treffer bei Comick">
               {hits.map((hit) => (
                 <li key={hit.hid} className="max-w-none border-b border-line">
                   <button
                     type="button"
-                    className="press flex w-full min-w-0 items-baseline gap-[8px] px-[4px] py-[8px] text-left text-small text-ink hover:bg-panel-soft"
-                    onClick={() => {
-                      linkComick(series.title, hit)
-                      setSearching(false)
-                    }}
+                    disabled={busy}
+                    className="press flex w-full min-w-0 items-center gap-[12px] px-[4px] py-[8px] text-left text-small text-ink hover:bg-panel-soft"
+                    onClick={() => void pick(hit)}
                   >
+                    <span className="relative block h-[56px] w-[40px] shrink-0 overflow-hidden rounded-nav bg-panel-mid" aria-hidden>
+                      {hit.cover ? <img src={hit.cover} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" /> : null}
+                    </span>
                     <span className="min-w-0 flex-1 truncate">{hit.title}</span>
-                    <span className="value shrink-0 text-micro text-muted">{[hit.year, hit.country?.toUpperCase()].filter(Boolean).join(' · ')}</span>
+                    <span className="value shrink-0 text-micro text-muted">{hitFacts(hit)}</span>
                   </button>
                 </li>
               ))}
             </ul>
           ) : null}
-        </div>
-      ) : (
-        <div>
-          <Button size="sm" variant="quiet" onClick={() => (setSearching(true), void search())}>
-            Mit einem Comick-Titel verknüpfen
-          </Button>
         </div>
       )}
       {note ? (
