@@ -834,11 +834,10 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `GOOGLE_READ_CLIENT_ID` (nur die ID darf `VITE_` tragen) und
   `GOOGLE_READ_CLIENT_SECRET` (nie mit `VITE_`; `noServerSecrets` sperrt es),
   GitHub Variable `GOOGLE_READ_CLIENT_ID` und Secret `GOOGLE_READ_CLIENT_SECRET`
-  für die App. Ohne Client sagt der Block „noch nicht eingerichtet“ und zeigt die
-  **Anleitung** offen (Projekt, Drive API, Zustimmungsbildschirm mit Testnutzer —
-  Anmeldung läuft nach 7 Tagen ab — oder in Produktion — „nicht bestätigt“, 100
-  Konten —, Web- und Desktop-Client, die Werte zum Kopieren); ein eigenes
-  Client-ID-Feld gilt nur für diesen Browser (Stunden-Token). Vorher steht, was
+  für die App. Ohne Client sagt der Block „noch nicht eingerichtet“;
+  eine Einrichtungs-Anleitung steht **nicht** im Reiter (am 1.12.2026 auf Wunsch
+  entfernt — die Namen oben genügen), nur ein Feld für eine eigene Client-ID, das
+  nur für diesen Browser gilt (Stunden-Token). Vorher steht, was
   Sondra braucht („nur Lesen“, eigene Anmeldung, die Kapitel müssen in Drive
   liegen). Gelesen wird der Ordner nach Namen (6 Ordner zugleich, Verknüpfungen
   werden Ordner), Bytes erst beim Öffnen: ein CBZ mit `Range`, ganz geholt, wenn
