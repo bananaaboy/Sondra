@@ -40,6 +40,7 @@ g.window = {
 
 const comick = await import('../src/lib/comick')
 const { setSeriesPrefs } = await import('../src/lib/mangaSeries')
+const { standKey } = await import('../src/lib/manga')
 const { buildLibrary } = await import('../src/lib/manga')
 comick.pace.gap = 0
 
@@ -85,6 +86,10 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
     if (url.pathname.endsWith('/me')) return json({ data: { id: 'u1', username: 'leser' } })
     if (url.pathname.endsWith('/titles')) {
       if ((url.searchParams.get('q') ?? '').length > 100) return json({ error: 'long' }, 400)
+      const q = url.searchParams.get('q') ?? ''
+      if (q === 'Tower of God') return json({ data: [{ hid: 'ToGjp001', title: 'Tower of God', year: 2010, country: 'jp' }, { hid: 'ToGkr002', title: 'Tower of God', year: 2010, country: 'kr' }] })
+      if (q === 'Frieren') return json({ data: [{ hid: 'Fr000001', title: 'Frieren: Beyond Journey’s End', year: 2020, country: 'jp' }] })
+      if (q === 'Berserk') return json({ data: [{ hid: 'Be000001', title: 'berserk!', year: 1989, country: 'jp' }] })
       return json({ data: [{ hid: 'AbCd1234', title: 'Solo Leveling', year: 2018, country: 'kr', cover_url: 'https://c.test/1.jpg' }] })
     }
     const entry = /\/me\/library\/([^/]+)$/.exec(url.pathname)
@@ -243,6 +248,51 @@ check('Stände wie bei Mihon: Später ist „Plan to read“', comick.COMICK_STA
   library.set('AbCd1234', { status: 1, progress: { number: '5' }, rating: null })
   comick.unlinkComick('Solo Leveling')
   comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+}
+
+/* -- Signed in: the library is matched and entered by itself ------------------------------------------------------ */
+check('Treffer: nur ein Titel mit genau diesem Namen (Gross-/Kleinschreibung, Satzzeichen egal)', [comick.pickHit('berserk', [{ hid: 'a', title: 'Berserk!', year: null, country: null, cover: null }])?.hid, comick.pickHit('Frieren', [{ hid: 'f', title: 'Frieren: Beyond Journey’s End', year: null, country: null, cover: null }])], ['a', null])
+check('Treffer: bei zwei gleichnamigen gilt das Land der Art (Manhwa → kr)', comick.pickHit('Tower of God', [{ hid: 'jp', title: 'Tower of God', year: null, country: 'jp', cover: null }, { hid: 'kr', title: 'Tower of God', year: null, country: 'kr', cover: null }], 'manhwa')?.hid, 'kr')
+{
+  const shelf = [
+    { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] },
+    { title: 'Frieren', chapters: [{ title: 'Chapter 1' }] },
+    { title: 'Tower of God', chapters: [{ title: 'Chapter 1' }] },
+  ]
+  const places = { [standKey('Solo Leveling', 'Chapter 1')]: { page: 9, total: 10, at: Date.now() } }
+  comick.unlinkComick('Solo Leveling')
+  setSeriesPrefs('Tower of God', { kind: 'manhwa' })
+  library.clear()
+  sent.length = 0
+  await comick.syncComickLibrary(shelf as never, places)
+  const run = comick.useComick.getState().sync
+  check('Abgleich: drei Serien durchgesehen, zwei bei Comick neu eingetragen, eine ohne Treffer', [run.running, run.done, run.total, run.added, run.unmatched], [false, 3, 3, 2, ['Frieren']])
+  check('Abgleich: Solo Leveling zugeordnet und mit Kapitel 1 eingetragen', [comick.comickLinkOf('Solo Leveling')?.hid, library.get('AbCd1234')?.progress, library.get('AbCd1234')?.status], ['AbCd1234', { number: '1' }, 1])
+  check('Abgleich: Tower of God (Manhwa → kr), noch nichts gelesen: „Plan to read“ ohne Fortschritt', [comick.comickLinkOf('Tower of God')?.hid, library.get('ToGkr002')?.status, library.get('ToGkr002')?.progress], ['ToGkr002', 5, null])
+  check('Abgleich: Frieren bleibt ohne Zuordnung, nichts Falsches wird eingetragen', [comick.comickLinkOf('Frieren'), library.has('Fr000001')], [null, false])
+  check('Abgleich: nur lesende Anfragen und das Eintragen — kein Löschen', [...new Set(sent.map((r) => r.method))].sort(), ['GET', 'PATCH', 'PUT'].filter((m) => sent.some((r) => r.method === m)))
+
+  sent.length = 0
+  await comick.syncComickLibrary(shelf as never, places)
+  check('Zweiter Abgleich: nichts Neues, keine Anfrage (Frieren wird eine Woche nicht erneut gefragt)', sent.length, 0)
+  await comick.syncComickLibrary(shelf as never, places, { force: true })
+  check('„Jetzt abgleichen“ fragt auch nach Frieren noch einmal', sent.some((r) => r.path.startsWith('/titles?') && r.path.includes('q=Frieren')), true)
+
+  comick.setComickAutoAdd(false)
+  comick.unlinkComick('Tower of God')
+  sent.length = 0
+  await comick.syncComickLibrary(shelf as never, places)
+  check('„Meine Serien eintragen“ aus: kein Abgleich von selbst', sent.length, 0)
+  await comick.reportFinished('Tower of God', 'Chapter 1', shelf[2] as never, {})
+  check('… auch kein Zuordnen beim Lesen', [sent.length, comick.comickLinkOf('Tower of God')], [0, null])
+  comick.setComickAutoAdd(true)
+  await comick.reportFinished('Tower of God', 'Chapter 1', shelf[2] as never, {})
+  check('Eingeschaltet: ein gelesenes Kapitel einer noch nicht zugeordneten Serie ordnet sie zu und meldet es', [comick.comickLinkOf('Tower of God')?.hid, library.get('ToGkr002')?.progress], ['ToGkr002', { number: '1' }])
+  library.clear()
+  comick.unlinkComick('Solo Leveling')
+  comick.unlinkComick('Tower of God')
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+  library.set('AbCd1234', { status: 1, progress: { number: '5' }, rating: null })
 }
 
 // A token that ended: the refresh token brings a new one, once.

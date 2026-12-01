@@ -16,6 +16,7 @@ import { displayName, READ_STATUS_OPTIONS, statusFor, useSeriesPrefs, type ReadS
 import { readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
 import { MenuItem, MoreMenu, ViewChoice } from '../MerkParts'
+import { comickConnected, syncComickLibrary, useComick } from '../../lib/comick'
 import { Button, Card, Dialog, Select, TextInput } from '../ui/primitives'
 import { ComickAccount } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
@@ -42,6 +43,8 @@ export function LesenPanel() {
   /** Opening the folder from last time: until that is settled the empty page would flash. */
   const [starting, setStarting] = useState(true)
   const prefsMap = useSeriesPrefs((state) => state.map)
+  const comickOn = useComick((state) => comickConnected(state.settings) && state.settings.autoAdd)
+  const comickSync = useComick((state) => state.sync)
   const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const changeView = (next: Partial<LibraryView>) => {
@@ -124,6 +127,11 @@ export function LesenPanel() {
     setSource('device')
     setOpenId(null)
   }
+
+  // Signed in at Comick: the library is matched there and entered, in the background, whenever it is read.
+  useEffect(() => {
+    if (library && comickOn) void syncComickLibrary(library.series, readStands())
+  }, [library, comickOn])
 
   // Once a folder has been chosen, the page opens it by itself every time: Drive when that was the last
   // source and its sign-in holds (the app, or a lasting one), a folder on this device when the browser
@@ -237,6 +245,11 @@ export function LesenPanel() {
                       · {source === 'drive' ? 'Drive · ' : ''}
                       {root.name}
                     </span>
+                    {comickSync.running ? (
+                      <span className="text-muted">
+                        · Comick gleicht ab ({comickSync.done}/{comickSync.total})
+                      </span>
+                    ) : null}
                   </p>
                 ) : (
                   <p className="mt-[4px] text-body text-prose">Manga, Manhwa und Comics aus einem Ordner — mit dem, was Sie schon gelesen haben.</p>
@@ -486,7 +499,7 @@ export function LesenPanel() {
         {dialog === 'backup' ? <BackupTools onImported={() => setStands(readStands())} /> : null}
       </Dialog>
       <Dialog open={dialog === 'comick'} onClose={() => setDialog(null)} title="Comick" size="md">
-        {dialog === 'comick' ? <ComickAccount /> : null}
+        {dialog === 'comick' ? <ComickAccount onSync={library ? () => void syncComickLibrary(library.series, readStands(), { force: true }) : undefined} /> : null}
       </Dialog>
     </div>
   )
