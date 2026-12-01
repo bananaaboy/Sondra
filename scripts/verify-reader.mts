@@ -222,6 +222,18 @@ check('Titel: .cbz fällt weg', chapterTitle('Chapter 3.cbz'), 'Chapter 3')
 check('Titel: ein Unterstrich ohne Zahl bleibt', chapterTitle('Ohne_Zahl'), 'Ohne_Zahl')
 check('natürlich: 2 vor 10', ['10', '2', '1'].sort(naturalCompare), ['1', '2', '10'])
 
+/* -- What a file is, by its first bytes ---------------------------------------------------------------- */
+{
+  const { sniffArchive } = await import('../src/lib/comicFormats')
+  const { blobSource } = await import('../src/lib/zipRead')
+  const sniff = (bytes: number[]) => sniffArchive(blobSource(new Blob([Uint8Array.from(bytes)])))
+  check('Dateikennung: ZIP', await sniff([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]), 'zip')
+  check('Dateikennung: leeres ZIP', await sniff([0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0]), 'zip')
+  check('Dateikennung: RAR 4 und 5', [await sniff([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00]), await sniff([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00])], ['rar', 'rar'])
+  check('Dateikennung: PDF', await sniff([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]), 'pdf')
+  check('Dateikennung: alles andere, auch eine leere Datei', [await sniff([1, 2, 3, 4]), await sniff([])], ['unknown', 'unknown'])
+}
+
 /* -- The library ------------------------------------------------------------------------ */
 
 const mihon = [
@@ -244,12 +256,15 @@ const mihon = [
   'autobackup/x/1.jpg',
   'local/Alt/Band 1.cbr',
   'local/Alt/Buch.pdf',
+  'local/Alt/Band 2.rar',
+  'local/Alt/Notizen.epub',
+  'local/Alt/Rest.7z',
   'losesVolume.cbz',
   '__MACOSX/downloads/MangaDex/Berserk/Chapter 1/._001.jpg',
 ]
 const lib = buildLibrary(mihon, 'Mihon')
 const byTitle = Object.fromEntries(lib.series.map((s) => [s.title, s]))
-check('Bibliothek: die Serien, sortiert', lib.series.map((s) => s.title), ['Berserk', 'Eigener Manga', 'Mihon', 'Ordner Only', 'Solo Leveling'])
+check('Bibliothek: die Serien, sortiert', lib.series.map((s) => s.title), ['Alt', 'Berserk', 'Eigener Manga', 'Mihon', 'Ordner Only', 'Solo Leveling'])
 check('Bibliothek: die Quelle aus „downloads“', [byTitle['Berserk'].source, byTitle['Solo Leveling'].source, byTitle['Eigener Manga'].source], ['MangaDex', 'Asura', ''])
 check('Bibliothek: Bilderordner als Kapitel, natürlich sortiert, 2.5 zwischen 2 und 10', byTitle['Berserk'].chapters.map((c) => c.title), ['Chapter 1', 'Chapter 2', 'Chapter 2.5', 'Chapter 10'])
 check('Bibliothek: unfertiger Download (_tmp) fehlt', byTitle['Berserk'].chapters.some((c) => /3/.test(c.title) && !/10|2\.5/.test(c.title)), false)
@@ -259,7 +274,8 @@ check('Bibliothek: Titelbild neben Bilderordnern', [byTitle['Ordner Only'].cover
 check('Bibliothek: Mihons Sicherungen sind keine Bibliothek', lib.series.some((s) => /autobackup|tachibk|^x$/.test(s.dir)), false)
 check('Bibliothek: .nomedia und __MACOSX zählen nicht', lib.series.some((s) => s.dir.includes('MACOSX')), false)
 check('Bibliothek: eine lose Datei oben gehört dem Ordner, der gewählt wurde', byTitle['Mihon'].chapters.map((c) => c.title), ['losesVolume'])
-check('Bibliothek: .cbr und .pdf werden gezählt, nicht gelesen', lib.unsupported, 2)
+check('Bibliothek: .cbr, .rar und .pdf sind Kapitel, nach ihrem Format benannt', byTitle['Alt'].chapters.map((c) => `${c.title}:${c.type}`), ['Band 1:cbr', 'Band 2:cbr', 'Buch:pdf'])
+check('Bibliothek: was Sondra nicht liest (.epub, .7z), wird gezählt', lib.unsupported, 2)
 check('Bibliothek: leer ist leer', buildLibrary([]), { series: [], unsupported: 0 })
 check('Bibliothek: nur Fremdes ist keine Serie', buildLibrary(['notiz.txt', 'a/b/c.mp4']).series.length, 0)
 {

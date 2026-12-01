@@ -14,14 +14,15 @@
  * of images costs a list of names, not their weight.
  */
 
+import { openPdf, openRar, sniffArchive } from './comicFormats'
 import { blobSource, openZip, type ByteSource, type OpenedZip, type ZipEntryInfo } from './zipRead'
 import type { DirectoryHandle } from './folder'
 import { getLesen, setLesen } from './lesenStore'
 
 export const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp)$/i
-export const ARCHIVE_EXT = /\.(cbz|zip)$/i
-/** Comic formats that need more than a ZIP: counted, so the page can say they are not read. */
-export const UNSUPPORTED_EXT = /\.(cbr|rar|7z|cb7|pdf|epub)$/i
+export const ARCHIVE_EXT = /\.(cbz|zip|cbr|rar|pdf)$/i
+/** Comic formats that are not read: counted, so the page can say so. */
+export const UNSUPPORTED_EXT = /\.(7z|cb7|epub)$/i
 
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
 export const naturalCompare = (a: string, b: string) => collator.compare(a, b)
@@ -48,9 +49,9 @@ export interface Chapter {
   title: string
   /** 12 or 12.5; `null` when the name says no number. */
   number: number | null
-  /** The .cbz itself, or the folder of page images. */
+  /** The .cbz / .cbr / .pdf itself, or the folder of page images. */
   path: string
-  type: 'cbz' | 'folder'
+  type: 'cbz' | 'cbr' | 'pdf' | 'folder'
 }
 
 export interface Series {
@@ -87,16 +88,13 @@ const COVER_NAME = /^(cover|folder|poster|front)\.[a-z0-9]+$/i
 /** A chapter's number from its name: „Chapter 12“, „Ch. 12.5“, „Kapitel 3“, „Band 2“, else the last number. */
 export function chapterNumber(name: string): number | null {
   // The extension and the underscores some downloaders put between words are not part of the number.
-  const text = name.replace(/\.(cbz|zip|cbr|pdf)$/i, '').replace(/_/g, ' ')
+  const text = name.replace(/\.(cbz|zip|cbr|rar|pdf)$/i, '').replace(/_/g, ' ')
   const num = '0*(\\d+(?:[.,]\\d+)?)'
   // A keyword on its own — „Chapter 12“, „Ch.12.5“, „Kapitel 0007“, „chapter-3“ — never a stretch of a longer word („Deep 5“).
   const keyword = new RegExp(`(?:^|[^\\p{L}])(?:kapitel|chapter|chap|ch|kap|episode|ep)\\.?\\s*[-:#]?\\s*${num}`, 'iu').exec(text)
   // „c012“ as scanlation groups write it, and „#12“.
   const short = keyword ?? new RegExp(`(?:^|[^\\p{L}])c${num}`, 'iu').exec(text) ?? new RegExp(`#\\s*${num}`).exec(text)
-  const match =
-    short ??
-    new RegExp(`(?:^|[^\\p{L}])(?:vol(?:ume)?|band|bd|v)\\.?\\s*${num}`, 'iu').exec(text) ??
-    /(\d+(?:\.\d+)?)(?!.*\d)/.exec(text)
+  const match = short ?? new RegExp(`(?:^|[^\\p{L}])(?:vol(?:ume)?|band|bd|v)\\.?\\s*${num}`, 'iu').exec(text) ?? /(\d+(?:\.\d+)?)(?!.*\d)/.exec(text)
   return match ? Number(match[1].replace(',', '.')) : null
 }
 
@@ -122,7 +120,7 @@ interface DirInfo {
 /**
  * The library in a list of file paths.
  *
- * A chapter is a .cbz/.zip, or a folder that holds page images and has no
+ * A chapter is a .cbz/.zip/.cbr/.rar/.pdf, or a folder that holds page images and has no
  * folder of images below it — a folder with a `cover.jpg` beside chapter
  * folders or archives is a series, and the picture is its cover, not a
  * one-page chapter. A series is the folder its chapters lie in.
@@ -194,7 +192,7 @@ export function buildLibrary(paths: string[], rootName = 'Ordner'): Library {
     for (const name of info.archives) {
       const title = chapterTitle(name)
       const path = dir ? `${dir}/${name}` : name
-      ensure(dir).chapters.push({ id: path, title, number: chapterNumber(name), path, type: 'cbz' })
+      ensure(dir).chapters.push({ id: path, title, number: chapterNumber(name), path, type: /\.(cbr|rar)$/i.test(name) ? 'cbr' : /\.pdf$/i.test(name) ? 'pdf' : 'cbz' })
     }
     if (isChapterDir(dir)) {
       const parent = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : ''
@@ -221,6 +219,8 @@ export interface PageSet {
   count: number
   /** The page's bytes; fetched when asked, not before. */
   load(index: number): Promise<Blob>
+  /** Lets go of what a format held open (a PDF's document). */
+  dispose?(): void
 }
 
 export async function openChapter(root: MangaRoot, chapter: Chapter): Promise<PageSet> {
@@ -231,10 +231,27 @@ export async function openChapter(root: MangaRoot, chapter: Chapter): Promise<Pa
       .sort(naturalCompare)
     return { count: pages.length, load: (index) => root.blob(pages[index]) }
   }
-  const zip: OpenedZip = await openZip(await root.byteSource(chapter.path))
-  const pages: ZipEntryInfo[] = zip.entries
-    .filter((entry) => !entry.directory && IMAGE_EXT.test(entry.name) && !entry.name.split('/').some(skippedName))
-    .sort((a, b) => naturalCompare(a.name, b.name))
+  const source = await root.byteSource(chapter.path)
+  // The first bytes decide, not the name: a .cbr is often a ZIP, and a .cbz now and then a RAR.
+  const kind = await sniffArchive(source)
+  if (kind === 'rar') {
+    const rar = await openRar(source)
+    const pages = rar.names.filter((name) => IMAGE_EXT.test(name) && !name.split('/').some(skippedName)).sort(naturalCompare)
+    return {
+      count: pages.length,
+      async load(index) {
+        return new Blob([(await rar.read(pages[index])) as Uint8Array<ArrayBuffer>], { type: mimeOf(pages[index]) })
+      },
+    }
+  }
+  if (kind === 'pdf') {
+    const pdf = await openPdf(source)
+    // As wide as the screen can show a page, at the screen's own pixels, but not beyond what a phone's memory holds.
+    const width = Math.min(2400, Math.round((typeof window === 'undefined' ? 1000 : window.innerWidth) * Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1)))
+    return { count: pdf.count, load: (index) => pdf.render(index, Math.max(900, width)), dispose: () => pdf.destroy() }
+  }
+  const zip: OpenedZip = await openZip(source)
+  const pages: ZipEntryInfo[] = zip.entries.filter((entry) => !entry.directory && IMAGE_EXT.test(entry.name) && !entry.name.split('/').some(skippedName)).sort((a, b) => naturalCompare(a.name, b.name))
   return {
     count: pages.length,
     async load(index) {
@@ -326,7 +343,11 @@ export interface ReadStand {
 }
 
 /** The same chapter read from `G:\` today and from Drive tomorrow keeps its place: by title, not by path. */
-const norm = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const norm = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
 export const standKey = (seriesTitle: string, chapterTitle: string) => `${norm(seriesTitle)}|${norm(chapterTitle)}`
 
 export function readStands(): Record<string, ReadStand> {
@@ -346,7 +367,9 @@ export function saveStand(key: string, stand: ReadStand): void {
 export function saveStands(batch: Record<string, ReadStand>): void {
   try {
     const all = { ...readStands(), ...batch }
-    const kept = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, STANDS_KEPT)
+    const kept = Object.entries(all)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, STANDS_KEPT)
     setLesen(STAND_KEY, JSON.stringify(Object.fromEntries(kept)))
   } catch {
     // Without it the chapter opens at its start next time.

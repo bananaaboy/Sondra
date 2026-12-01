@@ -3,6 +3,8 @@
 import { deflateSync, gzipSync } from 'node:zlib'
 
 import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+import { makePdf } from '../pdf-fixture.mjs'
+import { makeRar5 } from '../rar-fixture.mjs'
 
 /* -- Fixtures: real PNGs and a real CBZ, made here -------------------------------------------------- */
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -103,13 +105,21 @@ const files = {
   'local/Eigener/cover.png': png(200, 280, [200, 60, 60]),
   'local/Eigener/Kapitel 1.cbz': zip(pages(2)),
   'autobackup/mihon_2026-11-29.tachibk': gzipSync(mihonBackup()),
-  'local/Alt/Buch.pdf': Buffer.from('%PDF'),
+  'local/Alt/Buch.epub': Buffer.from('PK'),
 }
 const encoded = Object.fromEntries(Object.entries(files).map(([path, data]) => [path, data.toString('base64')]))
+/** .cbr (a real RAR), a .cbr that is really a ZIP, and a PDF: one series of three chapters. */
+const formatFiles = {
+  'downloads/Test/Rarbuch/Chapter 1.cbr': makeRar5(pages(2)),
+  'downloads/Test/Rarbuch/Chapter 2.cbr': zip(pages(2)),
+  'downloads/Test/Rarbuch/Chapter 3.pdf': makePdf([[0.8, 0.2, 0.2], [0.2, 0.4, 0.8]]),
+  'local/Alt/Notizen.epub': Buffer.from('PK'),
+}
+const encodedFormats = Object.fromEntries(Object.entries(formatFiles).map(([path, data]) => [path, data.toString('base64')]))
 
 const browser = await launch()
 const errors = []
-const open = async (viewport = { width: 1280, height: 900 }, { remembered = false, colorScheme = 'light' } = {}) => {
+const open = async (viewport = { width: 1280, height: 900 }, { remembered = false, colorScheme = 'light', tree = encoded } = {}) => {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block', colorScheme })
   await context.addInitScript(({ tree, remember }) => {
     // A folder kept in memory, with what the folder API gives for listing and reading.
@@ -150,7 +160,7 @@ const open = async (viewport = { width: 1280, height: 900 }, { remembered = fals
     window.showDirectoryPicker = async () => make('Mihon', '')
     // A folder kept from last time (a real handle is stored in IndexedDB; this one lives in memory).
     if (remember) window.__sondraLesenRemembered = make('Mihon', '')
-  }, { tree: encoded, remember: remembered })
+  }, { tree, remember: remembered })
   const page = await context.newPage()
   page.on('pageerror', (e) => {
     if (!harmless(e)) errors.push(String(e))
@@ -168,7 +178,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('heading', { name: 'Lesen', exact: true }).waitFor({ timeout: 15_000 })
   check('Der Reiter „Lesen“ ist der gewählte, die Seite ist leer: kein Ordner, keine Quelle', ((await page.locator('nav [aria-current="page"]').first().textContent()) ?? '').includes('Lesen') && (await page.getByRole('button', { name: 'Ordner wählen' }).count()) === 1 && (await page.locator('button:has(img)').count()) === 0)
-  check('Die Seite sagt, was nicht geht', (await page.getByText('CBR (RAR) und PDF liest Sondra noch nicht.').count()) === 1)
+  check('Die Seite sagt, was nicht geht', (await page.getByText('CB7, 7z und EPUB liest Sondra noch nicht.').count()) === 1)
   await page.screenshot({ path: `${OUT}lesen-leer.png` })
 
   /* -- The library -------------------------------------------------------------------------------------- */
@@ -177,7 +187,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   const heading = (await page.locator('main p').filter({ hasText: 'am Lesen' }).first().textContent()) ?? ''
   check('Die Bibliothek: drei Serien (nichts begonnen: alle „Später“), Mihons Sicherungen und _tmp zählen nicht', /0 am Lesen/.test(heading) && /3 später/.test(heading) && /Mihon/.test(heading) && (await page.locator('main section[aria-label="Später"] div.group').count()) === 3, heading)
   check('Titel und Quelle stehen an den Kacheln', (await page.getByText('Berserk', { exact: true }).count()) >= 1 && (await page.getByText('MangaDex', { exact: true }).count()) === 1 && (await page.getByText('Asura', { exact: true }).count()) === 1)
-  check('Was Sondra nicht liest, wird gezählt (PDF)', (await page.getByText('1 Datei (CBR, PDF …) liest Sondra noch nicht.').count()) === 1)
+  check('Was Sondra nicht liest, wird gezählt (EPUB)', (await page.getByText('1 Datei (CB7, 7z, EPUB …) liest Sondra noch nicht.').count()) === 1)
   await page.waitForTimeout(800)
   check('Titelbilder: cover.png wird genommen, sonst die erste Seite — als Zeichenfläche in Geräte-Pixeln, kein <img>', (await page.locator('main button canvas').count()) === 3 && (await page.locator('main button img').count()) === 0)
   await page.screenshot({ path: `${OUT}lesen-bibliothek.png` })
@@ -428,7 +438,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
 /* -- Comick: connect through the popup, link a series, a finished chapter is reported ---------------------------------------------- */
 {
   const { context, page } = await open()
-  const comick = { puts: [], patches: [], tokenForm: null }
+  const comick = { puts: [], patches: [], tokenForm: null, entry: null }
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
   await context.route('https://comick.dev/api/auth/oauth2/authorize*', (route) => {
     const url = new URL(route.request().url())
@@ -449,6 +459,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
     if (url.pathname.endsWith('/titles')) return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: [{ hid: 'Hid12345', title: 'Solo Leveling', year: 2018, country: 'kr' }] }) })
     if (request.method() === 'PUT') comick.puts.push(request.postDataJSON())
     if (request.method() === 'PATCH') comick.patches.push(request.postDataJSON())
+    if (request.method() === 'GET' && comick.entry) return route.fulfill({ status: 200, headers, body: JSON.stringify(comick.entry) })
     if (request.method() === 'GET') return route.fulfill({ status: 404, headers, body: '{}' })
     return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: { hid: 'Hid12345' } }) })
   })
@@ -523,6 +534,60 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   check('Comick: Stand „Pausiert“ und vier Sterne gehen mit (On hold, Wertung 8), in einer Runde', comick.puts.some((body) => body.status === 3) && comick.patches.some((body) => body.rating === 8), JSON.stringify({ puts: comick.puts, patches: comick.patches }))
   await page.keyboard.press('Escape')
   await dialogsClosed(page)
+
+  // In the Windows app (or the phone's): signed in at another browser, the code carried over by hand — and what Comick holds taken over.
+  await page.locator('main').getByRole('button', { name: 'Lesen', exact: true }).click()
+  await page.evaluate(() => {
+    window.__door = []
+    window.__sondraComickTest = async (action, options) => {
+      window.__door.push([action, options])
+      if (action === 'fetch') {
+        const response = await fetch(options.url, { method: options.method, headers: options.headers, body: options.body })
+        return { status: response.status, text: await response.text() }
+      }
+      return { ok: true }
+    }
+  })
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Comick …' }).click()
+  const appAccount = page.getByRole('dialog')
+  await appAccount.getByRole('button', { name: 'Von Comick trennen' }).click()
+  check('Comick in der App: neben „Mit Comick anmelden“ steht „Im Browser anmelden“', (await appAccount.getByRole('button', { name: 'Im Browser anmelden' }).count()) === 1 && (await appAccount.getByRole('button', { name: 'Mit Comick anmelden' }).count()) === 1)
+  await appAccount.getByRole('button', { name: 'Im Browser anmelden' }).click()
+  await appAccount.getByLabel('Code von Comick').waitFor()
+  const opened = await page.evaluate(() => window.__door.find(([action]) => action === 'browser')?.[1]?.url ?? '')
+  const askedState = new URL(opened || 'about:blank').searchParams.get('state') ?? ''
+  check('Comick im Browser: die App öffnet Comick mit PKCE und einem state, der „copy“ sagt', /\/oauth2\/authorize/.test(opened) && askedState.startsWith('comick.copy.') && new URL(opened).searchParams.get('code_challenge_method') === 'S256', opened)
+  const second = await context.newPage()
+  await second.goto(`${BASE}comick.html?state=${encodeURIComponent(askedState)}&code=code-1`)
+  await second.getByLabel('Code für Sondra').waitFor()
+  check('Die Seite nach der Anmeldung zeigt den Code zum Kopieren', (await second.getByLabel('Code für Sondra').inputValue()) === 'code-1' && (await second.getByRole('button', { name: 'Kopieren' }).count()) === 1)
+  await second.screenshot({ path: `${OUT}lesen-comick-code.png` })
+  await second.close()
+  await appAccount.getByLabel('Code von Comick').fill('hallo welt')
+  await appAccount.getByRole('button', { name: 'Verbinden' }).click()
+  await appAccount.getByText(/nicht nach dem Code/).waitFor()
+  check('Etwas, das kein Code ist, wird gesagt, und das Feld bleibt', (await appAccount.getByLabel('Code von Comick').count()) === 1)
+  await appAccount.getByLabel('Code von Comick').fill('e2e-code-123456')
+  comick.tokenForm = null
+  await appAccount.getByRole('button', { name: 'Verbinden' }).click()
+  await appAccount.getByRole('button', { name: 'Von Comick trennen' }).waitFor({ timeout: 15_000 })
+  check('Comick im Browser: der Code wird über die App getauscht, mit der Weiterleitung der Website', comick.tokenForm?.code === 'e2e-code-123456' && comick.tokenForm?.redirect_uri === 'https://sondra.lizge.ch/comick.html' && Boolean(comick.tokenForm?.code_verifier) && !('client_secret' in comick.tokenForm), JSON.stringify(comick.tokenForm))
+  check('… die Anfragen gingen durch die Tür der App', (await page.evaluate(() => window.__door.filter(([action]) => action === 'fetch').length)) >= 2)
+  check('Comick: „Gelesenes von Comick übernehmen“ steht als Schalter da, an', await appAccount.getByRole('switch', { name: /Gelesenes von Comick übernehmen/ }).isChecked().catch(async () => (await appAccount.getByLabel(/Gelesenes von Comick übernehmen/).isChecked())))
+  await page.keyboard.press('Escape')
+  await dialogsClosed(page)
+
+  comick.entry = { data: { hid: 'Hid12345', status: 1, progress: { number: '2' }, rating: 8 } }
+  await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  await page.locator('main').getByRole('button', { name: 'Tracking', exact: true }).click()
+  await page.getByRole('button', { name: 'Von Comick holen' }).click()
+  await page.getByText(/Kapitel von Comick übernommen|nichts weiter als gelesen/).waitFor({ timeout: 15_000 })
+  check('Von Comick geholt: Kapitel 2 ist hier als gelesen markiert', /Kapitel von Comick übernommen/.test((await page.getByRole('dialog').textContent()) ?? ''))
+  await page.keyboard.press('Escape')
+  await dialogsClosed(page)
+  check('… und die Serienseite zeigt es', (await page.getByRole('button', { name: 'Kapitel 2 als ungelesen markieren' }).count()) === 1)
+  comick.entry = null
   await context.close()
 }
 
@@ -847,6 +912,29 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.keyboard.press('Escape')
   await dialogsClosed(page)
   await page.screenshot({ path: `${OUT}lesen-bibliothek2.png` })
+  await context.close()
+}
+
+/* -- .cbr (RAR), a .cbr that is a ZIP, and PDF ------------------------------------------------------------------------------------ */
+{
+  const { context, page } = await open({ width: 1280, height: 900 }, { tree: encodedFormats })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).click()
+  await page.getByRole('radio', { name: /^Alle\s*1/ }).waitFor({ timeout: 15_000 })
+  check('Formate: das Fremde (EPUB) wird gezählt, .cbr und .pdf nicht', (await page.getByText('1 Datei (CB7, 7z, EPUB …) liest Sondra noch nicht.').count()) === 1)
+  await page.getByRole('button', { name: /Rarbuch/ }).first().click()
+  const rows = await page.locator('ol li > button:first-child').allTextContents()
+  check('Formate: .cbr, .cbr (ein ZIP) und .pdf sind drei Kapitel', rows.length === 3, rows.join('|'))
+  for (const [index, label] of [[0, '.cbr (RAR)'], [1, '.cbr, das ein ZIP ist'], [2, '.pdf']]) {
+    await page.locator('ol li > button:first-child').nth(index).click()
+    await dialog(page).waitFor()
+    await loaded(page).first().waitFor({ timeout: 30_000 })
+    await page.waitForTimeout(500)
+    check(`Formate: ${label} wird gelesen, zwei Seiten`, (await dialog(page).getByText('1/2').count()) === 1 && (await loaded(page).count()) >= 1, String(await loaded(page).count()))
+    if (index === 0 || index === 2) await page.screenshot({ path: `${OUT}lesen-format-${index === 0 ? 'rar' : 'pdf'}.png` })
+    await page.keyboard.press('Escape')
+    await dialog(page).waitFor({ state: 'detached' })
+  }
   await context.close()
 }
 
