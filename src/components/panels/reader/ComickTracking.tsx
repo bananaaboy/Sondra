@@ -14,7 +14,6 @@ import {
   cancelComickSignIn,
   comickConnected,
   comickProblem,
-  comickRedirectUri,
   connectComick,
   disconnectComick,
   lastFinished,
@@ -34,7 +33,6 @@ import {
 } from '../../../lib/comick'
 import { readStands, type Series } from '../../../lib/manga'
 import { Button, TextInput, Toggle } from '../../ui/primitives'
-import { CopyValue } from './DriveSource'
 
 function NotLocal() {
   return (
@@ -149,60 +147,31 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
               </div>
             </>
           ) : null}
-          <details open={!COMICK_BUILT_IN} className={COMICK_BUILT_IN ? 'rounded-nav ring-1 ring-inset ring-line' : ''}>
-            {COMICK_BUILT_IN ? <summary className="press cursor-pointer rounded-nav px-[12px] py-[10px] text-small font-medium text-ink">Mit einer eigenen Comick-App anmelden</summary> : null}
-            <div className={`flex flex-col gap-[12px] ${COMICK_BUILT_IN ? 'px-[12px] pb-[12px]' : ''}`}>
-              <p className="m-0 max-w-none">
-                {COMICK_BUILT_IN
-                  ? 'Wer lieber eine eigene App bei Comick hat:'
-                  : 'In dieser Fassung von Sondra ist keine Comick-App eingebaut: Sie legen bei Comick eine kleine App an und tragen ihre Client-ID hier ein. Es gibt kein Passwort und kein Secret.'}
-              </p>
-              <ol className="m-0 flex list-decimal flex-col gap-[6px] pl-[20px]">
-                <li className="max-w-none">
-                  Auf{' '}
-                  <a className="text-ink underline decoration-rule hover:decoration-ink" href="https://comick.dev/developers/apps" target="_blank" rel="noreferrer">
-                    comick.dev/developers/apps
-                  </a>{' '}
-                  eine App registrieren, mit der Erlaubnis „Bibliothek ändern“ (<code className="value">library:write</code>), als App ohne eigenen Server („Browser or mobile app without a private
-                  backend“).
-                </li>
-                <li className="max-w-none">
-                  Als Weiterleitung diese Adresse eintragen:
-                  <div className="mt-[6px]">
-                    <CopyValue label="Weiterleitungs-URI" value={comickRedirectUri()} />
-                  </div>
-                </li>
-                <li className="max-w-none">Die Client-ID hier eintragen und anmelden.</li>
-              </ol>
-              <div className="flex flex-wrap items-center gap-[8px]">
-                <TextInput
-                  aria-label="Client-ID der Comick-App"
-                  className="min-w-[240px] flex-1"
-                  placeholder="Client-ID"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={clientId}
-                  onChange={(event) => setClientId(event.target.value)}
-                />
-                {connectButtons ?? (
-                  <Button
-                    size="sm"
-                    disabled={!clientId.trim()}
-                    onClick={() => {
-                      setComickClientId(clientId)
-                      void connectComick()
-                    }}
-                  >
-                    Mit Comick verbinden
-                  </Button>
-                )}
-              </div>
+          {!COMICK_BUILT_IN ? (
+            <div className="flex flex-wrap items-center gap-[8px]">
+              <TextInput
+                aria-label="Client-ID der Comick-App"
+                className="min-w-[240px] flex-1"
+                placeholder="Client-ID der Comick-App"
+                autoComplete="off"
+                spellCheck={false}
+                value={clientId}
+                onChange={(event) => setClientId(event.target.value)}
+              />
+              {connectButtons ?? (
+                <Button
+                  size="sm"
+                  disabled={!clientId.trim()}
+                  onClick={() => {
+                    setComickClientId(clientId)
+                    void connectComick()
+                  }}
+                >
+                  Mit Comick anmelden
+                </Button>
+              )}
             </div>
-          </details>
-          <p className="m-0 max-w-none text-micro leading-[1.5] text-muted">
-            Nach Mihons Tracker gebaut; Comicks eigene Seiten waren für diese Prüfung nicht lesbar. Meldet Comick beim Anmelden einen Fehler, steht hier, welcher. In der Windows- und der Android-App
-            geht das Anmelden noch nicht — dort öffnet sich kein Anmeldefenster.
-          </p>
+          ) : null}
         </>
       )}
     </div>
