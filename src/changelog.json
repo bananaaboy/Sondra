@@ -2,6 +2,16 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.5",
+      "date": "2026-12-01",
+      "items": [
+        "Neu: der Reiter „Lesen“ für Manga, Manhwa und Comics. Er ist leer, bis Sie einen Ordner wählen; es gibt keine eingebauten Quellen. Sondra liest, was Mihon schreibt (downloads, local — CBZ-Dateien und Ordner voller Bilder), als Bibliothek mit Titelbildern, Streifen für Manhwa, Einzel- und Doppelseite, „Von rechts“ für Manga und dem Lesestand je Kapitel.",
+        "Neu: Lesen aus Google Drive. Das ist ein eigener Zugang, der nur lesen darf; die Anmeldung in der Kopfzeile bleibt, wie sie ist. Sondra sagt vorher, was es braucht, und führt Schritt für Schritt durch die Einrichtung. Die Seiten werden einzeln geholt, nicht der ganze Ordner.",
+        "Neu: „Aus Mihon übernehmen“ markiert die Kapitel als gelesen, die in einer Mihon-Sicherung (autobackup) als gelesen stehen. Das Format ist noch an keiner echten Sicherung geprüft; erkennt Sondra Ihre nicht, steht das auf der Seite.",
+        "Neu: Comick. Mit einer eigenen Comick-App (Client-ID) meldet Sondra fertig gelesene Kapitel an Ihre Comick-Bibliothek — nur vorwärts, nur für Serien, die Sie mit einem Comick-Titel verknüpft haben, und nur im Browser."
+      ]
+    },
+    {
       "version": "1.2.4",
       "date": "2026-11-27",
       "items": [
