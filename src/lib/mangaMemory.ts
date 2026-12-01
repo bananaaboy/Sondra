@@ -41,6 +41,9 @@ export async function rememberMangaFolder(handle: DirectoryHandle | null): Promi
 }
 
 export async function rememberedMangaFolder(): Promise<DirectoryHandle | null> {
+  // A seam for the browser scenarios: a folder kept in memory cannot be stored in IndexedDB.
+  const seam = (globalThis as { __sondraLesenRemembered?: DirectoryHandle }).__sondraLesenRemembered
+  if (seam) return seam
   try {
     return ((await run('readonly', (store) => store.get('ordner'))) as DirectoryHandle | undefined) ?? null
   } catch {
@@ -82,6 +85,50 @@ export function readSettings(): ReaderSettings {
 export function saveSettings(settings: ReaderSettings): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(settings))
+  } catch {
+    // Only a preference.
+  }
+}
+
+/* -- Where the library was read from, and how it is shown ------------------------------------------ */
+
+const SOURCE_KEY = 'sondra:lesen:quelle'
+const VIEW_KEY = 'sondra:lesen:ansicht'
+
+export type LibraryFilter = 'all' | 'reading' | 'new' | 'done' | 'favorite'
+export type LibrarySort = 'recent' | 'name' | 'unread'
+
+/** The source opened last, so the page opens it again by itself. */
+export function readLastSource(): 'device' | 'drive' | null {
+  try {
+    const value = localStorage.getItem(SOURCE_KEY)
+    return value === 'device' || value === 'drive' ? value : null
+  } catch {
+    return null
+  }
+}
+export function rememberLastSource(source: 'device' | 'drive'): void {
+  try {
+    localStorage.setItem(SOURCE_KEY, source)
+  } catch {
+    // Only a preference.
+  }
+}
+
+export function readView(): { filter: LibraryFilter; sort: LibrarySort } {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as { filter?: string; sort?: string }
+    return {
+      filter: parsed.filter === 'reading' || parsed.filter === 'new' || parsed.filter === 'done' || parsed.filter === 'favorite' ? parsed.filter : 'all',
+      sort: parsed.sort === 'name' || parsed.sort === 'unread' ? parsed.sort : 'recent',
+    }
+  } catch {
+    return { filter: 'all', sort: 'recent' }
+  }
+}
+export function saveView(view: { filter: LibraryFilter; sort: LibrarySort }): void {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify(view))
   } catch {
     // Only a preference.
   }

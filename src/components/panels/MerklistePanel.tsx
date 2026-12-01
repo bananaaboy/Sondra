@@ -13,7 +13,7 @@
  * address is followed all the same, only without the loading.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import {
   ANYTYPE_PROBLEM,
@@ -46,7 +46,6 @@ import {
   calculateBingePlan,
   calculateMerklisteStats,
   caughtUp,
-  coverFromFile,
   createMerkItem,
   durationOfEpisode,
   exportMerklisteSqlite,
@@ -62,7 +61,6 @@ import {
   merkItems,
   markRange,
   importMerkliste,
-  merkSaveFailed,
   noteRemoved,
   partName,
   partOfEpisode,
@@ -121,10 +119,12 @@ import {
 import { sendAppNotification } from '../../lib/notifications'
 import { useSession } from '../../state/store'
 import { ChoiceRow } from '../editor/EditorShell'
-import { Button, Card, Dialog, Notice, Reveal, RowMark, Select, Slider, TextInput, Toggle } from '../ui/primitives'
+import { CoverField, CoverWithFormat, Group, ratioOf } from '../CoverField'
+import { MenuItem, MoreMenu, NamePoster, ProgressBar } from '../MerkParts'
+import { Button, Card, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
 import { leftLabel, standLabel, statusOf } from '../../lib/merkRows'
 import { goalState, parseDay } from '../../lib/watchPlan'
-import { CoverImage, MIDDLE } from '../CoverImage'
+import { CoverImage } from '../CoverImage'
 import { MerklisteRecap } from './MerklisteRecap'
 import { ShareDialog } from '../MerklisteShare'
 import { goalSentence, WatchPlanner } from './WatchPlanner'
@@ -154,24 +154,6 @@ const AUDIO_FORMATS: { id: AudioOutputFormat; label: string }[] = [
 /* -------------------------------------------------------------------------- */
 
 /** A thin bar for what is seen; striped-free, one colour, the total as its track. */
-function ProgressBar({ fraction, label }: { fraction: number | null; label: string }) {
-  return (
-    <span
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
-      className="block h-[4px] w-full overflow-hidden rounded-pill bg-panel-strong"
-    >
-      <span
-        className="block h-full rounded-pill bg-ink transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-settle)]"
-        style={{ width: `${Math.round((fraction ?? 0) * 100)}%` }}
-      />
-    </span>
-  )
-}
-
 function StarIcon({ filled, className = 'size-[18px]' }: { filled: boolean; className?: string }) {
   return (
     <svg viewBox="0 0 16 16" className={className} fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden>
@@ -265,307 +247,6 @@ function FilmIcon() {
     <svg viewBox="0 0 16 16" className="size-[44px]" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" aria-hidden>
       <path d="M2.4 3.2h11.2v9.6H2.4zM4.6 3.2v9.6M11.4 3.2v9.6M2.4 6.4h2.2M2.4 9.6h2.2M11.4 6.4h2.2M11.4 9.6h2.2" />
     </svg>
-  )
-}
-
-/**
- * The two shapes an entry's tiles take, chosen per entry: a film poster —
- * 2:3, as on ThePosterDB — or a manga volume, 5:7 like the B6 paperback.
- */
-const TILE_FORMATS: Record<TileFormat, { label: string; ratio: string }> = {
-  poster: { label: 'Filmposter (2:3)', ratio: '2 / 3' },
-  manga: { label: 'Manga (5:7)', ratio: '5 / 7' },
-}
-const ratioOf = (format: TileFormat | undefined) => TILE_FORMATS[format ?? 'poster'].ratio
-
-/** The switch between the two, above the cover it shapes. */
-function FormatChoice({ value, onChange }: { value: TileFormat | undefined; onChange: (format: TileFormat) => void }) {
-  return (
-    <ChoiceRow
-      value={value ?? 'poster'}
-      options={(Object.keys(TILE_FORMATS) as TileFormat[]).map((format) => ({ value: format, label: TILE_FORMATS[format].label }))}
-      onChange={onChange}
-    />
-  )
-}
-
-/**
- * A cover from an address or from a file, and the part of it a tile shows.
- * A file is made small first (`coverFromFile`) — it lives in the list on
- * this device. Every tile is a 2:3 poster; the preview here is one, and the
- * picture in it can be dragged (or moved with the arrow keys) and zoomed to
- * choose what shows. Without that, the middle.
- */
-function CoverField({
-  value,
-  frame,
-  format,
-  onChange,
-  label = 'Cover',
-  stacked = false,
-}: {
-  value: string | undefined
-  frame?: CoverFrame
-  /** The entry's tile shape; the preview is one of its tiles. */
-  format?: TileFormat
-  /** A new picture comes without a frame; a new frame keeps the picture. */
-  onChange: (value: string | undefined, frame: CoverFrame | undefined) => void
-  label?: string
-  stacked?: boolean
-}) {
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [draft, setDraft] = useState(value && !value.startsWith('data:') ? value : '')
-  const [problem, setProblem] = useState<string | null>(null)
-  const [live, setLive] = useState<CoverFrame | undefined>(frame)
-
-  // Dragging changes the frame many times a second; the list is written once
-  // it rests — and still written if the window closes before that.
-  const pending = useRef<{ timer: number; frame: CoverFrame | undefined } | null>(null)
-  const latest = useRef({ value, onChange })
-  latest.current = { value, onChange }
-  const frameKey = frame ? `${frame.x}/${frame.y}/${frame.zoom}` : ''
-  useEffect(() => {
-    if (!pending.current) setLive(frame)
-    // `frameKey` stands for `frame`, which is a new object on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frameKey, value])
-  useEffect(
-    () => () => {
-      const waiting = pending.current
-      if (!waiting) return
-      clearTimeout(waiting.timer)
-      latest.current.onChange(latest.current.value, waiting.frame)
-    },
-    [],
-  )
-  const setFrame = (next: CoverFrame | undefined) => {
-    setLive(next)
-    if (pending.current) clearTimeout(pending.current.timer)
-    const timer = window.setTimeout(() => {
-      pending.current = null
-      latest.current.onChange(latest.current.value, next)
-    }, 250)
-    pending.current = { timer, frame: next }
-  }
-  const pick = (picture: string | undefined) => {
-    if (pending.current) clearTimeout(pending.current.timer)
-    pending.current = null
-    setLive(undefined)
-    onChange(picture, undefined)
-  }
-  const zoom = live?.zoom ?? 1
-
-  return (
-    <div className="flex flex-col gap-[8px] w-full">
-      {label ? <span className="text-small text-prose">{label}</span> : null}
-      <div className={stacked ? "flex flex-col items-center gap-[12px] w-full" : "flex flex-col gap-[14px] sm:flex-row"}>
-        {value ? (
-          <div className={stacked ? "w-[140px] shrink-0 mx-auto" : ""}>
-            <FrameEditor
-              src={value}
-              frame={live}
-              format={format}
-              onFrame={setFrame}
-              onError={() => setProblem('Unter dieser Adresse liess sich kein Bild laden.')}
-              onLoad={() => setProblem(null)}
-            />
-          </div>
-        ) : (
-          <span
-            className={`relative shrink-0 overflow-hidden rounded-card bg-panel-mid ring-1 ring-inset ring-line ${
-              stacked ? 'w-[140px] mx-auto' : 'w-[120px]'
-            }`}
-            style={{ aspectRatio: ratioOf(format) }}
-          >
-            <span className="absolute inset-0 flex items-center justify-center text-small text-prose">kein Bild</span>
-          </span>
-        )}
-        <div className="flex min-w-0 flex-1 w-full flex-col gap-[8px]">
-          <TextInput
-            value={draft}
-            placeholder="https://… Bildadresse"
-            inputMode="url"
-            spellCheck={false}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={() => {
-              const next = draft.trim()
-              if (next !== (value && !value.startsWith('data:') ? value : '')) pick(next || undefined)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                pick(draft.trim() || undefined)
-              }
-            }}
-          />
-          <span className="flex flex-wrap items-center gap-x-[16px] gap-y-[4px] text-small">
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
-            >
-              Bild vom Gerät
-            </button>
-            {value ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setDraft('')
-                  setProblem(null)
-                  pick(undefined)
-                }}
-                className="press rounded-nav text-prose hover:text-ink"
-              >
-                Entfernen
-              </button>
-            ) : null}
-          </span>
-          {problem ? <span className="text-small text-ink">! {problem}</span> : null}
-          {value ? (
-            <div className="mt-[4px] flex max-w-[360px] flex-col gap-[8px] border-t border-line pt-[10px]">
-              <Slider
-                label="Zoom"
-                display={`${zoom.toFixed(1).replace('.', ',')} ×`}
-                min={1}
-                max={3}
-                step={0.05}
-                value={zoom}
-                onChange={(event) => setFrame({ ...(live ?? MIDDLE), zoom: Number(event.target.value) })}
-              />
-              <span className="flex flex-wrap items-baseline justify-between gap-x-[12px] gap-y-[4px] text-small">
-                <span className="text-prose">Bild ziehen, um den Ausschnitt zu wählen. Passt es genau ins Format, erst zoomen.</span>
-                {live ? (
-                  <button type="button" onClick={() => setFrame(undefined)} className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
-                    Zurücksetzen
-                  </button>
-                ) : null}
-              </span>
-            </div>
-          ) : null}
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={async (event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (!file) return
-              try {
-                const picture = await coverFromFile(file)
-                setDraft('')
-                setProblem(null)
-                pick(picture)
-                if (merkSaveFailed()) setProblem('Für dieses Bild ist auf dem Gerät kein Platz mehr. Eine Bildadresse braucht keinen.')
-              } catch {
-                setProblem('Diese Datei liess sich nicht als Bild lesen.')
-              }
-            }}
-          />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/**
- * The tile, to choose its part of the cover: drag the picture, or move it
- * with the arrow keys; plus and minus zoom. The picture follows the pointer
- * one to one — a drag across the whole range moves the frame from one edge
- * of the picture to the other.
- */
-function FrameEditor({
-  src,
-  frame,
-  format,
-  onFrame,
-  onError,
-  onLoad,
-}: {
-  src: string
-  frame: CoverFrame | undefined
-  format?: TileFormat
-  onFrame: (frame: CoverFrame | undefined) => void
-  onError: () => void
-  onLoad: () => void
-}) {
-  const boxRef = useRef<HTMLSpanElement>(null)
-  const natural = useRef<{ width: number; height: number } | null>(null)
-  const drag = useRef<{ x: number; y: number; start: CoverFrame } | null>(null)
-  const current = frame ?? MIDDLE
-  const clampPercent = (value: number) => Math.min(100, Math.max(0, value))
-
-  // How far, in screen pixels, the picture can travel across the tile on each
-  // axis at a zoom: the picture as it covers the tile, scaled, less the tile.
-  const travel = (zoom: number) => {
-    const box = boxRef.current
-    const picture = natural.current
-    if (!box || !picture) return { x: 0, y: 0 }
-    const fit = Math.max(box.clientWidth / picture.width, box.clientHeight / picture.height)
-    return { x: zoom * picture.width * fit - box.clientWidth, y: zoom * picture.height * fit - box.clientHeight }
-  }
-  const moveBy = (start: CoverFrame, dx: number, dy: number) => {
-    const room = travel(start.zoom)
-    onFrame({
-      ...start,
-      x: room.x > 0.5 ? clampPercent(start.x - (dx / room.x) * 100) : start.x,
-      y: room.y > 0.5 ? clampPercent(start.y - (dy / room.y) * 100) : start.y,
-    })
-  }
-
-  return (
-    <span
-      ref={boxRef}
-      tabIndex={0}
-      role="group"
-      aria-label="Ausschnitt des Covers: ziehen oder Pfeiltasten, Plus und Minus zoomen"
-      // A block of its own: as an inline span inside the wrapper the 1.1.6
-      // layout put around it, width and aspect ratio did nothing — the tile
-      // measured 0 × 0, and there was no picture to drag.
-      className="relative block w-[140px] shrink-0 cursor-grab touch-none overflow-hidden rounded-card bg-stage outline-none ring-1 ring-line focus-visible:ring-2 focus-visible:ring-ink active:cursor-grabbing"
-      style={{ aspectRatio: ratioOf(format) }}
-      onPointerDown={(event) => {
-        event.preventDefault()
-        event.currentTarget.focus()
-        event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { x: event.clientX, y: event.clientY, start: current }
-      }}
-      onPointerMove={(event) => {
-        const held = drag.current
-        if (held) moveBy(held.start, event.clientX - held.x, event.clientY - held.y)
-      }}
-      onPointerUp={() => {
-        drag.current = null
-      }}
-      onPointerCancel={() => {
-        drag.current = null
-      }}
-      onKeyDown={(event) => {
-        const step = event.shiftKey ? 40 : 10
-        const zoomTo = (zoom: number) => onFrame({ ...current, zoom: Math.min(3, Math.max(1, Math.round(zoom * 20) / 20)) })
-        const moves: Record<string, [number, number]> = {
-          ArrowLeft: [step, 0],
-          ArrowRight: [-step, 0],
-          ArrowUp: [0, step],
-          ArrowDown: [0, -step],
-        }
-        if (moves[event.key]) moveBy(current, ...moves[event.key])
-        else if (event.key === '+' || event.key === '=') zoomTo(current.zoom + 0.1)
-        else if (event.key === '-') zoomTo(current.zoom - 0.1)
-        else return
-        event.preventDefault()
-      }}
-    >
-      <CoverImage
-        src={src}
-        frame={frame}
-        onError={onError}
-        onLoad={(size) => {
-          natural.current = size
-          onLoad()
-        }}
-      />
-    </span>
   )
 }
 
@@ -2084,65 +1765,6 @@ function Transfer({ items, link, onAnytype }: { items: SavedLinkItem[]; link: An
   )
 }
 
-/**
- * „Mehr“: what is not needed every day, in one place that opens from its
- * button — history, shuffle, statistics, sharing, the view and the order.
- * Closes on a click beside it and on Escape.
- */
-function MoreMenu({ children, align = 'right', size = 'sm' }: { children: ReactNode; align?: 'left' | 'right'; size?: 'sm' | 'md' }) {
-  const [open, setOpen] = useState(false)
-  const box = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    if (!open) return undefined
-    const away = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.stopPropagation()
-      setOpen(false)
-    }
-    document.addEventListener('mousedown', away)
-    window.addEventListener('keydown', escape, true)
-    return () => {
-      document.removeEventListener('mousedown', away)
-      window.removeEventListener('keydown', escape, true)
-    }
-  }, [open])
-  return (
-    <span ref={box} className="relative">
-      <Button type="button" size={size} variant="quiet" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        Mehr
-        <svg viewBox="0 0 16 16" aria-hidden className="size-[12px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 6l4 4 4-4" />
-        </svg>
-      </Button>
-      {open ? (
-        <div
-          onClick={(event) => {
-            // An action closes it; a choice inside (the view, the order) leaves it open.
-            if ((event.target as HTMLElement).closest('[data-closes]')) setOpen(false)
-          }}
-          className={`drop elevate-lift absolute ${align === 'left' ? 'left-0' : 'right-0'} top-full z-30 mt-[6px] flex w-[260px] flex-col gap-[2px] rounded-card bg-raised p-[6px] ring-1 ring-inset ring-rule`}
-        >
-          {children}
-        </div>
-      ) : null}
-    </span>
-  )
-}
-
-const MENU_ITEM = 'press rounded-nav px-[10px] py-[8px] text-left text-small text-ink hover:bg-panel-soft'
-
-function MenuItem({ children, onClick, pressed }: { children: ReactNode; onClick: () => void; pressed?: boolean }) {
-  return (
-    <button type="button" data-closes={pressed === undefined ? '' : undefined} aria-pressed={pressed} onClick={onClick} className={`${MENU_ITEM} flex items-center justify-between gap-[10px]`}>
-      {children}
-      {pressed === undefined ? null : <span className="value text-micro text-prose">{pressed ? 'an' : 'aus'}</span>}
-    </button>
-  )
-}
-
 function EmptyState({ onAdd, onFolder }: { onAdd: () => void; onFolder: () => void }) {
   return (
     <div className="grid gap-[24px] border-t border-line pt-[20px] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -2213,20 +1835,6 @@ function seriesCover(item: SavedLinkItem): { src: string; frame?: CoverFrame } |
   if (item.cover) return { src: item.cover, frame: item.coverFrame }
   const first = seasonsOf(item)[0]
   return first ? coverOf(item, first, partsOf(first)[0]) : null
-}
-
-/** A poster without a cover: the name itself, set on the tint. */
-function NamePoster({ title, large = false }: { title: string; large?: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={`absolute inset-0 flex items-center justify-center p-[12%] text-center font-semibold leading-[1.15] text-ink/45 ${
-        large ? 'text-heading-sm' : 'text-subheading'
-      }`}
-    >
-      <span className="line-clamp-4 break-words">{title}</span>
-    </span>
-  )
 }
 
 /**
@@ -4225,50 +3833,6 @@ const linkClass =
   'press inline-flex items-center gap-[6px] rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink'
 
 /** A label over its control, without a rule — the dialogs had a line over every field. */
-/**
- * A field or a row of choices under its name. Named as a group, so a screen
- * reader says the name on reaching what is inside — the span alone named
- * nothing, and every field in these dialogs was read out blank.
- */
-function Group({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
-  const id = useId()
-  return (
-    <div role="group" aria-labelledby={id} className={`flex min-w-0 flex-col gap-[6px] ${className}`}>
-      <span id={id} className="text-small text-prose">
-        {label}
-      </span>
-      {children}
-    </div>
-  )
-}
-
-/** „Cover" with the tile shape beside it — the two decide one picture. */
-function CoverWithFormat({
-  value,
-  frame,
-  format,
-  onChange,
-  onFormat,
-  stacked = false,
-}: {
-  value: string | undefined
-  frame?: CoverFrame
-  format?: TileFormat
-  onChange: (value: string | undefined, frame: CoverFrame | undefined) => void
-  onFormat: (format: TileFormat) => void
-  stacked?: boolean
-}) {
-  return (
-    <div className="flex flex-col gap-[10px] w-full">
-      <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[6px]">
-        <span className="text-small font-semibold text-ink">Cover & Format</span>
-        <FormatChoice value={format} onChange={onFormat} />
-      </div>
-      <CoverField label="" value={value} frame={frame} format={format} onChange={onChange} stacked={stacked} />
-    </div>
-  )
-}
-
 /* -------------------------------------------------------------------------- */
 /* A series, edited                                                            */
 /* -------------------------------------------------------------------------- */
