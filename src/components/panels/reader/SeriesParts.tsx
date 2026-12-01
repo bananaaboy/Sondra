@@ -9,8 +9,35 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-import { chapterLabel, isFinished, markChapters, nextChapter, openChapter, readStands, seriesKey, standKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../../lib/manga'
-import { displayName, KIND_LABEL, parseTags, READ_STATUS_OPTIONS, readerFor, setSeriesPrefs, setSeriesReader, statusFor, useSeriesPrefs, type ReadStatus, type SeriesKind, type SeriesPrefs } from '../../../lib/mangaSeries'
+import {
+  chapterLabel,
+  isFinished,
+  markChapters,
+  nextChapter,
+  openChapter,
+  readStands,
+  seriesKey,
+  standKey,
+  unreadCount,
+  type Chapter,
+  type MangaRoot,
+  type ReadStand,
+  type Series,
+} from '../../../lib/manga'
+import {
+  displayName,
+  KIND_LABEL,
+  parseTags,
+  READ_STATUS_OPTIONS,
+  readerFor,
+  setSeriesPrefs,
+  setSeriesReader,
+  statusFor,
+  useSeriesPrefs,
+  type ReadStatus,
+  type SeriesKind,
+  type SeriesPrefs,
+} from '../../../lib/mangaSeries'
 import type { TileFormat } from '../../../lib/merkliste'
 import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
 import { CoverImage } from '../../CoverImage'
@@ -19,6 +46,7 @@ import { Button, Select, TextInput } from '../../ui/primitives'
 import { MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, Stars } from '../../MerkParts'
 import { Card, Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
+import { pushComickMeta } from '../../../lib/comick'
 import { ComickSeries } from './ComickTracking'
 
 /** Covers are made two at a time, and only for tiles that are on the screen. */
@@ -184,7 +212,15 @@ export function SeriesRow({ root, series, stands, onOpen, onMark }: { root: Mang
   const stateLine = unread === 0 ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
   return (
     <li className="flex max-w-none items-center gap-[14px] border-b border-line py-[10px]">
-      <button ref={holder as React.RefObject<HTMLButtonElement>} type="button" onClick={onOpen} tabIndex={-1} aria-hidden className="relative block w-[44px] shrink-0 overflow-hidden rounded-nav bg-panel-mid" style={{ aspectRatio: ratioOf(formatOf(prefs)) }}>
+      <button
+        ref={holder as React.RefObject<HTMLButtonElement>}
+        type="button"
+        onClick={onOpen}
+        tabIndex={-1}
+        aria-hidden
+        className="relative block w-[44px] shrink-0 overflow-hidden rounded-nav bg-panel-mid"
+        style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
+      >
         {cover ? <CoverImage src={cover} frame={prefs.coverFrame} /> : null}
       </button>
       <button type="button" onClick={onOpen} className="press flex min-w-0 flex-1 flex-col gap-[3px] text-left">
@@ -228,7 +264,12 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
   const changed = Boolean(prefs.reader && Object.keys(prefs.reader).length > 0)
   const stands = readStands()
   const unread = unreadCount(series, stands)
-  const standNow = statusFor(prefs, unread, series.chapters.length, series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]))
+  const standNow = statusFor(
+    prefs,
+    unread,
+    series.chapters.length,
+    series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
+  )
   // Rebuilt from the stored tags, a comma vanished the moment it was typed; the field keeps what was typed.
   const [tagText, setTagText] = useState((prefs.tags ?? []).join(', '))
   const lastRead = series.chapters.reduce((last, chapter, index) => (isFinished(stands[standKey(series.title, chapter.title)]) ? index : last), -1)
@@ -249,11 +290,15 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
 
         <div className="flex flex-col gap-[14px] border-t border-line pt-[16px]">
           <Group label="Stand">
-            <ChoiceRow<ReadStatus> value={standNow} options={READ_STATUS_OPTIONS} onChange={(status) => setSeriesPrefs(series.title, { status })} />
+            <ChoiceRow<ReadStatus> value={standNow} options={READ_STATUS_OPTIONS} onChange={(status) => (setSeriesPrefs(series.title, { status }), pushComickMeta(series, readStands()))} />
             {prefs.status ? (
               <span className="flex flex-wrap items-baseline gap-x-[10px] text-small leading-[1.45] text-muted">
                 Von Ihnen gesetzt.
-                <button type="button" onClick={() => setSeriesPrefs(series.title, { status: undefined })} className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
+                <button
+                  type="button"
+                  onClick={() => (setSeriesPrefs(series.title, { status: undefined }), pushComickMeta(series, readStands()))}
+                  className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                >
                   Sondra raten lassen
                 </button>
               </span>
@@ -262,12 +307,25 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
             )}
           </Group>
           <Group label="Bewertung">
-            <Rating value={prefs.rating ?? 0} onChange={(rating) => setSeriesPrefs(series.title, { rating: rating || undefined })} />
+            <Rating value={prefs.rating ?? 0} onChange={(rating) => (setSeriesPrefs(series.title, { rating: rating || undefined }), pushComickMeta(series, readStands()))} />
           </Group>
           <div className="border-t border-line/50 pt-[10px]">
             <button
               type="button"
-              onClick={() => setSeriesPrefs(series.title, { cover: undefined, coverFrame: undefined, format: undefined, name: undefined, kind: undefined, reader: {}, status: undefined, rating: undefined, notes: undefined, tags: undefined })}
+              onClick={() =>
+                setSeriesPrefs(series.title, {
+                  cover: undefined,
+                  coverFrame: undefined,
+                  format: undefined,
+                  name: undefined,
+                  kind: undefined,
+                  reader: {},
+                  status: undefined,
+                  rating: undefined,
+                  notes: undefined,
+                  tags: undefined,
+                })
+              }
               className="press inline-flex items-center gap-[6px] rounded-nav text-small font-semibold text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
             >
               Alles zurücksetzen
@@ -443,7 +501,12 @@ export function SeriesPage({
     markChapters(series, chapters, value)
     onStands()
   }
-  const status = statusFor(prefs, unread, series.chapters.length, series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]))
+  const status = statusFor(
+    prefs,
+    unread,
+    series.chapters.length,
+    series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
+  )
 
   return (
     <div className="flex flex-col gap-[32px]">
@@ -477,7 +540,9 @@ export function SeriesPage({
               </p>
               <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} />
               <p className="text-small text-muted">
-                {[READ_STATUS_OPTIONS.find((option) => option.value === status)?.label, prefs.kind ? KIND_LABEL[prefs.kind] : null, series.source || null, last ? `zuletzt ${last}` : null].filter(Boolean).join(' · ')}
+                {[READ_STATUS_OPTIONS.find((option) => option.value === status)?.label, prefs.kind ? KIND_LABEL[prefs.kind] : null, series.source || null, last ? `zuletzt ${last}` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             </div>
             {prefs.notes ? <p className="max-w-[72ch] text-small leading-[1.55] text-prose">{prefs.notes}</p> : null}

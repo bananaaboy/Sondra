@@ -39,6 +39,7 @@ g.window = {
 }
 
 const comick = await import('../src/lib/comick')
+const { setSeriesPrefs } = await import('../src/lib/mangaSeries')
 const { buildLibrary } = await import('../src/lib/manga')
 comick.pace.gap = 0
 
@@ -97,7 +98,7 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
       if (init.method === 'PATCH') {
         const have = library.get(hid)
         if (!have) return json({ error: 'missing' }, 404)
-        library.set(hid, { ...have, status: body.status, progress: body.progress })
+        library.set(hid, { ...have, status: body.status ?? have.status, progress: body.progress ?? have.progress, rating: body.rating ?? have.rating })
         return json({ data: { hid } })
       }
       const have = library.get(hid)
@@ -197,6 +198,52 @@ sent.length = 0
 await comick.reportFinished('Solo Leveling', 'Chapter 6')
 check('„automatisch“ aus: nichts geht von selbst', sent.length, 0)
 comick.setComickAuto(true)
+
+/* -- Stand and stars go along ------------------------------------------------------------------------------- */
+check('Sterne als zehn Punkte', [comick.comickRating(4), comick.comickRating(5), comick.comickRating(1), comick.comickRating(0), comick.comickRating(undefined)], [8, 10, 2, undefined, undefined])
+check('Stände wie bei Mihon: Später ist „Plan to read“', comick.COMICK_STATUS, { reading: 1, later: 5, paused: 3, done: 2, dropped: 4 })
+{
+  const shelf = { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] }
+  check('ohne Angabe: nichts gelesen heisst „Plan to read“, ohne Sterne', comick.comickMeta(shelf as never, {}), { status: 5, rating: undefined })
+  setSeriesPrefs('Solo Leveling', { status: 'paused', rating: 4 })
+  check('der gesetzte Stand und die Sterne gehen mit', comick.comickMeta(shelf as never, {}), { status: 3, rating: 8 })
+
+  library.set('AbCd1234', { status: 1, progress: { number: '6' }, rating: null })
+  sent.length = 0
+  check('Fortschritt mit Stand und Sternen: ein PATCH', await comick.reportProgress('AbCd1234', 7, { status: 3, rating: 8 }), 'updated')
+  check('… Stand „On hold“, Kapitel 7, Wertung 8', [library.get('AbCd1234')?.status, library.get('AbCd1234')?.progress, library.get('AbCd1234')?.rating], [3, { number: '7' }, 8])
+  check('… in einer einzigen Anfrage', sent.filter((r) => r.method === 'PATCH').length, 1)
+
+  sent.length = 0
+  check('derselbe Fortschritt, geänderte Sterne: nur Stand und Sterne', await comick.reportProgress('AbCd1234', 7, { status: 3, rating: 10 }), 'already')
+  check('… die Wertung wird 10, das Kapitel bleibt', [library.get('AbCd1234')?.rating, library.get('AbCd1234')?.progress], [10, { number: '7' }])
+
+  library.delete('Neu00001')
+  await comick.reportProgress('Neu00001', 2, { status: 1, rating: 6 })
+  check('neuer Eintrag mit Stand und Sternen: PUT, dann die Wertung', [library.get('Neu00001')?.status, library.get('Neu00001')?.rating], [1, 6])
+
+  // After the person changes the stars or the stand: one request once they rest.
+  sent.length = 0
+  setSeriesPrefs('Solo Leveling', { rating: 5 })
+  comick.pushComickMeta(shelf as never, {})
+  comick.pushComickMeta(shelf as never, {})
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  check('Sterne geändert: eine Anfrage (nicht eine je Klick), Wertung 10, Stand „On hold“', [sent.filter((r) => r.method === 'PATCH').length, library.get('AbCd1234')?.rating, library.get('AbCd1234')?.status], [1, 10, 3])
+
+  comick.setComickMeta(false)
+  sent.length = 0
+  setSeriesPrefs('Solo Leveling', { status: 'done' })
+  comick.pushComickMeta(shelf as never, {})
+  await comick.reportFinished('Solo Leveling', 'Chapter 8', shelf as never, {})
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  check('„Stand und Bewertung mitsenden“ aus: nur das Kapitel geht (ein gelesenes Kapitel heisst „Lese ich“), keine Wertung', [library.get('AbCd1234')?.progress, library.get('AbCd1234')?.status, sent.some((r) => (r.body as { rating?: number } | undefined)?.rating !== undefined && r.method === 'PATCH' && sent.indexOf(r) > 0)], [{ number: '8' }, 1, false])
+  comick.setComickMeta(true)
+  setSeriesPrefs('Solo Leveling', { status: undefined, rating: 0 })
+  // Back to where the checks below start from.
+  library.set('AbCd1234', { status: 1, progress: { number: '5' }, rating: null })
+  comick.unlinkComick('Solo Leveling')
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+}
 
 // A token that ended: the refresh token brings a new one, once.
 {

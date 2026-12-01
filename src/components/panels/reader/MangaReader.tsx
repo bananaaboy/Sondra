@@ -156,7 +156,7 @@ export function MangaReader({
       const stand = { page, total: pages.count, at: Date.now() }
       saveStand(standKey(series.title, chapter.title), stand)
       // The last page reached: Comick hears of it, where the series is linked.
-      if (isFinished(stand)) void reportFinished(series.title, chapter.title)
+      if (isFinished(stand)) void reportFinished(series.title, chapter.title, series, readStands())
     }, 400)
     return () => window.clearTimeout(timer)
   }, [page, pages, series.title, chapter.title])

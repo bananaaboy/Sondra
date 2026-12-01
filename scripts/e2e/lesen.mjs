@@ -479,6 +479,19 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.waitForTimeout(2800)
   check('Comick: das fertig gelesene Kapitel 1 wird gemeldet (neuer Eintrag: Lese ich, Kapitel 1)', JSON.stringify(comick.puts) === JSON.stringify([{ status: 1, progress: { number: 1 } }]), JSON.stringify(comick.puts))
   await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+
+  // Stand and stars go along for a linked series, once they are changed.
+  comick.patches.length = 0
+  comick.puts.length = 0
+  await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  const edit = page.getByRole('dialog')
+  await edit.getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '4 von 5' }).click()
+  await edit.getByRole('group', { name: 'Stand' }).getByRole('button', { name: 'Pausiert', exact: true }).click()
+  await page.waitForTimeout(6500) // 1,5 s Ruhe, dann drei Anfragen im Abstand von 1,2 s
+  check('Comick: Stand „Pausiert“ und vier Sterne gehen mit (On hold, Wertung 8), in einer Runde', comick.puts.some((body) => body.status === 3) && comick.patches.some((body) => body.rating === 8), JSON.stringify({ puts: comick.puts, patches: comick.patches }))
+  await page.keyboard.press('Escape')
+  await dialogsClosed(page)
   await context.close()
 }
 
