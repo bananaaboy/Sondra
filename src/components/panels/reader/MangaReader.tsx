@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 
 import { isFinished, openChapter, readStands, saveStand, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
 import { readSettings, saveSettings, type ReaderSettings, type ReadMode } from '../../../lib/mangaMemory'
+import { reportFinished } from '../../../lib/comick'
 import { ReadError, readProblem } from '../../../lib/driveRead'
 import { zipProblem } from '../../../lib/zipRead'
 import { Button } from '../../ui/primitives'
@@ -152,7 +153,12 @@ export function MangaReader({
   /* -- Where one stopped ------------------------------------------------------------------ */
   useEffect(() => {
     if (!pages) return
-    const timer = window.setTimeout(() => saveStand(standKey(series.title, chapter.title), { page, total: pages.count, at: Date.now() }), 400)
+    const timer = window.setTimeout(() => {
+      const stand = { page, total: pages.count, at: Date.now() }
+      saveStand(standKey(series.title, chapter.title), stand)
+      // The last page reached: Comick hears of it, where the series is linked.
+      if (isFinished(stand)) void reportFinished(series.title, chapter.title)
+    }, 400)
     return () => window.clearTimeout(timer)
   }, [page, pages, series.title, chapter.title])
 

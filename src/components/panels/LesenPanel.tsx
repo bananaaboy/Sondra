@@ -15,6 +15,7 @@ import { buildLibrary, isFinished, mangaFromFileList, nextChapter, openChapter, 
 import { readProblem, rememberDriveFolder, scanDriveFolder, type DriveFolderChoice } from '../../lib/driveRead'
 import { rememberMangaFolder, rememberedMangaFolder } from '../../lib/mangaMemory'
 import { Button, TextInput } from '../ui/primitives'
+import { ComickAccount, ComickSeries } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
 import { MangaReader } from './reader/MangaReader'
 
@@ -135,6 +136,7 @@ function SeriesPage({ root, series, onBack, onRead }: { root: MangaRoot; series:
           ) : null}
         </div>
       </div>
+      <ComickSeries series={series} />
       <ol className="m-0 flex max-w-none list-none flex-col border-t border-line p-0">
         {series.chapters.map((chapter, index) => {
           const chapterStand = stands[standKey(series.title, chapter.title)]
@@ -392,6 +394,7 @@ export function LesenPanel() {
                   {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CBR, PDF …) liest Sondra noch nicht.
                 </p>
               ) : null}
+              <ComickAccount />
               {root.truncated ? <p className="m-0 text-small text-muted">Der Ordner ist sehr gross, es sind nicht alle Dateien erfasst.</p> : null}
             </>
           ) : null}
