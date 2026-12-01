@@ -1,0 +1,418 @@
+/**
+ * Comick as a tracker for „Lesen“: the chapters one has finished in the
+ * reader are reported to one's Comick library, one way (Sondra → Comick), the
+ * way Mihon's own tracker does it.
+ *
+ * Nothing is built in: the OAuth client is one the person registers at
+ * comick.dev themselves (a public client — Authorization Code with PKCE, no
+ * secret anywhere), so no Comick account and no client id is tied to this
+ * copy of Sondra. The sign-in is the website's way: a popup to Comick, back
+ * to `public/comick.html`, the code swapped for tokens by this page.
+ *
+ * The endpoints and fields below are those of Mihon's merged Comick tracker
+ * (mihonapp/mihon#4056); Comick's own developer pages refuse automated
+ * reading, so this was NOT checked against Comick itself — see the guide in
+ * the panel and `verify:comick`, which runs against a stand-in.
+ *
+ *   authorize / token   https://comick.dev/api/auth/oauth2/…
+ *   library             https://api.comick.dev/integrations/v1/me/library/{hid}
+ *   search              …/titles?q=…&media_type=manga&limit=20
+ *
+ * Tokens live in this browser's `localStorage`, like the AniList token.
+ */
+
+import { create } from 'zustand'
+
+import { chapterNumber, isFinished, standKey, type ReadStand, type Series } from './manga'
+
+export const COMICK = {
+  authorize: 'https://comick.dev/api/auth/oauth2/authorize',
+  token: 'https://comick.dev/api/auth/oauth2/token',
+  api: 'https://api.comick.dev/integrations/v1',
+  scope: 'library:read library:write offline_access',
+}
+const CHANNEL = 'sondra-comick'
+const SETTINGS_KEY = 'sondra:comick'
+const LINKS_KEY = 'sondra:comick:links'
+/** Comick allows 55 requests a minute; one every 1.2 s stays under it. */
+export const pace = { gap: 1200 }
+
+export type ComickCode = 'not-configured' | 'popup-blocked' | 'denied' | 'cancelled' | 'timeout' | 'scope' | 'blocked' | 'unauthorized' | 'rate' | 'missing' | 'failed'
+
+export class ComickError extends Error {
+  code: ComickCode
+  detail: string
+  constructor(code: ComickCode, detail = '') {
+    super(code)
+    this.code = code
+    this.detail = detail
+  }
+}
+
+export function comickProblem(error: unknown): string {
+  const code = error instanceof ComickError ? error.code : 'failed'
+  switch (code) {
+    case 'not-configured':
+      return 'Tragen Sie zuerst die Client-ID Ihrer Comick-App ein.'
+    case 'popup-blocked':
+      return 'Der Browser hat das Anmeldefenster von Comick blockiert. Erlauben Sie Pop-ups für diese Seite und versuchen Sie es noch einmal.'
+    case 'denied':
+      return 'Comick hat den Zugriff nicht erlaubt — die Anmeldung wurde abgelehnt.'
+    case 'cancelled':
+      return 'Anmeldung abgebrochen.'
+    case 'timeout':
+      return 'Von Comick kam keine Antwort. Wurde das Anmeldefenster geschlossen?'
+    case 'scope':
+      return 'Comick hat die Erlaubnis „Bibliothek ändern“ nicht erteilt. Sie ist nötig, um Gelesenes zu melden.'
+    case 'blocked':
+      return 'Comick lässt diese Seite nicht zu (der Browser blockiert die Anfrage). Prüfen Sie die Adresse der Weiterleitung in Ihrer Comick-App; Sondra kann hier nichts ändern.'
+    case 'unauthorized':
+      return 'Die Verbindung zu Comick besteht nicht mehr. Bitte neu verbinden.'
+    case 'rate':
+      return 'Comick bremst gerade (zu viele Anfragen). Versuchen Sie es in einer Minute noch einmal.'
+    case 'missing':
+      return 'Diesen Eintrag gibt es bei Comick nicht.'
+    default:
+      return `Comick hat abgelehnt${error instanceof ComickError && error.detail ? ` (${error.detail})` : ''}.`
+  }
+}
+
+/* -- Settings and links ---------------------------------------------------------------------------- */
+
+export interface ComickSettings {
+  clientId: string
+  access: string
+  refresh: string
+  /** When the access token ends, ms. */
+  expiresAt: number
+  user: string
+  /** Every chapter finished in the reader is reported by itself. */
+  auto: boolean
+}
+
+export interface ComickLink {
+  hid: string
+  title: string
+  /** The highest chapter reported from here, so the same one is not sent again. */
+  reported?: number
+}
+
+const EMPTY: ComickSettings = { clientId: '', access: '', refresh: '', expiresAt: 0, user: '', auto: true }
+
+function read<T>(key: string, fallback: T): T {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? 'null') as T | null
+    return value ?? fallback
+  } catch {
+    return fallback
+  }
+}
+function write(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Not kept beyond this visit.
+  }
+}
+
+interface ComickState {
+  settings: ComickSettings
+  links: Record<string, ComickLink>
+  signingIn: boolean
+  problem: string | null
+}
+
+export const useComick = create<ComickState>(() => ({
+  settings: { ...EMPTY, ...read<Partial<ComickSettings>>(SETTINGS_KEY, {}) },
+  links: read<Record<string, ComickLink>>(LINKS_KEY, {}),
+  signingIn: false,
+  problem: null,
+}))
+const state = () => useComick.getState()
+
+function saveSettings(patch: Partial<ComickSettings>) {
+  const settings = { ...state().settings, ...patch }
+  useComick.setState({ settings })
+  write(SETTINGS_KEY, settings)
+}
+function saveLinks(links: Record<string, ComickLink>) {
+  useComick.setState({ links })
+  write(LINKS_KEY, links)
+}
+
+export const comickConnected = (settings: ComickSettings = state().settings) => Boolean(settings.refresh || settings.access)
+export const setComickClientId = (id: string) => saveSettings({ clientId: id.trim() })
+export const setComickAuto = (auto: boolean) => saveSettings({ auto })
+export const comickRedirectUri = (): string => (typeof document === 'undefined' ? '' : new URL('comick.html', document.baseURI).toString())
+
+/** Titles compare without case, accents and punctuation, as the reader's places do. */
+export const linkKey = (title: string) => standKey(title, '').replace(/\|$/, '')
+export const comickLinkOf = (title: string): ComickLink | null => state().links[linkKey(title)] ?? null
+
+export function linkComick(title: string, hit: { hid: string; title: string }) {
+  saveLinks({ ...state().links, [linkKey(title)]: { hid: hit.hid, title: hit.title } })
+}
+export function unlinkComick(title: string) {
+  const { [linkKey(title)]: _gone, ...rest } = state().links
+  saveLinks(rest)
+}
+
+/* -- Sign-in --------------------------------------------------------------------------------------- */
+
+const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const random = (n: number) => base64url(crypto.getRandomValues(new Uint8Array(n)))
+
+interface TokenBody {
+  access_token?: string
+  refresh_token?: string
+  expires_at?: number
+  scope?: string
+  error?: string
+  error_description?: string
+}
+
+async function tokenRequest(fields: Record<string, string>): Promise<TokenBody> {
+  let response: Response
+  try {
+    response = await fetch(COMICK.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() })
+  } catch (error) {
+    // A browser refusing the request across origins looks like this.
+    throw new ComickError('blocked', String((error as Error)?.message ?? error))
+  }
+  const body = (await response.json().catch(() => ({}))) as TokenBody
+  if (!response.ok) {
+    if (body.error === 'invalid_grant') throw new ComickError('unauthorized')
+    throw new ComickError('failed', body.error_description || body.error || `HTTP ${response.status}`)
+  }
+  return body
+}
+
+function takeTokens(body: TokenBody, previousRefresh = '') {
+  if (!body.access_token) throw new ComickError('failed', 'kein Token')
+  if (typeof body.scope === 'string' && !body.scope.split(/\s+/).includes('library:write')) throw new ComickError('scope')
+  saveSettings({
+    access: body.access_token,
+    refresh: body.refresh_token || previousRefresh,
+    expiresAt: (Number(body.expires_at) || Date.now() / 1000 + 3600) * 1000,
+  })
+}
+
+let cancelSignIn: (() => void) | null = null
+
+/** Connects: a popup to Comick (a click: it has to open within it), PKCE, no secret. */
+export async function connectComick(): Promise<boolean> {
+  const clientId = state().settings.clientId
+  if (!clientId) {
+    useComick.setState({ problem: comickProblem(new ComickError('not-configured')) })
+    return false
+  }
+  const redirect = comickRedirectUri()
+  const verifier = random(48)
+  const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
+  const stateId = `comick.${random(16)}`
+  const url = new URL(COMICK.authorize)
+  url.search = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: redirect,
+    scope: COMICK.scope,
+    resource: COMICK.api,
+    state: stateId,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+  }).toString()
+
+  useComick.setState({ signingIn: true, problem: null })
+  try {
+    const code = await new Promise<string>((resolve, reject) => {
+      const channel = new BroadcastChannel(CHANNEL)
+      const timer = window.setTimeout(() => finish(new ComickError('timeout')), 5 * 60_000)
+      const finish = (error: ComickError | null, value = '') => {
+        window.clearTimeout(timer)
+        channel.close()
+        cancelSignIn = null
+        if (error) reject(error)
+        else resolve(value)
+      }
+      cancelSignIn = () => finish(new ComickError('cancelled'))
+      channel.onmessage = (event: MessageEvent) => {
+        const data = event.data as { state?: string; code?: string; error?: string } | null
+        if (!data || data.state !== stateId) return
+        if (data.error) finish(new ComickError(data.error === 'access_denied' ? 'denied' : 'failed', data.error))
+        else if (data.code) finish(null, data.code)
+      }
+      if (!window.open(url.toString(), 'sondra-comick', 'popup,width=520,height=720')) finish(new ComickError('popup-blocked'))
+    })
+    takeTokens(await tokenRequest({ grant_type: 'authorization_code', client_id: clientId, code, redirect_uri: redirect, code_verifier: verifier, resource: COMICK.api }))
+    try {
+      const me = (await api<{ data?: { username?: string }; username?: string }>('/me')) ?? {}
+      saveSettings({ user: me.data?.username ?? me.username ?? '' })
+    } catch {
+      // The name is only for show.
+    }
+    return true
+  } catch (error) {
+    if (!(error instanceof ComickError && error.code === 'cancelled')) useComick.setState({ problem: comickProblem(error) })
+    return false
+  } finally {
+    useComick.setState({ signingIn: false })
+  }
+}
+
+export const cancelComickSignIn = () => cancelSignIn?.()
+
+export function disconnectComick() {
+  saveSettings({ access: '', refresh: '', expiresAt: 0, user: '' })
+  useComick.setState({ problem: null })
+}
+
+/* -- Requests -------------------------------------------------------------------------------------- */
+
+let lastCall = 0
+let chain: Promise<unknown> = Promise.resolve()
+/** One request at a time, a gap apart: Comick's limit is per minute. */
+function paced<T>(job: () => Promise<T>): Promise<T> {
+  const run = chain.then(async () => {
+    const wait = lastCall + pace.gap - Date.now()
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    lastCall = Date.now()
+    return job()
+  })
+  chain = run.catch(() => undefined)
+  return run
+}
+
+async function freshToken(force = false): Promise<string> {
+  const { access, refresh, expiresAt, clientId } = state().settings
+  if (!access && !refresh) throw new ComickError('unauthorized')
+  if (!force && access && expiresAt - 60_000 > Date.now()) return access
+  if (!refresh) throw new ComickError('unauthorized')
+  try {
+    takeTokens(await tokenRequest({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refresh, resource: COMICK.api }), refresh)
+  } catch (error) {
+    if (error instanceof ComickError && error.code === 'unauthorized') {
+      disconnectComick()
+    }
+    throw error
+  }
+  return state().settings.access
+}
+
+/** A request to the library API; JSON back, `null` for a 404. */
+async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T | null> {
+  const send = async (token: string) => {
+    try {
+      return await fetch(`${COMICK.api}${path}`, {
+        method: init.method ?? 'GET',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      })
+    } catch (error) {
+      throw new ComickError('blocked', String((error as Error)?.message ?? error))
+    }
+  }
+  return paced(async () => {
+    let response = await send(await freshToken())
+    if (response.status === 401) response = await send(await freshToken(true))
+    if (response.status === 404) return null
+    if (response.status === 429) throw new ComickError('rate')
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`
+      try {
+        const body = (await response.json()) as { error?: string; message?: string }
+        detail = `${detail} ${body.error ?? body.message ?? ''}`.trim()
+      } catch {
+        // No body.
+      }
+      throw new ComickError(response.status === 401 ? 'unauthorized' : 'failed', detail)
+    }
+    return (response.status === 204 ? ({} as T) : ((await response.json().catch(() => ({}))) as T)) ?? null
+  })
+}
+
+export interface ComickHit {
+  hid: string
+  title: string
+  year: number | null
+  country: string | null
+  cover: string | null
+}
+
+/** Titles by name (Comick refuses more than 100 characters). */
+export async function searchComick(query: string): Promise<ComickHit[]> {
+  const q = query.trim().slice(0, 100)
+  if (!q) return []
+  const body = await api<{ data?: { hid: string; title: string; year?: number | null; country?: string | null; cover_url?: string | null }[] }>(`/titles?${new URLSearchParams({ q, media_type: 'manga', limit: '20' })}`)
+  return (body?.data ?? []).map((item) => ({ hid: item.hid, title: item.title, year: item.year ?? null, country: item.country ?? null, cover: item.cover_url ?? null }))
+}
+
+/** Comick's reading statuses. */
+export const STATUS = { reading: 1, completed: 2, onHold: 3, dropped: 4, plan: 5 } as const
+
+interface Entry {
+  hid?: string
+  status?: number
+  progress?: { number?: string | number | null } | null
+}
+
+/**
+ * Reports `chapter` as read for `hid`: a new entry (reading) when the title is
+ * not in the library, else the progress moved forward — never back, and a
+ * completed title stays completed.
+ */
+export async function reportProgress(hid: string, chapter: number): Promise<'added' | 'updated' | 'already'> {
+  const have = await api<{ data?: Entry }>(`/me/library/${encodeURIComponent(hid)}`)
+  const entry = have?.data
+  if (!entry) {
+    await api(`/me/library/${encodeURIComponent(hid)}`, { method: 'PUT', body: { status: STATUS.reading, progress: chapter > 0 ? { number: Math.floor(chapter) } : null } })
+    return 'added'
+  }
+  if (Number(entry.progress?.number ?? 0) >= chapter) return 'already'
+  const status = entry.status === STATUS.completed ? STATUS.completed : STATUS.reading
+  await api(`/me/library/${encodeURIComponent(hid)}`, { method: 'PATCH', body: { status, progress: { number: String(chapter) } } })
+  return 'updated'
+}
+
+/* -- From the reader ------------------------------------------------------------------------------- */
+
+/** The highest chapter number among the finished chapters of a series, or null. */
+export function lastFinished(series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): number | null {
+  let best: number | null = null
+  for (const chapter of series.chapters) {
+    if (!isFinished(stands[standKey(series.title, chapter.title)])) continue
+    const number = chapterNumber(chapter.title)
+    if (number !== null && (best === null || number > best)) best = number
+  }
+  return best
+}
+
+/** Sends the series' progress now (the button); the answer says what happened. */
+export async function syncSeries(series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): Promise<'added' | 'updated' | 'already' | 'nothing' | 'unlinked'> {
+  const link = comickLinkOf(series.title)
+  if (!link) return 'unlinked'
+  const number = lastFinished(series, stands)
+  if (number === null) return 'nothing'
+  const result = await reportProgress(link.hid, number)
+  saveLinks({ ...state().links, [linkKey(series.title)]: { ...link, reported: Math.max(link.reported ?? 0, number) } })
+  return result
+}
+
+/**
+ * A chapter was finished in the reader: reported when Comick is connected,
+ * the series is linked and automatic reporting is on. Quiet on failure — a
+ * reader is no place for a tracker's errors; the series page shows them.
+ */
+export async function reportFinished(seriesTitle: string, chapterTitle: string): Promise<void> {
+  const { settings } = state()
+  if (!settings.auto || !comickConnected(settings)) return
+  const link = comickLinkOf(seriesTitle)
+  const number = chapterNumber(chapterTitle)
+  if (!link || number === null || number <= (link.reported ?? 0)) return
+  try {
+    await reportProgress(link.hid, number)
+    const current = comickLinkOf(seriesTitle)
+    if (current) saveLinks({ ...state().links, [linkKey(seriesTitle)]: { ...current, reported: Math.max(current.reported ?? 0, number) } })
+  } catch (error) {
+    useComick.setState({ problem: comickProblem(error) })
+  }
+}
