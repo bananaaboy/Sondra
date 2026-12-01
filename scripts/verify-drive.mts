@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { createGoogleDrive, DRIVE_SCOPE } from '../desktop/googleDrive.mjs'
+import { createGoogleDrive, DRIVE_READ_SCOPE, DRIVE_SCOPE } from '../desktop/googleDrive.mjs'
 import { createDriveClient, DriveError, folderPath, quote, type DriveFolder } from '../src/lib/driveClient'
 
 let failures = 0
@@ -592,6 +592,56 @@ function makeApp() {
   const bare = createGoogleDrive({ dataDir, encrypt, decrypt, canEncrypt: () => true, clientId: '', clientSecret: '', openExternal: () => {} })
   check('App: ohne Client nicht eingerichtet', [((await bare.handle('status')) as { configured?: boolean }).configured, (await bare.handle('connect')).error], [false, 'not-configured'])
   check('App: unbekannte Aktion abgelehnt', await bare.handle('constructor'), { ok: false, error: 'rejected' })
+}
+
+// The reader's second access: Drive read only, its own key file, the file access untouched.
+{
+  const keyBefore = fs.existsSync(path.join(dataDir, 'google-drive-schluessel.bin')) ? fs.readFileSync(path.join(dataDir, 'google-drive-schluessel.bin')).toString() : null
+  google.scope = DRIVE_READ_SCOPE
+  google.refresh.clear()
+  google.refresh.add('ref-read')
+  const read = createGoogleDrive({
+    dataDir,
+    encrypt,
+    decrypt,
+    canEncrypt: () => true,
+    clientId: 'read-client',
+    clientSecret: 'read-secret',
+    scope: DRIVE_READ_SCOPE,
+    keyName: 'google-drive-lesen-schluessel.bin',
+    endpoints: { auth: 'https://accounts.test/o/oauth2/v2/auth', token: 'https://oauth.test/token', revoke: 'https://oauth.test/revoke' },
+    fetch: async (input, init = {}) => {
+      const form = new URLSearchParams(String(init.body ?? ''))
+      const asked = String(input)
+      if (asked.endsWith('/revoke')) return new Response('{}', { status: 200 })
+      if (form.get('grant_type') === 'authorization_code') {
+        return new Response(JSON.stringify({ access_token: 'read-acc', expires_in: 3599, scope: google.scope, refresh_token: 'ref-read' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ access_token: 'read-acc-2', expires_in: 3599, scope: DRIVE_READ_SCOPE }), { status: 200, headers: { 'content-type': 'application/json' } })
+    },
+    openExternal: (address: string) => {
+      opened.push(address)
+      const url = new URL(address)
+      google.redirect = url.searchParams.get('redirect_uri') ?? ''
+      const state = url.searchParams.get('state') ?? ''
+      setTimeout(() => {
+        const back = new URL(google.redirect)
+        back.search = new URLSearchParams({ code: 'code-1', state, scope: google.scope }).toString()
+        void fetch(back).then((response) => response.text())
+      }, 20)
+    },
+  })
+  check('Lesezugang (App): verbindet', await read.handle('connect'), { ok: true, lasting: true })
+  check('Lesezugang (App): fragt nach drive.readonly und nur danach', new URL(opened.at(-1)!).searchParams.get('scope'), DRIVE_READ_SCOPE)
+  check('Lesezugang (App): eigener Schlüssel, verschlüsselt', fs.readFileSync(path.join(dataDir, 'google-drive-lesen-schluessel.bin')).toString(), 'enc:ref-read')
+  check('Lesezugang (App): der Schlüssel des Datei-Zugangs bleibt unberührt', fs.existsSync(path.join(dataDir, 'google-drive-schluessel.bin')) ? fs.readFileSync(path.join(dataDir, 'google-drive-schluessel.bin')).toString() : null, keyBefore)
+  check('Lesezugang (App): ein Token', (await read.handle('token')) && ((await read.handle('token')) as { token?: string }).token, 'read-acc')
+  // A sign-in that did not grant reading is refused.
+  google.scope = DRIVE_SCOPE
+  check('Lesezugang (App): ohne das Häkchen fürs Lesen → „scope“', (await read.handle('connect')).error, 'scope')
+  google.scope = DRIVE_READ_SCOPE
+  await read.handle('disconnect')
+  check('Lesezugang (App): Trennen löscht nur seinen Schlüssel', [fs.existsSync(path.join(dataDir, 'google-drive-lesen-schluessel.bin')), fs.existsSync(path.join(dataDir, 'google-drive-schluessel.bin'))], [false, keyBefore !== null])
 }
 
 fs.rmSync(dataDir, { recursive: true, force: true })
