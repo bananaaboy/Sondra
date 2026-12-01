@@ -16,6 +16,7 @@
 
 import { blobSource, openZip, type ByteSource, type OpenedZip, type ZipEntryInfo } from './zipRead'
 import type { DirectoryHandle } from './folder'
+import { getLesen, setLesen } from './lesenStore'
 
 export const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp)$/i
 export const ARCHIVE_EXT = /\.(cbz|zip)$/i
@@ -330,7 +331,7 @@ export const standKey = (seriesTitle: string, chapterTitle: string) => `${norm(s
 
 export function readStands(): Record<string, ReadStand> {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STAND_KEY) ?? '{}')
+    const parsed: unknown = JSON.parse(getLesen(STAND_KEY) ?? '{}')
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, ReadStand>) : {}
   } catch {
     return {}
@@ -346,7 +347,7 @@ export function saveStands(batch: Record<string, ReadStand>): void {
   try {
     const all = { ...readStands(), ...batch }
     const kept = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, STANDS_KEPT)
-    localStorage.setItem(STAND_KEY, JSON.stringify(Object.fromEntries(kept)))
+    setLesen(STAND_KEY, JSON.stringify(Object.fromEntries(kept)))
   } catch {
     // Without it the chapter opens at its start next time.
   }
@@ -358,7 +359,7 @@ export function removeStands(keys: string[]): void {
   try {
     const all = readStands()
     for (const key of keys) delete all[key]
-    localStorage.setItem(STAND_KEY, JSON.stringify(all))
+    setLesen(STAND_KEY, JSON.stringify(all))
   } catch {
     // Stays as it was.
   }

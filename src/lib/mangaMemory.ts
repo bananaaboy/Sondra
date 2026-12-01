@@ -6,6 +6,7 @@
 
 import type { DirectoryHandle } from './folder'
 import type { ReadStatus } from './mangaSeries'
+import { getLesen, setLesen } from './lesenStore'
 
 const DB = 'sondra-lesen'
 const STORE = 'kv'
@@ -71,7 +72,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = { mode: 'strip', rtl: false, fit
 
 export function readSettings(): ReaderSettings {
   try {
-    const parsed = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<ReaderSettings>
+    const parsed = JSON.parse(getLesen(KEY) ?? '{}') as Partial<ReaderSettings>
     return {
       mode: parsed.mode === 'single' || parsed.mode === 'double' ? parsed.mode : 'strip',
       rtl: parsed.rtl === true,
@@ -85,7 +86,7 @@ export function readSettings(): ReaderSettings {
 
 export function saveSettings(settings: ReaderSettings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(settings))
+    setLesen(KEY, JSON.stringify(settings))
   } catch {
     // Only a preference.
   }
@@ -112,7 +113,7 @@ export interface LibraryView {
 /** The source opened last, so the page opens it again by itself. */
 export function readLastSource(): 'device' | 'drive' | null {
   try {
-    const value = localStorage.getItem(SOURCE_KEY)
+    const value = getLesen(SOURCE_KEY)
     return value === 'device' || value === 'drive' ? value : null
   } catch {
     return null
@@ -120,7 +121,7 @@ export function readLastSource(): 'device' | 'drive' | null {
 }
 export function rememberLastSource(source: 'device' | 'drive'): void {
   try {
-    localStorage.setItem(SOURCE_KEY, source)
+    setLesen(SOURCE_KEY, source)
   } catch {
     // Only a preference.
   }
@@ -130,7 +131,7 @@ const STATUSES = ['reading', 'later', 'paused', 'done', 'dropped']
 
 export function readView(): LibraryView {
   try {
-    const parsed = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as Partial<Record<keyof LibraryView, unknown>>
+    const parsed = JSON.parse(getLesen(VIEW_KEY) ?? '{}') as Partial<Record<keyof LibraryView, unknown>>
     return {
       filter: typeof parsed.filter === 'string' && STATUSES.includes(parsed.filter) ? (parsed.filter as ReadStatus) : 'all',
       sort: parsed.sort === 'name' || parsed.sort === 'unread' || parsed.sort === 'rating' ? parsed.sort : 'recent',
@@ -144,7 +145,7 @@ export function readView(): LibraryView {
 }
 export function saveView(view: LibraryView): void {
   try {
-    localStorage.setItem(VIEW_KEY, JSON.stringify(view))
+    setLesen(VIEW_KEY, JSON.stringify(view))
   } catch {
     // Only a preference.
   }
