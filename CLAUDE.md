@@ -1116,10 +1116,18 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Merkliste ihr JSON sofort und ihre SQLite-Kopie danach schreibt. **Nicht** im
   `localStorage` (`sondra:sqlite_db` bleibt die kleine Kopie der Merkliste allein):
   die Cover von „Lesen“ sind Bilder, und eine Datenbank, die dort nicht mehr passte,
-  ging ohne Wort verloren. Beim Öffnen von „Lesen“ gewinnt je Ding das Neueste aus
-  `localStorage`, den Kopien je Schlüssel und der Datenbank (`hydrateLesen(extra)`,
-  `lesenEntriesFromDb`); eine Merkliste kommt aus ihr nur zurück, wenn dieses Gerät
-  keine hat. **„Speichern“** steht in der Kopfzeile von „Lesen“ und im
+  ging ohne Wort verloren. **Zuerst lesen, dann schreiben** (1.2.9, `lesenReady` in
+  `sondraDb.ts`, einmal beim Start): erst die neueste Kopie je Schlüssel
+  (`hydrateLesen`), dann jede Kopie — IndexedDB, die Dateien der App, `Sondra.sqlite` —
+  **Ding für Ding** hineingeführt (`lesenStep`: je Stand und Serie gewinnt die spätere
+  Änderung). Der Abgleich mit Drive (`sharedRound`) und das Sichern der Datenbank
+  (`saveSondraDb`) warten darauf. In 1.2.8 liefen beide beim Start auf dem, was der
+  (oft volle) `localStorage` hielt — ältere Sterne, Notizen und Cover aus Drive kamen
+  mit frischem Zeitstempel zurück und schlugen die eigenen (Szenario „lesen“: voller
+  Speicher, Änderung ohne Drive, Neustart mit Drive; gegen 1.2.8 gelaufen, scheitert es
+  dort). Eine Merkliste kommt aus der Datenbank nur zurück, wenn dieses Gerät keine hat.
+  **„Speichern“ hält nie auf Drive:** das Gerät meldet sich sofort, die Runde mit Drive
+  läuft dahinter („Drive: gleicht ab …“, dann „in Drive“ oder ihr Problem). **„Speichern“** steht in der Kopfzeile von „Lesen“ und im
   Bearbeiten-Dialog neben „Fertig“; es ist ein sofortiges Schreiben zusätzlich zum
   Speichern beim Ändern, kein Entwurf (ein versehentlich geschlossener Dialog verliert
   nichts), startet einen Abgleich mit Drive, wenn der an ist, und sagt

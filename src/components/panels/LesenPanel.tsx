@@ -17,8 +17,7 @@ import { readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rem
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
 import { MenuItem, MoreMenu, ViewChoice } from '../MerkParts'
 import { comickConnected, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
-import { hydrateLesen } from '../../lib/lesenStore'
-import { lesenEntriesFromDb } from '../../lib/sondraDb'
+import { lesenReady } from '../../lib/sondraDb'
 import { SaveLesen } from './reader/SaveLesen'
 import { Button, Card, Dialog, Select, TextInput } from '../ui/primitives'
 import { ComickAccount } from './reader/ComickTracking'
@@ -67,7 +66,7 @@ export function LesenPanel() {
     let live = true
     void (async () => {
       const [{ syncLesen, watchLesen, onLesenApplied }, { driveIo }] = await Promise.all([import('../../lib/lesenDrive'), import('../../lib/lesenDriveIo')])
-      await hydrateLesen(await lesenEntriesFromDb().catch(() => ({}))).catch(() => [])
+      await lesenReady().catch(() => [])
       if (!live) return
       off = onLesenApplied(() => {
         reloadSeriesPrefs()
@@ -180,7 +179,7 @@ export function LesenPanel() {
     void (async () => {
       try {
         // What was kept beyond localStorage (IndexedDB, the app's file) comes first: the places, stars and covers, and the source to open.
-        const changed = await hydrateLesen(await lesenEntriesFromDb().catch(() => ({}))).catch(() => [])
+        const changed = await lesenReady().catch(() => [] as string[])
         if (changed.length > 0) {
           reloadSeriesPrefs()
           reloadComickLinks()

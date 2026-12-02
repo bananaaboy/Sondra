@@ -195,3 +195,19 @@ export async function hydrateLesen(extra: Record<string, Entry> = {}): Promise<s
   }
   return changed
 }
+
+/** Every copy kept beside `localStorage` — IndexedDB's and the app's files —, key by key, for merging thing by thing. */
+export async function lesenCopies(): Promise<Record<string, Entry>[]> {
+  const [fromDb, fromApp] = await Promise.all([
+    idbAll(),
+    (async () => {
+      try {
+        const answer = await appStore()?.('read')
+        return answer && typeof answer === 'object' ? (answer as Record<string, Entry>) : {}
+      } catch {
+        return {}
+      }
+    })(),
+  ])
+  return [fromDb, fromApp]
+}
