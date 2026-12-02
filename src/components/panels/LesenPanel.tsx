@@ -15,18 +15,18 @@ import { buildLibrary, mangaFromFileList, readStands, scanMangaFolder, standKey,
 import { displayName, READ_STATUS_OPTIONS, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
-import { MenuItem, MoreMenu, ViewChoice } from '../MerkParts'
+import { Figures, MenuItem, MoreMenu, ShelfDivider, ViewChoice } from '../MerkParts'
 import { comickConnected, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
 import { lesenReady } from '../../lib/sondraDb'
 import { SaveLesen, SaveLesenLine } from './reader/SaveLesen'
-import { Button, Card, Dialog, Select, TextInput } from '../ui/primitives'
+import { Button, Dialog, Select, TextInput } from '../ui/primitives'
 import { ComickAccount } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
 import { MihonImport } from './reader/MihonImport'
 import { useSession } from '../../state/store'
 import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
-import { SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
+import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 
 export function LesenPanel() {
   const [root, setRoot] = useState<MangaRoot | null>(null)
@@ -241,6 +241,7 @@ export function LesenPanel() {
     entries: ordered(matching.filter((series) => stateOf(series) === group.value && (view.filter === 'all' || view.filter === group.value))),
   })).filter((group) => group.entries.length > 0)
   const chaptersRead = all.reduce((sum, series) => sum + (series.chapters.length - unreadCount(series, stands)), 0)
+  const unreadTotal = all.reduce((sum, series) => sum + unreadCount(series, stands), 0)
   const markNext = (series: Series, chapter: Chapter) => {
     markChapters(series, [chapter], true)
     setStands(readStands())
@@ -273,20 +274,13 @@ export function LesenPanel() {
         <SeriesPage root={root} series={opened} stands={stands} onStands={() => setStands(readStands())} onBack={() => setOpenId(null)} onRead={(start) => setReading({ series: opened, start })} />
       ) : (
         <>
-          <Card tone="cream">
-            <div className="mt-[8px] flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
+          <header className="flex flex-col gap-[20px]">
+            <div className="flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
               <div className="min-w-0">
                 <h2 className="display-md">Lesen</h2>
                 {root && library && library.series.length > 0 ? (
                   <p className="mt-[4px] text-body text-prose">
-                    <span className="font-semibold text-ink">{counts.reading} am Lesen</span>
-                    {counts.later > 0 ? <span className="text-muted"> · {counts.later} später</span> : null}
-                    <span> · {chaptersRead.toLocaleString('de-DE')} Kapitel gelesen</span>
-                    <span className="text-muted">
-                      {' · '}
-                      {source === 'drive' ? 'Drive · ' : ''}
-                      {root.name}
-                    </span>
+                    Aus „{root.name}“{source === 'drive' ? ' in Google Drive' : ''}
                     {comickSync.running ? (
                       <span className="text-muted">
                         {' · '}Comick gleicht ab ({comickSync.done}/{comickSync.total})
@@ -339,8 +333,19 @@ export function LesenPanel() {
                 </MoreMenu>
               </div>
             </div>
-            <SaveLesenLine place="header" className="mt-[10px]" />
-          </Card>
+            {root && library && library.series.length > 0 ? (
+              <Figures
+                items={[
+                  { value: String(counts.reading), label: 'am Lesen' },
+                  ...(counts.later > 0 ? [{ value: String(counts.later), label: 'später' }] : []),
+                  { value: chaptersRead.toLocaleString('de-DE'), label: 'Kapitel gelesen' },
+                  { value: unreadTotal.toLocaleString('de-DE'), label: 'Kapitel ungelesen' },
+                  { value: String(all.length), label: all.length === 1 ? 'Serie' : 'Serien' },
+                ]}
+              />
+            ) : null}
+            <SaveLesenLine place="header" />
+          </header>
 
           {busy ? (
             <p role="status" className="m-0 text-small text-prose">
@@ -465,27 +470,66 @@ export function LesenPanel() {
               {groups.length === 0 ? (
                 <p className="text-small text-prose">{needle ? `Keine Serie passt zu „${query}“.` : 'Keine Serie passt zu dieser Auswahl.'}</p>
               ) : (
-                groups.map((group) => (
-                  <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
-                    <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
-                      {group.label}
-                      <span className="value text-small text-muted">{group.entries.length}</span>
-                    </h3>
-                    {view.layout === 'liste' ? (
+                view.layout === 'liste' ? (
+                  groups.map((group) => (
+                    <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
+                      <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
+                        {group.label}
+                        <span className="value text-small text-muted">{group.entries.length}</span>
+                      </h3>
                       <ul className="rise-list m-0 flex max-w-none list-none flex-col p-0">
                         {group.entries.map((series) => (
                           <SeriesRow key={series.id} root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
                         ))}
                       </ul>
-                    ) : (
-                      <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] items-end gap-x-[14px] gap-y-[24px] sm:grid-cols-[repeat(auto-fill,minmax(156px,1fr))] sm:gap-x-[18px]">
-                        {group.entries.map((series) => (
-                          <SeriesTile key={series.id} root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
-                        ))}
+                    </section>
+                  ))
+                ) : (
+                  <>
+                    {/* What one is in the middle of comes first, with „Weiterlesen“ on the card; the rest
+                        stand on one shelf, group after group — as in the Merkliste. */}
+                    {groups
+                      .filter((group) => group.value === 'reading')
+                      .map((group) => (
+                        <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
+                          <h3 className="flex items-baseline gap-[10px] text-subheading text-ink">
+                            {group.label}
+                            <span className="value text-small text-muted">{group.entries.length}</span>
+                          </h3>
+                          <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-[12px]">
+                            {group.entries.map((series) => (
+                              <ReadingCard
+                                key={series.id}
+                                root={root}
+                                series={series}
+                                stands={stands}
+                                onOpen={() => setOpenId(series.id)}
+                                onRead={(start) => setReading({ series, start })}
+                                onMark={(chapter) => markNext(series, chapter)}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      ))}
+                    {groups.some((group) => group.value !== 'reading') ? (
+                      <div className="flex flex-col gap-[14px]">
+                        {groups.some((group) => group.value === 'reading') ? <h3 className="m-0 border-t border-line pt-[20px] text-subheading text-ink">Weitere Serien</h3> : null}
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] items-end gap-x-[14px] gap-y-[24px] sm:grid-cols-[repeat(auto-fill,minmax(156px,1fr))] sm:gap-x-[18px]">
+                          {groups
+                            .filter((group) => group.value !== 'reading')
+                            .map((group) => (
+                              <section key={group.value} aria-label={group.label} className="rise-list contents">
+                                <ShelfDivider label={group.label} count={group.entries.length} status={group.value} />
+                                {group.entries.map((series) => (
+                                  <SeriesTile key={series.id} root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                                ))}
+                              </section>
+                            ))}
+                        </div>
                       </div>
-                    )}
-                  </section>
-                ))
+                    ) : null}
+                  </>
+                )
               )}
               {library.unsupported > 0 ? (
                 <p className="m-0 text-small text-muted">
