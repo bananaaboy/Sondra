@@ -1021,7 +1021,20 @@ async function saveKeepsHeader(page, label) {
   await page.getByText('Noch nichts aufgenommen').waitFor()
   check('Galerie: „Screenshots“ ist von Anfang an da, als erster und gewählter Reiter', (await tabs.getByRole('tab').count()) === 1 && (await tabs.getByRole('tab', { name: 'Screenshots' }).getAttribute('aria-selected')) === 'true')
   check('Galerie: leer, mit einem Satz, wie sie sich füllt — die Adresse ist #galerie', /Noch nichts aufgenommen/.test((await page.locator('main').textContent()) ?? '') && page.url().endsWith('#galerie'))
+  // Back to Lesen: the library read a moment ago is there at once, not read again (3.12.2026).
+  await page.evaluate(() => {
+    window.__lesenScans = 0
+    const remembered = window.__sondraLesenRemembered
+    const values = remembered.values.bind(remembered)
+    remembered.values = (...args) => {
+      window.__lesenScans += 1
+      return values(...args)
+    }
+  })
   await navTab('Lesen').click()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 2_000 })
+  await page.waitForTimeout(600)
+  check('Lesen bleibt geladen: zurück aus der Galerie steht die Bibliothek sofort da, ohne den Ordner neu zu lesen', (await page.evaluate(() => window.__lesenScans)) === 0 && (await page.getByText('Liest den Ordner').count()) === 0)
 
   await page.getByRole('button', { name: /Berserk/ }).first().click()
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
@@ -1145,6 +1158,34 @@ async function saveKeepsHeader(page, label) {
   // A picture as a cover: from the viewer, for a series of „Lesen“.
   await tabs.getByRole('tab', { name: 'Screenshots' }).click()
   await grid.first().waitFor()
+
+  // Dropped on the page, a picture lands in the folder shown; „Auswählen“ takes several (3.12.2026).
+  const before = await grid.count()
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 300, height: 120 })
+    canvas.getContext('2d').fillRect(0, 0, 300, 120)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([blob], 'Gezogen.png', { type: 'image/png' }))
+    const target = document.querySelector('[role="tabpanel"] [role="tablist"]')
+    for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  })
+  await page.waitForFunction((count) => document.querySelectorAll('main ul li button').length === count + 1, before, { timeout: 10_000 }).catch(() => undefined)
+  check('Galerie: ein auf die Seite gezogenes Bild steht im gezeigten Ordner, als neuestes zuerst', (await grid.count()) === before + 1 && /Gezogen/.test((await grid.first().textContent()) ?? ''), String(await grid.count()))
+  const flat = await grid.first().boundingBox()
+  check('Galerie: das Bild behält seine Form (breit bleibt breit)', flat && flat.width > flat.height * 1.6, JSON.stringify(flat))
+  await page.getByRole('button', { name: 'Auswählen' }).click()
+  await grid.first().click()
+  await grid.nth(1).click()
+  check('Auswählen: ein Klick wählt statt zu öffnen, die Leiste nennt die Zahl', (await dialog(page).count()) === 0 && (await page.getByText('2 ausgewählt').count()) === 1)
+  const [zipped] = await Promise.all([page.waitForEvent('download', { timeout: 10_000 }), page.getByRole('button', { name: 'Als ZIP speichern' }).click()])
+  const zipBytes = fs.readFileSync(await zipped.path())
+  check('Auswählen: „Als ZIP speichern“ gibt ein ZIP mit beiden Bildern', /\.zip$/.test(zipped.suggestedFilename()) && zipBytes.subarray(0, 2).toString() === 'PK' && zipBytes.toString('latin1').includes('Gezogen.png'), zipped.suggestedFilename())
+  await grid.nth(1).click()
+  await page.getByRole('button', { name: 'Löschen …' }).click()
+  await page.getByRole('button', { name: '1 wirklich löschen' }).click()
+  await page.waitForFunction((count) => document.querySelectorAll('main ul li button').length === count, before, { timeout: 10_000 }).catch(() => undefined)
+  check('Auswählen: Löschen fragt einmal und nimmt nur das gewählte weg, danach ist die Auswahl vorbei', (await grid.count()) === before && !/Gezogen/.test((await grid.allTextContents()).join('|')) && (await page.getByRole('button', { name: 'Auswählen' }).count()) === 1)
   await grid.nth(1).click()
   await dialog(page).getByRole('button', { name: 'Als Cover verwenden …' }).click()
   const target = page.locator('dialog[open]')

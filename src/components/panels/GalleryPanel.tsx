@@ -9,9 +9,17 @@
  * A picture opens in a viewer: through the folder with the arrows, saved to
  * the device or to Drive, moved, deleted — and „Als Cover verwenden“ for a
  * series of „Lesen“ or an entry of the Merkliste.
+ *
+ * 3.12.2026 („verbessere Galerie, ist zu schlecht“): the pictures keep their
+ * form — rows that grow with each picture's width instead of 3:4 crops —,
+ * grouped by day (or by subfolder on the device), with a search, an order
+ * and two sizes (`sondra:galerie:ansicht`). Pictures can be dropped on the
+ * page; „Auswählen“ takes several at once (as ZIP, moved, deleted). The
+ * viewer has large arrows on the picture, a click (or Z) for its own size,
+ * a swipe with the finger, Pos1/Ende and Entf.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
   addDeviceFolder,
@@ -32,9 +40,11 @@ import {
 import { saveBytes } from '../../lib/download'
 import { saveResultToDrive } from '../../lib/googleDrive'
 import { CoverTarget } from '../GalleryPicker'
-import { GalleryThumb, useObjectUrl } from '../GalleryThumb'
+import { GalleryThumb, ratioOf, useObjectUrl } from '../GalleryThumb'
+import { SCENES } from '../StartArt'
+import { createZip } from '../../lib/zip'
 import { MenuItem, MoreMenu } from '../MerkParts'
-import { Button, Card, Dialog, TextInput } from '../ui/primitives'
+import { Button, Dialog, Select, TextInput } from '../ui/primitives'
 
 type PickerWindow = Window & { showDirectoryPicker?: (options?: { mode?: 'read' }) => Promise<FileSystemDirectoryHandleLike> }
 const canPick = typeof window !== 'undefined' && typeof (window as PickerWindow).showDirectoryPicker === 'function'
@@ -44,6 +54,17 @@ const fileName = (item: GalleryItem) => {
   const base = item.name.split('/').pop() ?? item.name
   return /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(base) ? base : `${base}.png`
 }
+
+function Icon({ children, className = 'size-[16px]' }: { children: ReactNode; className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {children}
+    </svg>
+  )
+}
+
+const DAY = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'long', year: 'numeric' })
+const TIME = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 function Viewer({
   items,
@@ -68,12 +89,18 @@ function Viewer({
   const [blob, setBlob] = useState<Blob | null>(null)
   const [asking, setAsking] = useState(false)
   const [covering, setCovering] = useState(false)
+  /** Fitted to the window, or at its own size to look closely (a click on the picture). */
+  const [zoom, setZoom] = useState(false)
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   /** What „Als Cover verwenden“ did, said in the viewer itself. */
   const [said, setSaid] = useState<string | null>(null)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
   useEffect(() => {
     let live = true
     setBlob(null)
     setAsking(false)
+    setZoom(false)
+    setSize(null)
     void item?.blob().then((value) => live && setBlob(value))
     return () => {
       live = false
@@ -92,7 +119,11 @@ function Viewer({
     if (items.length <= 1) onClose()
     else onIndex(Math.min(index, items.length - 2))
   }
-  const btn = 'press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-40'
+  const width = item.width ?? size?.w
+  const height = item.height ?? size?.h
+  const btn = 'press inline-flex items-center gap-[7px] rounded-nav bg-white/10 px-[10px] py-[7px] hover:bg-white/20 disabled:opacity-40'
+  const side =
+    'press absolute top-1/2 z-[1] grid size-[48px] -translate-y-1/2 place-items-center rounded-pill bg-black/45 text-white backdrop-blur-[2px] transition-opacity hover:bg-black/65 disabled:pointer-events-none disabled:opacity-0'
   return (
     <div
       ref={root}
@@ -102,34 +133,44 @@ function Viewer({
       tabIndex={-1}
       onKeyDown={(event) => {
         if (covering) return
-        if (event.key === 'Escape') onClose()
+        if ((event.target as HTMLElement).tagName === 'SELECT') return
+        if (event.key === 'Escape') (zoom ? setZoom(false) : onClose())
         else if (event.key === 'ArrowLeft') go(-1)
         else if (event.key === 'ArrowRight') go(1)
+        else if (event.key === 'Home') onIndex(0)
+        else if (event.key === 'End') onIndex(items.length - 1)
+        else if (event.key === 'Delete' && editable) setAsking(true)
+        else if (event.key === 'z' || event.key === 'Z') setZoom((on) => !on)
       }}
       className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink outline-none"
     >
       <div className="flex flex-wrap items-center gap-[8px] border-b border-white/10 px-[max(12px,env(safe-area-inset-left))] pb-[8px] pt-[max(8px,env(safe-area-inset-top))] text-small">
         <button type="button" onClick={onClose} className={btn}>
+          <Icon>
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </Icon>
           Schließen
         </button>
-        <span className="min-w-0 flex-1 truncate" title={item.name}>
-          {item.name}
-          <span className="opacity-70">
-            {' · '}
+        <span className="flex min-w-0 flex-1 flex-col px-[4px]">
+          <span className="truncate font-semibold" title={item.name}>
+            {item.name}
+          </span>
+          <span className="value truncate opacity-75">
             {index + 1} von {items.length}
-            {item.width && item.height ? ` · ${item.width} × ${item.height}` : ''}
+            {width && height ? ` · ${width} × ${height}` : ''}
           </span>
         </span>
-        <button type="button" disabled={index === 0} onClick={() => go(-1)} className={btn} aria-label="Voriges Bild">
-          ‹
-        </button>
-        <button type="button" disabled={index >= items.length - 1} onClick={() => go(1)} className={btn} aria-label="Nächstes Bild">
-          ›
-        </button>
         <button type="button" disabled={!blob} onClick={() => setCovering(true)} className={`${btn} font-semibold`}>
+          <Icon>
+            <rect x="3.5" y="2" width="9" height="12" rx="1.5" />
+            <path d="M3.5 10.5l3-3 2.5 2.5 1.5-1.5 2 2" />
+          </Icon>
           Als Cover verwenden …
         </button>
         <button type="button" disabled={!blob} onClick={() => blob && saveBytes(blob, fileName(item), blob.type || mimeOf(item.name))} className={btn}>
+          <Icon>
+            <path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 11v1.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V11" />
+          </Icon>
           Auf Gerät speichern
         </button>
         <button
@@ -139,9 +180,13 @@ function Viewer({
             if (!blob) return
             saveResultToDrive({ name: fileName(item), bytes: blob, mime: blob.type || mimeOf(item.name), folder: 'images' })
             onNote('Geht nach Drive (Sondra/Dateien/Bilder).')
+            setSaid('Geht nach Drive (Sondra/Dateien/Bilder).')
           }}
           className={btn}
         >
+          <Icon>
+            <path d="M4.5 12.5a3 3 0 0 1-.4-6 4 4 0 0 1 7.8.6 2.7 2.7 0 0 1 .1 5.4z" />
+          </Icon>
           In Drive
         </button>
         {editable && targets.length > 0 ? (
@@ -154,7 +199,7 @@ function Viewer({
               await moveImage(item.id, target)
               after()
             }}
-            className="press rounded-nav bg-white/10 px-[10px] py-[6px] text-stage-ink"
+            className="press rounded-nav bg-white/10 px-[10px] py-[7px] text-stage-ink"
           >
             <option value="">Verschieben …</option>
             {targets.map((target) => (
@@ -173,7 +218,7 @@ function Viewer({
                   await removeImage(item.id)
                   after()
                 }}
-                className="press rounded-nav bg-stage-ink px-[10px] py-[6px] font-semibold text-stage"
+                className="press rounded-nav bg-stage-ink px-[10px] py-[7px] font-semibold text-stage"
               >
                 Wirklich löschen
               </button>
@@ -183,6 +228,9 @@ function Viewer({
             </>
           ) : (
             <button type="button" onClick={() => setAsking(true)} className={btn}>
+              <Icon>
+                <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5" />
+              </Icon>
               Löschen
             </button>
           )
@@ -193,7 +241,49 @@ function Viewer({
           {said}
         </p>
       ) : null}
-      <div className="relative flex min-h-0 flex-1 items-center justify-center p-[12px]">{url ? <img src={url} alt={item.name} className="max-h-full max-w-full object-contain" /> : null}</div>
+      <div className="relative min-h-0 flex-1">
+        <div
+          className={`absolute inset-0 flex p-[12px] ${zoom ? 'items-start justify-start overflow-auto' : 'items-center justify-center overflow-hidden'}`}
+          onPointerDown={(event) => {
+            if (event.pointerType === 'touch' && !zoom) swipe.current = { x: event.clientX, y: event.clientY }
+          }}
+          onPointerUp={(event) => {
+            const from = swipe.current
+            swipe.current = null
+            if (!from) return
+            const dx = event.clientX - from.x
+            if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(event.clientY - from.y)) go(dx < 0 ? 1 : -1)
+          }}
+        >
+          {url ? (
+            <img
+              src={url}
+              alt={item.name}
+              onLoad={(event) => setSize({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })}
+              onClick={() => setZoom((on) => !on)}
+              title={zoom ? 'Einpassen (Z)' : 'In Originalgrösse ansehen (Z)'}
+              className={zoom ? 'm-auto max-w-none cursor-zoom-out' : 'max-h-full max-w-full cursor-zoom-in object-contain'}
+            />
+          ) : (
+            <span className="m-auto text-small opacity-70">Lädt …</span>
+          )}
+        </div>
+        <button type="button" disabled={index === 0} onClick={() => go(-1)} className={`${side} left-[12px]`} aria-label="Voriges Bild">
+          <Icon className="size-[20px]">
+            <path d="M10 3.5 5.5 8l4.5 4.5" />
+          </Icon>
+        </button>
+        <button type="button" disabled={index >= items.length - 1} onClick={() => go(1)} className={`${side} right-[12px]`} aria-label="Nächstes Bild">
+          <Icon className="size-[20px]">
+            <path d="M6 3.5 10.5 8 6 12.5" />
+          </Icon>
+        </button>
+      </div>
+      <p className="m-0 flex max-w-none flex-wrap gap-x-[14px] border-t border-white/10 px-[max(12px,env(safe-area-inset-left))] pb-[max(8px,env(safe-area-inset-bottom))] pt-[8px] text-small opacity-80">
+        {item.createdAt ? <span>{TIME.format(item.createdAt)}</span> : null}
+        {item.from ? <span>aus {item.from}</span> : null}
+        <span className="max-sm:hidden">← → blättern · Z vergrössern · Esc schliesst</span>
+      </p>
       {covering ? (
         <CoverTarget
           item={item}
@@ -206,6 +296,42 @@ function Viewer({
   )
 }
 
+type LookSort = 'new' | 'old' | 'name'
+type LookSize = 'klein' | 'gross'
+interface Look {
+  sort: LookSort
+  size: LookSize
+}
+const LOOK_KEY = 'sondra:galerie:ansicht'
+function readLook(): Look {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOOK_KEY) ?? '{}') as Partial<Look>
+    return { sort: raw.sort === 'old' || raw.sort === 'name' ? raw.sort : 'new', size: raw.size === 'gross' ? 'gross' : 'klein' }
+  } catch {
+    return { sort: 'new', size: 'klein' }
+  }
+}
+
+/** „Heute“, „Gestern“, else the date: the heading of a day's pictures. */
+function dayLabel(at: number): string {
+  if (!at) return 'Ohne Datum'
+  const day = new Date(at)
+  const today = new Date()
+  const start = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const days = Math.round((start(today) - start(day)) / 86_400_000)
+  return days === 0 ? 'Heute' : days === 1 ? 'Gestern' : DAY.format(day)
+}
+
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640)
+  useEffect(() => {
+    const onResize = () => setPhone(window.innerWidth < 640)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  return phone
+}
+
 export function GalleryPanel() {
   const [folders, setFolders] = useState<GalleryFolder[]>([])
   const [current, setCurrent] = useState<string>(SCREENSHOTS)
@@ -216,6 +342,15 @@ export function GalleryPanel() {
   const [dialog, setDialog] = useState<'new' | 'rename' | 'remove' | null>(null)
   const [name, setName] = useState('')
   const [locked, setLocked] = useState(false)
+  const [query, setQuery] = useState('')
+  const [look, setLook] = useState<Look>(readLook)
+  const [choosing, setChoosing] = useState(false)
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set())
+  const [askingMany, setAskingMany] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  /** Bumped when a tile learns its form, so its row is laid out again. */
+  const [, setMeasured] = useState(0)
+  const phone = usePhone()
   const filesInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
 
@@ -243,6 +378,9 @@ export function GalleryPanel() {
   useEffect(() => {
     setItems(null)
     setViewing(null)
+    setChoosing(false)
+    setChosen(new Set())
+    setAskingMany(false)
     void reloadItems()
   }, [reloadItems])
 
@@ -316,10 +454,102 @@ export function GalleryPanel() {
     await reloadFolders()
     setDialog(null)
   }
-  const deviceCount = folders.filter((entry) => entry.kind === 'device').length
+  const changeLook = (next: Partial<Look>) => {
+    const merged = { ...look, ...next }
+    setLook(merged)
+    try {
+      localStorage.setItem(LOOK_KEY, JSON.stringify(merged))
+    } catch {
+      /* the choice is for this visit then */
+    }
+  }
+  const needle = query.trim().toLowerCase()
+  const sort: LookSort = folder?.kind === 'device' && look.sort !== 'name' ? 'name' : look.sort
+  const shown = (items ?? [])
+    .filter((item) => !needle || item.name.toLowerCase().includes(needle) || (item.from ?? '').toLowerCase().includes(needle))
+    .sort((a, b) =>
+      sort === 'name'
+        ? a.name.localeCompare(b.name, 'de', { numeric: true, sensitivity: 'base' })
+        : sort === 'old'
+          ? a.createdAt - b.createdAt
+          : b.createdAt - a.createdAt,
+    )
+  // Days for what was taken here, subfolders for a folder of this device; one group needs no heading.
+  const groups: { label: string; items: GalleryItem[] }[] = []
+  for (const item of shown) {
+    const label =
+      folder?.kind === 'device' ? item.name.split('/').slice(0, -1).join(' / ') || folder.name : sort === 'name' ? '' : dayLabel(item.createdAt)
+    const last = groups[groups.length - 1]
+    if (last && last.label === label) last.items.push(item)
+    else groups.push({ label, items: [item] })
+  }
+  const rowHeight = look.size === 'gross' ? (phone ? 180 : 260) : phone ? 112 : 168
+  const editable = folder?.kind === 'app'
+  const chosenItems = shown.filter((item) => chosen.has(item.id))
+  const toggle = (id: string) =>
+    setChosen((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const stopChoosing = () => {
+    setChoosing(false)
+    setChosen(new Set())
+    setAskingMany(false)
+  }
+  const zipChosen = async () => {
+    setBusy('Packt die Bilder …')
+    try {
+      const entries = await Promise.all(chosenItems.map(async (item) => ({ name: fileName(item), data: new Uint8Array(await (await item.blob()).arrayBuffer()) })))
+      const zip = createZip(entries)
+      saveBytes(new Blob([zip], { type: 'application/zip' }), `Galerie-${folder?.name ?? 'Bilder'}.zip`, 'application/zip')
+      setNote(`${entries.length} Bilder als ZIP gespeichert.`)
+    } catch {
+      setNote('Die Bilder liessen sich nicht packen.')
+    } finally {
+      setBusy(null)
+    }
+  }
+  const moveChosen = async (target: string) => {
+    const name = folders.find((entry) => entry.id === target)?.name ?? ''
+    for (const item of chosenItems) await moveImage(item.id, target)
+    setNote(`${chosenItems.length} ${chosenItems.length === 1 ? 'Bild' : 'Bilder'} nach „${name}“ verschoben.`)
+    stopChoosing()
+    void reloadItems()
+  }
+  const removeChosen = async () => {
+    for (const item of chosenItems) await removeImage(item.id)
+    setNote(`${chosenItems.length} ${chosenItems.length === 1 ? 'Bild' : 'Bilder'} gelöscht.`)
+    stopChoosing()
+    void reloadItems()
+  }
+  const appCount = folders.filter((entry) => entry.kind === 'app').length
+  const deviceCount = folders.length - appCount
+  const GalleryArt = SCENES.gallery
 
   return (
-    <div className="flex flex-col gap-[24px]">
+    <div
+      className="relative flex flex-col gap-[20px]"
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        // Not on to the window: its own handler refuses drops that miss a drop field.
+        event.preventDefault()
+        event.stopPropagation()
+        event.dataTransfer.dropEffect = 'copy'
+        setDragging(true)
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.files.length) return
+        event.preventDefault()
+        event.stopPropagation()
+        setDragging(false)
+        void takeFiles(event.dataTransfer.files)
+      }}
+    >
       <input ref={filesInput} type="file" accept="image/*" multiple className="hidden" aria-hidden tabIndex={-1} onChange={(event) => (void takeFiles(event.target.files), (event.target.value = ''))} />
       <input
         ref={folderInput}
@@ -331,52 +561,76 @@ export function GalleryPanel() {
         {...({ webkitdirectory: '' } as object)}
         onChange={(event) => (void takeFolderFiles(event.target.files), (event.target.value = ''))}
       />
-      <Card tone="cream">
-        <div className="mt-[8px] flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
+      {dragging ? (
+        <div aria-hidden className="pointer-events-none absolute -inset-[8px] z-20 grid place-items-center rounded-card bg-panel-soft/85 ring-2 ring-inset ring-ink">
+          <span className="rounded-pill bg-ink px-[16px] py-[8px] text-body font-semibold text-on-ink">
+            Loslassen — die Bilder kommen nach „{folder && folder.kind === 'app' ? folder.name : 'Screenshots'}“
+          </span>
+        </div>
+      ) : null}
+
+      {/* -- head: what this is, and the two ways to fill it ------------------------ */}
+      <header className="flex flex-wrap items-center justify-between gap-x-[20px] gap-y-[12px] border-b border-line pb-[16px]">
+        <div className="flex min-w-0 items-center gap-[16px]">
+          <span className="hidden h-[64px] w-[114px] shrink-0 sm:block" aria-hidden>
+            <GalleryArt />
+          </span>
           <div className="min-w-0">
             <h2 className="display-md">Galerie</h2>
-            <p className="mt-[4px] text-body text-prose">
-              Bilder aus dem Leser und aus Ordnern dieses Geräts — jeder Ordner ein Reiter.
-              {deviceCount > 0 ? <span className="text-muted"> · {deviceCount === 1 ? 'ein Ordner' : `${deviceCount} Ordner`} vom Gerät</span> : null}
+            <p className="mt-[2px] text-small text-prose">
+              Bilder aus dem Leser und aus Ordnern dieses Geräts
+              {deviceCount > 0 ? ` · ${deviceCount === 1 ? 'ein Ordner' : `${deviceCount} Ordner`} vom Gerät` : ''}
+              {' · '}Bilder lassen sich hierher ziehen
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-[8px]">
-            <Button size="sm" onClick={() => void addFolder()}>
-              Ordner hinzufügen
-            </Button>
-            <Button size="sm" variant="quiet" onClick={() => filesInput.current?.click()}>
-              Bilder hinzufügen
-            </Button>
-            <MoreMenu>
-              <MenuItem
-                onClick={() => {
-                  setName('')
-                  setDialog('new')
-                }}
-              >
-                Neuer leerer Ordner …
-              </MenuItem>
-              {folder && folder.id !== SCREENSHOTS ? (
-                <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
-                  {folder.kind === 'app' ? (
-                    <MenuItem
-                      onClick={() => {
-                        setName(folder.name)
-                        setDialog('rename')
-                      }}
-                    >
-                      Ordner umbenennen …
-                    </MenuItem>
-                  ) : null}
-                  <MenuItem onClick={() => setDialog('remove')}>{folder.kind === 'device' ? 'Reiter entfernen …' : 'Ordner löschen …'}</MenuItem>
-                </div>
-              ) : null}
-            </MoreMenu>
-          </div>
         </div>
-      </Card>
+        <div className="flex flex-wrap items-center gap-[8px]">
+          <Button size="sm" aria-label="Ordner hinzufügen" onClick={() => void addFolder()}>
+            <Icon>
+              <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+              <path d="M8 7v4M6 9h4" />
+            </Icon>
+            <span className="max-sm:hidden">Ordner hinzufügen</span>
+            <span className="sm:hidden">Ordner</span>
+          </Button>
+          <Button size="sm" variant="quiet" aria-label="Bilder hinzufügen" onClick={() => filesInput.current?.click()}>
+            <Icon>
+              <rect x="2" y="3" width="12" height="10" rx="1.5" />
+              <path d="M2 10.5l3.5-3.5 3 3 2-2 3.5 3.5" />
+            </Icon>
+            <span className="max-sm:hidden">Bilder hinzufügen</span>
+            <span className="sm:hidden">Bilder</span>
+          </Button>
+          <MoreMenu>
+            <MenuItem
+              onClick={() => {
+                setName('')
+                setDialog('new')
+              }}
+            >
+              Neuer leerer Ordner …
+            </MenuItem>
+            {folder && folder.id !== SCREENSHOTS ? (
+              <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
+                {folder.kind === 'app' ? (
+                  <MenuItem
+                    onClick={() => {
+                      setName(folder.name)
+                      setDialog('rename')
+                    }}
+                  >
+                    Ordner umbenennen …
+                  </MenuItem>
+                ) : null}
+                <MenuItem onClick={() => setDialog('remove')}>{folder.kind === 'device' ? 'Reiter entfernen …' : 'Ordner löschen …'}</MenuItem>
+              </div>
+            ) : null}
+          </MoreMenu>
+        </div>
+      </header>
 
-      <div role="tablist" aria-label="Ordner der Galerie" className="flex flex-wrap gap-[8px]">
+      {/* -- the folders, each a tab ------------------------------------------------ */}
+      <div role="tablist" aria-label="Ordner der Galerie" className="-mt-[4px] flex flex-wrap gap-[8px]">
         {folders.map((entry) => {
           const active = entry.id === folder?.id
           return (
@@ -387,8 +641,25 @@ export function GalleryPanel() {
               aria-selected={active}
               onClick={() => setCurrent(entry.id)}
               title={entry.kind === 'device' ? 'Ordner auf diesem Gerät' : undefined}
-              className={`press rounded-pill px-[12px] py-[6px] text-small ${active ? 'bg-ink font-semibold text-on-ink' : 'text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'}`}
+              className={`press inline-flex items-center gap-[8px] rounded-pill px-[14px] py-[7px] text-small transition-colors duration-[var(--dur-fast)] ${
+                active ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft font-medium text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
+              }`}
             >
+              <Icon className="size-[15px]">
+                {entry.id === SCREENSHOTS ? (
+                  <>
+                    <path d="M2.5 5.5V4A1.5 1.5 0 0 1 4 2.5h1.5M10.5 2.5H12A1.5 1.5 0 0 1 13.5 4v1.5M13.5 10.5V12a1.5 1.5 0 0 1-1.5 1.5h-1.5M5.5 13.5H4A1.5 1.5 0 0 1 2.5 12v-1.5" />
+                    <rect x="5.5" y="5.5" width="5" height="5" rx="1" />
+                  </>
+                ) : entry.kind === 'device' ? (
+                  <>
+                    <rect x="2.5" y="3" width="11" height="7.5" rx="1.2" />
+                    <path d="M5.5 13h5M8 10.5V13" />
+                  </>
+                ) : (
+                  <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+                )}
+              </Icon>
               {entry.name}
               {entry.kind === 'device' ? <span className={active ? 'opacity-80' : 'text-muted'}> · Gerät</span> : null}
             </button>
@@ -419,30 +690,193 @@ export function GalleryPanel() {
           Lädt …
         </p>
       ) : items.length === 0 ? (
-        <p className="m-0 max-w-[52ch] text-body text-prose">
-          {folder?.id === SCREENSHOTS
-            ? 'Noch nichts aufgenommen. Im Leser nimmt „Bild“ einen Ausschnitt auf, „Ganze Seite“ die ganze Seite — beides landet hier. Mit „Ordner hinzufügen“ liest die Galerie auch Ordner dieses Geräts.'
-            : folder?.kind === 'device'
-              ? 'In diesem Ordner liegen keine Bilder.'
-              : 'Dieser Ordner ist leer. „Bilder hinzufügen“ legt Bilder hier hinein, und aus dem Betrachter lassen sich Bilder hierher verschieben.'}
-        </p>
+        <div className="flex flex-col items-start gap-[14px] rounded-card bg-panel-soft p-[20px] sm:flex-row sm:items-center sm:gap-[24px] sm:p-[28px]">
+          <span className="h-[90px] w-[160px] shrink-0" aria-hidden>
+            <GalleryArt />
+          </span>
+          <div className="flex min-w-0 flex-col gap-[10px]">
+            <p className="m-0 max-w-[60ch] text-body text-prose">
+              {folder?.id === SCREENSHOTS
+                ? 'Noch nichts aufgenommen. Im Leser nimmt „Bild“ einen Ausschnitt auf, „Ganze Seite“ die ganze Seite — beides landet hier. Mit „Ordner hinzufügen“ liest die Galerie auch Ordner dieses Geräts.'
+                : folder?.kind === 'device'
+                  ? 'In diesem Ordner liegen keine Bilder.'
+                  : 'Dieser Ordner ist leer. „Bilder hinzufügen“ legt Bilder hier hinein, und aus dem Betrachter lassen sich Bilder hierher verschieben.'}
+            </p>
+            {folder?.kind === 'app' ? <p className="m-0 text-small text-prose">Oder ziehen Sie Bilder einfach auf diese Seite.</p> : null}
+          </div>
+        </div>
       ) : (
         <>
-          <p className="m-0 text-small text-muted">
-            {items.length.toLocaleString('de-DE')} {items.length === 1 ? 'Bild' : 'Bilder'}
-          </p>
-          <ul className="m-0 grid list-none grid-cols-2 gap-x-[12px] gap-y-[16px] p-0 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {items.map((item, index) => (
-              <li key={item.id} className="cv-tile min-w-0 max-w-none">
-                <GalleryThumb item={item} onOpen={() => setViewing(index)} />
-              </li>
-            ))}
-          </ul>
+          {/* -- find, order, size, choose ---------------------------------------- */}
+          <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[8px] text-small">
+            <span className="value text-prose">
+              {needle ? `${shown.length} von ${items.length.toLocaleString('de-DE')}` : items.length.toLocaleString('de-DE')} {items.length === 1 ? 'Bild' : 'Bilder'}
+            </span>
+            {items.length > 6 ? (
+              <TextInput
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Nach Namen suchen"
+                aria-label="Bilder nach Namen suchen"
+                className="h-[36px] w-full max-w-[280px] py-[6px] font-sans sm:w-[240px]"
+              />
+            ) : null}
+            <span className="ml-auto flex flex-wrap items-center gap-[8px]">
+              {folder?.kind === 'app' ? (
+                <span role="radiogroup" aria-label="Ordnung" className="inline-flex rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line">
+                  {(
+                    [
+                      ['new', 'Neueste', 'Neu'],
+                      ['old', 'Älteste', 'Alt'],
+                      ['name', 'Name', 'Name'],
+                    ] as [LookSort, string, string][]
+                  ).map(([value, label, short]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={look.sort === value}
+                      onClick={() => changeLook({ sort: value })}
+                      aria-label={label}
+                      className={`press rounded-[7px] px-[10px] py-[4px] ${look.sort === value ? 'bg-ink font-semibold text-on-ink' : 'text-prose hover:bg-panel-soft hover:text-ink'}`}
+                    >
+                      <span className="max-sm:hidden">{label}</span>
+                      <span className="sm:hidden">{short}</span>
+                    </button>
+                  ))}
+                </span>
+              ) : null}
+              <span role="radiogroup" aria-label="Grösse" className="inline-flex rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line">
+                {(['klein', 'gross'] as LookSize[]).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={look.size === value}
+                    aria-label={value === 'klein' ? 'Kleine Bilder' : 'Grosse Bilder'}
+                    title={value === 'klein' ? 'Kleine Bilder' : 'Grosse Bilder'}
+                    onClick={() => changeLook({ size: value })}
+                    className={`press grid h-[28px] w-[34px] place-items-center rounded-[7px] ${look.size === value ? 'bg-ink text-on-ink' : 'text-prose hover:bg-panel-soft hover:text-ink'}`}
+                  >
+                    <Icon className="size-[15px]">
+                      {value === 'klein' ? (
+                        <>
+                          <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+                          <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+                          <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+                          <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+                        </>
+                      ) : (
+                        <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
+                      )}
+                    </Icon>
+                  </button>
+                ))}
+              </span>
+              <Button size="sm" variant={choosing ? 'primary' : 'quiet'} aria-pressed={choosing} onClick={() => (choosing ? stopChoosing() : setChoosing(true))}>
+                {choosing ? 'Fertig' : 'Auswählen'}
+              </Button>
+            </span>
+          </div>
+
+          {shown.length === 0 ? (
+            <p className="m-0 text-body text-prose">Kein Bild heisst so.</p>
+          ) : (
+            <div className="flex flex-col gap-[20px]">
+              {groups.map((group, groupIndex) => {
+                const before = groups.slice(0, groupIndex).reduce((sum, entry) => sum + entry.items.length, 0)
+                return (
+                  <section key={`${group.label}-${groupIndex}`} aria-label={group.label || undefined} className="flex flex-col gap-[10px]">
+                    {group.label && groups.length > 1 ? (
+                      <h3 className="m-0 flex items-baseline gap-[8px] text-body font-semibold text-ink">
+                        {group.label}
+                        <span className="value text-small font-normal text-muted">{group.items.length}</span>
+                      </h3>
+                    ) : null}
+                    {/* Rows that keep each picture's form: a tile grows with its width, the last row does not stretch. */}
+                    <ul className="m-0 flex max-w-none list-none flex-wrap gap-[8px] p-0">
+                      {group.items.map((item, index) => {
+                        const ratio = Math.min(2.4, Math.max(0.45, ratioOf(item) ?? 0.75))
+                        return (
+                          <li
+                            key={item.id}
+                            className="cv-tile max-w-none"
+                            style={{ flexGrow: ratio, flexBasis: `${Math.round(ratio * rowHeight)}px`, height: rowHeight, minWidth: 0 }}
+                          >
+                            <GalleryThumb
+                              item={item}
+                              flow
+                              selected={choosing && chosen.has(item.id)}
+                              label={choosing ? `${item.name} ${chosen.has(item.id) ? 'abwählen' : 'auswählen'}` : undefined}
+                              onRatio={() => setMeasured((count) => count + 1)}
+                              onOpen={() => (choosing ? toggle(item.id) : setViewing(before + index))}
+                            />
+                          </li>
+                        )
+                      })}
+                      <li aria-hidden className="max-w-none" style={{ flexGrow: 1000, flexBasis: 0, height: 0 }} />
+                    </ul>
+                  </section>
+                )
+              })}
+            </div>
+          )}
         </>
       )}
 
-      {viewing !== null && items && folder ? (
-        <Viewer items={items} index={Math.min(viewing, items.length - 1)} folders={folders} folder={folder} onIndex={setViewing} onClose={() => setViewing(null)} onChanged={() => void reloadItems()} onNote={setNote} />
+      {/* -- what to do with the chosen ones --------------------------------------- */}
+      {choosing ? (
+        <div className="dock sticky bottom-[12px] z-10 flex flex-wrap items-center gap-[8px] self-center rounded-card bg-raised px-[14px] py-[10px] text-small shadow-[var(--shadow-lift)] ring-1 ring-inset ring-line">
+          <span className="font-semibold text-ink">{chosen.size === 0 ? 'Bilder antippen, um sie zu wählen' : `${chosen.size} ausgewählt`}</span>
+          <Button size="sm" variant="ghost" onClick={() => setChosen(chosen.size === shown.length ? new Set() : new Set(shown.map((item) => item.id)))}>
+            {chosen.size === shown.length ? 'Keine' : 'Alle'}
+          </Button>
+          {chosen.size > 0 ? (
+            <>
+              <Button size="sm" variant="quiet" onClick={() => void zipChosen()}>
+                Als ZIP speichern
+              </Button>
+              {editable && folders.some((entry) => entry.kind === 'app' && entry.id !== folder?.id) ? (
+                <Select
+                  aria-label="Ausgewählte verschieben"
+                  value=""
+                  onChange={(event) => event.target.value && void moveChosen(event.target.value)}
+                  className="w-auto! py-[7px] text-small"
+                >
+                  <option value="">Verschieben nach …</option>
+                  {folders
+                    .filter((entry) => entry.kind === 'app' && entry.id !== folder?.id)
+                    .map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </option>
+                    ))}
+                </Select>
+              ) : null}
+              {editable ? (
+                askingMany ? (
+                  <>
+                    <Button size="sm" onClick={() => void removeChosen()}>
+                      {chosen.size} wirklich löschen
+                    </Button>
+                    <Button size="sm" variant="quiet" onClick={() => setAskingMany(false)}>
+                      Behalten
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="quiet" onClick={() => setAskingMany(true)}>
+                    Löschen …
+                  </Button>
+                )
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {viewing !== null && shown.length > 0 && folder ? (
+        <Viewer items={shown} index={Math.min(viewing, shown.length - 1)} folders={folders} folder={folder} onIndex={setViewing} onClose={() => setViewing(null)} onChanged={() => void reloadItems()} onNote={setNote} />
       ) : null}
 
       <Dialog open={dialog === 'new' || dialog === 'rename'} onClose={() => setDialog(null)} title={dialog === 'rename' ? 'Ordner umbenennen' : 'Neuer Ordner'} size="md">

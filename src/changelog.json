@@ -2,6 +2,18 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.11",
+      "date": "2026-12-03",
+      "items": [
+        "Die Galerie ist neu: Bilder behalten ihre Form statt zugeschnitten zu werden, stehen nach Tag (oder Unterordner) gruppiert, lassen sich suchen, ordnen und in zwei Grössen zeigen. Bilder können Sie einfach auf die Seite ziehen, und mit „Auswählen“ nehmen Sie mehrere auf einmal — als ZIP speichern, verschieben oder löschen.",
+        "Der Betrachter der Galerie hat grosse Pfeile auf dem Bild, zeigt ein Bild mit einem Klick in Originalgrösse und blättert auf dem Handy mit einem Wisch.",
+        "„Lesen“ bleibt geladen: Wer in einen anderen Reiter wechselt und zurückkommt, sieht die Bibliothek sofort, ohne dass der Ordner neu gelesen wird — wie in der Merkliste.",
+        "„Herunterladen“ steht wieder in einer Spalte: Adresse und Einstellungen oben, darunter als eine Zeile, welchen Weg die Datei nimmt, dann Verlauf und weitere Wege.",
+        "Das Fenster „App herunterladen“ ist neu gestaltet: ein Bild des Geräts, die drei wichtigsten Gründe und ein grosser Knopf; die anderen Wege und die Schritte für Android als Kacheln darunter.",
+        "Auf der Startseite ist die Reihe „Heute weiterschauen“ weg, damit die neuen Kacheln gleich sichtbar sind. Die Kachel „Merkliste“ nennt die Serie, bei der Sie stehen, und öffnet sie mit einem Klick."
+      ]
+    },
+    {
       "version": "1.2.10",
       "date": "2026-12-02",
       "items": [

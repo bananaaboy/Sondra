@@ -68,8 +68,10 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   rechts (Bühne mit Bild, Untertitel und Welle, daneben Foto und Lied; erst ab
   `sm`, das Handy behält seine Höhe), „Filme, Serien und Manga“ als sechs
   Kacheln mit je eigenem Bild (Merkliste, Lesen, Abspielen, Ordner,
-  Herunterladen, Kalender), „Heute weiterschauen“ mit grösserem Poster und
-  einem Balken für die Staffel. Die Bilder sind SVG in den Farben der Palette
+  Herunterladen, Kalender). **„Heute weiterschauen“ ist seit dem 3.12.2026
+  (1.2.11) weg** („damit die neuen Kacheln sichtbar sind“): die Kachel
+  „Merkliste“ sagt „Weiter: Serie · Folge“ und öffnet genau diese Serie
+  (`requestOpenSeries`). Die Bilder sind SVG in den Farben der Palette
   (`fill-ink`, `fill-panel-mid`, Bühne nur in `stage-*`), ohne Text, ohne
   eigene Bewegung ausser dem einmaligen Ankommen (`rise`, die Welle `pop`),
   `aria-hidden`; keine Rastergrafik, nichts geladen. Ein `fullPage`-Bildschirm-
@@ -254,9 +256,9 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   sonst nur „gesehen“), „Folge n gesehen“, „Bearbeiten“; Laden, Nächste
   Folgen laden, Online suchen und Empfehlen hinter „Mehr“. **Die leere
   Merkliste führt:** „Ordner mit Serien wählen“ oder „Eine Serie eintippen“,
-  kein Formular. **Die Startseite** hat „Heute weiterschauen“ (`ContinueTiles`
-  in `Home.tsx`): die drei zuletzt geschauten Serien als Kachel mit Poster
-  und der Folge, ein Klick öffnet die Serie. Szenario „serien“, Prüfung
+  kein Formular. **Die Startseite** führt über die Kachel „Merkliste“
+  („Weiter: …“) mit einem Klick zur zuletzt geschauten Serie (bis 1.2.10 stand
+  dort eine eigene Reihe „Heute weiterschauen“). Szenario „serien“, Prüfung
   `findNewSeries` in `npm run verify:folder`. Auf einem Entwicklungsrechner stürzte Chromium am 14.11.2026 ab (SIGTRAP), sobald die
   Ordnerseite einen Ordner aus dem Dateisystem der Seite (OPFS) las — auch mit dem Stand
   von vor dieser Änderung; die Ursache ist nicht geklärt. Das Szenario „serien“
@@ -410,21 +412,24 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   dieselbe Aussage, sonst nichts. Den Lokal-Chip
   in der Kopfzeile gibt es nicht mehr — dass Sondra lokal rechnet, ist die
   Prämisse; die Ausnahme steht dort, wo sie passiert. An seinem Platz sitzt
-  „App herunterladen" mit dem Fenster „Sondra als App“ (bis 860 px; neu
+  „App herunterladen" mit dem Fenster „Sondra als App“ (bis 980 px; neu
   am 28.10.2026, „app herunterladen teil ist auch nicht gut designed“ —
   vorher sechs Kacheln in vier Grössen unter einer 76-px-Wortmarke, Android
   als Fussnotenzeile): zwei Reiter, **Windows** und **Android**, der des
-  Geräts in der Hand zuerst (`ON_ANDROID`). Je Reiter ein Weg in Tinte
-  (`MainWay`: Setup bzw. APK, Fakten in Courier) und daneben der
-  zweitbeste auf `panel-soft` — der Microsoft Store bzw. „So installieren
-  Sie sie“ in drei, vier Schritten. Darunter bei Windows die übrigen Wege
-  als Zeilen zwischen Linien (`OtherWay`): „Website als App“
+  Geräts in der Hand zuerst (`ON_ANDROID`). **Neu gezeichnet am 3.12.2026**
+  (1.2.11, „das Menü zum Herunterladen von Sondra neu gestalten“): je Reiter
+  ein Bild des Geräts (`LaptopArt`, `PhoneArt` in `StartArt.tsx`) auf
+  `panel-soft`, daneben der Hauptweg (`MainWay`: Name, Fakten in Courier,
+  drei Häkchen, ein grosser Knopf in Tinte; darunter bei Windows der Store als
+  ruhiger Link). Darunter bei Windows „Andere Wege“ als drei Kacheln
+  (`OtherWay`), bei Android „So installieren Sie sie“ als nummerierte
+  Kacheln. Die Wege: „Website als App“
   (Edge/Chrome-Installation über `lib/install.ts`, der einzige Weg, den die
   intelligente App-Steuerung nicht blockiert, solange das Setup unsigniert
   ist), „Portabel“ (die .exe ohne Installation) und das Setup für den
-  anderen Prozessor. Die Store-Kachel ist ein Link auf den Eintrag
+  anderen Prozessor. Der Store-Link geht auf den Eintrag
   (`MICROSOFT_STORE` in `lib/desktop.ts`, Store-ID 9P0JXR5GNSMG, live seit
-  1.10.2026); ohne ihn trüge sie „Bald verfügbar" sichtbar auf der Fläche. In der App selbst entfällt der Knopf. Die Palette hat kein Rot, und sie braucht keins. **In der App gilt die
+  1.10.2026); ohne ihn steht „Microsoft Store: bald verfügbar“ als Satz da. In der App selbst entfällt der Knopf. Die Palette hat kein Rot, und sie braucht keins. **In der App gilt die
   Prämisse der Warnung nicht:** dort startet `desktop/downloader.mjs` einen
   eigenen yt-dlp-Dienst auf 127.0.0.1:9000, und statt der Warnung steht ein
   ruhiger Block auf `panel-soft`, der den Haftungssatz wörtlich behält. Der
@@ -453,14 +458,16 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   und Transport; darunter Pads und Pattern als ein Rack — jede Zeile beginnt
   mit dem Pad — mit Reiter-Spalte. Keine gestapelten Karten mehr — „mega
   cluttered" war der Befund.
-- **Herunterladen in zwei Spalten** (2.12.2026, 1.2.10): links die Arbeit
-  (der getönte Block mit Adresse, Optionen, Warnung bzw. App-Satz, darunter
-  Fund, Stapel, Fehler, die Datei-Wege), rechts ab `xl` „Wohin die Datei
-  geht“ (`DeliveryFlow`: Adresse → Dienst oder App → Ablage, als Weg mit drei
-  Marken; der mittlere Schritt auf `panel-cool`, genau wenn er nicht lokal
-  läuft; „Ändern“ öffnet die Einstellungen beim Feld „Verhalten“),
-  „Zuletzt geladen“ und „Weitere Wege“ offen. `AdvancedDownloader` bleibt in
-  der linken Spalte immer eingehängt.
+- **Herunterladen in einer Spalte** (3.12.2026, 1.2.11: „nicht 2 Kacheln
+  und Split“; am 2.12. kurz zweispaltig): der getönte Block mit Adresse,
+  Optionen, Warnung bzw. App-Satz und an seinem Fuss „Wohin die Datei geht“
+  (`DeliveryFlow`: Adresse → Dienst oder App → Ablage als eine Zeile mit
+  Pfeilen, auf dem Handy untereinander; der mittlere Schritt auf
+  `panel-cool`, genau wenn er nicht lokal läuft; „Ändern“ öffnet die
+  Einstellungen beim Feld „Verhalten“). Darunter Fund, Stapel, Fehler, dann
+  „Zuletzt geladen“ (flach, eine Zeile je Adresse) und „Weitere Wege“ (drei
+  Kacheln nebeneinander), alles so breit wie die Seite. `AdvancedDownloader`
+  bleibt immer eingehängt.
 - **Der Downloader zeigt alle Wege offen** („Weitere Wege", drei Kacheln),
   und die Brücken-Anleitung fragt, ob Node.js (bei cobalt auch Git) schon da
   ist. Nach `winget install` liest PowerShell den PATH neu ein, sonst kennt
@@ -1043,7 +1050,13 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Ordner auf dem Gerät, wenn der Browser die Erlaubnis noch hält. Fragt der
   Browser neu (nach einem Neustart), bleibt es bei **einem Klick** — eine
   Erlaubnis lässt sich nur aus einem Klick erbitten; der Knopf „… wieder öffnen“
-  ist dann der erste. Die Leiste des Lesers steht **von Anfang an oben, auch am
+  ist dann der erste. **Was gelesen ist, bleibt für die Sitzung** (3.12.2026,
+  1.2.11, „Lesen soll geladen bleiben … so ist es auch bei der Merkliste“):
+  Bibliothek und Quelle liegen im Modul (`kept` in `LesenPanel.tsx`); wer den
+  Reiter wechselt und zurückkommt, sieht sie sofort, ohne dass der Ordner neu
+  gelesen wird — geöffnet wird die Bibliothek, nicht die zuletzt offene Serie
+  (wie in der Merkliste). Erst „Anderer Ordner“ oder ein Neuladen liest neu.
+  Die Leiste des Lesers steht **von Anfang an oben, auch am
   Handy** (ein Tipp in die Mitte blendet sie aus und wieder ein), mit
   Kapitel-Sprung. **Die Bühne des Lesers ist dunkel in
   beiden Themen: ihre Schrift ist `stage-ink`, nie `on-ink`** (im dunklen Thema fast
@@ -1133,6 +1146,21 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   aus einer Datei klein gemacht (`coverFromFile`) und **an der Serie** gespeichert —
   nichts zeigt zurück in die Galerie: das Cover bleibt, wenn das Bild dort
   gelöscht wird, und reist mit Liste und Drive. Szenario „lesen“.
+  **Neu gemacht am 3.12.2026** (1.2.11, „verbessere Galerie, ist zu schlecht“):
+  Kopf mit Bild, Ordner-Reiter als Pillen mit Symbol (Screenshots, Ordner,
+  Gerät). **Die Bilder behalten ihre Form:** Reihen, in denen jede Kachel mit
+  der Breite ihres Bildes wächst (`flex-grow` = Seitenverhältnis, die letzte
+  Reihe streckt sich nicht; die Form kommt aus dem Datensatz oder, bei
+  Gerätedateien, aus der Vorschau, `ratioOf` in `GalleryThumb.tsx`), statt
+  3:4-Ausschnitten; der Name liegt beim Darüberfahren auf dem Bild. Gruppiert
+  nach Tag („Heute“, „Gestern“, Datum), auf dem Gerät nach Unterordner. Suche
+  (ab sieben Bildern), Ordnung (Neueste, Älteste, Name; Gerät: Name) und zwei
+  Grössen, gemerkt in `sondra:galerie:ansicht`. **Bilder lassen sich auf die
+  Seite ziehen** (in den gezeigten eigenen Ordner, sonst „Screenshots“).
+  **„Auswählen“** nimmt mehrere: Leiste unten mit Zahl, Alle/Keine, „Als ZIP
+  speichern“, Verschieben, Löschen mit zweiter Frage. Der Betrachter: grosse
+  Pfeile auf dem Bild, ein Klick (oder Z) zeigt die Originalgrösse, Wischen mit
+  dem Finger, Pos1/Ende, Entf fragt nach dem Löschen; unten Datum und Herkunft.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
