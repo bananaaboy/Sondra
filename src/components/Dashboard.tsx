@@ -300,33 +300,34 @@ function NothingLoaded({ label, summary }: { label: string; summary: string }) {
 
   return (
     <Card tone="cream" className="rise">
-      <div className="flex max-w-[560px] flex-col items-start gap-[16px] sm:mx-auto sm:items-center sm:text-center">
+      {/* The whole width: words on the left, the place to drop on the right
+          (2.12.2026 — a 560px column in the middle left most of a desk bare). */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-[20px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-[40px]">
         {/* The tool's name stood above this in small type — an eyebrow over
             the real heading, and the tab bar right above says the name
             already. The summary is the heading. */}
-        <div>
+        <div className="flex flex-col items-start gap-[12px]">
           <h2 className="text-subheading font-semibold text-ink" aria-label={`${label}: ${summary}`}>
             {summary}
           </h2>
-          <p className="mt-[8px] text-body leading-[1.55] text-prose/85">
+          <p className="text-body leading-[1.55] text-prose/85">
             Dafür braucht es erst eine Datei. Alles, was Sie hinzufügen, bleibt auf diesem Gerät.
+          </p>
+          <p className="text-small text-prose">
+            Keine Datei zur Hand?{' '}
+            <button
+              type="button"
+              onClick={() => setPanel('downloader')}
+              className="press rounded-nav text-ink underline underline-offset-2"
+            >
+              Über eine Adresse herunterladen
+            </button>
           </p>
         </div>
 
         <div className="w-full">
           <FileDrop />
         </div>
-
-        <p className="text-small text-muted">
-          Keine Datei zur Hand?{' '}
-          <button
-            type="button"
-            onClick={() => setPanel('downloader')}
-            className="press rounded-nav text-ink underline underline-offset-2"
-          >
-            Über eine Adresse herunterladen
-          </button>
-        </p>
       </div>
     </Card>
   )
