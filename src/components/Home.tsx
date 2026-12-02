@@ -22,12 +22,13 @@ import { useFilePicker, useIngestFiles, useProjectPicker } from '../hooks/useIng
 import { GROUP_LABEL, START_FILTERS as FILTERS, actionsFor, searchActions, startGroups, type ToolAction, type ToolGroup } from '../lib/actions'
 import { itemsOn, todayYmd, useCalendar } from '../lib/calendar'
 import { formatBytes, formatDuration } from '../lib/format'
-import { requestOpenSeries, seasonsOf, useMerkliste } from '../lib/merkliste'
+import { requestOpenSeries, seasonsOf, useMerkliste, type SavedLinkItem } from '../lib/merkliste'
 import { stagger } from '../lib/motion'
 import { saveProjectFile } from '../lib/project'
 import { KIND_LABEL, useActiveAsset, useSession, type PanelId } from '../state/store'
 import { SondraProjectIcon } from './AssetList'
 import { CoverImage } from './CoverImage'
+import { HeroArt, SCENES, type SceneId } from './StartArt'
 import { ProjectToDriveButton } from './GoogleDrive'
 import { positionLabel } from './panels/merklisteShared'
 import { ACTION_ICONS, PANELS, ToolIcon } from './panelMeta'
@@ -95,7 +96,7 @@ function Tool({
 
 function Grid({ children }: { children: ReactNode }) {
   // More desk means more tiles visible at once, not wider ones.
-  return <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{children}</div>
+  return <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">{children}</div>
 }
 
 /** How many tiles stand in a row of `Grid` at this width — two rows of a group are shown. */
@@ -103,7 +104,9 @@ function useColumns(): number {
   const read = () =>
     typeof window === 'undefined'
       ? 5
-      : window.matchMedia('(min-width: 1280px)').matches
+      : window.matchMedia('(min-width: 1536px)').matches
+        ? 6
+        : window.matchMedia('(min-width: 1280px)').matches
         ? 5
         : window.matchMedia('(min-width: 1024px)').matches
           ? 4
@@ -112,7 +115,7 @@ function useColumns(): number {
             : 2
   const [columns, setColumns] = useState(read)
   useEffect(() => {
-    const queries = ['(min-width: 640px)', '(min-width: 1024px)', '(min-width: 1280px)'].map((q) => window.matchMedia(q))
+    const queries = ['(min-width: 640px)', '(min-width: 1024px)', '(min-width: 1280px)', '(min-width: 1536px)'].map((q) => window.matchMedia(q))
     const update = () => setColumns(read())
     queries.forEach((query) => query.addEventListener('change', update))
     return () => queries.forEach((query) => query.removeEventListener('change', update))
@@ -183,17 +186,17 @@ function WayIn({
         setDragging(false)
         if (event.dataTransfer.files.length) void ingest(event.dataTransfer.files, 'hierher gezogen')
       }}
-      className={`flex flex-col gap-[20px] rounded-card p-[20px] transition-colors duration-[var(--dur-fast)] sm:p-[28px] lg:flex-row lg:items-end lg:justify-between lg:gap-[40px] ${
+      className={`grid grid-cols-[minmax(0,1fr)] items-center gap-[24px] overflow-hidden rounded-card p-[20px] transition-colors duration-[var(--dur-fast)] sm:p-[28px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-[48px] lg:py-[40px] xl:px-[48px] ${
         dragging ? 'bg-panel-mid ring-2 ring-inset ring-ink' : 'bg-panel-soft ring-1 ring-inset ring-line'
       }`}
     >
-      <div className="flex max-w-[34em] flex-col gap-[8px]">
-        <h2 className="display-md sm:display-lg">{dragging ? 'Loslassen zum Öffnen' : 'Ton, Video und Bilder bearbeiten'}</h2>
-        <p className="text-body leading-[1.55] text-prose">
-          Gerechnet wird auf Ihrem Gerät — keine Datei wird hochgeladen.
-        </p>
-      </div>
-      <div className="flex flex-col gap-[10px] lg:items-end">
+      <div className="flex min-w-0 flex-col gap-[18px]">
+        <div className="flex flex-col gap-[10px]">
+          <h2 className="display-md sm:display-lg max-w-[14em]">{dragging ? 'Loslassen zum Öffnen' : 'Ton, Video und Bilder bearbeiten'}</h2>
+          <p className="text-body leading-[1.55] text-prose">
+            Schneiden, umwandeln, Untertitel, Lautstärke — gerechnet wird auf Ihrem Gerät, keine Datei wird hochgeladen.
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-[8px]">
           <Button onClick={onOpen} disabled={busy} className="font-semibold">
             <UploadTrayIcon />
@@ -217,16 +220,27 @@ function WayIn({
           </button>
         </p>
       </div>
+      {/* The picture says what the block is for before a word is read; a
+          phone keeps its height for the things below. */}
+      <HeroArt className="rise hidden h-auto w-full max-w-[620px] justify-self-center sm:block lg:justify-self-end" />
     </section>
   )
 }
 
 /* -- keep watching ---------------------------------------------------------- */
 
+/** How far into its season a series is: the bar under each tile. */
+function seasonShare(item: SavedLinkItem): number | null {
+  const season = seasonsOf(item).find((entry) => entry.number === item.season)
+  if (!season?.episodes) return null
+  return Math.min(1, season.watched.length / season.episodes)
+}
+
 /**
  * The series being watched, the last ones first, each as one tile that goes
  * on where it stopped: for anyone who comes back for an episode, one click
- * to the series instead of a tool to find among forty.
+ * to the series instead of a tool to find among forty. Since 2.12.2026 the
+ * poster is large enough to recognise and a bar says how far the season is.
  */
 function ContinueTiles() {
   const setPanel = useSession((state) => state.setPanel)
@@ -250,6 +264,7 @@ function ContinueTiles() {
         {watching.map((item, index) => {
           const picture = item.cover ?? seasonsOf(item).find((season) => season.cover)?.cover
           const shown = picture && !broken.has(picture) ? picture : null
+          const share = seasonShare(item)
           return (
             <button
               key={item.id}
@@ -259,17 +274,30 @@ function ContinueTiles() {
                 setPanel('merkliste')
               }}
               style={stagger(index)}
-              className="rise press group flex min-w-0 items-center gap-[14px] rounded-card bg-panel-soft p-[10px] text-left ring-1 ring-inset ring-line transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid"
+              className="rise press group flex min-w-0 items-stretch gap-[16px] rounded-card bg-panel-soft p-[12px] text-left ring-1 ring-inset ring-line transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid"
             >
-              <span className="relative block aspect-[2/3] w-[56px] shrink-0 overflow-hidden rounded-nav bg-panel-mid">
-                {shown ? <CoverImage src={shown} frame={item.coverFrame} onError={() => setBroken((current) => new Set(current).add(shown))} /> : null}
+              <span className="relative block aspect-[2/3] w-[72px] shrink-0 overflow-hidden rounded-nav bg-panel-mid sm:w-[84px]">
+                {shown ? (
+                  <CoverImage src={shown} frame={item.coverFrame} onError={() => setBroken((current) => new Set(current).add(shown))} />
+                ) : (
+                  <span className="absolute inset-0 grid place-items-center p-[6px] text-center text-micro font-semibold leading-[1.2] text-ink">
+                    {item.title}
+                  </span>
+                )}
               </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+              <span className="flex min-w-0 flex-1 flex-col justify-center gap-[4px]">
                 <span className="truncate text-body font-semibold text-ink">{item.title}</span>
                 <span className="text-small text-prose">{positionLabel(item.season, item.episode)}</span>
-                <span className="mt-[4px] inline-flex items-center gap-[6px] text-small font-semibold text-ink">
+                {share !== null ? (
+                  <span className="mt-[4px] block h-[4px] w-full overflow-hidden rounded-pill bg-panel-strong">
+                    <span className="block h-full rounded-pill bg-ink" style={{ width: `${Math.round(share * 100)}%` }} />
+                  </span>
+                ) : null}
+                <span className="mt-[6px] inline-flex items-center gap-[6px] text-small font-semibold text-ink">
                   Weiter
-                  <ArrowRight />
+                  <span className="transition-transform duration-[var(--dur-fast)] group-hover:translate-x-[3px]">
+                    <ArrowRight />
+                  </span>
                 </span>
               </span>
             </button>
@@ -280,12 +308,13 @@ function ContinueTiles() {
   )
 }
 
-/* -- films and series ------------------------------------------------------- */
+/* -- films, series and manga --------------------------------------------- */
 
 /**
- * The Merkliste, the player, the folder and the downloader: what is watched
- * and kept, as four wide tiles. On a phone, the reason Sondra is opened; the
- * Merkliste says what comes next.
+ * What Sondra is opened for besides a file: the Merkliste (with what comes
+ * next), reading, the player, the folder, the downloader and the calendar —
+ * each a tile with its own picture since 2.12.2026, so the row is found by
+ * eye before it is read. On a phone, the reason Sondra is opened.
  */
 function MediaTiles() {
   const setPanel = useSession((state) => state.setPanel)
@@ -299,7 +328,7 @@ function MediaTiles() {
   const calendarLine = todays.length
     ? `Heute: ${todays[0].time ? `${todays[0].time} ` : ''}${todays[0].title}${todays.length > 1 ? ` und ${todays.length - 1} weitere` : ''}`
     : 'Sendetage und eigene Termine'
-  const tiles: { id: PanelId; label: string; line: string }[] = [
+  const tiles: { id: SceneId & PanelId; label: string; line: string }[] = [
     {
       id: 'merkliste',
       label: 'Merkliste',
@@ -309,37 +338,45 @@ function MediaTiles() {
           ? `${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}`
           : 'Serien und Filme, mit Staffeln und Stand',
     },
-    { id: 'calendar', label: 'Kalender', line: calendarLine },
+    { id: 'reader', label: 'Lesen', line: 'Manga, Manhwa und Comics aus Ihrem Ordner' },
     { id: 'player', label: 'Abspielen', line: 'Filme und Musik, mit Untertiteln' },
     { id: 'folder', label: 'Ordner', line: 'Folgen auf dem Gerät oder in Drive' },
     { id: 'downloader', label: 'Herunterladen', line: 'Von einer Adresse holen' },
+    { id: 'calendar', label: 'Kalender', line: calendarLine },
   ]
   return (
     <section aria-labelledby="start-filme" className="flex flex-col gap-[12px]">
       <h2 id="start-filme" className="text-subheading text-ink">
-        Filme und Serien
+        Filme, Serien und Manga
       </h2>
-      <div className="grid grid-cols-2 gap-[10px] lg:grid-cols-5">
-        {tiles.map((tile, index) => (
-          <button
-            key={tile.id}
-            type="button"
-            onClick={() => setPanel(tile.id)}
-            style={stagger(index)}
-            // The Merkliste across the row on a phone: „Weiter: …“ needs the width.
-            className={`${index === 0 ? 'col-span-2 lg:col-span-1 ' : ''}rise press group flex min-w-0 items-center gap-[12px] rounded-card bg-panel-soft p-[12px] text-left ring-1 ring-inset ring-line transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[14px]`}
-          >
-            <span className="grid h-[36px] w-[36px] shrink-0 place-items-center rounded-nav bg-raised text-ink transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-settle)] group-hover:scale-[1.06] group-hover:bg-ink group-hover:text-on-ink">
-              <ToolIcon>{ICONS[tile.id]}</ToolIcon>
-            </span>
-            <span className="flex min-w-0 flex-col">
-              <span className="text-small font-semibold leading-[1.25] text-ink">{tile.label}</span>
-              <span className="line-clamp-2 text-small leading-[1.4] text-prose sm:line-clamp-1" title={tile.line}>
-                {tile.line}
+      <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-3 xl:grid-cols-6">
+        {tiles.map((tile, index) => {
+          const Picture = SCENES[tile.id]
+          return (
+            <button
+              key={tile.id}
+              type="button"
+              onClick={() => setPanel(tile.id)}
+              style={stagger(index)}
+              className="rise press group flex min-w-0 flex-col gap-[10px] rounded-card bg-panel-soft p-[10px] text-left ring-1 ring-inset ring-line transition-[box-shadow,background-color] duration-[var(--dur-fast)] hover:ring-rule sm:p-[12px]"
+            >
+              <span className="block aspect-[16/9] w-full overflow-hidden transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:scale-[1.04]">
+                <Picture />
               </span>
-            </span>
-          </button>
-        ))}
+              <span className="flex min-w-0 flex-col gap-[2px] px-[4px] pb-[2px]">
+                <span className="flex items-center gap-[6px] text-body font-semibold leading-[1.25] text-ink">
+                  {tile.label}
+                  <span className="opacity-0 transition-[opacity,transform] duration-[var(--dur-fast)] group-hover:translate-x-[2px] group-hover:opacity-100">
+                    <ArrowRight />
+                  </span>
+                </span>
+                <span className="line-clamp-2 text-small leading-[1.4] text-prose" title={tile.line}>
+                  {tile.line}
+                </span>
+              </span>
+            </button>
+          )
+        })}
       </div>
     </section>
   )
