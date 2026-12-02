@@ -121,7 +121,7 @@ function Viewer({
   }
   const width = item.width ?? size?.w
   const height = item.height ?? size?.h
-  const btn = 'press inline-flex items-center gap-[7px] rounded-nav bg-white/10 px-[10px] py-[7px] hover:bg-white/20 disabled:opacity-40'
+  const btn = 'press inline-flex items-center gap-[7px] rounded-nav bg-white/10 px-[10px] py-[7px] hover:bg-white/20 disabled:opacity-40 max-sm:px-[9px] max-sm:py-[9px]'
   const side =
     'press absolute top-1/2 z-[1] grid size-[48px] -translate-y-1/2 place-items-center rounded-pill bg-black/45 text-white backdrop-blur-[2px] transition-opacity hover:bg-black/65 disabled:pointer-events-none disabled:opacity-0'
   return (
@@ -149,7 +149,7 @@ function Viewer({
           <Icon>
             <path d="M4 4l8 8M12 4l-8 8" />
           </Icon>
-          Schließen
+          <span className="max-sm:sr-only">Schließen</span>
         </button>
         <span className="flex min-w-0 flex-1 flex-col px-[4px]">
           <span className="truncate font-semibold" title={item.name}>
@@ -165,13 +165,13 @@ function Viewer({
             <rect x="3.5" y="2" width="9" height="12" rx="1.5" />
             <path d="M3.5 10.5l3-3 2.5 2.5 1.5-1.5 2 2" />
           </Icon>
-          Als Cover verwenden …
+          <span className="max-sm:sr-only">Als Cover verwenden …</span>
         </button>
         <button type="button" disabled={!blob} onClick={() => blob && saveBytes(blob, fileName(item), blob.type || mimeOf(item.name))} className={btn}>
           <Icon>
             <path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 11v1.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V11" />
           </Icon>
-          Auf Gerät speichern
+          <span className="max-sm:sr-only">Auf Gerät speichern</span>
         </button>
         <button
           type="button"
@@ -187,7 +187,7 @@ function Viewer({
           <Icon>
             <path d="M4.5 12.5a3 3 0 0 1-.4-6 4 4 0 0 1 7.8.6 2.7 2.7 0 0 1 .1 5.4z" />
           </Icon>
-          In Drive
+          <span className="max-sm:sr-only">In Drive</span>
         </button>
         {editable && targets.length > 0 ? (
           <select
@@ -231,7 +231,7 @@ function Viewer({
               <Icon>
                 <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5" />
               </Icon>
-              Löschen
+              <span className="max-sm:sr-only">Löschen</span>
             </button>
           )
         ) : null}
@@ -350,6 +350,16 @@ export function GalleryPanel() {
   const [dragging, setDragging] = useState(false)
   /** Bumped when a tile learns its form, so its row is laid out again. */
   const [, setMeasured] = useState(0)
+  /** Many tiles learn their form at once as previews arrive: one new layout per frame, not one per tile. */
+  const measureFrame = useRef(0)
+  const remeasure = useCallback(() => {
+    if (measureFrame.current) return
+    measureFrame.current = window.requestAnimationFrame(() => {
+      measureFrame.current = 0
+      setMeasured((count) => count + 1)
+    })
+  }, [])
+  useEffect(() => () => window.cancelAnimationFrame(measureFrame.current), [])
   const phone = usePhone()
   const filesInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
@@ -501,7 +511,12 @@ export function GalleryPanel() {
   const zipChosen = async () => {
     setBusy('Packt die Bilder …')
     try {
-      const entries = await Promise.all(chosenItems.map(async (item) => ({ name: fileName(item), data: new Uint8Array(await (await item.blob()).arrayBuffer()) })))
+      // One picture after the other: a folder of this device can hold thousands of full-size photos.
+      const entries: { name: string; data: Uint8Array }[] = []
+      for (const item of chosenItems) {
+        entries.push({ name: fileName(item), data: new Uint8Array(await (await item.blob()).arrayBuffer()) })
+        setBusy(`Packt die Bilder … ${entries.length} von ${chosenItems.length}`)
+      }
       const zip = createZip(entries)
       saveBytes(new Blob([zip], { type: 'application/zip' }), `Galerie-${folder?.name ?? 'Bilder'}.zip`, 'application/zip')
       setNote(`${entries.length} Bilder als ZIP gespeichert.`)
@@ -661,7 +676,7 @@ export function GalleryPanel() {
                 )}
               </Icon>
               {entry.name}
-              {entry.kind === 'device' ? <span className={active ? 'opacity-80' : 'text-muted'}> · Gerät</span> : null}
+              {entry.kind === 'device' ? <span className={active ? 'opacity-80' : 'text-prose'}> · Gerät</span> : null}
             </button>
           )
         })}
@@ -809,7 +824,7 @@ export function GalleryPanel() {
                               flow
                               selected={choosing && chosen.has(item.id)}
                               label={choosing ? `${item.name} ${chosen.has(item.id) ? 'abwählen' : 'auswählen'}` : undefined}
-                              onRatio={() => setMeasured((count) => count + 1)}
+                              onRatio={remeasure}
                               onOpen={() => (choosing ? toggle(item.id) : setViewing(before + index))}
                             />
                           </li>
