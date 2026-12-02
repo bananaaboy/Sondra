@@ -1157,7 +1157,8 @@ async function saveKeepsHeader(page, label) {
 
   // A picture as a cover: from the viewer, for a series of „Lesen“.
   await tabs.getByRole('tab', { name: 'Screenshots' }).click()
-  await grid.first().waitFor()
+  await grid.filter({ hasText: 'eigenes' }).first().waitFor({ timeout: 10_000 })
+  await page.waitForFunction(() => !/Chapter|cover\.png/.test([...document.querySelectorAll('main ul li button')].map((node) => node.textContent).join('|')), null, { timeout: 10_000 }).catch(() => undefined)
 
   // Dropped on the page, a picture lands in the folder shown; „Auswählen“ takes several (3.12.2026).
   const before = await grid.count()
