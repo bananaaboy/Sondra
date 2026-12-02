@@ -1037,7 +1037,7 @@ async function sharedRound(quiet: boolean): Promise<void> {
       merkDirty = !remote || isLegacy || remote.key !== sharedKey(list, removed)
     }
 
-    // The „Lesen“ half: what the file holds, and what a Sondra 1.2.7 still writes to „Sondra-Lesen.json“ (read, never written).
+    // The „Lesen“ half: what the file holds, and what a Sondra 1.2.7 keeps in „Sondra-Lesen.json“.
     let lesen: LesenFile | null = remote?.lesen ? lesenFromTables(remote.lesen) : null
     let lesenDirty = false
     let lesenReceived = 0
@@ -1045,11 +1045,17 @@ async function sharedRound(quiet: boolean): Promise<void> {
       const inFile = lesen
       let remoteLesen = inFile
       const legacy = await readLegacyLesen()
-      if (legacy) remoteLesen = remoteLesen ? mergeLesen(remoteLesen, legacy).file : legacy
+      if (legacy) remoteLesen = remoteLesen ? mergeLesen(remoteLesen, legacy.file).file : legacy.file
       const step = lesenStep(remoteLesen)
       lesen = step.file
       lesenReceived = step.received
       lesenDirty = !inFile || lesenKey(step.file) !== lesenKey(inFile)
+      // While a device on 1.2.7 still uses its own file, it is kept in step too: that device reads only it, and when it
+      // writes the shared file back without „Lesen“, everything — removals included — is still there for the next round.
+      // A file that does not exist is never made.
+      if (legacy && lesenKey(step.file) !== lesenKey(legacy.file)) {
+        await client.put('lesen', LEGACY_LESEN_FILE, new Blob([JSON.stringify({ ...step.file, savedAt: Date.now() })], { type: 'application/json' }), { mode: 'replace', mime: 'application/json' })
+      }
     }
 
     if (!remote || isLegacy || merkDirty || lesenDirty) {
@@ -1143,17 +1149,22 @@ export function setDriveSetting(
 
 /**
  * What Sondra 1.2.7 kept for „Lesen“ in Drive, before it moved into the shared
- * SQLite file: read in every round and merged, never written again, so a
- * device still on 1.2.7 is not left out.
+ * SQLite file: read in every round and merged, and — only where it exists —
+ * written back with the merged state, so a device still on 1.2.7 neither is
+ * left out nor can take anything away (it drops the `lesen_*` tables when it
+ * writes the shared file; this file still holds all of it).
  */
 const LEGACY_LESEN_FILE = 'Sondra-Lesen.json'
 
 /** Whether Drive can be used right now without a click to sign in. */
 export const lesenDriveReady = (): boolean => state().settings.lesen && driveLinked() && canRun()
 
-async function readLegacyLesen(): Promise<LesenFile | null> {
-  const file = await client.find('lesen', LEGACY_LESEN_FILE)
-  return file ? readLesenFile(new TextDecoder().decode(await client.read(file.id))) : null
+async function readLegacyLesen(): Promise<{ file: LesenFile } | null> {
+  const found = await client.find('lesen', LEGACY_LESEN_FILE)
+  if (!found) return null
+  const file = readLesenFile(new TextDecoder().decode(await client.read(found.id)))
+  // Not one of ours: left alone, never written over.
+  return file ? { file } : null
 }
 
 /** A round of the shared file now, for „Lesen“ (its watcher and its buttons). */

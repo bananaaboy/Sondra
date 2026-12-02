@@ -126,7 +126,7 @@ export function ReadingDice({ series, stands, onRead }: { series: Series[]; stan
 /** The backup: places and settings to a file, and back from one. What is here stays. */
 export function BackupTools({ onImported }: { onImported: () => void }) {
   const picker = useRef<HTMLInputElement>(null)
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [note, setNote] = useState<{ ok: boolean; text: string; undo?: () => void } | null>(null)
   const save = () => {
     saveBytes(exportBackup(), `Sondra-${new Date().toISOString().slice(0, 10)}.sqlite`, 'application/vnd.sqlite3')
     setNote({ ok: true, text: 'Die Sicherung ist gespeichert — eine SQLite-Datenbank mit „Lesen“ und der Merkliste.' })
@@ -135,7 +135,19 @@ export function BackupTools({ onImported }: { onImported: () => void }) {
     try {
       const result = importBackup(new Uint8Array(await file.arrayBuffer()))
       onImported()
-      setNote({ ok: true, text: result.stands === 0 && result.series === 0 ? 'Alles aus dieser Sicherung ist schon da.' : `${result.stands} gelesene Stände und ${result.series} Serieneinstellungen kamen dazu.` })
+      setNote(
+        result.stands === 0 && result.series === 0
+          ? { ok: true, text: 'Alles aus dieser Sicherung ist schon da.' }
+          : {
+              ok: true,
+              text: `${result.stands} gelesene Stände und ${result.series} Serieneinstellungen kamen dazu (was hier neuer war, blieb).`,
+              undo: () => {
+                result.undo()
+                onImported()
+                setNote({ ok: true, text: 'Zurückgenommen — alles wie vor dem Einlesen.' })
+              },
+            },
+      )
     } catch (error) {
       setNote({ ok: false, text: error instanceof BackupFileError ? 'Das ist keine Sicherung von „Lesen“.' : 'Die Datei liess sich nicht lesen.' })
     }
@@ -143,7 +155,7 @@ export function BackupTools({ onImported }: { onImported: () => void }) {
   return (
     <div className="flex flex-col gap-[14px]">
       <p className="m-0 max-w-[60ch] text-small leading-[1.55] text-prose">
-        Alles, was Sie hier eingestellt und gelesen haben — Stände, Bewertungen, Notizen, Schlagwörter, eigene Cover und Ansichten — in eine Datei, zum Aufheben oder für ein anderes Gerät. Beim Einlesen bleibt, was schon da ist; es kommt nur hinzu, was fehlt. Die Datei ist eine SQLite-Datenbank (wie die der Merkliste); ältere Sicherungen als JSON lassen sich weiter einlesen. Sie verlässt dieses Gerät nur, wenn Sie sie selbst weitergeben.
+        Alles, was Sie hier eingestellt und gelesen haben — Stände, Bewertungen, Notizen, Schlagwörter, eigene Cover und Ansichten — in eine Datei, zum Aufheben oder für ein anderes Gerät. Beim Einlesen wird zusammengeführt wie in der Merkliste: je Stand und Serie gewinnt die spätere Änderung, was nur eine Seite hat, bleibt — und es lässt sich zurücknehmen. Die Datei ist eine SQLite-Datenbank (wie die der Merkliste); ältere Sicherungen als JSON lassen sich weiter einlesen. Sie verlässt dieses Gerät nur, wenn Sie sie selbst weitergeben.
       </p>
       <div className="flex flex-wrap items-center gap-[8px]">
         <Button onClick={save}>Sicherung speichern</Button>
@@ -155,6 +167,11 @@ export function BackupTools({ onImported }: { onImported: () => void }) {
       {note ? (
         <p role={note.ok ? 'status' : 'alert'} className={`m-0 text-small ${note.ok ? 'text-prose' : 'font-medium text-ink'}`}>
           {note.text}
+          {note.undo ? (
+            <button type="button" onClick={note.undo} className="press ml-[10px] rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
+              Rückgängig
+            </button>
+          ) : null}
         </p>
       ) : null}
     </div>
