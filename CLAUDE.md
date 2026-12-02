@@ -271,12 +271,13 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   bleibt in der Auswahlleiste für alles andere. Es gibt kein „Rückgängig“: die
   Dateien liegen danach in Drive im Staffel-Ordner. **Ein Reiter je Aufgabe**
   (2.12.2026, 1.2.10, „fass alle Tabs zusammen, wo es Sinn macht“;
-  `family()` in `panelMeta.tsx`, `FamilySwitch.tsx`): Merkliste + Kalender,
-  Abspielen + Ordner, Geräte + Handy spiegeln stehen als je **ein** Reiter
+  `family()` in `panelMeta.tsx`, `FamilySwitch.tsx`): Merkliste + Kalender und
+  Geräte + Handy spiegeln stehen als je **ein** Reiter
   ohne Menü (er öffnet die erste Ansicht), oben auf der Seite stehen die
   Ansichten als Pillen (`nav`, `aria-current`, `data-family-switch`); jede
-  behält ihre Adresse. **Die Galerie bleibt ein eigener Reiter** (am selben
-  Tag ausdrücklich gewünscht). Zehn Einträge statt zwölf; Aufnehmen hält nur
+  behält ihre Adresse. **Galerie, Abspielen und Ordner bleiben eigene Reiter**
+  (am selben Tag ausdrücklich gewünscht: „Galerie soll einen eigenen Tab
+  haben“, „Ordner und Abspielen trennen“). Elf Einträge statt zwölf; Aufnehmen hält nur
   noch Bildschirm und Mikrofon. Szenarien greifen Knöpfe im Werkzeug über
   `[role="tabpanel"]`, nicht über `main`/`#studio` — der Umschalter steht
   ausserhalb und trägt dieselben Namen. **Die Reiter folgen den
