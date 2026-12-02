@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { deflateSync, gzipSync } from 'node:zlib'
 
-import { BASE, OUT, check, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
+import { BASE, FOLDER, OUT, check, create as driveCreate, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
 import { makePdf } from '../pdf-fixture.mjs'
 import { makeRar5 } from '../rar-fixture.mjs'
 
@@ -915,7 +915,11 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.getByText('Alles aus dieser Sicherung ist schon da.').waitFor({ timeout: 5000 })
   // A backup of the earlier kind (JSON) still goes in.
   await page.locator('input[type=file][accept*="sqlite"]').setInputFiles({ name: 'alt.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'sondra-lesen', version: 1, savedAt: 1, stands: { 'alt|kapitel 1': { page: 0, total: 1, at: 5 } }, series: {} })) })
-  await page.getByText('1 gelesene Stände und 0 Serieneinstellungen kamen dazu.').waitFor({ timeout: 5000 })
+  await page.getByText(/1 gelesene Stände und 0 Serieneinstellungen kamen dazu/).waitFor({ timeout: 5000 })
+  check('Sicherung: eingelesen wird zusammengeführt, der Stand aus der alten Datei ist da', await page.evaluate(() => Boolean(JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}')['alt|kapitel 1'])))
+  await page.getByRole('button', { name: 'Rückgängig' }).click()
+  await page.getByText('Zurückgenommen — alles wie vor dem Einlesen.').waitFor({ timeout: 5000 })
+  check('Sicherung: „Rückgängig“ nimmt das Einlesen zurück, wie in der Merkliste', await page.evaluate(() => !JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}')['alt|kapitel 1'] && Boolean(JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}')['berserk|chapter 1'])))
   await page.locator('input[type=file][accept*="sqlite"]').setInputFiles({ name: 'falsch.json', mimeType: 'application/json', buffer: Buffer.from('{"kind":"anderes"}') })
   await page.getByText('Das ist keine Sicherung von „Lesen“.').waitFor({ timeout: 5000 })
   check('Sicherung: was keine ist, wird abgelehnt, was schon da ist, nicht doppelt eingelesen', true)
@@ -1250,6 +1254,14 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
     await context.close()
   }
 
+  // A device still on 1.2.7 keeps „Lesen“ in its own file, with a place in a chapter.
+  const sondraDir = [...driveFiles.values()].find((file) => file.name === 'Sondra' && file.mimeType === FOLDER)
+  const lesenDir = driveCreate({ name: 'Lesen', mimeType: FOLDER, parents: [sondraDir.id] })
+  const legacyFile = driveCreate(
+    { name: 'Sondra-Lesen.json', mimeType: 'application/json', parents: [lesenDir.id] },
+    Buffer.from(JSON.stringify({ kind: 'sondra-lesen', version: 1, savedAt: 5, stands: { 'solo leveling|chapter 1': { page: 3, total: 4, at: 5, mt: 5 } }, removed: {}, series: {}, settings: null, comickLinks: {} })),
+  )
+
   // A laptop with „Lesen“ on and the Merkliste off saves its series: the list in the file stays.
   {
     const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
@@ -1267,7 +1279,10 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
     const text = textOf(sharedFile())
     check('Drive: „Lesen“ steht in derselben Datei wie die Merkliste (Tabellen lesen_*)', /CREATE TABLE lesen_serien/.test(text) && /über Drive/.test(text))
     check('Drive: die Merkliste darin blieb, obwohl sie hier nicht abgeglichen wird', /Frieren/.test(text))
-    check('Drive: keine eigene „Sondra-Lesen.json“ mehr', ![...driveFiles.values()].some((file) => file.name === 'Sondra-Lesen.json'))
+    check('Drive: der Stand, den ein Gerät mit 1.2.7 in seiner Datei hatte, ist hier angekommen', await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}')['solo leveling|chapter 1']?.page === 3))
+    const legacyNow = Buffer.from(legacyFile.bytes).toString('utf8')
+    check('Drive: die Datei der 1.2.7-Geräte wird mitgeführt — dort steht jetzt auch, was hier gespeichert wurde', /über Drive/.test(legacyNow) && /solo leveling\|chapter 1/.test(legacyNow))
+    check('Drive: eine neue „Sondra-Lesen.json“ entsteht nie, nur die vorhandene wird mitgeführt', [...driveFiles.values()].filter((file) => file.name === 'Sondra-Lesen.json').length === 1)
     await page.keyboard.press('Escape')
     await context.close()
   }

@@ -998,8 +998,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „Nur Ungelesenes“, Poster oder Liste (`ViewChoice`, `SeriesRow`), Ordnung nach
   Zuletzt gelesen, Name, Meiste ungelesen, Beste Bewertung. „Mehr“ hat Verlauf,
   **Zufällige Serie würfeln**, Statistiken und **Sicherung** (`lib/mangaLog.ts`:
-  eine JSON-Datei mit Ständen und Serieneinstellungen; beim Einlesen bleibt, was
-  da ist). Der Verlauf und die Zahlen zählen nur, was bis zur letzten Seite
+  seit 1.2.8 die SQLite-Datenbank, siehe „Eine Datenbank“; eingelesen wird
+  zusammengeführt, mit „Rückgängig“). Der Verlauf und die Zahlen zählen nur, was bis zur letzten Seite
   gelesen wurde und einen Tag hat; von Hand Markiertes und aus Mihon Übernommenes
   hat das Datum 1 (gelesen, aber ohne Tag). **Kapitelnummern** kommen aus dem
   ganzen Dateinamen (`chapterNumber`: „Chapter 12“, „Ch.12.5“, „c012“, „Kapitel
@@ -1132,11 +1132,16 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   schrieb sie) heisst „nichts von Lesen“, nicht „alles entfernt“. **Ältere
   Fassungen:** 1.2.7 und früher schreiben die Datei ohne die Tabellen von „Lesen“
   zurück, wenn sich ihre Merkliste ändert; die nächste Runde eines neueren Geräts
-  schreibt sie wieder hinein — verloren gehen können nur Entfernungen aus dieser
-  Lücke. Die `Sondra/Lesen/Sondra-Lesen.json` von 1.2.7 wird in jeder Runde gelesen
-  und zusammengeführt, nie mehr geschrieben. **Die Sicherung** in „Lesen“ ist diese
-  Datenbank (`Sondra-<Datum>.sqlite`); eine JSON-Sicherung von früher lässt sich
-  weiter einlesen. `verify:lesen-drive` (SQLite-Rundweg samt 180-KB-Cover,
+  schreibt sie wieder hinein. Verloren geht dabei nichts: die
+  `Sondra/Lesen/Sondra-Lesen.json` von 1.2.7 wird in jeder Runde gelesen,
+  zusammengeführt und — **nur wenn es sie gibt** — mit dem zusammengeführten Stand
+  zurückgeschrieben (`readLegacyLesen`); ein 1.2.7-Gerät liest also auch, was hier
+  geschah, und Entfernungen stehen dort weiter. Neu angelegt wird sie nie. **Die
+  Sicherung** in „Lesen“ ist diese Datenbank (`Sondra-<Datum>.sqlite`); eine
+  JSON-Sicherung von früher lässt sich weiter einlesen. **Einlesen wie in der
+  Merkliste:** zusammengeführt über `lesenStep` (je Stand und Serie gewinnt die
+  spätere Änderung, was nur eine Seite hat, bleibt), mit „Rückgängig“ gleich bei
+  der Meldung (`importBackup` gibt `undo`: jeder Schlüssel wie vorher). `verify:lesen-drive` (SQLite-Rundweg samt 180-KB-Cover,
   Merkliste daneben unverändert), Szenario „lesen“ (alles einer Serie bleibt nach dem
   Neuladen und kommt, mit geleertem `localStorage` und ohne Kopien je Schlüssel, aus
   `Sondra.sqlite` zurück; Drive-Nachbau: Merkliste aus, „Lesen“ an und umgekehrt,
