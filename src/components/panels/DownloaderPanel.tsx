@@ -16,6 +16,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 
 import { APP_BRIDGE, IN_DESKTOP_APP } from '../../lib/desktop'
 import { ANDROID_BRIDGE, type YtdlpInfo } from '../../lib/android'
@@ -67,7 +68,8 @@ import {
 } from '../../lib/studio'
 import { serviceConnection } from '../../lib/serviceState'
 import { kindFromMime, useSession } from '../../state/store'
-import { ArrowRight, Button, Card, Notice, Progress, Reveal, Select, Toggle } from '../ui/primitives'
+import { ArrowRight, Button, Card, Notice, Progress, Select, Toggle } from '../ui/primitives'
+import { SCENES } from '../StartArt'
 import { ChoiceRow } from '../editor/EditorShell'
 import { loadFfmpeg, runFfmpeg } from '../../lib/ffmpegClient'
 import { AdvancedDownloader } from './DownloaderAdvanced'
@@ -706,6 +708,113 @@ function WayTile({
         <ArrowRight className="transition-transform duration-[var(--dur-fast)] group-hover:translate-x-[2px]" />
       </span>
     </button>
+  )
+}
+
+/** The start page's picture of a download, small beside the heading. */
+const DownloadArt = SCENES.downloader
+
+function FlowIcon({ children }: { children: ReactNode }) {
+  return (
+    <span className="relative z-[1] grid size-[34px] shrink-0 place-items-center rounded-pill bg-raised text-ink ring-1 ring-inset ring-line">
+      <svg viewBox="0 0 16 16" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {children}
+      </svg>
+    </span>
+  )
+}
+
+/**
+ * Where a download goes, drawn as the way it takes: the address, what
+ * resolves it, and where the file lands (2.12.2026). The middle step is on
+ * `panel-cool` exactly when it does not run on this device — the one thing
+ * that tint says. „Ändern" opens the settings at the choice of delivery.
+ */
+function DeliveryFlow({ mode, waiting, onChange }: { mode: DownloadDeliveryMode; waiting: boolean; onChange: () => void }) {
+  const local = IN_DESKTOP_APP || Boolean(ANDROID_BRIDGE)
+  const via = IN_DESKTOP_APP
+    ? { title: 'yt-dlp in dieser App', line: 'Auf diesem Rechner, ohne fremden Server' }
+    : ANDROID_BRIDGE
+      ? { title: 'yt-dlp in der App', line: 'Auf diesem Telefon; AniWorld über den Dienst dieser Seite' }
+      : { title: 'Ein Dienst dieser Seite', line: 'Löst die Adresse auf. Ihre Dateien sieht er nie' }
+  const targets: { title: string; line: string }[] = []
+  if (toSession(mode)) targets.push({ title: 'Ihre Sitzung', line: 'bereit für alle Werkzeuge' })
+  if (toFolder(mode)) targets.push({ title: IN_DESKTOP_APP ? 'Zielordner oder NAS' : 'Download-Ordner', line: 'als Datei gespeichert' })
+  if (toDrive(mode)) targets.push({ title: 'Google Drive', line: 'in „Sondra/Heruntergeladen“' })
+  if (toWebdav(mode)) targets.push({ title: 'WebDAV-Ordner', line: 'auf Ihrem NAS oder in Nextcloud' })
+  const steps = [
+    {
+      key: 'address',
+      title: 'Ihre Adresse',
+      line: 'Eingefügt, gezogen oder aus einer Liste',
+      icon: (
+        <>
+          <path d="M6.7 9.3a2.8 2.8 0 0 0 4 0l2-2a2.8 2.8 0 0 0-4-4l-.7.7" />
+          <path d="M9.3 6.7a2.8 2.8 0 0 0-4 0l-2 2a2.8 2.8 0 0 0 4 4l.7-.7" />
+        </>
+      ),
+      cool: false,
+    },
+    {
+      key: 'via',
+      title: via.title,
+      line: via.line,
+      icon: local ? (
+        <>
+          <rect x="2.5" y="3" width="11" height="7.5" rx="1.2" />
+          <path d="M5.5 13h5M8 10.5V13" />
+        </>
+      ) : (
+        <>
+          <rect x="3" y="2.5" width="10" height="4.5" rx="1" />
+          <rect x="3" y="9" width="10" height="4.5" rx="1" />
+          <path d="M5.5 4.75h.01M5.5 11.25h.01" />
+        </>
+      ),
+      cool: !local,
+    },
+    {
+      key: 'target',
+      title: targets.map((target) => target.title).join(' + '),
+      line: targets.map((target) => target.line).join(' · '),
+      icon: <path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 10.5v1.5a1.5 1.5 0 0 0 1.5 1.5h7A1.5 1.5 0 0 0 13 12v-1.5" />,
+      cool: false,
+    },
+  ]
+  return (
+    <section aria-labelledby="download-flow" className="flex flex-col gap-[12px] rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line">
+      <div className="flex items-center justify-between gap-[12px]">
+        <h3 id="download-flow" className="text-subheading text-ink">
+          Wohin die Datei geht
+        </h3>
+        <button
+          type="button"
+          onClick={onChange}
+          className="press rounded-nav text-small font-medium text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+        >
+          Ändern
+        </button>
+      </div>
+      <ol className="relative m-0 flex max-w-none list-none flex-col gap-[6px] p-0">
+        {/* The line the file travels along, behind the three marks. */}
+        <span aria-hidden className="absolute bottom-[26px] left-[26px] top-[26px] w-[2px] rounded-pill bg-rule" />
+        {steps.map((step) => (
+          <li
+            key={step.key}
+            className={`flex max-w-none items-center gap-[12px] rounded-nav px-[9px] py-[8px] ${step.cool ? 'bg-panel-cool ring-1 ring-inset ring-rule' : ''}`}
+          >
+            <FlowIcon>{step.icon}</FlowIcon>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-small font-semibold text-ink">{step.title}</span>
+              <span className="text-small leading-[1.4] text-prose">{step.line}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {waiting ? (
+        <p className="text-small leading-[1.45] text-prose">Die gewählte Ablage wartet noch auf ihre Einrichtung; bis dahin gilt, was hier steht.</p>
+      ) : null}
+    </section>
   )
 }
 
@@ -2455,10 +2564,29 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         onFinished={stopPower}
       />
       {miniBar}
-      <div className={hidden ? 'hidden' : 'flex flex-col gap-[16px]'}>
-      <Card tone="cream">
-        <div className="mt-[8px] mb-[12px] flex flex-wrap items-center justify-between gap-[12px]">
-          <h2 className="display-md">Ein Video oder Lied von einer Adresse</h2>
+      {/* Since 2.12.2026 two columns on a wide screen: the work on the left
+          (the address, what it found, the batch), and beside it what holds
+          for every download — where the file goes and by which way, what was
+          loaded last, and the other ways in, open rather than folded. */}
+      <div
+        className={
+          hidden
+            ? 'hidden'
+            : 'grid grid-cols-[minmax(0,1fr)] items-start gap-[20px] xl:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] 2xl:gap-[28px]'
+        }
+      >
+      <div className="flex min-w-0 flex-col gap-[16px]">
+      <section aria-labelledby="download-title" className="rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line sm:p-[24px]">
+        <div className="mb-[16px] flex flex-wrap items-center justify-between gap-[12px]">
+          <div className="flex min-w-0 items-center gap-[16px]">
+            <span className="hidden h-[68px] w-[120px] shrink-0 sm:block" aria-hidden>
+              <DownloadArt />
+            </span>
+            <div className="flex min-w-0 flex-col gap-[4px]">
+              <h2 id="download-title" className="display-md">Ein Video oder Lied von einer Adresse</h2>
+              <p className="text-small text-prose">Link einfügen, nachsehen, Fassung wählen — die Datei landet, wo Sie es eingestellt haben.</p>
+            </div>
+          </div>
           <Button
             type="button"
             size="sm"
@@ -3004,7 +3132,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           </div>
         </form>
 
-      </Card>
+      </section>
 
       {error ? (
         !IN_DESKTOP_APP &&
@@ -3720,13 +3848,30 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         </Card>
       ) : null}
 
+        {/* Always mounted: the service connection and the setup dialog live in
+            here, and the tiles beside and the error notice reach them. */}
+        <div hidden={!waysOpen}>
+          <AdvancedDownloader url={url} />
+        </div>
+      </div>
+
+      <aside aria-label="Rund ums Herunterladen" className="flex min-w-0 flex-col gap-[16px]">
+      <DeliveryFlow
+        mode={deliveryMode}
+        waiting={filePrefs.deliveryMode !== deliveryMode}
+        onChange={() => {
+          setSettingsOpen(true)
+          window.requestAnimationFrame(() => document.getElementById('delivery-mode-select')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+        }}
+      />
+
       {/* Download-Verlauf (Historie) */}
       {history.length > 0 ? (
-        <Card tone="keylime">
+        <section aria-labelledby="download-history" className="flex flex-col rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line">
           <div className="flex flex-wrap items-center justify-between gap-[8px] border-b border-line pb-[10px]">
             <div>
-              <h3 className="text-subheading text-ink">Zuletzt geladen</h3>
-              <p className="mt-[2px] text-small text-muted">Die letzten {history.length} Adressen, gemerkt nur auf diesem Gerät.</p>
+              <h3 id="download-history" className="text-subheading text-ink">Zuletzt geladen</h3>
+              <p className="mt-[2px] text-small text-prose">Die letzten {history.length} Adressen, nur auf diesem Gerät.</p>
             </div>
             <Button
               size="sm"
@@ -3745,12 +3890,12 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           </div>
           <div className="flex flex-col divide-y divide-line">
             {history.slice(0, 5).map((item) => (
-              <div key={item.id} className="flex flex-col gap-[8px] py-[10px] sm:flex-row sm:items-center sm:justify-between">
+              <div key={item.id} className="flex flex-col gap-[8px] py-[10px]">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-small text-ink" title={item.title}>
                     {item.title}
                   </p>
-                  <p className="value truncate text-small text-muted">
+                  <p className="value truncate text-small text-prose">
                     {[
                       item.author,
                       item.format.toUpperCase(),
@@ -3799,72 +3944,47 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
               </div>
             ))}
           </div>
-        </Card>
+        </section>
       ) : null}
 
-      <section aria-label="Weitere Wege" className="flex flex-col gap-[12px] border-t border-line pt-[12px]">
-        <Reveal label="Weitere Wege (Direktlink, lokale Brücke, eigener Dienst)">
-          <div className="flex flex-col gap-[12px]">
-            <div className="grid gap-[8px] sm:grid-cols-3">
-              <WayTile
-                title="Datei oder Stream"
-                hint="Eine Adresse, die direkt auf eine Datei oder eine HLS-Playlist (.m3u8) zeigt. Lädt im Browser, ohne Dienst."
-                action={waysOpen ? 'Schliessen' : 'Öffnen'}
-                pressed={waysOpen}
-                onClick={() => setWaysOpen((open) => !open)}
-              />
-              <WayTile
-                title="YouTube in voller Auflösung"
-                hint={
-                  IN_DESKTOP_APP
-                    ? 'Läuft in dieser App über ihren eigenen Dienst — nichts einzurichten.'
-                    : 'Mit der Windows-App oder einer lokalen Brücke: yt-dlp oder cobalt, mit oder ohne Node.js.'
-                }
-                action="Einrichten"
-                onClick={openSetup}
-              />
-              <WayTile
-                title="Eigener Dienst"
-                hint="Einen Server, einen Docker-Container oder eine Instanz verbinden, deren Adresse Sie haben."
-                action="Verbinden"
-                onClick={openSetup}
-              />
-            </div>
-            <div className="flex flex-col gap-[6px] text-small leading-[1.5] text-muted">
-              {IN_DESKTOP_APP ? (
-                <p>
-                  In der Desktop-App nutzt Sondra direkt yt-dlp auf Ihrem Rechner. Das lädt YouTube und
-                  Portale in voller Auflösung ohne fremde Server.
-                </p>
-              ) : (
-                <>
-                  <p>
-                    <strong className="text-ink">1. Direkte Mediendateien:</strong> Dateien wie .mp4, .mp3,
-                    Podcasts und HLS-Streams (.m3u8) lädt der Webbrowser direkt herunter.
-                  </p>
-                  <p>
-                    <strong className="text-ink">2. YouTube & geschützte Portale:</strong> Werden von
-                    YouTube für Webseiten blockiert. Sie funktionieren erst nach Start der{' '}
-                    <button
-                      type="button"
-                      onClick={openGetAppDialog}
-                      className="press font-medium underline hover:text-ink"
-                    >
-                      Sondra Windows-App
-                    </button>{' '}
-                    oder der lokalen yt-dlp-Brücke auf Ihrem PC.
-                  </p>
-                </>
-              )}
-            </div>
-          </div>
-        </Reveal>
-        {/* Always mounted: the service connection and the setup dialog live in
-            here, and the buttons above and in the error notice reach them. */}
-        <div hidden={!waysOpen}>
-          <AdvancedDownloader url={url} />
+      <section aria-labelledby="download-ways" className="flex flex-col gap-[10px]">
+        <h3 id="download-ways" className="text-subheading text-ink">Weitere Wege</h3>
+        <div className="grid gap-[8px] sm:grid-cols-3 xl:grid-cols-1">
+          <WayTile
+            title="Datei oder Stream"
+            hint="Eine Adresse, die direkt auf eine Datei oder eine HLS-Playlist (.m3u8) zeigt. Lädt im Browser, ohne Dienst."
+            action={waysOpen ? 'Schliessen' : 'Öffnen'}
+            pressed={waysOpen}
+            onClick={() => setWaysOpen((open) => !open)}
+          />
+          <WayTile
+            title="YouTube in voller Auflösung"
+            hint={
+              IN_DESKTOP_APP
+                ? 'Läuft in dieser App über ihren eigenen Dienst — nichts einzurichten.'
+                : 'Mit der Windows-App oder einer lokalen Brücke: yt-dlp oder cobalt, mit oder ohne Node.js.'
+            }
+            action="Einrichten"
+            onClick={openSetup}
+          />
+          <WayTile
+            title="Eigener Dienst"
+            hint="Einen Server, einen Docker-Container oder eine Instanz verbinden, deren Adresse Sie haben."
+            action="Verbinden"
+            onClick={openSetup}
+          />
         </div>
+        {IN_DESKTOP_APP ? null : (
+          <p className="text-small leading-[1.5] text-prose">
+            YouTube und geschützte Portale sperren Abrufe von Webseiten; voll gehen sie mit der{' '}
+            <button type="button" onClick={openGetAppDialog} className="press font-medium text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
+              Windows-App
+            </button>{' '}
+            oder einer Brücke auf Ihrem Rechner.
+          </p>
+        )}
       </section>
+      </aside>
     </div>
     </>
   )
