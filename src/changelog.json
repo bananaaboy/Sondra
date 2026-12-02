@@ -5,6 +5,8 @@
       "version": "1.2.9",
       "date": "2026-12-02",
       "items": [
+        "Behoben: In „Lesen“ gingen Sterne, Notizen, Cover und Einstellungen nach einem Neustart verloren, wenn der Speicher des Browsers voll war und Drive verbunden ist. Beim Start glich Sondra mit Drive ab und sicherte die Datenbank, bevor „Lesen“ seine eigenen Daten gelesen hatte — ältere Werte aus Drive überschrieben dann die neueren. Jetzt liest Sondra zuerst alles, was es auf dem Gerät hat, führt es Serie für Serie zusammen (das Neuere gewinnt), und erst danach wird abgeglichen und gesichert.",
+        "„Speichern“ in „Lesen“ hängt nicht mehr, wenn Drive nicht erreichbar ist: Das Speichern auf dem Gerät meldet sich sofort, der Abgleich mit Drive läuft dahinter und sagt, ob er geklappt hat.",
         "Eine Sicherung in „Lesen“ einlesen geht jetzt wie in der Merkliste: zusammengeführt — was später geändert wurde, gewinnt, nichts von hier geht verloren —, und direkt danach steht „Rückgängig“.",
         "Geräte, auf denen noch Sondra 1.2.7 läuft, bleiben beim Abgleich über Drive dabei: Was sie für „Lesen“ in ihrer eigenen Datei halten, wird weiter mitgeführt. Beim Wechsel auf die neue gemeinsame Datenbank geht so nichts verloren, auch keine als ungelesen markierten Kapitel."
       ]

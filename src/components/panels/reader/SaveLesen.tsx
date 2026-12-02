@@ -22,6 +22,8 @@ export function useSaveLesen() {
   const sync = useLesenSync()
   const [pressedAt, setPressedAt] = useState(0)
   const [busy, setBusy] = useState(false)
+  /** The round with Drive after a press: it runs behind the line, never holding the button. */
+  const [driveRound, setDriveRound] = useState<'idle' | 'running' | 'done'>('idle')
 
   const save = async () => {
     const at = Date.now()
@@ -29,16 +31,21 @@ export function useSaveLesen() {
     setBusy(true)
     try {
       await saveSondraDb()
-      if (driveOn) {
-        const [{ syncLesenNow }, { driveIo }] = await Promise.all([import('../../../lib/lesenDrive'), import('../../../lib/lesenDriveIo')])
-        await syncLesenNow(driveIo)
-      }
     } finally {
       setBusy(false)
     }
+    if (driveOn) {
+      setDriveRound('running')
+      void Promise.all([import('../../../lib/lesenDrive'), import('../../../lib/lesenDriveIo')])
+        .then(([{ syncLesenNow }, { driveIo }]) => syncLesenNow(driveIo))
+        .catch(() => undefined)
+        .finally(() => setDriveRound('done'))
+    }
   }
 
-  const where = saved ? ['auf diesem Gerät', saved.app ? 'in der App' : null, driveOn && sync.at >= pressedAt && pressedAt > 0 && !sync.problem ? 'in Drive' : null].filter(Boolean).join(' · ') : ''
+  const driveWord =
+    !driveOn || pressedAt === 0 ? null : driveRound === 'running' ? 'Drive: gleicht ab …' : driveRound === 'done' && sync.at >= pressedAt && !sync.problem ? 'in Drive' : null
+  const where = saved ? ['auf diesem Gerät', saved.app ? 'in der App' : null, driveWord].filter(Boolean).join(' · ') : ''
   const line = problem
     ? { ok: false, text: problem }
     : busy || saving
@@ -46,7 +53,7 @@ export function useSaveLesen() {
       : saved && pressedAt > 0
         ? { ok: true, text: `Gespeichert um ${clock(saved.at)} · ${where}` }
         : null
-  const driveProblem = pressedAt > 0 && driveOn && !busy && sync.problem ? sync.problem : null
+  const driveProblem = pressedAt > 0 && driveOn && driveRound === 'done' && sync.problem ? sync.problem : null
   return { save, busy: busy || saving, line, driveProblem }
 }
 
