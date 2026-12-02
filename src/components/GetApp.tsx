@@ -13,6 +13,11 @@
  * processor) stands as rows between lines underneath. The earlier version
  * put six tiles of four sizes and a 76 px wordmark into one sheet, Android as
  * a footnote row — „nicht gut designed“.
+ *
+ * 3.12.2026, drawn anew: each device has a picture (`LaptopArt`, `PhoneArt`),
+ * the main way beside it as three things it does and one large button, the
+ * second best as a quiet link under it; the other ways (Windows) and the
+ * install steps (Android) as tiles in a row beneath.
  */
 
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
@@ -31,6 +36,7 @@ import {
 } from '../lib/desktop'
 import { useBrowserInstall } from '../lib/install'
 import { Mark } from './AppShell'
+import { LaptopArt, PhoneArt } from './StartArt'
 
 function DownloadIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   return (
@@ -96,90 +102,82 @@ function WindowIcon({ className = 'h-5 w-5' }: { className?: string }) {
   )
 }
 
-/**
- * The mark's five bars, drawn large and faint across the main tile, sliding in
- * one after another when the dialog opens and leaning left on hover.
- */
-function Bars() {
-  const bars: [number, number, number][] = [
-    [9, 5.35, 13.99],
-    [7.73, 9.85, 20.95],
-    [4.6, 14.35, 22.8],
-    [3.33, 18.85, 20.95],
-    [9, 23.35, 13.99],
-  ]
+function Check() {
   return (
-    <svg
-      viewBox="0 0 32 32"
-      aria-hidden
-      className="pointer-events-none absolute -bottom-[10%] -right-[34%] h-[110%] w-auto fill-current opacity-[0.06] transition-transform duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-x-[12px]"
-    >
-      {bars.map(([x, y, w], index) => (
-        <rect key={y} x={x} y={y} width={w} height="3.3" rx="1.65" className="bar-in" style={{ ['--delay' as string]: `${120 + index * 70}ms` }} />
-      ))}
-    </svg>
+    <span className="mt-[2px] grid size-[20px] shrink-0 place-items-center rounded-pill bg-ink text-on-ink">
+      <svg viewBox="0 0 16 16" className="size-[12px]" fill="none" aria-hidden>
+        <path d="M4 8.4l2.6 2.6L12 5.4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
   )
 }
 
 /**
- * The one way that fits this device, in ink: what it is, the facts as the
- * machine would write them, a sentence, and the action at the foot.
+ * The one way that fits this device (3.12.2026): its picture on a tint on one
+ * side, and on the other what it is, the facts as the machine writes them,
+ * three things it does, and one large button — plus, under it, the second
+ * best as a quiet link.
  */
 function MainWay({
-  href,
-  onClick,
-  icon,
+  art,
   title,
   facts,
-  children,
+  points,
+  href,
+  onClick,
   action,
+  aside,
 }: {
-  href: string
-  onClick: (event: MouseEvent<HTMLAnchorElement>) => void
-  icon: ReactNode
+  art: ReactNode
   title: string
   facts: string
-  children: ReactNode
+  points: string[]
+  href: string
+  onClick: (event: MouseEvent<HTMLAnchorElement>) => void
   action: string
+  aside?: ReactNode
 }) {
   return (
-    <a
-      href={href}
-      rel="noopener"
-      onClick={onClick}
-      className="press group relative flex min-h-[260px] flex-col overflow-hidden rounded-card bg-ink p-[24px] text-left text-on-ink sm:p-[28px]"
-    >
-      <Bars />
-      <span className="relative flex items-center gap-[12px]">
-        {icon}
-        <span className="value text-small opacity-80">{facts}</span>
-      </span>
-      <span className="relative mt-[28px] flex max-w-[38ch] flex-col gap-[8px]">
-        <span className="text-heading-sm font-semibold tracking-[-0.02em]">{title}</span>
-        <span className="text-body">{children}</span>
-      </span>
-      <span className="relative mt-auto pt-[24px]">
-        <span className="inline-flex items-center gap-[10px] rounded-nav bg-on-ink px-[20px] py-[12px] text-body font-semibold text-ink transition-transform duration-[130ms] group-hover:translate-x-[4px]">
-          <DownloadIcon className="h-[18px] w-[18px]" />
+    <div className="grid grid-cols-1 items-center gap-[20px] md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] md:gap-[28px]">
+      <div className="rise grid aspect-[320/210] w-full place-items-center overflow-hidden rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line max-md:hidden">
+        {art}
+      </div>
+      <div className="flex min-w-0 flex-col gap-[14px]">
+        <div className="flex flex-col gap-[4px]">
+          <h3 className="m-0 text-heading-sm font-semibold tracking-[-0.02em] text-ink">{title}</h3>
+          <p className="value m-0 text-small text-prose">{facts}</p>
+        </div>
+        <ul className="m-0 flex max-w-none list-none flex-col gap-[8px] p-0">
+          {points.map((point) => (
+            <li key={point} className="flex max-w-none items-start gap-[10px] text-body text-ink">
+              <Check />
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+        <a
+          href={href}
+          rel="noopener"
+          onClick={onClick}
+          className="press group mt-[4px] inline-flex w-full items-center justify-center gap-[10px] rounded-nav bg-ink px-[22px] py-[14px] text-body font-semibold text-on-ink hover:bg-ink-hover sm:w-auto sm:self-start"
+        >
+          <DownloadIcon className="h-[18px] w-[18px] transition-transform duration-[var(--dur-fast)] group-hover:translate-y-[2px]" />
           {action}
-        </span>
-      </span>
-    </a>
+        </a>
+        {aside}
+      </div>
+    </div>
   )
 }
 
-/** A further way, as a row between lines: icon, name, one sentence, its action. */
+/** A further way, as a tile on a tint: icon, name, one sentence, its action at the foot. */
 function OtherWay({ icon, title, children, action }: { icon: ReactNode; title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <li className="flex max-w-none flex-col gap-[10px] border-t border-line py-[14px] text-ink sm:flex-row sm:items-center sm:gap-[16px]">
-      <span className="flex min-w-0 flex-1 items-start gap-[14px]">
-        <span className="mt-[2px] text-prose">{icon}</span>
-        <span className="flex min-w-0 flex-col gap-[2px]">
-          <span className="text-body font-semibold">{title}</span>
-          <span className="text-small text-prose">{children}</span>
-        </span>
-      </span>
-      {action ? <span className="shrink-0 self-start pl-[38px] sm:self-auto sm:pl-0">{action}</span> : null}
+    <li className="flex max-w-none flex-col gap-[8px] rounded-card bg-panel-soft p-[16px] text-ink">
+      <span className="text-ink">{icon}</span>
+      <span className="text-body font-semibold">{title}</span>
+      <span className="text-small leading-[1.5] text-prose">{children}</span>
+      {action ? <span className="mt-auto pt-[6px]">{action}</span> : null}
     </li>
   )
 }
@@ -373,7 +371,7 @@ export function GetAppButton() {
           // A click on the backdrop lands on the dialog element itself.
           if (event.target === dialogRef.current) close()
         }}
-        className="m-auto max-h-[calc(100dvh-32px)] w-[min(860px,calc(100vw-32px))] overflow-y-auto overscroll-contain rounded-[20px] bg-raised p-0 text-prose shadow-2xl ring-1 ring-rule/40 backdrop:bg-ink/60 backdrop:backdrop-blur-[3px]"
+        className="m-auto max-h-[calc(100dvh-32px)] w-[min(980px,calc(100vw-32px))] overflow-y-auto overscroll-contain rounded-[20px] bg-raised p-0 text-prose shadow-2xl ring-1 ring-rule/40 backdrop:bg-ink/60 backdrop:backdrop-blur-[3px]"
       >
         <div className="flex flex-col gap-[22px] p-[20px] sm:p-[32px]">
           <div className="flex items-start justify-between gap-[16px]">
@@ -421,161 +419,157 @@ export function GetAppButton() {
             })}
           </div>
 
-          <div id="get-app-ways" role="tabpanel" aria-labelledby={`get-app-tab-${platform}`} className="flex flex-col gap-[18px]">
+          <div id="get-app-ways" role="tabpanel" aria-labelledby={`get-app-tab-${platform}`} className="flex flex-col gap-[24px]">
             {platform === 'windows' ? (
               <>
-                <div className="grid grid-cols-1 gap-[12px] md:grid-cols-[1.35fr_1fr]">
-                  <MainWay
-                    href={setup}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      setDefender({ url: setup, portable: false })
-                    }}
-                    icon={<SetupIcon className="h-[28px] w-[28px]" />}
-                    title="Setup für Windows"
-                    facts={arm ? '.exe · Arm64 · Windows 10 und 11' : '.exe · 130 MB · Windows 10 und 11'}
-                    action="Herunterladen"
-                  >
-                    Lädt Videoportale mit yt-dlp in voller Auflösung, öffnet Dateien aus dem Explorer und aktualisiert sich
-                    selbst.
-                  </MainWay>
+                <MainWay
+                  art={<LaptopArt className="h-full w-full" />}
+                  title="Sondra für Windows"
+                  facts={arm ? 'Setup · .exe · Arm64 · Windows 10 und 11' : 'Setup · .exe · 130 MB · Windows 10 und 11'}
+                  points={[
+                    'Videoportale in voller Auflösung, mit yt-dlp auf diesem Rechner',
+                    'Öffnet Filme und Musik direkt aus dem Explorer',
+                    'Aktualisiert sich selbst',
+                  ]}
+                  href={setup}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    setDefender({ url: setup, portable: false })
+                  }}
+                  action="Für Windows herunterladen"
+                  aside={
+                    MICROSOFT_STORE ? (
+                      <a
+                        href={MICROSOFT_STORE}
+                        target="_blank"
+                        rel="noopener"
+                        onClick={() => setTimeout(close, 0)}
+                        className="press inline-flex items-center gap-[8px] self-start rounded-nav text-small font-medium text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                      >
+                        <StoreIcon className="h-[16px] w-[16px]" />
+                        Lieber aus dem Microsoft Store — ohne Warnung von Windows
+                      </a>
+                    ) : (
+                      <p className="m-0 text-small text-prose">Microsoft Store: bald verfügbar</p>
+                    )
+                  }
+                />
 
-                  {MICROSOFT_STORE ? (
-                    <a
-                      href={MICROSOFT_STORE}
-                      target="_blank"
-                      rel="noopener"
-                      onClick={() => setTimeout(close, 0)}
-                      className="press group flex flex-col rounded-card bg-panel-soft p-[24px] text-left text-ink hover:bg-panel-mid sm:p-[28px]"
+                <section aria-labelledby="get-app-other" className="flex flex-col gap-[10px]">
+                  <h3 id="get-app-other" className="m-0 text-body font-semibold text-ink">
+                    Andere Wege
+                  </h3>
+                  <ul className="m-0 grid max-w-none list-none grid-cols-1 gap-[8px] p-0 sm:grid-cols-3">
+                    {/* The website as an app: no setup at all, and the one way
+                        that works with Smart App Control while the setup is
+                        unsigned. */}
+                    <OtherWay
+                      icon={<WindowIcon className="h-[22px] w-[22px]" />}
+                      title="Website als App"
+                      action={
+                        browser.available && !browser.installed ? (
+                          <button type="button" onClick={() => void browser.install().then((done) => done && close())} className={SMALL_ACTION}>
+                            Installieren
+                          </button>
+                        ) : undefined
+                      }
                     >
-                      <span className="flex items-center gap-[12px]">
-                        <StoreIcon className="h-[28px] w-[28px]" />
-                        <span className="value text-small text-prose">.msix</span>
-                      </span>
-                      <span className="mt-[28px] flex flex-col gap-[8px]">
-                        <span className="text-heading-sm font-semibold tracking-[-0.02em]">Microsoft Store</span>
-                        <span className="text-body text-prose">Installiert sich ohne Warnung von Windows, Updates kommen über den Store.</span>
-                      </span>
-                      <span className="mt-auto pt-[24px]">
-                        <span className="inline-flex items-center gap-[10px] rounded-nav bg-ink px-[20px] py-[12px] text-body font-semibold text-on-ink group-hover:bg-ink-hover">
-                          Im Store öffnen
-                        </span>
-                      </span>
-                    </a>
-                  ) : (
-                    <div aria-disabled="true" className="flex flex-col rounded-card bg-panel-soft p-[24px] text-ink sm:p-[28px]">
-                      <StoreIcon className="h-[28px] w-[28px] opacity-60" />
-                      <span className="mt-[28px] text-heading-sm font-semibold tracking-[-0.02em]">Microsoft Store</span>
-                      <span className="mt-auto pt-[24px] text-body font-semibold text-prose">Bald verfügbar</span>
-                    </div>
-                  )}
-                </div>
+                      {browser.installed
+                        ? 'Ist installiert — Sondra steht im Startmenü.'
+                        : browser.available
+                          ? 'Ohne Setup, aus Edge oder Chrome. Läuft auch mit der intelligenten App-Steuerung.'
+                          : 'In Edge oder Chrome: Menü ⋯ → Apps → „Sondra installieren“.'}
+                    </OtherWay>
+                    {/* One .exe, nothing installed, its data in „Sondra-Daten“
+                        beside it — for a USB stick or a computer without rights
+                        to install. */}
+                    <OtherWay
+                      icon={<StickIcon className="h-[22px] w-[22px]" />}
+                      title="Portabel"
+                      action={
+                        <a
+                          href={arm ? WINDOWS_PORTABLE_ARM64 : WINDOWS_PORTABLE}
+                          rel="noopener"
+                          onClick={(event) => {
+                            event.preventDefault()
+                            setDefender({ url: arm ? WINDOWS_PORTABLE_ARM64 : WINDOWS_PORTABLE, portable: true })
+                          }}
+                          className={SMALL_ACTION}
+                        >
+                          <DownloadIcon />
+                          Herunterladen
+                        </a>
+                      }
+                    >
+                      Eine .exe ohne Installation, auch vom USB-Stick. Die Daten liegen daneben in „Sondra-Daten“.
+                    </OtherWay>
+                    <OtherWay
+                      icon={<SetupIcon className="h-[22px] w-[22px]" />}
+                      title={arm ? 'Für Intel und AMD' : 'Für Arm-Prozessoren'}
+                      action={
+                        <a
+                          href={otherSetup}
+                          rel="noopener"
+                          onClick={(event) => {
+                            event.preventDefault()
+                            setDefender({ url: otherSetup, portable: false })
+                          }}
+                          className={SMALL_ACTION}
+                        >
+                          <DownloadIcon />
+                          Herunterladen
+                        </a>
+                      }
+                    >
+                      {arm ? 'Das Setup für Rechner mit Intel- oder AMD-Prozessor.' : 'Das Setup für Rechner mit Snapdragon oder einem anderen Arm-Prozessor.'}
+                    </OtherWay>
+                  </ul>
+                </section>
 
-                <ul className="flex flex-col border-b border-line">
-                  {/* The website as an app: no setup at all, and the one way
-                      that works with Smart App Control while the setup is
-                      unsigned. */}
-                  <OtherWay
-                    icon={<WindowIcon className="h-[24px] w-[24px]" />}
-                    title="Website als App"
-                    action={
-                      browser.available && !browser.installed ? (
-                        <button type="button" onClick={() => void browser.install().then((done) => done && close())} className={SMALL_ACTION}>
-                          Installieren
-                        </button>
-                      ) : undefined
-                    }
-                  >
-                    {browser.installed
-                      ? 'Ist installiert — Sondra steht im Startmenü.'
-                      : browser.available
-                        ? 'Ohne Setup, aus Edge oder Chrome. Läuft auch mit der intelligenten App-Steuerung.'
-                        : 'In Edge oder Chrome: Menü ⋯ → Apps → „Sondra installieren“. Läuft auch mit der intelligenten App-Steuerung.'}
-                  </OtherWay>
-                  {/* One .exe, nothing installed, its data in „Sondra-Daten“
-                      beside it — for a USB stick or a computer without rights
-                      to install. */}
-                  <OtherWay
-                    icon={<StickIcon className="h-[24px] w-[24px]" />}
-                    title="Portabel"
-                    action={
-                      <a
-                        href={arm ? WINDOWS_PORTABLE_ARM64 : WINDOWS_PORTABLE}
-                        rel="noopener"
-                        onClick={(event) => {
-                          event.preventDefault()
-                          setDefender({ url: arm ? WINDOWS_PORTABLE_ARM64 : WINDOWS_PORTABLE, portable: true })
-                        }}
-                        className={SMALL_ACTION}
-                      >
-                        <DownloadIcon />
-                        Herunterladen
-                      </a>
-                    }
-                  >
-                    Eine .exe ohne Installation, auch vom USB-Stick. Die Daten liegen daneben im Ordner „Sondra-Daten“.
-                  </OtherWay>
-                  <OtherWay
-                    icon={<SetupIcon className="h-[24px] w-[24px]" />}
-                    title={arm ? 'Setup für x64-Prozessoren' : 'Setup für Arm-Prozessoren'}
-                    action={
-                      <a
-                        href={otherSetup}
-                        rel="noopener"
-                        onClick={(event) => {
-                          event.preventDefault()
-                          setDefender({ url: otherSetup, portable: false })
-                        }}
-                        className={SMALL_ACTION}
-                      >
-                        <DownloadIcon />
-                        Herunterladen
-                      </a>
-                    }
-                  >
-                    {arm ? 'Für Rechner mit Intel- oder AMD-Prozessor.' : 'Für Rechner mit Snapdragon oder einem anderen Arm-Prozessor.'}
-                  </OtherWay>
-                </ul>
-
-                <p className="max-w-[72ch] text-small leading-[1.5] text-prose">
+                <p className="m-0 max-w-[80ch] border-t border-line pt-[14px] text-small leading-[1.5] text-prose">
                   Setup und portable Fassung sind noch nicht signiert: Windows warnt beim ersten Start — „Weitere
                   Informationen“, dann „Trotzdem ausführen“. Mit der intelligenten App-Steuerung starten sie gar nicht; dann
                   den Store oder die Website als App nehmen.
                 </p>
               </>
             ) : (
-              <div className="grid grid-cols-1 gap-[12px] md:grid-cols-[1.35fr_1fr]">
+              <>
                 <MainWay
+                  art={<PhoneArt className="h-full w-full" />}
+                  title="Sondra für Android"
+                  facts="APK · ab Android 7"
+                  points={[
+                    'Lädt Videoportale direkt aufs Telefon, in voller Auflösung',
+                    'Merkliste, Lesen und Ordner kommen über Google Drive mit',
+                    'Neue Fassungen meldet und installiert die App selbst',
+                  ]}
                   href={ANDROID_APK}
                   onClick={() => setTimeout(close, 100)}
-                  icon={<PhoneIcon className="h-[28px] w-[28px]" />}
-                  title="App für Android"
-                  facts=".apk · ab Android 7"
-                  action={ON_ANDROID ? 'Herunterladen' : 'APK herunterladen'}
-                >
-                  Lädt Videoportale mit yt-dlp direkt auf das Telefon, in voller Auflösung. Merkliste und Ordner kommen über
-                  Google Drive von den anderen Geräten mit.
-                </MainWay>
+                  action={ON_ANDROID ? 'Für Android herunterladen' : 'APK herunterladen'}
+                />
 
-                <div className="flex flex-col gap-[12px] rounded-card bg-panel-soft p-[24px] text-ink sm:p-[28px]">
-                  <h3 className="m-0 text-body font-semibold">So installieren Sie sie</h3>
-                  <ol className="m-0 flex list-decimal flex-col gap-[8px] pl-[20px] text-small text-prose marker:text-ink">
-                    {ON_ANDROID ? null : (
-                      <li>
-                        Auf dem Telefon <span className="value text-ink">sondra.lizge.ch</span> öffnen und hier „Android“
-                        wählen.
+                <section aria-labelledby="get-app-steps" className="flex flex-col gap-[10px]">
+                  <h3 id="get-app-steps" className="m-0 text-body font-semibold text-ink">
+                    So installieren Sie sie
+                  </h3>
+                  <ol className="m-0 grid max-w-none list-none grid-cols-1 gap-[8px] p-0 sm:grid-cols-2 lg:grid-cols-4">
+                    {[
+                      ...(ON_ANDROID ? [] : [<>Auf dem Telefon <span className="value text-ink">sondra.lizge.ch</span> öffnen und hier „Android“ wählen.</>]),
+                      <>
+                        Bleibt der Download bei 100 % stehen: in Chromes Meldung oder unter „Downloads“ auf{' '}
+                        <strong className="font-semibold text-ink">„Trotzdem herunterladen“</strong> tippen.
+                      </>,
+                      <>Die heruntergeladene Datei öffnen.</>,
+                      <>Android fragt einmal, ob der Browser Apps installieren darf — erlauben.</>,
+                    ].map((step, index) => (
+                      <li key={index} className="flex max-w-none flex-col gap-[8px] rounded-card bg-panel-soft p-[16px]">
+                        <span className="value grid size-[28px] place-items-center rounded-pill bg-ink text-small font-semibold text-on-ink">{index + 1}</span>
+                        <span className="text-small leading-[1.5] text-prose">{step}</span>
                       </li>
-                    )}
-                    <li>
-                      Bleibt der Download bei 100 % stehen, wartet Chrome auf Ihr Okay: in seiner Meldung oder unter
-                      „Downloads“ auf <strong className="font-semibold text-ink">„Trotzdem herunterladen“</strong> tippen.
-                    </li>
-                    <li>Die heruntergeladene Datei öffnen.</li>
-                    <li>Android fragt einmal, ob der Browser Apps installieren darf — erlauben.</li>
-                    <li>Eine neue Fassung meldet die App selbst und installiert sich über die alte.</li>
+                    ))}
                   </ol>
-                </div>
-              </div>
+                </section>
+              </>
             )}
           </div>
         </div>

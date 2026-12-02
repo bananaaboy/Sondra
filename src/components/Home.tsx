@@ -22,12 +22,11 @@ import { useFilePicker, useIngestFiles, useProjectPicker } from '../hooks/useIng
 import { GROUP_LABEL, START_FILTERS as FILTERS, actionsFor, searchActions, startGroups, type ToolAction, type ToolGroup } from '../lib/actions'
 import { itemsOn, todayYmd, useCalendar } from '../lib/calendar'
 import { formatBytes, formatDuration } from '../lib/format'
-import { requestOpenSeries, seasonsOf, useMerkliste, type SavedLinkItem } from '../lib/merkliste'
+import { requestOpenSeries, useMerkliste } from '../lib/merkliste'
 import { stagger } from '../lib/motion'
 import { saveProjectFile } from '../lib/project'
 import { KIND_LABEL, useActiveAsset, useSession, type PanelId } from '../state/store'
 import { SondraProjectIcon } from './AssetList'
-import { CoverImage } from './CoverImage'
 import { HeroArt, SCENES, type SceneId } from './StartArt'
 import { ProjectToDriveButton } from './GoogleDrive'
 import { positionLabel } from './panels/merklisteShared'
@@ -227,87 +226,6 @@ function WayIn({
   )
 }
 
-/* -- keep watching ---------------------------------------------------------- */
-
-/** How far into its season a series is: the bar under each tile. */
-function seasonShare(item: SavedLinkItem): number | null {
-  const season = seasonsOf(item).find((entry) => entry.number === item.season)
-  if (!season?.episodes) return null
-  return Math.min(1, season.watched.length / season.episodes)
-}
-
-/**
- * The series being watched, the last ones first, each as one tile that goes
- * on where it stopped: for anyone who comes back for an episode, one click
- * to the series instead of a tool to find among forty. Since 2.12.2026 the
- * poster is large enough to recognise and a bar says how far the season is.
- */
-function ContinueTiles() {
-  const setPanel = useSession((state) => state.setPanel)
-  const list = useMerkliste()
-  const watching = useMemo(
-    () =>
-      list
-        .filter((item) => (item.status ?? 'watching') === 'watching' && item.episode !== null)
-        .sort((a, b) => (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt))
-        .slice(0, 3),
-    [list],
-  )
-  const [broken, setBroken] = useState<Set<string>>(new Set())
-  if (watching.length === 0) return null
-  return (
-    <section aria-labelledby="start-weiter" className="flex flex-col gap-[12px]">
-      <h2 id="start-weiter" className="text-subheading text-ink">
-        Heute weiterschauen
-      </h2>
-      <div className="grid grid-cols-1 gap-[10px] sm:grid-cols-2 lg:grid-cols-3">
-        {watching.map((item, index) => {
-          const picture = item.cover ?? seasonsOf(item).find((season) => season.cover)?.cover
-          const shown = picture && !broken.has(picture) ? picture : null
-          const share = seasonShare(item)
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                requestOpenSeries(item.id)
-                setPanel('merkliste')
-              }}
-              style={stagger(index)}
-              className="rise press group flex min-w-0 items-stretch gap-[16px] rounded-card bg-panel-soft p-[12px] text-left ring-1 ring-inset ring-line transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid"
-            >
-              <span className="relative block aspect-[2/3] w-[72px] shrink-0 overflow-hidden rounded-nav bg-panel-mid sm:w-[84px]">
-                {shown ? (
-                  <CoverImage src={shown} frame={item.coverFrame} onError={() => setBroken((current) => new Set(current).add(shown))} />
-                ) : (
-                  <span className="absolute inset-0 grid place-items-center p-[6px] text-center text-micro font-semibold leading-[1.2] text-ink">
-                    {item.title}
-                  </span>
-                )}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col justify-center gap-[4px]">
-                <span className="truncate text-body font-semibold text-ink">{item.title}</span>
-                <span className="text-small text-prose">{positionLabel(item.season, item.episode)}</span>
-                {share !== null ? (
-                  <span className="mt-[4px] block h-[4px] w-full overflow-hidden rounded-pill bg-panel-strong">
-                    <span className="block h-full rounded-pill bg-ink" style={{ width: `${Math.round(share * 100)}%` }} />
-                  </span>
-                ) : null}
-                <span className="mt-[6px] inline-flex items-center gap-[6px] text-small font-semibold text-ink">
-                  Weiter
-                  <span className="transition-transform duration-[var(--dur-fast)] group-hover:translate-x-[3px]">
-                    <ArrowRight />
-                  </span>
-                </span>
-              </span>
-            </button>
-          )
-        })}
-      </div>
-    </section>
-  )
-}
-
 /* -- films, series and manga --------------------------------------------- */
 
 /**
@@ -356,7 +274,11 @@ function MediaTiles() {
             <button
               key={tile.id}
               type="button"
-              onClick={() => setPanel(tile.id)}
+              onClick={() => {
+                // „Weiter: …“ goes on where you stopped: straight to that series.
+                if (tile.id === 'merkliste' && next) requestOpenSeries(next.id)
+                setPanel(tile.id)
+              }}
               style={stagger(index)}
               className="rise press group flex min-w-0 flex-col gap-[10px] rounded-card bg-panel-soft p-[10px] text-left ring-1 ring-inset ring-line transition-[box-shadow,background-color] duration-[var(--dur-fast)] hover:ring-rule sm:p-[12px]"
             >
@@ -506,8 +428,6 @@ export function Home() {
       ) : (
         <WayIn onOpen={picker.open} onOpenProject={projectPicker.open} busy={picker.busy} projectBusy={projectPicker.busy} />
       )}
-
-      {active ? null : <ContinueTiles />}
 
       {active ? null : <MediaTiles />}
 

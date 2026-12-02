@@ -28,15 +28,29 @@ import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 
+/**
+ * What was read stays read for the session (3.12.2026: „Lesen soll geladen
+ * bleiben, wenn du es in einer Session schon mal geladen hast — so ist es auch
+ * bei der Merkliste“): the panel is unmounted when another tab opens, and the
+ * folder was read again from the start each time it came back. The library and
+ * where it came from live here, in the module, until the page is closed (the
+ * library opens again, as the Merkliste does, not the series last open); a new folder or „Anderer Ordner“ replaces them.
+ */
+const kept: { root: MangaRoot | null; source: 'device' | 'drive' } = { root: null, source: 'device' }
+
 export function LesenPanel() {
-  const [root, setRoot] = useState<MangaRoot | null>(null)
+  const [root, setRoot] = useState<MangaRoot | null>(() => kept.root)
   /** Where the library was read from: this device or Drive. */
-  const [source, setSource] = useState<'device' | 'drive'>('device')
+  const [source, setSource] = useState<'device' | 'drive'>(() => kept.source)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [remembered, setRemembered] = useState<DirectoryHandle | null>(null)
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
+  useEffect(() => {
+    kept.root = root
+    kept.source = source
+  }, [root, source])
   const [reading, setReading] = useState<{
     series: Series
     start: number
@@ -188,6 +202,8 @@ export function LesenPanel() {
         }
         const handle = await rememberedMangaFolder()
         setRemembered(handle)
+        // Already read in this session: shown as it was, not read again.
+        if (kept.root) return
         const folder = rememberedDriveFolder()
         const wantsDrive = folder !== null && (readLastSource() === 'drive' || handle === null)
         if (wantsDrive && folder) {

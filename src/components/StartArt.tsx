@@ -248,3 +248,73 @@ export const SCENES: Record<SceneId, () => ReactNode> = {
   gallery: GalleryScene,
   devices: DevicesScene,
 }
+
+/* -- the app dialog's pictures (3.12.2026) -------------------------------- */
+
+/** Windows: a laptop with Sondra open on it — the tab row, tiles, one in ink. */
+export function LaptopArt({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 320 210" className={className} aria-hidden focusable="false">
+      <rect x="44" y="18" width="232" height="150" rx="12" className="fill-raised stroke-rule" strokeWidth="2" />
+      <rect x="56" y="30" width="208" height="126" rx="6" className="fill-panel-soft" />
+      {/* Header and tab row. */}
+      <rect x="66" y="40" width="12" height="12" rx="3" className="fill-ink" />
+      <rect x="84" y="43" width="40" height="6" rx="3" className="fill-rule" />
+      <rect x="214" y="41" width="40" height="10" rx="5" className="fill-panel-mid" />
+      {[0, 1, 2, 3, 4].map((index) => (
+        <rect key={index} x={66 + index * 30} y="60" width="22" height="4" rx="2" className={index === 1 ? 'fill-ink' : 'fill-line'} />
+      ))}
+      <rect x="56" y="70" width="208" height="1" className="fill-line" />
+      {/* Tiles, one being opened. */}
+      {[0, 1, 2, 3].map((index) => (
+        <g key={index} className="rise" style={{ ['--delay' as string]: `${160 + index * 70}ms` }}>
+          <rect x={66 + index * 49} y="80" width="42" height="32" rx="5" className={index === 0 ? 'fill-ink' : 'fill-panel-mid'} opacity={index === 0 ? 0.85 : 1} />
+          <rect x={66 + index * 49} y="117" width="30" height="4" rx="2" className="fill-rule" />
+          <rect x={66 + index * 49} y="125" width="38" height="3" rx="1.5" className="fill-line" />
+        </g>
+      ))}
+      <rect x="66" y="138" width="188" height="8" rx="4" className="fill-panel-mid" />
+      <rect x="66" y="138" width="112" height="8" rx="4" className="fill-ink" opacity="0.75" />
+      {/* The base. */}
+      <path d="M20 172 H300 L290 186 Q288 190 282 190 H38 Q32 190 30 186 Z" className="fill-panel-mid stroke-rule" strokeWidth="2" strokeLinejoin="round" />
+      <rect x="136" y="172" width="48" height="5" rx="2.5" className="fill-rule" />
+    </svg>
+  )
+}
+
+/** Android: a phone with the Merkliste on it — a poster, its progress, the shelf. */
+export function PhoneArt({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 320 210" className={className} aria-hidden focusable="false">
+      <rect x="112" y="8" width="96" height="194" rx="18" className="fill-raised stroke-rule" strokeWidth="2" />
+      <rect x="120" y="22" width="80" height="166" rx="8" className="fill-panel-soft" />
+      <rect x="146" y="13" width="28" height="4" rx="2" className="fill-rule" />
+      {/* The card on top: poster, title, progress. */}
+      <rect x="128" y="30" width="64" height="58" rx="7" className="fill-raised stroke-line" strokeWidth="1.2" />
+      <rect x="134" y="36" width="24" height="36" rx="4" className="fill-ink" opacity="0.85" />
+      <rect x="162" y="40" width="24" height="4" rx="2" className="fill-rule" />
+      <rect x="162" y="48" width="18" height="3" rx="1.5" className="fill-line" />
+      <rect x="134" y="78" width="52" height="4" rx="2" className="fill-line" />
+      <rect x="134" y="78" width="32" height="4" rx="2" className="fill-ink" />
+      {/* The shelf below. */}
+      {[0, 1, 2, 3, 4, 5].map((index) => (
+        <rect
+          key={index}
+          x={128 + (index % 3) * 22}
+          y={98 + Math.floor(index / 3) * 40}
+          width="18"
+          height="30"
+          rx="4"
+          className="rise fill-panel-mid"
+          style={{ ['--delay' as string]: `${160 + index * 60}ms` }}
+        />
+      ))}
+      <rect x="128" y="176" width="64" height="4" rx="2" className="fill-line" />
+      {/* A download landing on it. */}
+      <circle cx="232" cy="52" r="20" className="fill-ink" />
+      <path d="M232 42v16M225 51l7 7 7-7" fill="none" className="stroke-on-ink" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="88" cy="150" r="14" className="fill-panel-mid stroke-rule" strokeWidth="1.5" />
+      <path d="M82 150l4 4 8-8" fill="none" className="stroke-ink" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}

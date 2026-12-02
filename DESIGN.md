@@ -1017,9 +1017,10 @@ Stufen bis 1840 px; am 2.12.2026 war auch das dem Nutzer zu wenig („auf den
 Seiten gibt es so einen grossen Abstand, weil nicht die ganze Breite genutzt
 wird“). Seitdem gibt es keine Obergrenze mehr: die Seite füllt das Fenster,
 und **die Breite gehört dem Inhalt, der sie tragen kann** — mehr Kacheln je
-Reihe, eine zweite Spalte (Herunterladen: Arbeit links, der Weg der Datei,
-der Verlauf und die weiteren Wege rechts; leere Werkzeuge: Satz links,
-Ablage rechts), Kapitel in zwei oder drei Spalten. Was eine Grösse hat,
+Reihe, eine zweite Spalte (leere Werkzeuge: Satz links, Ablage rechts),
+Kapitel in zwei oder drei Spalten. Herunterladen bleibt seit dem 3.12.2026
+eine Spalte („nicht 2 Kacheln und Split“): der Weg der Datei steht als eine
+Zeile am Fuss des Adressblocks, Verlauf und weitere Wege darunter. Was eine Grösse hat,
 wächst weiter nicht mit: Felder, Formulare, Fliesstext (34em).
 
 Alles hängt an dieser einen Utility — Kopf, Sitzungsleiste, Inhalt, Fuss —,
