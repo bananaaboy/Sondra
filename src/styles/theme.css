@@ -287,32 +287,21 @@ body {
   background: var(--color-panel-soft);
 }
 
-/* The sheet grows with the desk, but only so far.
+/* The sheet is the window (2.12.2026: „überall 100% width“).
 
-   At 1280px flat, a 2560px monitor showed half its width as empty paper and a
-   3440px one showed 63 % — measured, not guessed. The column therefore widens
-   in steps, and stops: past about 1840px a tool stops being easier to use and
-   starts being a head-turn, and the eye loses the left edge on the way back.
+   It used to stop at 1280–1840px; on a 1920 desk that left a hand's width of
+   bare paper either side, and the user read it as the page not using the
+   screen. Now the column is the window, less a gutter that grows with it —
+   16px on a phone, 48px on a wide desk — so the edge never touches the glass.
 
-   Everything the app draws hangs off this one utility — header, session bar,
-   content, footer — so the whole page stays in one flush column at every
-   width. Running text is unaffected: the 34em rule below caps a paragraph
-   wherever it sits. */
+   What keeps a wide page readable is not a narrow column but the rules below
+   it: running text stops at 34em wherever it sits, fields keep their own
+   size, and grids gain columns rather than wider tiles. */
 @utility shell {
   margin-inline: auto;
   width: 100%;
-  max-width: 1280px;
-  padding-inline: 21px;
-
-  @media (min-width: 1600px) {
-    max-width: 1440px;
-  }
-  @media (min-width: 1920px) {
-    max-width: 1680px;
-  }
-  @media (min-width: 2400px) {
-    max-width: 1840px;
-  }
+  max-width: none;
+  padding-inline: clamp(16px, 2.5vw, 48px);
 }
 
 /* Headings are the form's own face. A certificate sets its section heads in

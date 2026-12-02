@@ -56,7 +56,7 @@ export function FileDrop({
         dragging
           ? 'bg-panel-mid ring-2 ring-inset ring-ink'
           : 'bg-panel-soft ring-1 ring-inset ring-line'
-      } ${compact ? 'p-[16px]' : 'p-[28px]'}`}
+      } ${compact ? 'p-[16px]' : 'p-[28px] lg:py-[44px]'}`}
     >
       {input}
       {projectPicker.input}
