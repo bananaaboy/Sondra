@@ -11,17 +11,18 @@
  * for the whole site — a database that no longer fits was dropped without a
  * word. IndexedDB and the app's file have room.
  *
- * Read back when „Lesen“ opens (`lesenEntriesFromDb`): for each thing, the
- * newest of `localStorage`, the per-key copies and this database wins
- * (`hydrateLesen`). The Merkliste comes back from it only when this device
+ * Read back once at the start (`lesenReady`): every copy — `localStorage`,
+ * the per-key copies and this database — merged thing by thing, before
+ * anything writes „Lesen“ elsewhere. The Merkliste comes back from it only when this device
  * holds no list at all (its storage was cleared).
  */
 
 import { create } from 'zustand'
 
-import { localLesen } from './lesenDrive'
-import { lesenFromTables, lesenToTables, type LesenFile } from './lesenMerge'
-import { LESEN_KEYS, onLesenChange } from './lesenStore'
+import { lesenStep, localLesen } from './lesenDrive'
+import { emptyLesen, lesenFromTables, lesenToTables, type LesenFile } from './lesenMerge'
+import { hydrateLesen, LESEN_KEYS, lesenCopies, onLesenChange } from './lesenStore'
+import { reloadSeriesPrefs } from './mangaSeries'
 import { adoptRemovals, merkItems, merkRemovals, onMerkliste, setMerkItems, sqliteAppState, type SavedLinkItem } from './merkliste'
 import { coerceToSqliteBytes, deserializeSondraSqlite, serializeSondraSqlite, type SqliteMerklisteSnapshot } from './sqlite'
 
@@ -127,6 +128,8 @@ export function saveSondraDb(): Promise<SavedInfo> {
     timer = null
   }
   const job = (writing ?? Promise.resolve(null as unknown as SavedInfo)).then(async () => {
+    // Never before „Lesen“ has read back what it keeps: the database would hold the browser's (maybe empty) copy.
+    await lesenReady()
     const at = Date.now()
     useSondraDb.setState({ saving: true })
     let bytes: Uint8Array
@@ -186,6 +189,10 @@ export function startSondraDb(): void {
     if (document.visibilityState === 'hidden') flush()
   })
   void restoreMerkliste()
+  // „Lesen“ read back at the start, before the round with Drive can merge into it.
+  void lesenReady().then((changed) => {
+    if (changed.length > 0) reloadSeriesPrefs()
+  })
 }
 
 /* -- Reading back ------------------------------------------------------------------------------- */
@@ -215,25 +222,61 @@ export async function loadSondraDb(): Promise<SqliteMerklisteSnapshot<Record<str
   return best
 }
 
-/** „Lesen“ from the database, as the entries `hydrateLesen` weighs against its other copies. */
-export async function lesenEntriesFromDb(): Promise<Record<string, { value: string; at: number }>> {
-  const snapshot = await loadSondraDb()
-  if (!snapshot?.lesen) return {}
-  return lesenEntries(lesenFromTables(snapshot.lesen))
+/** A copy kept key by key (IndexedDB, the app's files) as a file of „Lesen“, for merging thing by thing. */
+function fileOfEntries(entries: Record<string, { value: string; at: number }>): LesenFile | null {
+  const parse = (key: string) => {
+    try {
+      const value = entries[key]?.value
+      const parsed: unknown = value ? JSON.parse(value) : null
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, never>) : null
+    } catch {
+      return null
+    }
+  }
+  const stands = parse('sondra:lesen:stand')
+  const removed = parse('sondra:lesen:entfernt')
+  const series = parse('sondra:lesen:serien')
+  const links = parse('sondra:comick:links')
+  if (!stands && !removed && !series && !links) return null
+  const file = emptyLesen()
+  file.stands = stands ?? {}
+  file.removed = removed ?? {}
+  file.series = series ?? {}
+  file.comickLinks = links ?? {}
+  const settings = entries['sondra:lesen:einstellungen']
+  if (settings) file.settings = { value: settings.value, at: settings.at }
+  return file
 }
 
-/** A file of „Lesen“ as the keys `lesenStore` keeps, each stamped with the time it was saved. */
-export function lesenEntries(file: LesenFile): Record<string, { value: string; at: number }> {
-  const at = file.savedAt
-  const entries: Record<string, { value: string; at: number }> = {
-    'sondra:lesen:stand': { value: JSON.stringify(file.stands), at },
-    'sondra:lesen:entfernt': { value: JSON.stringify(file.removed), at },
-    'sondra:lesen:serien': { value: JSON.stringify(file.series), at },
-    'sondra:comick:links': { value: JSON.stringify(file.comickLinks), at },
-  }
-  if (file.settings) entries['sondra:lesen:einstellungen'] = { value: file.settings.value, at: Math.min(at, file.settings.at || at) }
-  for (const key of Object.keys(entries)) if (!(LESEN_KEYS as readonly string[]).includes(key)) delete entries[key]
-  return entries
+let ready: Promise<string[]> | null = null
+
+/**
+ * „Lesen“ read back from everything this device keeps, once, before anything
+ * reads it to write it elsewhere — the round with Drive, the database, the
+ * reader. First the newest copy of each key (`hydrateLesen`), then every
+ * copy merged into it thing by thing (`lesenStep`: per place and per series
+ * the later change wins, a removal stays): a whole key that is newer is not
+ * newer in everything it holds. In 1.2.8 the round with Drive and the
+ * database ran at the start on what the browser's (often full) storage held,
+ * and older stars and covers came back with a fresh stamp.
+ * Answers the keys that changed.
+ */
+export function lesenReady(): Promise<string[]> {
+  ready ??= (async () => {
+    const changed = new Set<string>(await hydrateLesen().catch(() => [] as string[]))
+    const files: LesenFile[] = []
+    for (const entries of await lesenCopies().catch(() => [])) {
+      const file = fileOfEntries(entries)
+      if (file) files.push(file)
+    }
+    const db = await loadSondraDb().catch(() => null)
+    if (db?.lesen) files.push(lesenFromTables(db.lesen))
+    for (const file of files) {
+      if (lesenStep(file).changed) for (const key of LESEN_KEYS) changed.add(key)
+    }
+    return [...changed]
+  })()
+  return ready
 }
 
 /** A device whose storage was cleared gets its Merkliste back from the database — never over a list it holds. */

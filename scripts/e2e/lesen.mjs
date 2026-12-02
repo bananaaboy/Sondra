@@ -1314,6 +1314,62 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   }
 }
 
+/* -- A full browser storage, Drive and the Merkliste: what was set is still there after a restart -------------------------- */
+// The way it failed in 1.2.8: at the start, before „Lesen“ had read its own copies back, the round with Drive and the
+// database of the device ran on the browser's (full, so empty) storage — older values came back with a fresh stamp.
+{
+  const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
+  // Drive cannot be reached while the series is changed (offline, or the website's hour is up): the change stays here.
+  let driveUp = false
+  await context.route('https://www.googleapis.com/**', (route) => (driveUp ? fakeDrive(route) : route.abort()))
+  await context.addInitScript(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (String(key).startsWith('sondra:lesen:')) throw new DOMException('full', 'QuotaExceededError')
+      return set.call(this, key, value)
+    }
+    if (!sessionStorage.getItem('e2e:full')) {
+      sessionStorage.setItem('e2e:full', '1')
+      localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com', merkliste: true, lesen: true }))
+      localStorage.setItem('sondra:drive:token', JSON.stringify({ token: 'tok', expiresAt: Date.now() + 3600_000 }))
+      localStorage.setItem('sondra:saved_links', JSON.stringify([{ id: 'm-voll', title: 'Spy x Family', url: '', updatedAt: Date.now() }]))
+    }
+  })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(2500)
+  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  const editor = page.getByRole('dialog')
+  await editor.locator('input[type=file][accept="image/*"]').setInputFiles({ name: 'eigen.png', mimeType: 'image/png', buffer: png(600, 900, [30, 90, 200]) })
+  await page.waitForTimeout(600)
+  await editor.getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '2 von 5' }).click()
+  await editor.getByPlaceholder('Wo es spannend wurde, wo Sie weiterlesen wollen …').fill('nach dem Neustart noch da')
+  await editor.getByRole('button', { name: 'Speichern', exact: true }).click()
+  await editor.getByText(/Gespeichert um/).waitFor({ timeout: 15_000 })
+  await page.keyboard.press('Escape')
+  await dialogsClosed(page)
+  await page.waitForTimeout(3500)
+  // Restart on another tab, Drive reachable again: the rounds at the start run before „Lesen“ is opened,
+  // and Drive still holds the older Berserk (5 stars, „über Drive“).
+  driveUp = true
+  await page.goto(`${BASE}#merkliste`)
+  await page.reload()
+  await page.waitForTimeout(5000)
+  await page.locator('nav').getByRole('button', { name: 'Lesen', exact: true }).click()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(2000)
+  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+  const stars = await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '2 von 5' }).getAttribute('aria-checked')
+  const notes = await page.getByRole('dialog').getByPlaceholder('Wo es spannend wurde, wo Sie weiterlesen wollen …').inputValue()
+  check('Voller Speicher, Drive und Merkliste: nach einem Neustart sind Sterne und Notiz noch die eigenen', stars === 'true' && notes === 'nach dem Neustart noch da', JSON.stringify({ stars, notes }))
+  const cover = await page.getByRole('dialog').locator('img, canvas').first().count()
+  check('… und das eigene Cover ist noch da', cover > 0)
+  await page.keyboard.press('Escape')
+  await context.close()
+}
+
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))
 await browser.close()
 finish()

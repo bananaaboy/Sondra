@@ -51,6 +51,7 @@ import {
 import type { EpisodeHint } from './episodeMatch'
 import { hintProperties, seasonPath } from './folder'
 import { lesenStep } from './lesenDrive'
+import { lesenReady } from './sondraDb'
 import { lesenFromTables, lesenKey, lesenToTables, mergeLesen, readLesenFile, type LesenFile } from './lesenMerge'
 import { useLesenSync } from './lesenSyncState'
 import { buildProjectFile, loadProjectBytes } from './project'
@@ -1042,6 +1043,8 @@ async function sharedRound(quiet: boolean): Promise<void> {
     let lesenDirty = false
     let lesenReceived = 0
     if (lesenOn) {
+      // What this device keeps is read back first; merging into the browser's storage alone brought older values back.
+      await lesenReady()
       const inFile = lesen
       let remoteLesen = inFile
       const legacy = await readLegacyLesen()
