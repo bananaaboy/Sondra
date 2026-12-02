@@ -371,18 +371,25 @@ export function GalleryPanel() {
     void reloadFolders()
   }, [reloadFolders])
 
+  // Only the latest read may answer: a slow device folder that finishes after
+  // a switch to another folder would otherwise show its pictures there.
+  const readCount = useRef(0)
   const reloadItems = useCallback(async () => {
     if (!folder) return
+    const read = ++readCount.current
+    const current = () => read === readCount.current
     setLocked(false)
     if (folder.kind === 'device' && !(await folderReadable(folder, false))) {
+      if (!current()) return
       setLocked(true)
       setItems([])
       return
     }
     try {
-      setItems(await listItems(folder))
+      const found = await listItems(folder)
+      if (current()) setItems(found)
     } catch {
-      setItems([])
+      if (current()) setItems([])
     }
   }, [folder])
   useEffect(() => {
