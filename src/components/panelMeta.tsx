@@ -203,10 +203,10 @@ export const PANELS: PanelMeta[] = [
  *
  * A family (2.12.2026, „fass alle Tabs zusammen, wo es Sinn macht“) is a task
  * with a second view that belongs to it: the Merkliste and the week it airs
- * in, reading and the pictures taken while reading, the player and the folder
- * it plays from, the devices and the phone shown on this screen. One tab that
+ * in, the player and the folder it plays from, the devices and the phone shown on this screen. One tab that
  * opens the first of them, no menu — the others stand as a switch at the top
- * of the page (`FamilySwitch`). Twelve entries became nine.
+ * of the page (`FamilySwitch`). Twelve entries became ten. The gallery keeps
+ * a tab of its own (asked for the same day).
  */
 export type TabEntry =
   | { type: 'panel'; panel: PanelMeta }
@@ -231,7 +231,8 @@ const group = (id: string, label: string, ids: PanelId[]): TabEntry => ({
 export const TAB_ENTRIES: TabEntry[] = [
   single('start'),
   family('serien', 'Merkliste', ['merkliste', 'calendar']),
-  family('lesen', 'Lesen', ['reader', 'gallery']),
+  single('reader'),
+  single('gallery'),
   family('schauen', 'Abspielen', ['player', 'folder']),
   single('downloader'),
   family('geraete', 'Geräte', ['devices', 'phone']),

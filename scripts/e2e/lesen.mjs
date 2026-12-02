@@ -1012,10 +1012,9 @@ async function saveKeepsHeader(page, label) {
   const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
-  // The gallery belongs to „Lesen“ (since 1.2.10 one tab for both): a switch at the top of the page, there before anything
-  // was captured. Screenshots is its first folder, empty, and says how to fill it.
-  const navTab = (name) => page.locator('[data-family-switch="lesen"]').getByRole('button', { name, exact: true })
-  check('Galerie: im Umschalter oben neben „Lesen“, ein Reiter „Lesen“ für beide', (await navTab('Galerie').count()) === 1 && (await page.locator('[data-tabrow]').getByRole('button', { name: 'Galerie', exact: true }).count()) === 0 && (await page.locator('[data-tabrow] [data-family="lesen"]').getAttribute('aria-current')) === 'page')
+  // The gallery is a tab of its own, there before anything was captured: Screenshots is its first folder, empty, and says how to fill it.
+  const navTab = (name) => page.locator('[data-tabrow]').getByRole('button', { name, exact: true })
+  check('Galerie: ein eigener Reiter in der Leiste, gleich nach „Lesen“', (await navTab('Galerie').count()) === 1 && (await page.locator('[data-family-switch]').count()) === 0)
   await navTab('Galerie').click()
   const tabs = page.getByRole('tablist', { name: 'Ordner der Galerie' })
   await tabs.getByRole('tab', { name: 'Screenshots' }).waitFor()
