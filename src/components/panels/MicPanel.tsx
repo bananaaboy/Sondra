@@ -488,7 +488,7 @@ export function MicPanel() {
   const canPickOutput = outputSelectable()
 
   return (
-    <div className="grid max-w-[960px] grid-cols-[minmax(0,1fr)] gap-[32px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-[32px]">
       {/* ---- devices and level ------------------------------------------- */}
       <section className="flex flex-col gap-[16px]">
         <div className="flex flex-wrap items-baseline justify-between gap-[12px]">

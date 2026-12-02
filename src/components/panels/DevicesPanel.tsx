@@ -454,7 +454,7 @@ export function DevicesPanel() {
   const away = devices.filter((device) => !isOnline(device, now))
 
   return (
-    <div className="flex max-w-[760px] flex-col gap-[28px]">
+    <div className="flex flex-col gap-[28px]">
       <header className="flex flex-col gap-[8px]">
         <h2 className="m-0 text-subheading font-semibold text-ink">Ihre Geräte</h2>
         <p className="text-body leading-[1.55] text-prose">
