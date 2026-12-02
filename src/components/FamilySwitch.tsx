@@ -1,12 +1,11 @@
 /**
  * The switch between the views of one family (2.12.2026): Merkliste and
- * Kalender, Abspielen and Ordner, Geräte and Handy
- * spiegeln. The tab row holds one tab for each family; here, at the top of the
+ * Kalender, Geräte and Handy spiegeln. The tab row holds one tab for each family; here, at the top of the
  * page, stand its members as pills — the same pills that filter the start page
  * and the Merkliste, so they read as „which view“, not as another tab row.
  *
  * Only on a page that belongs to a family; elsewhere nothing. Every member
- * keeps its own address (`#kalender`, `#ordner` …), so a link still opens it
+ * keeps its own address (`#kalender`, `#spiegeln`), so a link still opens it
  * directly, and the tab above says which family it is in.
  */
 
