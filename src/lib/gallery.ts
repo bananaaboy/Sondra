@@ -144,6 +144,11 @@ export async function removeFolder(id: string): Promise<void> {
 
 /** A folder of this device, as a tab. The handle is kept where the browser can store it. */
 export async function addDeviceFolder(handle: FileSystemDirectoryHandleLike): Promise<GalleryFolder> {
+  // The same folder chosen again is the tab it already has.
+  for (const known of await listFolders()) {
+    const same = known.kind === 'device' && known.handle && (await (known.handle as FileSystemDirectoryHandleLike & { isSameEntry?: (other: unknown) => Promise<boolean> }).isSameEntry?.(handle).catch(() => false))
+    if (same) return known
+  }
   const folder: GalleryFolder = { id: idOf(), name: cleanName(handle.name) || 'Ordner', kind: 'device', createdAt: Date.now(), handle }
   try {
     await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(folder))

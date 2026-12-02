@@ -2,6 +2,17 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.8",
+      "date": "2026-12-02",
+      "items": [
+        "Neu: „Lesen“ hat einen Knopf „Speichern“ — in der Kopfzeile und im Bearbeiten-Fenster. Gespeichert wird weiter schon beim Ändern; der Knopf schreibt alles sofort und sagt, wohin: „Gespeichert um 14:32 · auf diesem Gerät · in Drive“. Ging etwas nicht, steht es da.",
+        "„Lesen“ und die Merkliste teilen sich jetzt eine SQLite-Datenbank — auf dem Gerät (Sondra.sqlite) und in Google Drive (Sondra-Merkliste.sqlite). Cover (auch aus einer Datei), Sterne, Stand, Notizen, Schlagwörter, Art, Ansicht und die Stelle in jedem Kapitel stehen darin wie die Einträge der Merkliste. Selbst wenn der Speicher des Browsers geleert wird, kommt alles aus der Datenbank zurück.",
+        "Die Sicherung in „Lesen“ ist jetzt diese SQLite-Datenbank. Ältere Sicherungen als JSON lassen sich weiter einlesen.",
+        "Neu: die Galerie ist ein eigener Reiter. Fügen Sie so viele Ordner dieses Geräts hinzu, wie Sie wollen — jeder wird ein Reiter, mit allen Bildern auch in Unterordnern. „Bilder hinzufügen“ legt einzelne Bilder hinein; „Screenshots“ aus dem Leser ist immer dabei.",
+        "Neu: Bilder aus der Galerie als Cover. Im Betrachter macht „Als Cover verwenden“ ein Bild zum Cover einer Serie in „Lesen“ oder auf der Merkliste; im Cover-Feld beider Reiter holt „Aus der Galerie“ eines von dort."
+      ]
+    },
+    {
       "version": "1.2.7",
       "date": "2026-12-01",
       "items": [
