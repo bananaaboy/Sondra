@@ -255,7 +255,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await page.keyboard.press('Escape')
 
   /* -- A CBZ ----------------------------------------------------------------------------------------------------------- */
-  await page.locator('main').getByRole('button', { name: /^Lesen$/ }).click()
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
   const cbzRows = ((await page.locator('ol li > button:first-child').allTextContents()) ?? []).map((r) => r.replace(/\s+/g, ' ').trim())
   check('CBZ: Kapitel ohne Scanlator-Vorsatz, als „Kapitel n“', cbzRows.join('|') === 'Kapitel 1|Kapitel 2', cbzRows.join('|'))
@@ -555,7 +555,7 @@ async function saveKeepsHeader(page, label) {
   await dialogsClosed(page)
 
   // In the Windows app (or the phone's): signed in at another browser, the code carried over by hand — and what Comick holds taken over.
-  await page.locator('main').getByRole('button', { name: 'Lesen', exact: true }).click()
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
   await page.evaluate(() => {
     window.__door = []
     window.__sondraComickTest = async (action, options) => {
@@ -848,7 +848,7 @@ async function saveKeepsHeader(page, label) {
   check('Alle als gelesen', JSON.stringify(await rowsRead()) === JSON.stringify([true, true, true]))
 
   // Back in the library: the name, the star, the filter.
-  await page.locator('main').getByRole('button', { name: /^Lesen$/ }).click()
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
   check('Die Kachel zeigt den eigenen Namen und die Bewertung', (await tile('Berserk (meins)').count()) === 1 && /★\s*4/.test((await tile('Berserk (meins)').textContent()) ?? ''))
   await page.waitForTimeout(700)
   const drawn = await tile('Berserk (meins)').locator('canvas').evaluate((canvas) => {
@@ -864,7 +864,7 @@ async function saveKeepsHeader(page, label) {
   await page.getByRole('button', { name: 'Sondra raten lassen' }).click()
   await page.keyboard.press('Escape')
   await dialogsClosed(page)
-  await page.locator('main').getByRole('button', { name: /^Lesen$/ }).click()
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
   check('Nach „Sondra raten lassen“ steht sie unter „Fertig“', (await page.locator('main section[aria-label="Fertig"] div.group').count()) === 1)
   await page.getByRole('radio', { name: /^Fertig/ }).click()
   check('Filter „Fertig“ zeigt nur diese Serie', (await page.locator('main div.group > button.rounded-card').count()) === 1)
@@ -905,7 +905,7 @@ async function saveKeepsHeader(page, label) {
   await page.waitForTimeout(900)
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
-  await page.locator('main').getByRole('button', { name: /^Lesen$/ }).click()
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
   await fromMenu('Verlauf')
   check('Verlauf: das eben gelesene Kapitel steht da, mit „heute“', /Berserk \(meins\)\s*·\s*Kapitel/.test((await page.getByRole('dialog').textContent()) ?? '') && /heute/.test((await page.getByRole('dialog').textContent()) ?? ''))
   await page.keyboard.press('Escape')
@@ -1012,9 +1012,10 @@ async function saveKeepsHeader(page, label) {
   const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
-  // The gallery is a tab of its own, there before anything was captured: Screenshots is its first folder, empty, and says how to fill it.
-  const navTab = (name) => page.locator('nav').getByRole('button', { name, exact: true })
-  check('Galerie: ein eigener Reiter in der Leiste, gleich nach „Lesen“', (await navTab('Galerie').count()) === 1)
+  // The gallery belongs to „Lesen“ (since 1.2.10 one tab for both): a switch at the top of the page, there before anything
+  // was captured. Screenshots is its first folder, empty, and says how to fill it.
+  const navTab = (name) => page.locator('[data-family-switch="lesen"]').getByRole('button', { name, exact: true })
+  check('Galerie: im Umschalter oben neben „Lesen“, ein Reiter „Lesen“ für beide', (await navTab('Galerie').count()) === 1 && (await page.locator('[data-tabrow]').getByRole('button', { name: 'Galerie', exact: true }).count()) === 0 && (await page.locator('[data-tabrow] [data-family="lesen"]').getAttribute('aria-current')) === 'page')
   await navTab('Galerie').click()
   const tabs = page.getByRole('tablist', { name: 'Ordner der Galerie' })
   await tabs.getByRole('tab', { name: 'Screenshots' }).waitFor()
@@ -1376,7 +1377,7 @@ async function saveKeepsHeader(page, label) {
   await page.goto(`${BASE}#merkliste`)
   await page.reload()
   await page.waitForTimeout(5000)
-  await page.locator('nav').getByRole('button', { name: 'Lesen', exact: true }).click()
+  await page.locator('[data-tabrow]').getByRole('button', { name: 'Lesen', exact: true }).click()
   await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
   await page.waitForTimeout(2000)
   await page.getByRole('button', { name: /Berserk/ }).first().click()
