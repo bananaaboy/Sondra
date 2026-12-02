@@ -9,11 +9,13 @@
  * as read, but belongs to no day and stays out of the log and the periods.
  */
 
+import { lesenStep } from './lesenDrive'
+import { emptyLesen, lesenFromTables, type LesenFile } from './lesenMerge'
 import { buildSondraDb } from './sondraDb'
 import { coerceToSqliteBytes, deserializeSondraSqlite } from './sqlite'
-import { chapterLabel, isFinished, readStands, saveStands, standKey, type ReadStand, type Series } from './manga'
-import { setLesen } from './lesenStore'
-import { useSeriesPrefs, type SeriesPrefs } from './mangaSeries'
+import { chapterLabel, isFinished, readStands, standKey, type ReadStand, type Series } from './manga'
+import { getLesen, setLesen } from './lesenStore'
+import { reloadSeriesPrefs, useSeriesPrefs, type SeriesPrefs } from './mangaSeries'
 
 const REAL = 1_000
 
@@ -89,14 +91,24 @@ export function exportBackup(): Uint8Array {
 
 export class BackupFileError extends Error {}
 
+/** What a backup put in place can be taken back to: the values of the keys as they were before. */
+export interface BackupUndo {
+  stands: number
+  series: number
+  undo: () => void
+}
+
+const BACKUP_KEYS = ['sondra:lesen:stand', 'sondra:lesen:entfernt', 'sondra:lesen:serien', 'sondra:lesen:einstellungen', 'sondra:comick:links']
+
 /**
  * Takes a backup file in — the SQLite database, or the JSON file earlier
- * versions wrote. What is here already stays: a place that exists is kept, a
- * series that has settings keeps them; only what is missing is added.
- * Answers how many places and series were new.
+ * versions wrote — as the Merkliste takes one: merged, per thing the later
+ * change wins (a place, a series with its cover, stars and notes), what only
+ * one side has is kept, nothing here is lost. Answers how many places and
+ * series came from the file, and how to take it back.
  */
-export function importBackup(input: string | Uint8Array): { stands: number; series: number } {
-  let data: { kind?: unknown; stands?: unknown; series?: unknown }
+export function importBackup(input: string | Uint8Array): BackupUndo {
+  let file: LesenFile
   const sqlite = coerceToSqliteBytes(input)
   if (sqlite) {
     let lesen: ReturnType<typeof deserializeSondraSqlite>['lesen']
@@ -106,35 +118,38 @@ export function importBackup(input: string | Uint8Array): { stands: number; seri
       throw new BackupFileError('not-sqlite')
     }
     if (!lesen) throw new BackupFileError('not-ours')
-    data = { kind: KIND, stands: lesen.stands, series: lesen.series }
+    file = lesenFromTables(lesen)
   } else {
+    let data: { kind?: unknown; stands?: unknown; series?: unknown }
     try {
       data = JSON.parse(typeof input === 'string' ? input : new TextDecoder().decode(input))
     } catch {
       throw new BackupFileError('not-json')
     }
+    if (!data || data.kind !== KIND || typeof data.stands !== 'object' || typeof data.series !== 'object' || !data.stands || !data.series) throw new BackupFileError('not-ours')
+    file = emptyLesen()
+    for (const [key, value] of Object.entries(data.stands as Record<string, Partial<ReadStand>>)) {
+      if (typeof value?.page !== 'number' || typeof value.total !== 'number' || typeof value.at !== 'number') continue
+      file.stands[key] = { page: Math.max(0, Math.floor(value.page)), total: Math.max(1, Math.floor(value.total)), at: value.at, ...(typeof value.mt === 'number' ? { mt: value.mt } : {}) }
+    }
+    for (const [key, value] of Object.entries(data.series as Record<string, SeriesPrefs>)) if (value && typeof value === 'object') file.series[key] = value
   }
-  if (!data || data.kind !== KIND || typeof data.stands !== 'object' || typeof data.series !== 'object' || !data.stands || !data.series) throw new BackupFileError('not-ours')
-  const have = readStands()
-  const stands: Record<string, ReadStand> = {}
-  for (const [key, value] of Object.entries(data.stands as Record<string, ReadStand>)) {
-    const stand = value as Partial<ReadStand>
-    if (have[key] || typeof stand?.page !== 'number' || typeof stand.total !== 'number' || typeof stand.at !== 'number') continue
-    stands[key] = { page: Math.max(0, Math.floor(stand.page)), total: Math.max(1, Math.floor(stand.total)), at: stand.at }
+  const before = Object.fromEntries(BACKUP_KEYS.map((key) => [key, getLesen(key)]))
+  const haveStands = readStands()
+  const haveSeries = useSeriesPrefs.getState().map
+  lesenStep(file)
+  const after = readStands()
+  const afterSeries = useSeriesPrefs.getState().map
+  const stands = Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(haveStands[key])).length
+  const series = Object.keys(afterSeries).filter((key) => JSON.stringify(afterSeries[key]) !== JSON.stringify(haveSeries[key])).length
+  return {
+    stands,
+    series,
+    undo: () => {
+      // Every key as it was; one that was empty before is empty again.
+      for (const [key, value] of Object.entries(before)) setLesen(key, value ?? '{}')
+      reloadSeriesPrefs()
+    },
   }
-  saveStands(stands)
-
-  let added = 0
-  const map = { ...useSeriesPrefs.getState().map }
-  for (const [key, value] of Object.entries(data.series as Record<string, SeriesPrefs>)) {
-    if (map[key] || !value || typeof value !== 'object') continue
-    map[key] = value
-    added += 1
-  }
-  if (added > 0) {
-    setLesen('sondra:lesen:serien', JSON.stringify(map))
-    useSeriesPrefs.setState({ map })
-  }
-  return { stands: Object.keys(stands).length, series: added }
 }
 
