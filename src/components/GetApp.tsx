@@ -566,6 +566,10 @@ export function GetAppButton() {
                         wählen.
                       </li>
                     )}
+                    <li>
+                      Bleibt der Download bei 100 % stehen, wartet Chrome auf Ihr Okay: in seiner Meldung oder unter
+                      „Downloads“ auf <strong className="font-semibold text-ink">„Trotzdem herunterladen“</strong> tippen.
+                    </li>
                     <li>Die heruntergeladene Datei öffnen.</li>
                     <li>Android fragt einmal, ob der Browser Apps installieren darf — erlauben.</li>
                     <li>Eine neue Fassung meldet die App selbst und installiert sich über die alte.</li>

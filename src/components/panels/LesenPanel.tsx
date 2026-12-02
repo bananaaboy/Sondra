@@ -18,7 +18,7 @@ import { readLastSource, readView, rememberLastSource, rememberMangaFolder, reme
 import { MenuItem, MoreMenu, ViewChoice } from '../MerkParts'
 import { comickConnected, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
 import { lesenReady } from '../../lib/sondraDb'
-import { SaveLesen } from './reader/SaveLesen'
+import { SaveLesen, SaveLesenLine } from './reader/SaveLesen'
 import { Button, Card, Dialog, Select, TextInput } from '../ui/primitives'
 import { ComickAccount } from './reader/ComickTracking'
 import { DriveSource } from './reader/DriveSource'
@@ -309,7 +309,7 @@ export function LesenPanel() {
                   />
                 ) : null}
                 {root ? folderButtons : null}
-                <SaveLesen />
+                <SaveLesen place="header" />
                 <MoreMenu>
                   {root && library && library.series.length > 0 ? (
                     <>
@@ -339,6 +339,7 @@ export function LesenPanel() {
                 </MoreMenu>
               </div>
             </div>
+            <SaveLesenLine place="header" className="mt-[10px]" />
           </Card>
 
           {busy ? (

@@ -202,9 +202,12 @@ final class Updater {
             if (callback != null) callback.onResult(getState());
             return;
         }
+        // A broken file of an earlier try would stand in the way of the new one.
+        if (targetApk.exists()) targetApk.delete();
 
-        publish("downloading", null);
+        // Reset before saying so: a retry after a failed check said „100 %“ first.
         progressPercent = 0;
+        publish("downloading", null);
         if (callback != null) callback.onResult(getState());
 
         activity.setKeepScreenOn(true); // Keep screen awake during APK download
@@ -257,12 +260,16 @@ final class Updater {
                     out.flush();
                 }
 
+                if (totalSize > 0 && tempApk.length() != totalSize) {
+                    throw new Exception("Download unvollständig (" + tempApk.length() + " von " + totalSize + " Bytes).");
+                }
                 if (tempApk.renameTo(targetApk) && isValidApk(targetApk)) {
                     downloadedApk = targetApk;
                     publish("ready", null);
                     Log.i(MainActivity.TAG, "Update heruntergeladen: " + targetApk.getAbsolutePath());
                 } else {
                     tempApk.delete();
+                    targetApk.delete();
                     throw new Exception("Heruntergeladene APK ungültig oder beschädigt.");
                 }
             } catch (Exception e) {

@@ -70,6 +70,8 @@ export function AppUpdateButton() {
   const [asked, setAsked] = useState(false)
   /** An Android app without an updater of its own (before 1.1.20). */
   const [legacy, setLegacy] = useState(false)
+  /** Android did not open its installer (the permission to install is asked for first). */
+  const [installHint, setInstallHint] = useState(false)
 
   useEffect(() => {
     if (!bridge) return
@@ -79,6 +81,22 @@ export function AppUpdateButton() {
     })
     return bridge.onUpdate(setState)
   }, [bridge])
+
+  // While the app fetches, the page asks after the state itself as well: the app says „ready“ with one
+  // message, and one that is lost (the page reconnected, the app was in the background) left the
+  // header on „100 %“ for good.
+  const fetching = state?.status === 'downloading'
+  useEffect(() => {
+    if (!bridge || !fetching) return
+    const ask = () => void bridge.updateState().then((answer) => answer?.status && setState(answer), () => undefined)
+    const timer = window.setInterval(ask, 2000)
+    const back = () => document.visibilityState === 'visible' && ask()
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', back)
+    }
+  }, [bridge, fetching])
 
   useEffect(() => {
     if (!asked || state?.status !== 'current') return
@@ -106,13 +124,17 @@ export function AppUpdateButton() {
   }
 
   if (state.status === 'ready') {
-    return (
+    const button = (
       <button
         type="button"
         onClick={() => {
           // Android asks itself, in its installer; the list and the folder stay.
           if (state.channel === 'apk') {
-            void bridge.installUpdate()
+            setInstallHint(false)
+            void bridge.installUpdate().then(
+              (started) => setInstallHint(!started),
+              () => setInstallHint(true),
+            )
             return
           }
           const ok = window.confirm(
@@ -127,8 +149,18 @@ export function AppUpdateButton() {
       >
         <RefreshIcon />
         <span className="hidden sm:inline">{state.channel === 'apk' ? `${state.next} installieren` : `Auf ${state.next} aktualisieren`}</span>
-        <span className="sm:hidden">Update</span>
+        <span className="sm:hidden">{state.channel === 'apk' ? 'Installieren' : 'Update'}</span>
       </button>
+    )
+    if (state.channel !== 'apk' || !installHint) return button
+    return (
+      <span className="relative">
+        {button}
+        {/* Under the button, over the page: beside it, the header of a phone had no room. */}
+        <span role="status" className="drop elevate-lift absolute right-0 top-[calc(100%+8px)] z-30 w-[min(240px,calc(100vw-32px))] rounded-card bg-raised p-[12px] text-small leading-[1.4] text-ink ring-1 ring-inset ring-line">
+          Erst Sondra das Installieren erlauben, dann noch einmal tippen.
+        </span>
+      </span>
     )
   }
 
@@ -171,11 +203,13 @@ export function AppUpdateButton() {
   }
 
   if (state.status === 'downloading') {
+    // At 100 % the file is there and the app checks it; that takes a moment and is not „stuck“.
+    const checking = (state.percent ?? 0) >= 100
     return (
       <span role="status" className={`${BASE} bg-panel-soft text-prose`}>
-        <span className="hidden sm:inline">Update {state.next} wird geladen</span>
-        <span className="sm:hidden">Update</span>
-        <span className="value">{state.percent ?? 0} %</span>
+        <span className="hidden sm:inline">{checking ? `Update ${state.next} wird geprüft …` : `Update ${state.next} wird geladen`}</span>
+        <span className="sm:hidden">{checking ? 'Prüft …' : 'Update'}</span>
+        {checking ? null : <span className="value">{state.percent ?? 0} %</span>}
       </span>
     )
   }

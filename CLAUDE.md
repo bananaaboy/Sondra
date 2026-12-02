@@ -1132,7 +1132,11 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Speichern beim Ändern, kein Entwurf (ein versehentlich geschlossener Dialog verliert
   nichts), startet einen Abgleich mit Drive, wenn der an ist, und sagt
   „Gespeichert um 14:32 · auf diesem Gerät · in der App · in Drive“ — oder sichtbar,
-  was nicht ging. **In Drive** liegt alles in `Sondra/Merkliste/Sondra-Merkliste.sqlite`;
+  was nicht ging. **Die Zeile steht unter der Kopfzeile, nicht in der Reihe der Knöpfe**
+  (1.2.10, „UI wird zerstört, wenn man Speichern drückt“: dort schob sie „Mehr“ und die
+  übrigen Knöpfe auf eigene Zeilen; `SaveLesenLine`, Szenario „lesen“ misst die Knöpfe vor
+  und nach dem Drücken). Kopfzeile und Bearbeiten-Dialog haben je ihren eigenen Druck
+  (`SavePlace`) — der Dialog öffnet nicht mit der Zeile eines Drucks in der Kopfzeile. **In Drive** liegt alles in `Sondra/Merkliste/Sondra-Merkliste.sqlite`;
   **ein Abgleich für beide Hälften** (`sharedRound` in `googleDrive.ts`, `lesenStep`
   in `lesenDrive.ts`), damit nie zwei Runden die Datei übereinander schreiben. Eine
   Hälfte, deren Schalter aus ist, geht so zurück, wie die Datei sie hielt — nie als
@@ -1867,6 +1871,15 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `AppUpdate` die Version im User-Agent mit der der Seite und bietet die
   APK über den Browser an, mit genau diesem Hinweis. Die universelle APK ist
   seit yt-dlp rund 150 MB (Python und FFmpeg für drei Architekturen).
+  **„Fertig“ fragt die Seite selbst nach** (1.2.10, „bei 100 stuck“): die App sagt es mit
+  einer einzigen Nachricht (`tellUpdate`), und eine verlorene (Seite neu verbunden, App im
+  Hintergrund) liess „100 %“ für immer stehen. Solange geladen wird, fragt `AppUpdateButton`
+  alle 2 s und beim Zurückkommen `updateState`; bei 100 % steht „wird geprüft …“, und öffnet
+  Android den Installer nicht (Erlaubnis fehlt), sagt die Kopfzeile es sichtbar. Weil die
+  Seite von der Website kommt, gilt das sofort auch in installierten Apps. Szenario
+  „app-update“ (eine nachgebaute App, deren Meldung verloren geht). Im Browser hält Chrome
+  eine APK bei 100 %, bis „Trotzdem herunterladen“ bestätigt ist — das steht jetzt in den
+  Schritten unter „App herunterladen“ → Android.
   **Eine APK je Prozessor** (30.10.2026, `splits { abi }` in
   `build.gradle.kts`, nur mit `-PsplitApks`: Gradle baut kein AAB im selben
   Lauf wie mehrere APKs — „Please disable building multiple APKs when
