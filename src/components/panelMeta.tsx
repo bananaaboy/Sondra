@@ -57,13 +57,6 @@ export const PANELS: PanelMeta[] = [
     icon: <path d="M2.4 3.8h11.2v9.4H2.4zM2.4 6.6h11.2M5.4 2.2v3M10.6 2.2v3M5.2 9h.01M8 9h.01M10.8 9h.01M5.2 11.2h.01M8 11.2h.01" />,
   },
   {
-    id: 'folder',
-    slug: 'ordner',
-    label: 'Ordner',
-    summary: 'Die Dateien eines Ordners sehen, auswählen und weiterschauen',
-    icon: <path d="M2 4.6c0-.6.5-1.1 1.1-1.1h3l1.4 1.5h5.4c.6 0 1.1.5 1.1 1.1v5.8c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z" />,
-  },
-  {
     id: 'reader',
     slug: 'lesen',
     label: 'Lesen',
@@ -85,6 +78,13 @@ export const PANELS: PanelMeta[] = [
     icon: <path d="M2 3.4h12v9.2H2zM6.6 5.8l3.6 2.2-3.6 2.2z" />,
   },
   {
+    id: 'folder',
+    slug: 'ordner',
+    label: 'Ordner',
+    summary: 'Die Dateien eines Ordners sehen, auswählen und weiterschauen',
+    icon: <path d="M2 4.6c0-.6.5-1.1 1.1-1.1h3l1.4 1.5h5.4c.6 0 1.1.5 1.1 1.1v5.8c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z" />,
+  },
+  {
     id: 'downloader',
     slug: 'herunterladen',
     label: 'Herunterladen',
@@ -99,6 +99,13 @@ export const PANELS: PanelMeta[] = [
     label: 'Geräte',
     summary: 'Dateien direkt an Ihr Handy oder Ihren Rechner senden',
     icon: <path d="M1.8 4.4c0-.5.4-.9.9-.9h7.4c.5 0 .9.4.9.9v5.2H1.8zM.8 11.6h9.8M11.6 6.2h2.6c.4 0 .8.4.8.8v6c0 .4-.4.8-.8.8h-2.6c-.4 0-.8-.4-.8-.8V7c0-.4.4-.8.8-.8zM12.6 12h.6" />,
+  },
+  {
+    id: 'phone',
+    slug: 'spiegeln',
+    label: 'Handy spiegeln',
+    summary: 'Den Bildschirm Ihres Android-Handys hier zeigen und mit der Maus bedienen',
+    icon: <path d="M5 1.8h6a1 1 0 011 1v10.4a1 1 0 01-1 1H5a1 1 0 01-1-1V2.8a1 1 0 011-1zM7 12h2" />,
   },
   {
     id: 'converter',
@@ -178,13 +185,6 @@ export const PANELS: PanelMeta[] = [
     icon: <path d="M1.8 2.8h12.4v8.4H1.8zM5.6 13.6h4.8M8 11.2v2.4M8 8.4a1.4 1.4 0 100-2.8 1.4 1.4 0 000 2.8z" />,
   },
   {
-    id: 'phone',
-    slug: 'spiegeln',
-    label: 'Handy spiegeln',
-    summary: 'Den Bildschirm Ihres Android-Handys hier zeigen und mit der Maus bedienen',
-    icon: <path d="M5 1.8h6a1 1 0 011 1v10.4a1 1 0 01-1 1H5a1 1 0 01-1-1V2.8a1 1 0 011-1zM7 12h2" />,
-  },
-  {
     id: 'mic',
     slug: 'mikrofon',
     label: 'Mikrofon',
@@ -194,19 +194,33 @@ export const PANELS: PanelMeta[] = [
 ]
 
 /**
- * What the tab bar shows: a tool on its own, or a group of tools behind one
- * button. Eighteen tabs in a row ended in „Mehr“ on every laptop; the tasks
- * people come for stay single, and the editing tools stand in three groups
- * by what they work on. Nothing is dropped — every tool keeps its address and
- * its place in `PANELS`, which stays in the order of this list (checked
- * below), so arrow keys and the slide direction keep meaning the same.
+ * What the tab bar shows: a tool on its own, a family, or a group of tools
+ * behind one button. Eighteen tabs in a row ended in „Mehr“ on every laptop;
+ * the tasks people come for stay single, and the editing tools stand in three
+ * groups by what they work on. Nothing is dropped — every tool keeps its
+ * address and its place in `PANELS`, which stays in the order of this list
+ * (checked below), so arrow keys and the slide direction keep meaning the same.
+ *
+ * A family (2.12.2026, „fass alle Tabs zusammen, wo es Sinn macht“) is a task
+ * with a second view that belongs to it: the Merkliste and the week it airs
+ * in, reading and the pictures taken while reading, the player and the folder
+ * it plays from, the devices and the phone shown on this screen. One tab that
+ * opens the first of them, no menu — the others stand as a switch at the top
+ * of the page (`FamilySwitch`). Twelve entries became nine.
  */
 export type TabEntry =
   | { type: 'panel'; panel: PanelMeta }
+  | { type: 'family'; id: string; label: string; panels: PanelMeta[] }
   | { type: 'group'; id: string; label: string; panels: PanelMeta[] }
 
 const byId = new Map(PANELS.map((panel) => [panel.id, panel]))
 const single = (id: PanelId): TabEntry => ({ type: 'panel', panel: byId.get(id)! })
+const family = (id: string, label: string, ids: PanelId[]): TabEntry => ({
+  type: 'family',
+  id,
+  label,
+  panels: ids.map((member) => byId.get(member)!),
+})
 const group = (id: string, label: string, ids: PanelId[]): TabEntry => ({
   type: 'group',
   id,
@@ -216,29 +230,35 @@ const group = (id: string, label: string, ids: PanelId[]): TabEntry => ({
 
 export const TAB_ENTRIES: TabEntry[] = [
   single('start'),
-  single('merkliste'),
-  single('calendar'),
-  single('folder'),
-  single('reader'),
-  single('gallery'),
-  single('player'),
+  family('serien', 'Merkliste', ['merkliste', 'calendar']),
+  family('lesen', 'Lesen', ['reader', 'gallery']),
+  family('schauen', 'Abspielen', ['player', 'folder']),
   single('downloader'),
-  single('devices'),
+  family('geraete', 'Geräte', ['devices', 'phone']),
   group('bearbeiten', 'Bearbeiten', ['converter', 'video', 'images', 'subtitles']),
   group('ton', 'Ton', ['audio', 'mix', 'stems', 'normalize', 'sampler', 'harmony']),
-  group('aufnehmen', 'Aufnehmen', ['screen', 'phone', 'mic']),
+  group('aufnehmen', 'Aufnehmen', ['screen', 'mic']),
 ]
+
+/** The tools an entry holds: one, or the members of its family or group. */
+export const membersOf = (entry: TabEntry): PanelMeta[] => (entry.type === 'panel' ? [entry.panel] : entry.panels)
 
 /** The entry a tool stands in. */
 export function entryOf(id: PanelId): number {
   return Math.max(
     0,
-    TAB_ENTRIES.findIndex((entry) => (entry.type === 'panel' ? entry.panel.id === id : entry.panels.some((panel) => panel.id === id))),
+    TAB_ENTRIES.findIndex((entry) => membersOf(entry).some((panel) => panel.id === id)),
   )
 }
 
+/** The family a tool belongs to, if it belongs to one. */
+export function familyOf(id: PanelId): Extract<TabEntry, { type: 'family' }> | null {
+  const entry = TAB_ENTRIES[entryOf(id)]
+  return entry?.type === 'family' && entry.panels.some((panel) => panel.id === id) ? entry : null
+}
+
 if (import.meta.env.DEV) {
-  const flat = TAB_ENTRIES.flatMap((entry) => (entry.type === 'panel' ? [entry.panel] : entry.panels)).map((panel) => panel.id)
+  const flat = TAB_ENTRIES.flatMap(membersOf).map((panel) => panel.id)
   if (flat.join() !== PANELS.map((panel) => panel.id).join()) {
     throw new Error('panelMeta: TAB_ENTRIES und PANELS haben nicht dieselbe Reihenfolge')
   }

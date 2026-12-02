@@ -96,6 +96,7 @@ function ToolLoading() {
 }
 import { FileDrop } from './FileDrop'
 import { Home } from './Home'
+import { FamilySwitch } from './FamilySwitch'
 import { RestoreOffer } from './RestoreOffer'
 import { PANELS } from './panelMeta'
 import { Button, Card } from './ui/primitives'
@@ -389,6 +390,10 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
       style={{ '--enter-x': `${travel.current.from * 20}px` } as CSSProperties}
     >
       <RestoreOffer />
+
+      {/* Outside the keyed panel: switching between the views of a family
+          keeps the switch where it is while the view comes in. */}
+      <FamilySwitch />
 
       {/* Keyed on the panel so every switch replays the entrance rather than
           swapping content in place, which reads as a jump. */}

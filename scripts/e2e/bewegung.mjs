@@ -34,7 +34,7 @@ for (const [label, viewport, reduced] of [['desktop', { width: 1440, height: 900
   check(`${label}: Werkzeug steht ruhig`, pr[0] === '1' && pr[1] === 'none', pr.join(' '))
   await page.screenshot({ path: OUT + `${label}-reiter.png` })
   // Mehr menu (if any)
-  const more = page.getByRole('button', { name: /^Mehr/ })
+  const more = page.getByRole('button', { name: /^Mehr\s*\d/ })
   if (await more.count()) {
     await more.click()
     await page.waitForTimeout(60)
