@@ -403,8 +403,9 @@ auch nicht dort, wo eine Überschrift sie „auch" verwenden könnte.
 
 ## Layout
 
-Die Seite ist ein Blatt. `shell` zentriert sie auf höchstens 1280 px und hält
-links und rechts einen Rand von 21 px.
+Die Seite ist ein Blatt. `shell` nimmt seit dem 2.12.2026 die **ganze Breite**
+des Fensters („überall 100 % width nutzen“), mit einem Rand, der mitwächst
+(`clamp(16px, 2.5vw, 48px)`).
 
 Alles komponiert als gerasterte zweispaltige Tabelle: Beschriftung links, Wert
 rechtsbündig, Einheit in eigener schmaler Spalte (`w-[4ch]` bis `w-[6ch]`), so
@@ -653,6 +654,16 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
   die Kacheln darunter dasselbe Menü sind. Pfeiltasten wechseln den Reiter,
   auch zu denen hinter „Mehr“; der gewählte bleibt der einzige mit
   `tabIndex 0`.
+- **Ein Reiter je Aufgabe** (2.12.2026, „fass alle Tabs zusammen, wo es
+  Sinn macht“): zehn Einträge statt zwölf. Drei Aufgaben haben eine zweite
+  Ansicht, die zu ihnen gehört — Merkliste und Kalender, Abspielen und
+  Ordner, Geräte und Handy spiegeln. Die Galerie bleibt ausdrücklich ein
+  eigener Reiter (Wunsch vom selben Tag), neben „Lesen“. Sie stehen als **ein**
+  Reiter ohne Menü (er öffnet die erste), und oben auf der Seite als Pillen
+  (`FamilySwitch`, ein `nav` mit `aria-current`) — dieselben Pillen wie die
+  Filter, damit sie als „welche Ansicht“ lesen und nicht als zweite
+  Reiterzeile. Jede Ansicht behält ihre Adresse. Die Werkzeuge bleiben in
+  ihren drei Gruppen mit Menü (Aufnehmen: Bildschirm, Mikrofon).
 - **Werkzeugschiene** (`Rail`): senkrecht 84 px breit auf Feldweiss, Symbol
   über Beschriftung in Label-Grösse; ein Werkzeug mit geänderter Einstellung
   trägt ein 5-px-Quadrat oben rechts. Unter 1024 px waagerecht.
@@ -836,6 +847,27 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
     gesehen“, „Nicht angefangen“) und ein Balken; Poster stehen auf einer
     Linie an ihrem Fuss, auch wenn Film- und Manga-Format sich mischen.
     Ohne Cover trägt das Poster den Namen. Suche erst ab sechs Einträgen.
+  - **Neu aufgebaut am 2.12.2026** („komplettes Redesign von Merkliste und
+    Lesen … schön und sinnvoll für deren Nutzen“; gilt für beide, die Teile
+    in `components/MerkParts.tsx`). **Oben die Zahlen, nicht ein Kasten:**
+    der Kopf ist Überschrift, ein Satz, Suche, „Serie hinzufügen“, „Mehr“ und
+    eine Reihe Kennzahlen (`Figures`: am Schauen, Folgen gesehen, Sehzeit,
+    noch offen, Serien — die Zahl gross in Courier, das Wort darunter; auf
+    dem Handy drei Spalten). **Was gerade läuft, ist ein Band** („Am
+    Schauen“ / „Am Lesen“, `ContinueCard`): breite Karten auf `panel-soft`
+    mit Poster, Name, „Weiter mit Folge 13“, dickem Balken und den zwei
+    Handlungen des Alltags („Abspielen“ bzw. „Weiterlesen“, „+1 gesehen“) —
+    so viele nebeneinander, wie die Breite trägt. **Alles andere ist ein
+    Regal:** „Weitere Serien“ als ein einziges Raster, jeder Stand beginnt
+    mit einer Trennkarte (`ShelfDivider`: Symbol, Zahl, Name — „3 Später“)
+    in der Höhe der Poster, statt einer Zeile je Stand, die bei drei
+    Einträgen zwei Drittel der Breite leer liess. **Die Serienseite ist
+    eine Bühne** (`SeriesStage`): `panel-soft`, links das Cover gross,
+    dahinter dasselbe Cover stark weichgezeichnet und nach rechts
+    ausgeblendet; Name in `display-lg`, Stand, dicker Balken, Handlungen;
+    ab `lg` rechts eine Spalte Kennzahlen. Darunter in der Merkliste
+    Staffeln und „Bis wohin?“ nebeneinander, in „Lesen“ die Kapitel in zwei
+    oder drei Spalten.
   - **Ein Klick öffnet die Serie** als eigene Seite: „‹ Merkliste“ zurück,
     das Poster gross, Name mit Sternen, „Staffel 3, Folge 5 · 78 von 100
     gesehen“, Balken, Quelle und zuletzt, die Notiz, dann „Folge 5
@@ -980,18 +1012,22 @@ wegfällt, weiss die Leserin bereits, denn sie sieht genau diesen Tab an. Ab
 ### Grosse Bildschirme
 
 Gemessen statt geschätzt: bei festen 1280 px lagen auf einem 2560er Monitor
-50 % der Breite brach, auf einem 3440er 63 %. Die Spalte (`shell`) wächst
-deshalb in Stufen — 1280 → 1440 (ab 1600 px) → 1680 (ab 1920) → 1840 (ab
-2400) — und hört dann auf: darüber wird ein Werkzeug nicht leichter zu
-bedienen, sondern zur Kopfdrehung, und das Auge findet die linke Kante nicht
-mehr zurück. Jetzt sind es 13 % bei 1920 und 28 % bei 2560.
+50 % der Breite brach, auf einem 3440er 63 %. Die Spalte wuchs danach in
+Stufen bis 1840 px; am 2.12.2026 war auch das dem Nutzer zu wenig („auf den
+Seiten gibt es so einen grossen Abstand, weil nicht die ganze Breite genutzt
+wird“). Seitdem gibt es keine Obergrenze mehr: die Seite füllt das Fenster,
+und **die Breite gehört dem Inhalt, der sie tragen kann** — mehr Kacheln je
+Reihe, eine zweite Spalte (Herunterladen: Arbeit links, der Weg der Datei,
+der Verlauf und die weiteren Wege rechts; leere Werkzeuge: Satz links,
+Ablage rechts), Kapitel in zwei oder drei Spalten. Was eine Grösse hat,
+wächst weiter nicht mit: Felder, Formulare, Fliesstext (34em).
 
 Alles hängt an dieser einen Utility — Kopf, Sitzungsleiste, Inhalt, Fuss —,
 deshalb bleibt die Seite auf jeder Breite eine bündige Spalte. Fliesstext ist
 davon unberührt, den deckelt die 34em-Regel unabhängig.
 
 **Mehr Fläche heisst mehr Kacheln, nicht breitere.** Das Raster geht von 2
-über 3 und 4 auf 5 Spalten; eine Kachel trägt eine Beschriftung und einen
+über 3, 4 und 5 auf 6 Spalten (ab 1536 px); eine Kachel trägt eine Beschriftung und einen
 Hinweis, und auf 500 px gezogen enthält sie vor allem Leere. Felder, die von
 Natur aus eine Grösse haben, wachsen gar nicht mit: das Suchfeld ist bei
 720 px gedeckelt, die Einstellungen des Konverters bei 860 px — sonst stand
