@@ -99,6 +99,7 @@ import {
   type TileFormat,
   type SavedLinkItem,
   type SavedLinkStatus,
+  itemRemainingMinutes,
 } from '../../lib/merkliste'
 import { APP_BRIDGE, isDiscordRpcEnabled, setDiscordRpcEnabled, updateDiscordPresence } from '../../lib/desktop'
 import { newEpisodesAvailable, newEpisodesOn, setNewEpisodesOn } from '../../lib/newEpisodes'
@@ -120,10 +121,10 @@ import { sendAppNotification } from '../../lib/notifications'
 import { useSession } from '../../state/store'
 import { ChoiceRow } from '../editor/EditorShell'
 import { CoverField, CoverWithFormat, Group, ratioOf } from '../CoverField'
-import { MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, StarIcon, Stars, ViewChoice } from '../MerkParts'
-import { Button, Card, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
+import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, Stars, ViewChoice } from '../MerkParts'
+import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
 import { leftLabel, standLabel, statusOf } from '../../lib/merkRows'
-import { goalState, parseDay } from '../../lib/watchPlan'
+import { goalState, lengthLabel, parseDay } from '../../lib/watchPlan'
 import { CoverImage } from '../CoverImage'
 import { MerklisteRecap } from './MerklisteRecap'
 import { ShareDialog } from '../MerklisteShare'
@@ -702,21 +703,15 @@ export function MerklistePanel() {
 
   return (
     <div className="flex flex-col gap-[32px]">
-      <Card tone="cream">
-        <div className="mt-[8px] flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
+      <header className="flex flex-col gap-[20px]">
+        <div className="flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
           <div className="min-w-0">
             <h2 className="display-md">Merkliste</h2>
-            {items.length === 0 ? (
-              <p className="mt-[4px] text-body text-prose">
-                Serien, Staffeln und Listen, die Sie schauen — mit dem, was Sie schon gesehen haben.
-              </p>
-            ) : (
-              <p className="mt-[4px] flex flex-wrap items-center gap-x-[8px] gap-y-[4px] text-body text-prose">
-                <span className="font-semibold text-ink">{stats.watchingCount} am Schauen</span>
-                {stats.laterCount > 0 ? <span className="text-muted">· {stats.laterCount} später</span> : null}
-                <span>· {stats.seenTotal} {stats.seenTotal === 1 ? 'Folge' : 'Folgen'} gesehen</span>
-              </p>
-            )}
+            <p className="mt-[4px] text-body text-prose">
+              {items.length === 0
+                ? 'Serien, Staffeln und Listen, die Sie schauen — mit dem, was Sie schon gesehen haben.'
+                : 'Was Sie schauen, wie weit Sie sind und was als Nächstes kommt.'}
+            </p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">
             {items.length > 5 ? (
@@ -791,8 +786,20 @@ export function MerklistePanel() {
           </div>
         </div>
 
+        {items.length > 0 ? (
+          <Figures
+            items={[
+              { value: String(stats.watchingCount), label: 'am Schauen' },
+              { value: String(stats.seenTotal), label: stats.seenTotal === 1 ? 'Folge gesehen' : 'Folgen gesehen' },
+              ...(stats.watchTime.short ? [{ value: stats.watchTime.short, label: 'geschaut' }] : []),
+              ...(stats.openEpisodesCount > 0 ? [{ value: String(stats.openEpisodesCount), label: 'Folgen noch offen' }] : []),
+              { value: String(items.length), label: items.length === 1 ? 'Serie auf der Liste' : 'Serien auf der Liste' },
+            ]}
+          />
+        ) : null}
+
         {removed ? (
-          <p role="status" className="rise mt-[12px] flex flex-wrap items-center gap-x-[12px] text-small text-prose">
+          <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
             <span>„{removed.item.title}“ ist von der Merkliste.</span>
             <button
               type="button"
@@ -806,10 +813,10 @@ export function MerklistePanel() {
             </button>
           </p>
         ) : null}
-      </Card>
+      </header>
 
       {items.length > 0 ? (
-        <div className="flex flex-col gap-[10px] -mt-[12px]">
+        <div className="-mt-[12px] flex flex-col gap-[10px]">
           {/* Status filter tabs & controls */}
           <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] border-b border-line pb-[10px] text-small">
             <div role="radiogroup" aria-label="Stand" className="flex flex-wrap items-center gap-[6px]">
@@ -902,42 +909,83 @@ export function MerklistePanel() {
         <EmptyState onAdd={() => setAdding(true)} onFolder={() => setPanel('folder')} />
       ) : groups.length === 0 ? (
         <p className="text-small text-prose">Keine Serien gefunden für die gewählten Filter.</p>
-      ) : (
+      ) : view === 'liste' ? (
         groups.map((group) => (
           <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
             <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
               {group.label}
               <span className="value text-small text-muted">{group.entries.length}</span>
             </h3>
-            {view === 'liste' ? (
-              <ul className="rise-list flex flex-col" onPointerDown={() => setFocusedId(null)}>
-                {group.entries.map((item) => (
-                  <SeriesRow key={item.id} item={item} onOpen={() => openSeries(item.id)} isFocused={focusedId === item.id} />
-                ))}
-              </ul>
-            ) : (
-            /* Posters stand on one line at their foot, like books on a shelf,
-               whatever their shape. */
-            <div
-              onPointerDown={() => setFocusedId(null)}
-              className="rise-list grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] items-end gap-x-[14px] gap-y-[24px] sm:grid-cols-[repeat(auto-fill,minmax(156px,1fr))] sm:gap-x-[18px]"
-            >
+            <ul className="rise-list flex flex-col" onPointerDown={() => setFocusedId(null)}>
               {group.entries.map((item) => (
-                <SeriesTile
-                  key={item.id}
-                  item={item}
-                  onOpen={() => openSeries(item.id)}
-                  isFocused={focusedId === item.id}
-                  onFocus={(event) => {
-                    // Tab sets the keyboard's place; a click does not.
-                    if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(item.id)
-                  }}
-                />
+                <SeriesRow key={item.id} item={item} onOpen={() => openSeries(item.id)} isFocused={focusedId === item.id} />
               ))}
-            </div>
-            )}
+            </ul>
           </section>
         ))
+      ) : (
+        <>
+          {/* What one is in the middle of comes first, as cards wide enough to say where one stands
+              and to take the next step; the rest stand on one shelf, group after group. */}
+          {groups
+            .filter((group) => group.value === 'watching')
+            .map((group) => (
+              <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
+                <h3 className="flex items-baseline gap-[10px] text-subheading text-ink">
+                  {group.label}
+                  <span className="value text-small text-muted">{group.entries.length}</span>
+                </h3>
+                <div
+                  onPointerDown={() => setFocusedId(null)}
+                  className="rise-list grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-[12px]"
+                >
+                  {group.entries.map((item) => (
+                    <WatchingCard
+                      key={item.id}
+                      item={item}
+                      onOpen={() => openSeries(item.id)}
+                      isFocused={focusedId === item.id}
+                      onFocus={(event) => {
+                        if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(item.id)
+                      }}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+          {groups.some((group) => group.value !== 'watching') ? (
+            <div className="flex flex-col gap-[14px]">
+              {groups.some((group) => group.value === 'watching') ? (
+                <h3 className="m-0 border-t border-line pt-[20px] text-subheading text-ink">Weitere Serien</h3>
+              ) : null}
+              {/* Posters stand on one line at their foot, like books on a shelf, whatever their shape. */}
+              <div
+                onPointerDown={() => setFocusedId(null)}
+                className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] items-end gap-x-[14px] gap-y-[24px] sm:grid-cols-[repeat(auto-fill,minmax(156px,1fr))] sm:gap-x-[18px]"
+              >
+                {groups
+                  .filter((group) => group.value !== 'watching')
+                  .map((group) => (
+                    <section key={group.value} aria-label={group.label} className="rise-list contents">
+                      <ShelfDivider label={group.label} count={group.entries.length} status={group.value} />
+                      {group.entries.map((item) => (
+                        <SeriesTile
+                          key={item.id}
+                          item={item}
+                          onOpen={() => openSeries(item.id)}
+                          isFocused={focusedId === item.id}
+                          onFocus={(event) => {
+                            // Tab sets the keyboard's place; a click does not.
+                            if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(item.id)
+                          }}
+                        />
+                      ))}
+                    </section>
+                  ))}
+              </div>
+            </div>
+          ) : null}
+        </>
       )}
 
       <Transfer items={items} link={anytypeLink} onAnytype={() => setAnytypeOpen(true)} />
@@ -1930,6 +1978,99 @@ function SeriesRow({ item, onOpen, isFocused }: { item: SavedLinkItem; onOpen: (
   )
 }
 
+/**
+ * A series one is watching, as a card of the band at the top: the poster, the episode that comes next,
+ * how far, what is left, and the next step — play it from the folder, or tick it off.
+ */
+function WatchingCard({
+  item,
+  onOpen,
+  isFocused,
+  onFocus,
+}: {
+  item: SavedLinkItem
+  onOpen: () => void
+  isFocused?: boolean
+  onFocus?: (event: React.FocusEvent<HTMLElement>) => void
+}) {
+  const progress = itemProgress(item)
+  const cover = seriesCover(item)
+  const [broken, setBroken] = useState<string | null>(null)
+  const poster = cover && cover.src !== broken ? cover : null
+  const done = caughtUp(seasonsOf(item))
+  const canAdvance = !done && item.episode !== null
+  const inFolder = useEpisodesInFolder(item.id)
+  const playable = canAdvance ? hereInFolder(item, inFolder) : null
+  const news = onlineNews(item)
+  const left = leftLabel(item)
+  const goal = item.goal ? goalState(item, item.goal) : null
+  const stand = standLabel(item)
+  const counted = progress.total ? `${progress.watched} von ${progress.total} gesehen` : `${progress.watched} gesehen`
+
+  return (
+    <ContinueCard
+      label={`${item.title}: ${stand}, ${counted}`}
+      ratio={ratioOf(item.tileFormat)}
+      poster={poster ? <CoverImage src={poster.src} frame={poster.frame} onError={() => setBroken(poster.src)} /> : <NamePoster title={item.title} />}
+      title={item.title}
+      rating={item.rating}
+      line={
+        <>
+          {done ? <RowMark state="done" /> : null}
+          <span>{done ? stand : `Weiter mit ${stand}`}</span>
+          {news ? (
+            <span className="flex items-center gap-[4px] font-medium text-accent-strong" title={`Neu auf AniWorld: ${newsLabel(news)}`}>
+              <span aria-hidden className="size-[5px] rounded-pill bg-accent-strong" />
+              Neu
+            </span>
+          ) : null}
+        </>
+      }
+      fraction={progress.fraction ?? (progress.watched > 0 ? null : 0)}
+      progress={counted}
+      meta={left ?? undefined}
+      note={goal && !goal.reached ? `Ziel: noch ${goal.left}` : undefined}
+      onOpen={onOpen}
+      focused={isFocused}
+      onFocus={onFocus}
+      onKeyDown={(event) => {
+        if ((event.key === '+' || event.key === ' ') && canAdvance) {
+          event.preventDefault()
+          markSeen(item)
+        }
+      }}
+      actions={
+        <>
+          {playable ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => playEpisode(inFolder, playable.season, playable.episode)}
+              aria-label={`${hereLabel(item)} aus dem Ordner abspielen`}
+              title={`${hereLabel(item)} aus dem Ordner abspielen — ${playable.file.name}`}
+            >
+              <PlayGlyph />
+              Abspielen
+            </Button>
+          ) : null}
+          {canAdvance ? (
+            <Button
+              type="button"
+              size="sm"
+              variant={playable ? 'quiet' : 'primary'}
+              onClick={() => markSeen(item)}
+              aria-label={`${hereLabel(item)} von ${item.title} als gesehen markieren`}
+              title={`${hereLabel(item)} als gesehen markieren (+ oder Leertaste)`}
+            >
+              +1 gesehen
+            </Button>
+          ) : null}
+        </>
+      }
+    />
+  )
+}
+
 function SeriesTile({
   item,
   onOpen,
@@ -2188,8 +2329,11 @@ function SeriesPage({
   const playable = next ? hereInFolder(item, inFolder) : null
   const followers = playable ? inFolder.filter((entry) => !entry.seen && (entry.season > playable.season || (entry.season === playable.season && entry.episode > playable.episode))).length : 0
 
+  const leftHere = leftLabel(item)
+  const remaining = itemRemainingMinutes(item)
+
   return (
-    <div className="grid grid-cols-1 gap-[32px] xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-x-[40px]">
+    <div className="flex flex-col gap-[28px]">
       {recommending ? <ShareDialog items={merkItems()} preselect={[item.id]} onClose={() => setRecommending(false)} /> : null}
       {batchModalOpen && activeSeason ? (
         <BatchDownloadModal
@@ -2204,9 +2348,8 @@ function SeriesPage({
         />
       ) : null}
 
-      <div className="flex min-w-0 flex-col gap-[32px]">
-        <Card tone="cream">
-          <button type="button" onClick={onBack} className="press mt-[8px] inline-flex items-center gap-[6px] rounded-nav text-small text-ink hover:underline">
+      <SeriesStage backdrop={poster ? <CoverImage src={poster.src} frame={poster.frame} /> : null}>
+          <button type="button" onClick={onBack} className="press inline-flex items-center gap-[6px] rounded-nav text-small text-ink hover:underline">
             <svg viewBox="0 0 16 16" aria-hidden className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <path d="M10 3.5L5.5 8l4.5 4.5" />
             </svg>
@@ -2214,14 +2357,14 @@ function SeriesPage({
           </button>
           <div className="mt-[18px] flex flex-col gap-[20px] sm:flex-row sm:items-end sm:gap-[28px]">
             <span
-              className={`relative block w-[132px] shrink-0 overflow-hidden rounded-card sm:w-[168px] ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
+              className={`relative block w-[132px] shrink-0 overflow-hidden rounded-card sm:w-[176px] lg:w-[208px] ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
               style={{ aspectRatio: ratioOf(item.tileFormat) }}
             >
               {poster ? <CoverImage src={poster.src} frame={poster.frame} onError={() => setBroken(poster.src)} /> : <NamePoster title={item.title} large />}
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-[10px]">
               <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[4px]">
-                <h2 className="display-md min-w-0 break-words">{item.title}</h2>
+                <h2 className="display-lg min-w-0 break-words">{item.title}</h2>
                 <Stars value={item.rating} size="size-[16px]" />
               </div>
               <div className="flex max-w-[520px] flex-col gap-[6px]">
@@ -2232,7 +2375,8 @@ function SeriesPage({
                     {progress.total ? `${progress.watched} von ${progress.total} gesehen` : `${progress.watched} gesehen`}
                   </span>
                 </p>
-                <ProgressBar fraction={progress.fraction} label={`${item.title}: gesehen`} />
+                <ProgressBar fraction={progress.fraction} label={`${item.title}: gesehen`} thick />
+                {leftHere ? <p className="text-small text-prose">{leftHere}</p> : null}
                 {item.goal ? (
                   <p className="text-small text-ink">
                     {goalSentence(goalState(item, item.goal), item.goal, parseDay(item.goal.by))}
@@ -2355,9 +2499,21 @@ function SeriesPage({
                 </p>
               ) : null}
             </div>
+            {/* The series in figures, beside it on a wide screen: the tint is the room for them. */}
+            <div className="hidden shrink-0 self-stretch border-l border-line pl-[28px] lg:flex lg:w-[240px] lg:flex-col lg:justify-end xl:w-[280px]">
+              <Figures
+                items={[
+                  { value: progress.total ? `${progress.watched}/${progress.total}` : String(progress.watched), label: 'Folgen gesehen' },
+                  ...(remaining.remainingCount ? [{ value: String(remaining.remainingCount), label: remaining.remainingCount === 1 ? 'Folge offen' : 'Folgen offen' }] : []),
+                  ...(remaining.remainingCount ? [{ value: `${lengthLabel(remaining.minutes)}${remaining.known ? '' : ' +'}`, label: 'bis zum Ende' }] : []),
+                  { value: String(seasonCount), label: seasonCount === 1 ? 'Staffel' : 'Staffeln' },
+                ]}
+              />
+            </div>
           </div>
-        </Card>
+      </SeriesStage>
 
+      <div className="grid grid-cols-1 gap-[32px] xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-x-[40px]">
         <section aria-label="Staffeln" className="flex min-w-0 flex-col gap-[14px]">
           <div className="flex flex-wrap items-baseline justify-between gap-x-[20px] gap-y-[6px] border-b border-line pb-[10px]">
             <h3 className="flex items-baseline gap-[10px] text-subheading text-ink">
@@ -2385,16 +2541,16 @@ function SeriesPage({
           </div>
           <SeasonTiles item={item} onSeason={onSeason} large />
         </section>
-      </div>
 
-      {/* Beside the series from xl on, under its seasons below that. */}
-      {kind !== 'list' ? (
-        <div className="xl:pt-[50px]">
-          <div className="xl:sticky xl:top-[24px]">
-            <WatchPlanner item={item} onSeason={onSeason} />
+        {/* Beside the seasons from xl on, under them below that. */}
+        {kind !== 'list' ? (
+          <div>
+            <div className="xl:sticky xl:top-[24px]">
+              <WatchPlanner item={item} onSeason={onSeason} />
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   )
 }

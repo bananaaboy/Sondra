@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 
 import { Button } from './ui/primitives'
 
-export function ProgressBar({ fraction, label }: { fraction: number | null; label: string }) {
+export function ProgressBar({ fraction, label, thick = false }: { fraction: number | null; label: string; thick?: boolean }) {
   return (
     <span
       role="progressbar"
@@ -16,7 +16,7 @@ export function ProgressBar({ fraction, label }: { fraction: number | null; labe
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
-      className="block h-[4px] w-full overflow-hidden rounded-pill bg-panel-strong"
+      className={`block w-full overflow-hidden rounded-pill bg-panel-strong ${thick ? 'h-[6px]' : 'h-[4px]'}`}
     >
       <span className="block h-full rounded-pill bg-ink transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-settle)]" style={{ width: `${Math.round((fraction ?? 0) * 100)}%` }} />
     </span>
@@ -184,5 +184,186 @@ export function ViewChoice({ value, onChange }: { value: MerkView; onChange: (vi
         )
       })}
     </span>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* The overview of both lists (1.2.10)                                         */
+/* -------------------------------------------------------------------------- */
+
+/** Where a series stands, as a small drawn sign: the same five for watching and reading. */
+export type ShelfStatus = 'watching' | 'reading' | 'later' | 'paused' | 'done' | 'dropped'
+
+export function StatusGlyph({ status, className = 'size-[16px]' }: { status: ShelfStatus; className?: string }) {
+  const path =
+    status === 'watching' ? (
+      <path d="M5.5 3.8v8.4L12.2 8z" />
+    ) : status === 'reading' ? (
+      <>
+        <path d="M2.5 3.5h4a1.5 1.5 0 011.5 1.5v8a1.5 1.5 0 00-1.5-1.5h-4z" />
+        <path d="M13.5 3.5h-4A1.5 1.5 0 008 5v8a1.5 1.5 0 011.5-1.5h4z" />
+      </>
+    ) : status === 'later' ? (
+      <path d="M4.5 2.5h7v11L8 10.6l-3.5 2.9z" />
+    ) : status === 'paused' ? (
+      <>
+        <path d="M5.5 3.5v9" />
+        <path d="M10.5 3.5v9" />
+      </>
+    ) : status === 'done' ? (
+      <path d="M3.2 8.4l3.1 3.1 6.5-6.7" />
+    ) : (
+      <>
+        <path d="M4.5 4.5l7 7" />
+        <path d="M11.5 4.5l-7 7" />
+      </>
+    )
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      {path}
+    </svg>
+  )
+}
+
+/**
+ * The first slot of a group on the shelf: a divider card, as in a record shop. The groups no longer
+ * stand one under the other, each in a row of its own that ended after two posters and left the rest
+ * of a wide screen bare; they follow each other on one shelf, and this card says where one begins.
+ */
+export function ShelfDivider({ label, count, status }: { label: string; count: number; status: ShelfStatus }) {
+  return (
+    <h3 className="m-0 flex min-h-[148px] flex-col justify-between self-stretch rounded-card bg-panel-soft p-[14px] text-ink ring-1 ring-inset ring-line">
+      <span className="grid size-[34px] place-items-center rounded-pill bg-raised ring-1 ring-inset ring-line">
+        <StatusGlyph status={status} />
+      </span>
+      <span className="flex flex-col gap-[2px]">
+        <span className="value text-heading-sm font-semibold leading-none">{count}</span>
+        <span className="text-body font-semibold">{label}</span>
+      </span>
+    </h3>
+  )
+}
+
+/**
+ * One series one is in the middle of: the poster, where it stands, how far, and the step forward
+ * right there — the band at the top of both lists. Clicking anywhere else on the card opens the series.
+ */
+export function ContinueCard({
+  poster,
+  ratio,
+  title,
+  rating,
+  line,
+  fraction,
+  progress,
+  meta,
+  actions,
+  note,
+  label,
+  onOpen,
+  focused,
+  onKeyDown,
+  onFocus,
+}: {
+  poster: ReactNode
+  ratio: string
+  title: string
+  rating?: number
+  line: ReactNode
+  fraction: number | null
+  progress: string
+  meta?: ReactNode
+  actions?: ReactNode
+  note?: ReactNode
+  label: string
+  onOpen: () => void
+  focused?: boolean
+  onKeyDown?: (event: React.KeyboardEvent<HTMLElement>) => void
+  onFocus?: (event: React.FocusEvent<HTMLElement>) => void
+}) {
+  return (
+    <div
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest('button, a, input, select')) return
+        onOpen()
+      }}
+      className={`group grid cursor-pointer grid-cols-[76px_minmax(0,1fr)] gap-[16px] rounded-card bg-panel-soft p-[12px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:grid-cols-[96px_minmax(0,1fr)] ${
+        focused ? 'ring-2 ring-ink' : ''
+      }`}
+    >
+      {/* The poster is the card's own button: the keyboard's way in, and what a screen reader names. */}
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={label}
+        onFocus={onFocus}
+        onKeyDown={onKeyDown}
+        className="press relative block w-full self-start overflow-hidden rounded-card bg-panel-mid outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+        style={{ aspectRatio: ratio }}
+      >
+        {poster}
+      </button>
+      <div className="flex min-w-0 flex-col gap-[8px] py-[2px]">
+        <div className="flex min-w-0 flex-col gap-[2px]">
+          <span className="flex min-w-0 items-center gap-[8px]">
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={onOpen}
+              title={title}
+              className="press truncate text-left text-subheading font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline"
+            >
+              {title}
+            </button>
+            <Stars value={rating} size="size-[12px]" />
+          </span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[2px] text-small text-prose">{line}</span>
+        </div>
+        <div className="flex flex-col gap-[5px]">
+          <ProgressBar fraction={fraction} label={`${title}: Fortschritt`} thick />
+          <span className="flex flex-wrap items-baseline justify-between gap-x-[10px] gap-y-[2px] text-micro text-prose">
+            <span className="value">{progress}</span>
+            {meta ? <span>{meta}</span> : null}
+          </span>
+        </div>
+        {note ? <div className="text-small text-ink">{note}</div> : null}
+        {actions ? <div className="mt-auto flex flex-wrap items-center gap-[6px] pt-[2px]">{actions}</div> : null}
+      </div>
+    </div>
+  )
+}
+
+/** The figures of a list at a glance: a number, and under it what it counts (read in that order, „4 am Schauen“). */
+export function Figures({ items }: { items: { value: string; label: string }[] }) {
+  return (
+    <div className="grid grid-cols-3 gap-x-[16px] gap-y-[14px] sm:flex sm:flex-wrap sm:gap-x-[36px]">
+      {items.map((item) => (
+        <div key={item.label} className="flex min-w-0 flex-col gap-[3px]">
+          <span className="value text-subheading font-semibold leading-none text-ink sm:text-heading-sm">{item.value}</span>
+          <span className="text-small leading-[1.3] text-prose">{item.label}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The head of a series page: a band on the tint with the cover itself, blurred and faint, behind the
+ * poster's side — the page takes its colour from the series without the words standing on a picture
+ * (they stand where the picture has faded out, so their contrast is that of the tint).
+ */
+export function SeriesStage({ backdrop, children }: { backdrop: ReactNode | null; children: ReactNode }) {
+  return (
+    <section className="relative isolate overflow-hidden rounded-card bg-panel-soft">
+      {backdrop ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 -z-10 w-[min(70%,720px)] scale-110 opacity-45 blur-[36px] [mask-image:linear-gradient(to_right,black_25%,transparent_100%)]"
+        >
+          {backdrop}
+        </span>
+      ) : null}
+      <div className="p-[16px] sm:p-[24px] lg:p-[28px]">{children}</div>
+    </section>
   )
 }

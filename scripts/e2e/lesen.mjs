@@ -185,7 +185,8 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   /* -- The library -------------------------------------------------------------------------------------- */
   await page.getByRole('button', { name: 'Ordner wählen' }).click()
   await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
-  const heading = (await page.locator('main p').filter({ hasText: 'am Lesen' }).first().textContent()) ?? ''
+  // The head: the figures („0 am Lesen“, „3 später“) and where the library comes from.
+  const heading = ((await page.locator('main header').first().innerText()) ?? '').replace(/\s+/g, ' ')
   check('Die Bibliothek: drei Serien (nichts begonnen: alle „Später“), Mihons Sicherungen und _tmp zählen nicht', /0 am Lesen/.test(heading) && /3 später/.test(heading) && /Mihon/.test(heading) && (await page.locator('main section[aria-label="Später"] div.group').count()) === 3, heading)
   check('Titel und Quelle stehen an den Kacheln', (await page.getByText('Berserk', { exact: true }).count()) >= 1 && (await page.getByText('MangaDex', { exact: true }).count()) === 1 && (await page.getByText('Asura', { exact: true }).count()) === 1)
   check('Was Sondra nicht liest, wird gezählt (EPUB)', (await page.getByText('1 Datei (CB7, 7z, EPUB …) liest Sondra noch nicht.').count()) === 1)
@@ -426,7 +427,7 @@ async function saveKeepsHeader(page, label) {
     await block.getByRole('button', { name: /„Mihon“ lesen/ }).click()
     await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 20_000 })
     check('Drive: die Bibliothek aus den Namen, wie vom Gerät', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1 && (await page.getByRole('button', { name: /Solo Leveling/ }).count()) >= 1)
-    check('Drive: die Kopfzeile nennt die Quelle', /Drive · Mihon/.test((await page.locator('main p').filter({ hasText: 'am Lesen' }).first().textContent()) ?? ''))
+    check('Drive: die Kopfzeile nennt die Quelle', /„Mihon“ in Google Drive/.test((await page.locator('main header').first().innerText()) ?? ''))
     await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
     await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
     await dialog(page).waitFor()
@@ -440,7 +441,7 @@ async function saveKeepsHeader(page, label) {
     // After a reload the library opens by itself: connected, the folder remembered.
     await page.goto(`${BASE}#lesen`)
     await page.reload()
-    await page.getByText(/Drive · Mihon/).waitFor({ timeout: 20_000 })
+    await page.getByText(/„Mihon“ in Google Drive/).waitFor({ timeout: 20_000 })
     check('Drive: nach dem Neuladen öffnet sich der Ordner von selbst', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1)
     await page.getByRole('button', { name: 'Anderer Ordner', exact: true }).click()
     await page.getByRole('button', { name: 'Aus Google Drive …' }).click()

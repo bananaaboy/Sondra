@@ -44,8 +44,8 @@ import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
 import { CoverImage } from '../../CoverImage'
 import { ChoiceRow } from '../../editor/EditorShell'
 import { Button, Select, TextInput } from '../../ui/primitives'
-import { MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, Stars } from '../../MerkParts'
-import { Card, Dialog, RowMark } from '../../ui/primitives'
+import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, Stars } from '../../MerkParts'
+import { Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
 import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
 import { SeriesTracking } from './ComickTracking'
@@ -196,6 +196,76 @@ export function SeriesTile({ root, series, stands, onOpen, onMark }: { root: Man
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * A series one is reading, as a card of the band at the top: the cover, the chapter (and page) where
+ * one stopped, how far, and „Weiterlesen“ right there — the reader opens at that page.
+ */
+export function ReadingCard({
+  root,
+  series,
+  stands,
+  onOpen,
+  onRead,
+  onMark,
+}: {
+  root: MangaRoot
+  series: Series
+  stands: Record<string, ReadStand>
+  onOpen: () => void
+  onRead: (index: number) => void
+  onMark: (chapter: Chapter) => void
+}) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const [holder, cover] = useCover(root, series, prefs)
+  const [broken, setBroken] = useState<string | null>(null)
+  const poster = cover && cover !== broken ? cover : null
+  const next = nextChapter(series, stands)
+  const nextIndex = next ? series.chapters.indexOf(next) : 0
+  const stand = next ? stands[standKey(series.title, next.title)] : undefined
+  const unread = unreadCount(series, stands)
+  const read = series.chapters.length - unread
+  const name = displayName(series.title, prefs)
+  const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
+  const midway = Boolean(stand && !isFinished(stand))
+  const where = unread === 0 ? 'Alles gelesen' : midway && stand ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
+  const stateLine = unread === 0 ? 'Alles gelesen' : midway && stand ? `${nextLabel}, Seite ${stand.page + 1} von ${stand.total}` : `Weiter mit ${nextLabel}`
+  return (
+    <ContinueCard
+      label={`${name}: ${where}, ${read} von ${series.chapters.length} gelesen`}
+      ratio={ratioOf(formatOf(prefs))}
+      poster={
+        <span ref={holder as React.RefObject<HTMLSpanElement>} className="absolute inset-0">
+          {poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : <NamePoster title={name} />}
+        </span>
+      }
+      title={name}
+      rating={prefs.rating}
+      line={
+        <>
+          {unread === 0 ? <RowMark state="done" /> : null}
+          <span>{stateLine}</span>
+        </>
+      }
+      fraction={series.chapters.length ? read / series.chapters.length : 0}
+      progress={`${read} von ${series.chapters.length} gelesen`}
+      meta={unread > 0 ? `noch ${unread} ${unread === 1 ? 'Kapitel' : 'Kapitel'}` : undefined}
+      onOpen={onOpen}
+      actions={
+        next ? (
+          <>
+            <Button type="button" size="sm" onClick={() => onRead(nextIndex)}>
+              {midway ? 'Weiterlesen' : 'Lesen'}
+            </Button>
+            <Button type="button" size="sm" variant="quiet" onClick={() => onMark(next)} aria-label={`${nextLabel} als gelesen markieren`} title={`${nextLabel} als gelesen markieren`}>
+              +1 gelesen
+            </Button>
+          </>
+        ) : undefined
+      }
+    />
   )
 }
 
@@ -515,9 +585,9 @@ export function SeriesPage({
   )
 
   return (
-    <div className="flex flex-col gap-[32px]">
-      <Card tone="cream">
-        <button type="button" onClick={onBack} className="press mt-[8px] inline-flex items-center gap-[6px] rounded-nav text-small text-ink hover:underline">
+    <div className="flex flex-col gap-[28px]">
+      <SeriesStage backdrop={poster ? <CoverImage src={poster} frame={prefs.coverFrame} /> : null}>
+        <button type="button" onClick={onBack} className="press inline-flex items-center gap-[6px] rounded-nav text-small text-ink hover:underline">
           <svg viewBox="0 0 16 16" aria-hidden className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
             <path d="M10 3.5L5.5 8l4.5 4.5" />
           </svg>
@@ -526,7 +596,7 @@ export function SeriesPage({
         <div className="mt-[18px] grid grid-cols-[104px_minmax(0,1fr)] items-end gap-x-[16px] gap-y-[14px] sm:flex sm:flex-row sm:gap-[28px]">
           <span
             ref={holder}
-            className={`relative block w-[104px] shrink-0 overflow-hidden rounded-card sm:w-[168px] ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
+            className={`relative block w-[104px] shrink-0 overflow-hidden rounded-card sm:w-[176px] lg:w-[208px] ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
             style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
           >
             {poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : <NamePoster title={name} large />}
@@ -534,7 +604,7 @@ export function SeriesPage({
           {/* On a phone the column dissolves: the name sits beside the poster, everything else spans the width. */}
           <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-[10px]">
             <div className="flex min-w-0 flex-wrap items-center gap-x-[14px] gap-y-[4px] self-end sm:self-auto">
-              <h2 className="display-md min-w-0 break-words">{name}</h2>
+              <h2 className="display-md min-w-0 break-words sm:display-lg">{name}</h2>
               <Stars value={prefs.rating} size="size-[16px]" />
             </div>
             <div className="col-span-2 flex max-w-[520px] flex-col gap-[6px] sm:col-auto">
@@ -545,7 +615,7 @@ export function SeriesPage({
                   {read} von {series.chapters.length} gelesen
                 </span>
               </p>
-              <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} />
+              <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} thick />
               <p className="text-small text-muted">
                 {[
                   READ_STATUS_OPTIONS.find((option) => option.value === status)?.label,
@@ -591,21 +661,33 @@ export function SeriesPage({
               </MoreMenu>
             </div>
           </div>
+          {/* The series in figures, beside it on a wide screen. */}
+          <div className="hidden shrink-0 self-stretch border-l border-line pl-[28px] lg:flex lg:w-[240px] lg:flex-col lg:justify-end xl:w-[280px]">
+            <Figures
+              items={[
+                { value: `${read}/${series.chapters.length}`, label: 'Kapitel gelesen' },
+                { value: String(unread), label: 'ungelesen' },
+                ...(stand && !isFinished(stand) ? [{ value: `${stand.page + 1}/${stand.total}`, label: 'Seite im Kapitel' }] : []),
+                ...(last ? [{ value: last, label: 'zuletzt gelesen' }] : []),
+              ]}
+            />
+          </div>
         </div>
-      </Card>
+      </SeriesStage>
 
       <section aria-label="Kapitel" className="flex flex-col gap-[14px]">
         <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
           Kapitel
           <span className="value text-small text-muted">{series.chapters.length}</span>
         </h3>
-        <ol className="m-0 flex max-w-none list-none flex-col p-0">
+        {/* In columns on a wide screen, read down each one: a long list of chapters across the whole width was one thin line per row. */}
+        <ol className="m-0 max-w-none list-none gap-x-[32px] p-0 sm:columns-2 2xl:columns-3">
           {series.chapters.map((chapter, index) => {
             const chapterStand = stands[standKey(series.title, chapter.title)]
             const finished = isFinished(chapterStand)
             const { label, sub } = chapterLabel(chapter, index)
             return (
-              <li key={chapter.id} className="group/row flex max-w-none items-center gap-[4px] border-b border-line">
+              <li key={chapter.id} className="group/row flex max-w-none break-inside-avoid items-center gap-[4px] border-b border-line">
                 <button type="button" onClick={() => onRead(index)} className="press flex min-w-0 flex-1 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft">
                   <span className={`size-[8px] shrink-0 rounded-pill ${finished ? 'bg-ink' : chapterStand ? 'ring-2 ring-inset ring-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
                   <span className="flex min-w-0 flex-1 flex-col">
