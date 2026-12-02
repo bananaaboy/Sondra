@@ -23,7 +23,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { useSession } from '../state/store'
-import { TAB_ENTRIES, ToolIcon, entryOf, type PanelMeta, type TabEntry } from './panelMeta'
+import { TAB_ENTRIES, ToolIcon, entryOf, membersOf, type PanelMeta, type TabEntry } from './panelMeta'
 
 const TAB = 'press relative shrink-0 whitespace-nowrap px-[12px] pb-[10px] pt-[8px] text-small transition-colors duration-[var(--dur-fast)]'
 
@@ -43,6 +43,7 @@ function Chevron({ open }: { open: boolean }) {
 /** What an entry says on its button: a tool by name, a group by name and — when it holds the chosen tool — that tool. */
 function labelOf(entry: TabEntry, panel: string): string {
   if (entry.type === 'panel') return entry.panel.label
+  if (entry.type === 'family') return entry.label
   const chosen = entry.panels.find((member) => member.id === panel)
   return chosen ? `${entry.label} · ${chosen.label}` : entry.label
 }
@@ -138,10 +139,7 @@ export function PanelTabs() {
   }, [panel])
 
   const { shown, rest } = useMemo(() => split(measure, activeIndex), [measure, activeIndex])
-  const hidden = rest.reduce((sum, index) => {
-    const entry = TAB_ENTRIES[index]
-    return sum + (entry.type === 'panel' ? 1 : entry.panels.length)
-  }, 0)
+  const hidden = rest.reduce((sum, index) => sum + membersOf(TAB_ENTRIES[index]).length, 0)
 
   useLayoutEffect(() => {
     const tab = listRef.current?.querySelector<HTMLElement>('[data-tab][aria-current="page"]')
@@ -262,6 +260,28 @@ export function PanelTabs() {
                   className={base}
                 >
                   {entry.panel.label}
+                </button>
+              )
+            }
+            if (entry.type === 'family') {
+              // One tab, no menu: it opens the first of the family; the
+              // others are a switch at the top of the page.
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  data-tab
+                  data-stop
+                  data-family={entry.id}
+                  data-panel={active ? panel : entry.panels[0].id}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    if (!active) setPanel(entry.panels[0].id)
+                  }}
+                  title={entry.panels.map((member) => member.label).join(', ')}
+                  className={base}
+                >
+                  {entry.label}
                 </button>
               )
             }

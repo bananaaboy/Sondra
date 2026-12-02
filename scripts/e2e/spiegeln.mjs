@@ -35,7 +35,8 @@ const hideUsb = () => Object.defineProperty(Navigator.prototype, 'usb', { get: (
   await page.waitForSelector('[data-tab]')
   await page.waitForTimeout(700)
   const labels = await page.locator('[data-tab]').allInnerTexts()
-  check('Reiter: zwölf Einträge, nichts hinter „Mehr“', labels.length === 12 && (await page.getByRole('button', { name: /^Mehr/ }).count()) === 0, labels.join(' | '))
+  check('Reiter: neun Einträge, nichts hinter „Mehr“', labels.length === 9 && (await page.getByRole('button', { name: /^Mehr/ }).count()) === 0, labels.join(' | '))
+  check('Reiter: Merkliste, Lesen, Abspielen und Geräte fassen je zwei Ansichten', (await page.locator('[data-family]').count()) === 4, labels.join(' | '))
   check('Reiter: Gruppen Bearbeiten, Ton, Aufnehmen', ['Bearbeiten', 'Ton', 'Aufnehmen'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
 
   const group = page.locator('[data-group="ton"]')
@@ -80,6 +81,8 @@ const hideUsb = () => Object.defineProperty(Navigator.prototype, 'usb', { get: (
   /* -- Handy spiegeln --------------------------------------------------------------------------- */
   await page.goto(`${BASE}#spiegeln`)
   await page.getByRole('heading', { name: 'Handy spiegeln' }).waitFor({ timeout: 15000 })
+  const familySwitch = page.locator('[data-family-switch="geraete"]')
+  check('Spiegeln: steht unter „Geräte“, oben der Umschalter Geräte / Handy spiegeln', (await page.locator('[data-family="geraete"]').getAttribute('aria-current')) === 'page' && (await familySwitch.getByRole('button').allInnerTexts()).join('|') === 'Geräte|Handy spiegeln')
   check('Spiegeln: fünf Schritte', (await page.locator('ol > li').count()) === 5)
   check('Spiegeln: Build-Nummer und USB-Debugging erklärt', (await page.getByText('Build-Nummer').count()) > 0 && (await page.getByText('USB-Debugging einschalten').count()) > 0)
   await page.screenshot({ path: OUT + 'spiegeln-desktop.png' })
@@ -250,7 +253,7 @@ for (const [label, withoutPip] of [['Bild-in-Bild', false], ['einfaches Fenster'
   await page.goto(`${BASE}#mischen`)
   await page.waitForSelector('[data-tab]')
   await page.waitForTimeout(800)
-  const more = page.getByRole('button', { name: /^Mehr/ })
+  const more = page.getByRole('button', { name: /^Mehr\s*\d/ })
   check('Handybreite: „Mehr“ da, gewählte Gruppe in der Zeile', (await more.count()) === 1 && (await page.locator('[data-tab][aria-current="page"]').count()) === 1)
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
   check('Handybreite: nichts schiebt die Seite breiter', !overflow)
