@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { deflateSync, gzipSync } from 'node:zlib'
 
-import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+import { BASE, OUT, check, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
 import { makePdf } from '../pdf-fixture.mjs'
 import { makeRar5 } from '../rar-fixture.mjs'
 
@@ -1219,6 +1219,84 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   const restored = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk ?? {})
   check('Speicher des Browsers geleert: Cover, Sterne, Stand, Notiz, Schlagwörter und Art kommen aus „Sondra.sqlite“ zurück', JSON.stringify(want(restored)) === JSON.stringify(expected), JSON.stringify(want(restored)))
   await context.close()
+}
+
+/* -- One file in Drive for the Merkliste and „Lesen“ — a half that is switched off goes back as it was ---------------------- */
+{
+  const signedIn = async (context, settings, extra = {}) => {
+    await context.route('https://www.googleapis.com/**', fakeDrive)
+    await context.addInitScript(
+      ([settings, extra]) => {
+        if (sessionStorage.getItem('e2e:prepared')) return
+        sessionStorage.setItem('e2e:prepared', '1')
+        localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com', ...settings }))
+        localStorage.setItem('sondra:drive:token', JSON.stringify({ token: 'tok', expiresAt: Date.now() + 3600_000 }))
+        for (const [key, value] of Object.entries(extra)) localStorage.setItem(key, value)
+      },
+      [settings, extra],
+    )
+  }
+  const sharedFile = () => [...driveFiles.values()].find((file) => file.name === 'Sondra-Merkliste.sqlite' && !file.trashed)
+  const textOf = (file) => (file?.bytes ? Buffer.from(file.bytes).toString('utf8') : '')
+
+  // A phone with the Merkliste switched on (and „Lesen“ off) writes its list.
+  {
+    const { context, page } = await open({ width: 1280, height: 900 })
+    await signedIn(context, { merkliste: true, lesen: false }, { 'sondra:saved_links': JSON.stringify([{ id: 'm-frieren', title: 'Frieren', url: '', updatedAt: Date.now() }]) })
+    await page.goto(`${BASE}#merkliste`)
+    await page.waitForFunction(() => true)
+    for (let i = 0; i < 40 && !/Frieren/.test(textOf(sharedFile())); i += 1) await page.waitForTimeout(250)
+    check('Drive: die Merkliste steht in „Sondra-Merkliste.sqlite“', /Frieren/.test(textOf(sharedFile())) && !/CREATE TABLE lesen_serien/.test(textOf(sharedFile())))
+    await context.close()
+  }
+
+  // A laptop with „Lesen“ on and the Merkliste off saves its series: the list in the file stays.
+  {
+    const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
+    await signedIn(context, { merkliste: false, lesen: true })
+    await page.goto(`${BASE}#lesen`)
+    await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+    await page.getByRole('button', { name: /Berserk/ }).first().click()
+    await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
+    const editor = page.getByRole('dialog')
+    await editor.getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '5 von 5' }).click()
+    await editor.getByPlaceholder('Wo es spannend wurde, wo Sie weiterlesen wollen …').fill('über Drive')
+    await editor.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await editor.getByText(/Gespeichert um \d\d:\d\d · auf diesem Gerät · in Drive/).waitFor({ timeout: 15_000 })
+    check('Speichern mit Drive: „… · in Drive“', true)
+    const text = textOf(sharedFile())
+    check('Drive: „Lesen“ steht in derselben Datei wie die Merkliste (Tabellen lesen_*)', /CREATE TABLE lesen_serien/.test(text) && /über Drive/.test(text))
+    check('Drive: die Merkliste darin blieb, obwohl sie hier nicht abgeglichen wird', /Frieren/.test(text))
+    check('Drive: keine eigene „Sondra-Lesen.json“ mehr', ![...driveFiles.values()].some((file) => file.name === 'Sondra-Lesen.json'))
+    await page.keyboard.press('Escape')
+    await context.close()
+  }
+
+  // Another computer, nothing on it yet: „Lesen“ comes from the file.
+  {
+    const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
+    await signedIn(context, { merkliste: false, lesen: true })
+    await page.goto(`${BASE}#lesen`)
+    await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+    let prefs = {}
+    for (let i = 0; i < 40 && prefs.rating !== 5; i += 1) {
+      await page.waitForTimeout(250)
+      prefs = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk ?? {})
+    }
+    check('Drive: ein anderes Gerät bekommt Sterne und Notiz aus der gemeinsamen Datei', prefs.rating === 5 && prefs.notes === 'über Drive', JSON.stringify(prefs))
+    await context.close()
+  }
+
+  // The phone again (Merkliste on, „Lesen“ off) changes its list: „Lesen“ in the file stays.
+  {
+    const { context, page } = await open({ width: 1280, height: 900 })
+    await signedIn(context, { merkliste: true, lesen: false }, { 'sondra:saved_links': JSON.stringify([{ id: 'm-frieren', title: 'Frieren', url: '', updatedAt: Date.now() + 10 }, { id: 'm-dandadan', title: 'Dandadan', url: '', updatedAt: Date.now() + 10 }]) })
+    await page.goto(`${BASE}#merkliste`)
+    for (let i = 0; i < 40 && !/Dandadan/.test(textOf(sharedFile())); i += 1) await page.waitForTimeout(250)
+    const text = textOf(sharedFile())
+    check('Drive: die Merkliste ändert sich — „Lesen“ in derselben Datei bleibt, wie es war', /Dandadan/.test(text) && /CREATE TABLE lesen_serien/.test(text) && /über Drive/.test(text))
+    await context.close()
+  }
 }
 
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))

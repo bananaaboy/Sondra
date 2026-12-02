@@ -78,7 +78,8 @@ export function GalleryThumb({ item, onOpen, label, selected = false }: { item: 
   }, [item])
 
   const url = useObjectUrl(preview)
-  const name = item.name.split('/').pop() ?? item.name
+  // In a folder of this device the subfolder says which „001.png“ it is.
+  const name = item.name.split('/').slice(-2).join('/')
   return (
     <button type="button" onClick={onOpen} aria-pressed={selected || undefined} className="press group flex min-w-0 flex-col gap-[6px] text-left" aria-label={label ?? `${name} ansehen`}>
       <span ref={box} className={`block aspect-[3/4] w-full overflow-hidden rounded-card bg-panel-soft ${selected ? 'ring-2 ring-ink' : ''}`}>

@@ -257,13 +257,13 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   bleibt in der Auswahlleiste für alles andere. Es gibt kein „Rückgängig“: die
   Dateien liegen danach in Drive im Staffel-Ordner. **Die Reiter folgen den
   Aufgaben** (`PANELS` in `panelMeta.tsx`): Start, Merkliste, Kalender,
-  Ordner, Abspielen, Herunterladen, Geräte, dann die Werkzeuge — bei knapper Breite
+  Ordner, Lesen, Galerie, Abspielen, Herunterladen, Geräte, dann die Werkzeuge — bei knapper Breite
   stehen die Werkzeuge hinter „Mehr“, nicht die Aufgaben. **Die Werkzeuge
   stehen in drei Gruppen** (18.11.2026, „zu viele Tabs … alle noch haben, aber
   anders umgesetzt“; `TAB_ENTRIES` in `panelMeta.tsx`): Bearbeiten (Umwandeln,
   Video, Bilder, Untertitel), Ton (Ton, Mischen, Spuren trennen, Lautstärke,
   Zerschneiden, Tonart), Aufnehmen (Bildschirm, Handy spiegeln, Mikrofon) —
-  je ein Knopf mit Menü, elf Einträge in der Zeile statt einundzwanzig (mit Kalender und Lesen). Der Knopf
+  je ein Knopf mit Menü, zwölf Einträge in der Zeile statt einundzwanzig (mit Kalender, Lesen und Galerie). Der Knopf
   einer Gruppe nennt das gewählte Werkzeug („Ton · Mischen“), der Strich
   gleitet darunter. Die Zeile ist ein `nav` mit Knöpfen und `aria-current`, kein
   `tablist` (ein Tab, der ein Menü öffnet, ist kein Tab); Pfeile bewegen den
@@ -937,8 +937,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „Lesen“, Neuladen).
   **„Lesen“ über Drive abgleichen** (1.12.2026, „es speichert die sachen von lesen nicht in der
   drive wie bei der merkliste zb bilder bewertung einstellungen“; `lib/lesenDrive.ts`,
-  `lesenMerge.ts`, `lesenDriveIo.ts`, `lesenSyncState.ts`): eine Datei, `Sondra/Lesen/Sondra-Lesen.json`
-  (`kind: 'sondra-lesen'`), die jedes Gerät des Kontos liest, **zusammenführt** (je Ding gewinnt die
+  `lesenMerge.ts`, `lesenDriveIo.ts`, `lesenSyncState.ts`): eine Datei — bis 1.2.7 `Sondra/Lesen/Sondra-Lesen.json`, seit 1.2.8 die
+  gemeinsame SQLite-Datei der Merkliste (unten, „Eine Datenbank“) —, die jedes Gerät des Kontos liest, **zusammenführt** (je Ding gewinnt die
   spätere Änderung, nichts wird gefragt) und nur zurückschreibt, wenn sie nicht schon genau das hält.
   Darin: die Stände (`mt` = wann zuletzt geschrieben; `at` bleibt, was der Verlauf zählt), was ein Kapitel
   „ungelesen“ machte (`sondra:lesen:entfernt`, damit ein anderes Gerät es nicht zurückbringt — ein
@@ -1063,28 +1063,84 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
 - **Bilder aus dem Leser und die Galerie** (1.2.7, Wunsch: „von Panels Bilder
   machen … bei Manhwa nur eine bestimmte Stelle“, „eine Galerie, in der man
   mehrere Ordner als Reiter hat, der Screenshot-Ordner standardmässig drin“;
-  `lib/readerShot.ts`, `lib/gallery.ts`, `reader/Gallery.tsx`): in der Leiste
-  des Lesers **„Bild“** (Ausschnitt mit der Maus oder dem Finger aufziehen, Esc
-  bricht ab, unter 16 px zählt nicht) und — nur in Einzel- und Doppelseite, im
-  Streifen gibt es keine „ganze Seite“ — **„Ganze Seite“**. Gezeichnet wird aus
-  den **Bildpunkten der Seite** selbst (`<img data-shot>`), nicht vom Bildschirm:
-  Zoom und Skalierung unschärfen nichts, ein Ausschnitt über zwei Seiten des
-  Streifens ist ein Bild, die Ränder neben einem schmalen Streifen zählen nicht;
-  PNG, längste Seite höchstens 8192. Der Name ist `Serie - Kapitel n - Seite 3`
-  (einfache Bindestriche: er wird auch der Dateiname auf dem Gerät und in Drive).
-  Die Aufnahme geht in den Ordner **„Screenshots“** der Galerie und, wenn Drive
-  für „Lesen“ verbunden ist, zusätzlich nach `Sondra/Dateien/Bilder`
-  (`saveResultToDrive`). **Die Galerie** (Knopf „Galerie“ in der Kopfzeile von
-  „Lesen“, auch „Galerie ansehen“ bei der Meldung nach einer Aufnahme): Ordner
+  `lib/readerShot.ts`, `lib/gallery.ts`): in der Leiste des Lesers **„Bild“**
+  (Ausschnitt mit der Maus oder dem Finger aufziehen, Esc bricht ab, unter 16 px
+  zählt nicht) und — nur in Einzel- und Doppelseite, im Streifen gibt es keine
+  „ganze Seite“ — **„Ganze Seite“**. Gezeichnet wird aus den **Bildpunkten der
+  Seite** selbst (`<img data-shot>`), nicht vom Bildschirm: Zoom und Skalierung
+  unschärfen nichts, ein Ausschnitt über zwei Seiten des Streifens ist ein Bild,
+  die Ränder neben einem schmalen Streifen zählen nicht; PNG, längste Seite
+  höchstens 8192. Der Name ist `Serie - Kapitel n - Seite 3` (einfache
+  Bindestriche: er wird auch der Dateiname auf dem Gerät und in Drive). Die
+  Aufnahme geht in den Ordner **„Screenshots“** der Galerie und, wenn Drive für
+  „Lesen“ verbunden ist, zusätzlich nach `Sondra/Dateien/Bilder`.
+  **Die Galerie ist ein eigener Reiter** (`#galerie`, `GalleryPanel.tsx`, 1.2.8,
+  Wunsch: „Galerie soll einen eigenen Tab haben … man kann mehrere Ordner
+  hinzufügen, von denen es lesen soll“; vorher eine Ansicht in „Lesen“): Ordner
   als Reiter (`role="tablist"`), **„Screenshots“ ist immer der erste und lässt
-  sich weder löschen noch umbenennen**; „Neuer Ordner …“, „Ordner dieses Geräts
-  hinzufügen …“ (`showDirectoryPicker`, nur Chromium, Handle in IndexedDB, nur
-  lesend — beim nächsten Mal wird die Erlaubnis nur angeboten), Umbenennen und
-  Löschen eigener Ordner (ein Geräteordner verliert nur seinen Reiter, seine
-  Dateien bleiben). Die Bilder liegen in IndexedDB `sondra-galerie` mit einer
-  kleinen Vorschau für das Raster — **nicht** in `localStorage` und **nicht** im
-  Abgleich über Drive. Der Betrachter: Pfeile, Esc, „Auf Gerät speichern“,
-  „In Drive“, „Verschieben …“, Löschen mit zweiter Frage. Szenario „lesen“.
+  sich weder löschen noch umbenennen**. **„Ordner hinzufügen“** — so viele, wie
+  man will, jeder ein Reiter „Name · Gerät“, **mit allen Unterordnern** (bis acht
+  Ebenen, höchstens 5 000 Bilder, `Sondra-Papierkorb`, `.…` und Systemordner
+  nicht): in Edge, Chrome und der App bleibt der Ordner selbst (`showDirectoryPicker`,
+  Handle in IndexedDB, nur lesend, beim nächsten Mal nur angeboten; derselbe
+  Ordner zweimal ist derselbe Reiter, `isSameEntry`), in Firefox, Safari und der
+  Android-App werden die Bilder einmal hineinkopiert (`webkitdirectory`,
+  `importImages`, ein neuer Ordner mit dem Namen des gewählten). **„Bilder
+  hinzufügen“** legt Dateien in den gezeigten Ordner. Ein Geräteordner verliert
+  beim Entfernen nur seinen Reiter. Die Bilder liegen in IndexedDB
+  `sondra-galerie` mit kleiner Vorschau; Vorschauen der Gerätedateien entstehen
+  erst, wenn die Kachel ins Bild kommt, drei zugleich (`GalleryThumb.tsx`) — **nicht**
+  in `localStorage` und **nicht** im Abgleich über Drive. Der Betrachter: Pfeile,
+  Esc, „Auf Gerät speichern“, „In Drive“, „Verschieben …“, Löschen mit zweiter
+  Frage und **„Als Cover verwenden …“** (`CoverTarget` in `GalleryPicker.tsx`):
+  eine Serie von „Lesen“ (die Namen der zuletzt gelesenen Bibliothek,
+  `rememberLesenTitles`, die, aus der das Bild stammt, oben) oder ein Eintrag der
+  Merkliste. Umgekehrt steht im Cover-Feld beider Reiter **„Aus der Galerie“**
+  (`GalleryPicker`, erst beim Öffnen geladen). Das Bild wird dabei wie ein Cover
+  aus einer Datei klein gemacht (`coverFromFile`) und **an der Serie** gespeichert —
+  nichts zeigt zurück in die Galerie: das Cover bleibt, wenn das Bild dort
+  gelöscht wird, und reist mit Liste und Drive. Szenario „lesen“.
+- **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
+  Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
+  Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
+  nutzen wie alles andere?“; `lib/sqlite.ts`, `lib/sondraDb.ts`,
+  `reader/SaveLesen.tsx`): „Lesen“ steht in **derselben SQLite-Datei** wie die
+  Merkliste, in eigenen Tabellen — `lesen_serien` (Cover auch aus einer Datei,
+  Ausschnitt, Form, Name, Art, Stand, Sterne, Notiz, Schlagwörter, Ansicht,
+  `updated_at`), `lesen_staende` (Seite, Seiten, gelesen, geändert),
+  `lesen_entfernt`, `lesen_comick`, `lesen_einstellungen`. **Auf dem Gerät:**
+  `Sondra.sqlite` (Merkliste samt eigener Cover und „Lesen“) in IndexedDB
+  `sondra-datenbank` und in der App als Datei im Datenordner (`durable.mjs`,
+  `db-read`/`db-write`), geschrieben 1,5 s nach jeder Änderung in einem der beiden,
+  beim Verlassen oder Verbergen der Seite und sofort auf **„Speichern“** — wie die
+  Merkliste ihr JSON sofort und ihre SQLite-Kopie danach schreibt. **Nicht** im
+  `localStorage` (`sondra:sqlite_db` bleibt die kleine Kopie der Merkliste allein):
+  die Cover von „Lesen“ sind Bilder, und eine Datenbank, die dort nicht mehr passte,
+  ging ohne Wort verloren. Beim Öffnen von „Lesen“ gewinnt je Ding das Neueste aus
+  `localStorage`, den Kopien je Schlüssel und der Datenbank (`hydrateLesen(extra)`,
+  `lesenEntriesFromDb`); eine Merkliste kommt aus ihr nur zurück, wenn dieses Gerät
+  keine hat. **„Speichern“** steht in der Kopfzeile von „Lesen“ und im
+  Bearbeiten-Dialog neben „Fertig“; es ist ein sofortiges Schreiben zusätzlich zum
+  Speichern beim Ändern, kein Entwurf (ein versehentlich geschlossener Dialog verliert
+  nichts), startet einen Abgleich mit Drive, wenn der an ist, und sagt
+  „Gespeichert um 14:32 · auf diesem Gerät · in der App · in Drive“ — oder sichtbar,
+  was nicht ging. **In Drive** liegt alles in `Sondra/Merkliste/Sondra-Merkliste.sqlite`;
+  **ein Abgleich für beide Hälften** (`sharedRound` in `googleDrive.ts`, `lesenStep`
+  in `lesenDrive.ts`), damit nie zwei Runden die Datei übereinander schreiben. Eine
+  Hälfte, deren Schalter aus ist, geht so zurück, wie die Datei sie hielt — nie als
+  Kopie dieses Geräts oder leer; eine Datei ohne `lesen_*` (eine ältere Sondra
+  schrieb sie) heisst „nichts von Lesen“, nicht „alles entfernt“. **Ältere
+  Fassungen:** 1.2.7 und früher schreiben die Datei ohne die Tabellen von „Lesen“
+  zurück, wenn sich ihre Merkliste ändert; die nächste Runde eines neueren Geräts
+  schreibt sie wieder hinein — verloren gehen können nur Entfernungen aus dieser
+  Lücke. Die `Sondra/Lesen/Sondra-Lesen.json` von 1.2.7 wird in jeder Runde gelesen
+  und zusammengeführt, nie mehr geschrieben. **Die Sicherung** in „Lesen“ ist diese
+  Datenbank (`Sondra-<Datum>.sqlite`); eine JSON-Sicherung von früher lässt sich
+  weiter einlesen. `verify:lesen-drive` (SQLite-Rundweg samt 180-KB-Cover,
+  Merkliste daneben unverändert), Szenario „lesen“ (alles einer Serie bleibt nach dem
+  Neuladen und kommt, mit geleertem `localStorage` und ohne Kopien je Schlüssel, aus
+  `Sondra.sqlite` zurück; Drive-Nachbau: Merkliste aus, „Lesen“ an und umgekehrt,
+  ein zweites Gerät bekommt Sterne und Notiz). **Nie gegen echtes Google gelaufen.**
 - **Kalender** (`#kalender`, `CalendarPanel.tsx`, `lib/calendar.ts`,
   `lib/calendarReminders.ts`, 26.11.2026, Wunsch: ein Kalender-Tab, in den man
   auch selbst Sachen mit Zeit eintragen kann): die Woche, Montag bis Sonntag —
