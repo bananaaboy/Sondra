@@ -15,7 +15,7 @@
  * paste, choose, download.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { APP_BRIDGE, IN_DESKTOP_APP } from '../../lib/desktop'
@@ -782,9 +782,9 @@ function DeliveryFlow({ mode, waiting, onChange }: { mode: DownloadDeliveryMode;
     },
   ]
   return (
-    <section aria-labelledby="download-flow" className="flex flex-col gap-[12px] rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line">
+    <section aria-labelledby="download-flow" className="mt-[20px] flex flex-col gap-[10px] border-t border-line pt-[16px]">
       <div className="flex items-center justify-between gap-[12px]">
-        <h3 id="download-flow" className="text-subheading text-ink">
+        <h3 id="download-flow" className="text-small font-semibold text-ink">
           Wohin die Datei geht
         </h3>
         <button
@@ -795,20 +795,26 @@ function DeliveryFlow({ mode, waiting, onChange }: { mode: DownloadDeliveryMode;
           Ändern
         </button>
       </div>
-      <ol className="relative m-0 flex max-w-none list-none flex-col gap-[6px] p-0">
-        {/* The line the file travels along, behind the three marks. */}
-        <span aria-hidden className="absolute bottom-[26px] left-[26px] top-[26px] w-[2px] rounded-pill bg-rule" />
-        {steps.map((step) => (
-          <li
-            key={step.key}
-            className={`flex max-w-none items-center gap-[12px] rounded-nav px-[9px] py-[8px] ${step.cool ? 'bg-panel-cool ring-1 ring-inset ring-rule' : ''}`}
-          >
-            <FlowIcon>{step.icon}</FlowIcon>
-            <span className="flex min-w-0 flex-col">
-              <span className="text-small font-semibold text-ink">{step.title}</span>
-              <span className="text-small leading-[1.4] text-prose">{step.line}</span>
-            </span>
-          </li>
+      {/* One row on a wide screen, the way the file travels from left to
+          right; stacked on a phone. */}
+      <ol className="m-0 grid max-w-none list-none grid-cols-[minmax(0,1fr)] gap-[6px] p-0 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:items-stretch">
+        {steps.map((step, index) => (
+          <Fragment key={step.key}>
+            {index > 0 ? (
+              <li aria-hidden className="hidden max-w-none items-center text-muted md:flex">
+                <ArrowRight />
+              </li>
+            ) : null}
+            <li
+              className={`flex max-w-none items-center gap-[12px] rounded-nav px-[10px] py-[8px] ${step.cool ? 'bg-panel-cool ring-1 ring-inset ring-rule' : 'bg-raised ring-1 ring-inset ring-line'}`}
+            >
+              <FlowIcon>{step.icon}</FlowIcon>
+              <span className="flex min-w-0 flex-col">
+                <span className="text-small font-semibold text-ink">{step.title}</span>
+                <span className="text-small leading-[1.4] text-prose">{step.line}</span>
+              </span>
+            </li>
+          </Fragment>
         ))}
       </ol>
       {waiting ? (
@@ -2564,18 +2570,11 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         onFinished={stopPower}
       />
       {miniBar}
-      {/* Since 2.12.2026 two columns on a wide screen: the work on the left
-          (the address, what it found, the batch), and beside it what holds
-          for every download — where the file goes and by which way, what was
-          loaded last, and the other ways in, open rather than folded. */}
-      <div
-        className={
-          hidden
-            ? 'hidden'
-            : 'grid grid-cols-[minmax(0,1fr)] items-start gap-[20px] xl:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] 2xl:gap-[28px]'
-        }
-      >
-      <div className="flex min-w-0 flex-col gap-[16px]">
+      {/* One column (3.12.2026: „nicht 2 Kacheln und Split“): the address
+          block with the way the file takes at its foot, then what it found,
+          then what was loaded last and the other ways in — one after the
+          other, each as wide as the page. */}
+      <div className={hidden ? 'hidden' : 'flex min-w-0 flex-col gap-[20px]'}>
       <section aria-labelledby="download-title" className="rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line sm:p-[24px]">
         <div className="mb-[16px] flex flex-wrap items-center justify-between gap-[12px]">
           <div className="flex min-w-0 items-center gap-[16px]">
@@ -3132,6 +3131,14 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           </div>
         </form>
 
+        <DeliveryFlow
+          mode={deliveryMode}
+          waiting={filePrefs.deliveryMode !== deliveryMode}
+          onChange={() => {
+            setSettingsOpen(true)
+            window.requestAnimationFrame(() => document.getElementById('delivery-mode-select')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+          }}
+        />
       </section>
 
       {error ? (
@@ -3853,22 +3860,11 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         <div hidden={!waysOpen}>
           <AdvancedDownloader url={url} />
         </div>
-      </div>
-
-      <aside aria-label="Rund ums Herunterladen" className="flex min-w-0 flex-col gap-[16px]">
-      <DeliveryFlow
-        mode={deliveryMode}
-        waiting={filePrefs.deliveryMode !== deliveryMode}
-        onChange={() => {
-          setSettingsOpen(true)
-          window.requestAnimationFrame(() => document.getElementById('delivery-mode-select')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
-        }}
-      />
 
       {/* Download-Verlauf (Historie) */}
       {history.length > 0 ? (
-        <section aria-labelledby="download-history" className="flex flex-col rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line">
-          <div className="flex flex-wrap items-center justify-between gap-[8px] border-b border-line pb-[10px]">
+        <section aria-labelledby="download-history" className="flex flex-col">
+          <div className="flex flex-wrap items-end justify-between gap-[8px] border-b border-line pb-[10px]">
             <div>
               <h3 id="download-history" className="text-subheading text-ink">Zuletzt geladen</h3>
               <p className="mt-[2px] text-small text-prose">Die letzten {history.length} Adressen, nur auf diesem Gerät.</p>
@@ -3890,7 +3886,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           </div>
           <div className="flex flex-col divide-y divide-line">
             {history.slice(0, 5).map((item) => (
-              <div key={item.id} className="flex flex-col gap-[8px] py-[10px]">
+              <div key={item.id} className="flex flex-col gap-[8px] py-[10px] md:flex-row md:items-center md:gap-[16px]">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-small text-ink" title={item.title}>
                     {item.title}
@@ -3911,7 +3907,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                       .join(' · ')}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-[6px]">
+                <div className="flex shrink-0 flex-wrap items-center gap-[6px]">
                   <Button
                     size="sm"
                     variant="quiet"
@@ -3949,7 +3945,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
       <section aria-labelledby="download-ways" className="flex flex-col gap-[10px]">
         <h3 id="download-ways" className="text-subheading text-ink">Weitere Wege</h3>
-        <div className="grid gap-[8px] sm:grid-cols-3 xl:grid-cols-1">
+        <div className="grid gap-[8px] sm:grid-cols-3">
           <WayTile
             title="Datei oder Stream"
             hint="Eine Adresse, die direkt auf eine Datei oder eine HLS-Playlist (.m3u8) zeigt. Lädt im Browser, ohne Dienst."
@@ -3984,7 +3980,6 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           </p>
         )}
       </section>
-      </aside>
     </div>
     </>
   )

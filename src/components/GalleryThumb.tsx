@@ -47,7 +47,27 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
   })
 }
 
-export function GalleryThumb({ item, onOpen, label, selected = false }: { item: GalleryItem; onOpen: () => void; label?: string; selected?: boolean }) {
+/** The form of each picture once seen, for the gallery's rows (a picture keeps its form there). */
+const ratios = new Map<string, number>()
+export const ratioOf = (item: GalleryItem): number | null =>
+  item.width && item.height ? item.width / item.height : (ratios.get(item.id) ?? null)
+
+export function GalleryThumb({
+  item,
+  onOpen,
+  label,
+  selected = false,
+  flow = false,
+  onRatio,
+}: {
+  item: GalleryItem
+  onOpen: () => void
+  label?: string
+  selected?: boolean
+  /** In the gallery's rows: the picture fills its tile in its own form, the name lies over it. */
+  flow?: boolean
+  onRatio?: (ratio: number) => void
+}) {
   const [preview, setPreview] = useState<Blob | null>(item.thumb ?? made.get(item.id) ?? null)
   const [failed, setFailed] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
@@ -80,6 +100,53 @@ export function GalleryThumb({ item, onOpen, label, selected = false }: { item: 
   const url = useObjectUrl(preview)
   // In a folder of this device the subfolder says which „001.png“ it is.
   const name = item.name.split('/').slice(-2).join('/')
+  const measured = (event: { currentTarget: HTMLImageElement }) => {
+    const { naturalWidth, naturalHeight } = event.currentTarget
+    if (!naturalWidth || !naturalHeight || item.width) return
+    const ratio = naturalWidth / naturalHeight
+    if (ratios.get(item.id) === ratio) return
+    ratios.set(item.id, ratio)
+    onRatio?.(ratio)
+  }
+  if (flow) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-pressed={selected || undefined}
+        className="press group relative block h-full w-full overflow-hidden rounded-card bg-panel-soft text-left"
+        aria-label={label ?? `${name} ansehen`}
+      >
+        <span ref={box} className="block h-full w-full">
+          {url ? (
+            <img
+              src={url}
+              alt=""
+              loading="lazy"
+              onLoad={measured}
+              className="h-full w-full object-cover transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:scale-[1.03]"
+            />
+          ) : null}
+          {failed ? <span className="flex h-full items-center justify-center text-small text-prose">kein Bild</span> : null}
+        </span>
+        <span
+          className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-[10px] pb-[7px] pt-[22px] text-small text-white opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover:opacity-100 group-focus-visible:opacity-100"
+          title={item.name}
+        >
+          {name}
+        </span>
+        {selected ? (
+          <span aria-hidden className="absolute inset-0 rounded-card ring-[3px] ring-inset ring-ink">
+            <span className="absolute right-[8px] top-[8px] grid size-[24px] place-items-center rounded-pill bg-ink text-on-ink">
+              <svg viewBox="0 0 16 16" className="size-[13px]" fill="none">
+                <path d="M4 8.4l2.6 2.6L12 5.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+          </span>
+        ) : null}
+      </button>
+    )
+  }
   return (
     <button type="button" onClick={onOpen} aria-pressed={selected || undefined} className="press group flex min-w-0 flex-col gap-[6px] text-left" aria-label={label ?? `${name} ansehen`}>
       <span ref={box} className={`block aspect-[3/4] w-full overflow-hidden rounded-card bg-panel-soft ${selected ? 'ring-2 ring-ink' : ''}`}>
