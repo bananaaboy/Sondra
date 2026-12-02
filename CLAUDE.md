@@ -63,10 +63,24 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   Gruppenpille zeigt die Gruppe ganz, die Suche alles. Kacheln auf
   `panel-soft`, Hinweis höchstens zwei Zeilen. Kein Windows-Block mehr unten
   — die Kopfzeile hat „App herunterladen“, und in der Android-App warb er
-  für Windows.
-- **Die Spalte wächst mit dem Schreibtisch, aber nicht endlos.** `shell` geht
-  in Stufen von 1280 auf 1840 px; das Kachelraster von 2 über 3 und 4 auf 5
-  Spalten. Mehr Fläche heisst mehr sichtbare Kacheln, nicht breitere — und ein
+  für Windows. **Mit Bildern seit dem 2.12.2026** (1.2.10, „mit Grafiken“;
+  `components/StartArt.tsx`): der Einstieg zweispaltig mit einer Studio-Szene
+  rechts (Bühne mit Bild, Untertitel und Welle, daneben Foto und Lied; erst ab
+  `sm`, das Handy behält seine Höhe), „Filme, Serien und Manga“ als sechs
+  Kacheln mit je eigenem Bild (Merkliste, Lesen, Abspielen, Ordner,
+  Herunterladen, Kalender), „Heute weiterschauen“ mit grösserem Poster und
+  einem Balken für die Staffel. Die Bilder sind SVG in den Farben der Palette
+  (`fill-ink`, `fill-panel-mid`, Bühne nur in `stage-*`), ohne Text, ohne
+  eigene Bewegung ausser dem einmaligen Ankommen (`rise`, die Welle `pop`),
+  `aria-hidden`; keine Rastergrafik, nichts geladen. Ein `fullPage`-Bildschirm-
+  foto von Playwright zeigt die Szene blass — eine Eigenheit der Aufnahme,
+  nicht der Seite (das Bild im Sichtfeld stimmt).
+- **Die Seite nutzt die ganze Breite** (2.12.2026, 1.2.10: „überall 100 %
+  width“): `shell` hat keine Obergrenze mehr, nur einen Rand, der mitwächst
+  (`clamp(16px, 2.5vw, 48px)`). Die Breite gehört dem Inhalt, der sie tragen
+  kann — das Kachelraster geht von 2 über 3, 4 und 5 auf 6 Spalten, leere
+  Werkzeuge stehen zweispaltig (Satz links, Ablage rechts), Herunterladen hat
+  rechts eine Spalte, Kapitel stehen in zwei oder drei Spalten. Mehr Fläche heisst mehr sichtbare Kacheln, nicht breitere — und ein
   Formularfeld oder ein Suchfeld wächst gar nicht mit. Die Editorbühne wächst
   stattdessen in die **Höhe** (`clamp(460px, 58vh, 760px)`), weil auf einem
   hohen Monitor die Leere unter ihr das eigentliche Problem war.
@@ -255,9 +269,19 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   (je Serie und Staffel, mit der Folge als Notiz, nichts umbenannt). Was kein
   Titel der Liste trifft, bleibt liegen; das Fenster „In Staffel einordnen“
   bleibt in der Auswahlleiste für alles andere. Es gibt kein „Rückgängig“: die
-  Dateien liegen danach in Drive im Staffel-Ordner. **Die Reiter folgen den
+  Dateien liegen danach in Drive im Staffel-Ordner. **Ein Reiter je Aufgabe**
+  (2.12.2026, 1.2.10, „fass alle Tabs zusammen, wo es Sinn macht“;
+  `family()` in `panelMeta.tsx`, `FamilySwitch.tsx`): Merkliste + Kalender,
+  Abspielen + Ordner, Geräte + Handy spiegeln stehen als je **ein** Reiter
+  ohne Menü (er öffnet die erste Ansicht), oben auf der Seite stehen die
+  Ansichten als Pillen (`nav`, `aria-current`, `data-family-switch`); jede
+  behält ihre Adresse. **Die Galerie bleibt ein eigener Reiter** (am selben
+  Tag ausdrücklich gewünscht). Zehn Einträge statt zwölf; Aufnehmen hält nur
+  noch Bildschirm und Mikrofon. Szenarien greifen Knöpfe im Werkzeug über
+  `[role="tabpanel"]`, nicht über `main`/`#studio` — der Umschalter steht
+  ausserhalb und trägt dieselben Namen. **Die Reiter folgen den
   Aufgaben** (`PANELS` in `panelMeta.tsx`): Start, Merkliste, Kalender,
-  Ordner, Lesen, Galerie, Abspielen, Herunterladen, Geräte, dann die Werkzeuge — bei knapper Breite
+  Lesen, Galerie, Abspielen, Ordner, Herunterladen, Geräte, Handy spiegeln, dann die Werkzeuge — bei knapper Breite
   stehen die Werkzeuge hinter „Mehr“, nicht die Aufgaben. **Die Werkzeuge
   stehen in drei Gruppen** (18.11.2026, „zu viele Tabs … alle noch haben, aber
   anders umgesetzt“; `TAB_ENTRIES` in `panelMeta.tsx`): Bearbeiten (Umwandeln,
@@ -428,6 +452,14 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   und Transport; darunter Pads und Pattern als ein Rack — jede Zeile beginnt
   mit dem Pad — mit Reiter-Spalte. Keine gestapelten Karten mehr — „mega
   cluttered" war der Befund.
+- **Herunterladen in zwei Spalten** (2.12.2026, 1.2.10): links die Arbeit
+  (der getönte Block mit Adresse, Optionen, Warnung bzw. App-Satz, darunter
+  Fund, Stapel, Fehler, die Datei-Wege), rechts ab `xl` „Wohin die Datei
+  geht“ (`DeliveryFlow`: Adresse → Dienst oder App → Ablage, als Weg mit drei
+  Marken; der mittlere Schritt auf `panel-cool`, genau wenn er nicht lokal
+  läuft; „Ändern“ öffnet die Einstellungen beim Feld „Verhalten“),
+  „Zuletzt geladen“ und „Weitere Wege“ offen. `AdvancedDownloader` bleibt in
+  der linken Spalte immer eingehängt.
 - **Der Downloader zeigt alle Wege offen** („Weitere Wege", drei Kacheln),
   und die Brücken-Anleitung fragt, ob Node.js (bei cobalt auch Git) schon da
   ist. Nach `winget install` liest PowerShell den PATH neu ein, sonst kennt

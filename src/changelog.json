@@ -2,6 +2,18 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.10",
+      "date": "2026-12-02",
+      "items": [
+        "Sondra nutzt jetzt die ganze Breite des Fensters — auf jeder Seite. Der grosse leere Rand links und rechts ist weg; mehr Platz heisst mehr Kacheln nebeneinander, eine zweite Spalte oder Kapitel in mehreren Spalten.",
+        "Merkliste und „Lesen“ neu gestaltet: Oben stehen die Zahlen (am Schauen, Folgen gesehen, Sehzeit, noch offen). Was Sie gerade schauen oder lesen, steht als breite Karte mit grossem Poster, Fortschritt und den Knöpfen „Abspielen“ bzw. „Weiterlesen“ und „+1“. Alles andere steht in einem Regal, jeder Stand mit einer eigenen Trennkarte.",
+        "Die Seite einer Serie ist neu: das Cover gross vor einem weichen Hintergrund aus demselben Bild, daneben die wichtigsten Zahlen. In der Merkliste stehen Staffeln und „Bis wohin?“ nebeneinander, in „Lesen“ die Kapitel in zwei oder drei Spalten.",
+        "Die Startseite hat Bilder bekommen: ein Studio-Bild beim Einstieg, eigene Bilder für Merkliste, Lesen, Abspielen, Ordner, Herunterladen und Kalender, und „Heute weiterschauen“ zeigt, wie weit Sie in der Staffel sind. Alles in den Farben von Sondra, hell wie dunkel.",
+        "„Herunterladen“ neu aufgebaut: links Adresse und Ergebnis, rechts als Bild, welchen Weg die Datei nimmt — Ihre Adresse, wer sie auflöst (ein Dienst der Seite oder yt-dlp in der App) und wo sie landet (Sitzung, Ordner, Drive, WebDAV). Darunter, was Sie zuletzt geladen haben, und die weiteren Wege, jetzt immer offen.",
+        "Weniger Reiter: Merkliste und Kalender, Abspielen und Ordner, Geräte und Handy spiegeln stehen jetzt je unter einem Reiter; oben auf der Seite wechseln Sie zwischen den beiden Ansichten. Die Galerie bleibt ein eigener Reiter. Jede Ansicht behält ihre Adresse, Lesezeichen und Links gehen weiter."
+      ]
+    },
+    {
       "version": "1.2.9",
       "date": "2026-12-02",
       "items": [
