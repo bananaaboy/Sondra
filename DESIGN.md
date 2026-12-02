@@ -673,20 +673,23 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
   herunterladen" — als einziges getönt — und ein einzelner Themenknopf, der
   durch System, Hell und Dunkel schaltet. Der Download-Knopf öffnet das
   `<dialog>` „Sondra als App“ (Schattenstufe, Hintergrund abgedunkelt, bis
-  860 px breit; neu am 28.10.2026 — vorher sechs Kacheln in vier Grössen
-  unter einer 76-px-Wortmarke, Android als Fussnotenzeile, „nicht gut
-  designed“). Kopf: Zeichen, „Sondra als App“, ein Satz. Darunter zwei
-  Reiter als Pillen, **Windows** und **Android**, der des Geräts in der Hand
-  zuerst. Je Reiter ein Hauptweg in Tinte (`MainWay`: Symbol, die Fakten in
-  Courier, Name in `heading-sm`, ein Satz, die Handlung am Fuss; die fünf
-  Balken des Zeichens liegen gross und blass darauf, gleiten beim Öffnen
-  nacheinander herein — `bar-in`, der eine Bewegungsmoment — und rücken bei
-  Hover nach links) und daneben der zweitbeste Weg auf `panel-soft`: der
-  Microsoft Store (ohne Eintrag „Bald verfügbar“ auf der Fläche) bzw. „So
-  installieren Sie sie“ in drei, vier Schritten. Darunter bei Windows die
-  übrigen Wege als Zeilen zwischen Linien (`OtherWay`): Website als App,
-  Portabel, Setup für den anderen Prozessor; zuletzt der Satz zur fehlenden
-  Signatur. Unter `md` steht alles untereinander. In der App entfällt der
+  980 px breit; erst am 28.10.2026, dann am 3.12.2026 neu gezeichnet — „das
+  Menü zum Herunterladen von Sondra neu gestalten“). Kopf: Zeichen, „Sondra
+  als App“, ein Satz. Darunter zwei Reiter als Pillen, **Windows** und
+  **Android**, der des Geräts in der Hand zuerst. Je Reiter links ein Bild des
+  Geräts auf `panel-soft` (`LaptopArt`: ein Laptop, auf dem Sondra offen ist;
+  `PhoneArt`: ein Telefon mit der Merkliste und einem ankommenden Download —
+  SVG in der Palette wie die Bilder der Startseite, die Kacheln darin kommen
+  einmal an) und rechts der Hauptweg (`MainWay`: Name in `heading-sm`, die
+  Fakten in Courier, drei Häkchen in Tinte, ein grosser Knopf in Tinte; bei
+  Windows darunter der Microsoft Store als ruhiger Link, ohne Eintrag „bald
+  verfügbar“ als Satz). Darunter bei Windows „Andere Wege“ als drei Kacheln
+  auf `panel-soft` (`OtherWay`: Symbol, Name, ein Satz, die Handlung am Fuss):
+  Website als App, Portabel, Setup für den anderen Prozessor; zuletzt, über
+  einer Linie, der Satz zur fehlenden Signatur. Bei Android „So installieren
+  Sie sie“ als nummerierte Kacheln in einer Reihe. Die Balken des Zeichens
+  auf einer Tintenfläche (`bar-in`) gibt es nicht mehr.
+  Unter `md` steht alles untereinander, das Bild entfällt dort. In der App entfällt der
   Knopf; dort sitzt an seiner Stelle das Update. Den Lokal-Chip („Lokal · 1
   Ausnahme") gibt es seit dem 23.9. nicht mehr; die Ausnahme sagt der
   Downloader selbst, laut.
@@ -951,6 +954,20 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
     der Zeile „Mit Anytype abgeglichen · „Space“ · 14:55“, ein Fehler als
     `Notice` darunter. Im Browser steht statt des Knopfs der Satz „Mit
     Anytype abgleichen geht in der Sondra-App“: dort ginge er nie.
+- **Die Galerie zeigt Bilder in ihrer Form** (`#galerie`, `GalleryPanel.tsx`,
+  3.12.2026: „verbessere Galerie, ist zu schlecht“). Kopf wie die anderen
+  Aufgaben (Bild, `display-md`, ein Satz, die zwei Handlungen, „Mehr“), Ordner
+  als Pillen mit Symbol. Die Bilder stehen in **Reihen nach Seitenverhältnis**:
+  jede Kachel wächst mit ihrer Breite (`flex-grow` = Breite/Höhe, Höhe der
+  Reihe 168 bzw. 260 px, auf dem Handy 112 bzw. 180), die letzte Reihe streckt
+  sich nicht — ein Manhwa-Ausschnitt bleibt hoch, ein Panorama breit, statt
+  alles auf 3:4 zu schneiden. `rounded-card`, keine Rahmen; der Name liegt erst
+  beim Darüberfahren auf einem dunklen Verlauf. Gruppen nach Tag bzw.
+  Unterordner mit Überschrift und Zahl. Auswählen markiert mit einem Ring in
+  Tinte und einem Häkchen; die Leiste dazu schwebt unten (`dock`, die eine
+  Schattenstufe). Der Betrachter ist Bühne (`stage`): Handlungen oben mit
+  Symbol (auf dem Handy nur das Symbol), grosse runde Pfeile auf dem Bild,
+  unten Datum, Herkunft und die Tasten.
 - **Staffel und Folge stehen nur da, wo die Adresse sie hat**
   (`episodeKindOf`), als **ein** Element (`EpisodePicker`): „‹ Staffel 3 ·
   Folge 5 ›“, die Pfeile gehen eine Folge zurück oder weiter, ein Klick auf
