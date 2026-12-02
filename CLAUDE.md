@@ -1133,7 +1133,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   nichts), startet einen Abgleich mit Drive, wenn der an ist, und sagt
   „Gespeichert um 14:32 · auf diesem Gerät · in der App · in Drive“ — oder sichtbar,
   was nicht ging. **Die Zeile steht unter der Kopfzeile, nicht in der Reihe der Knöpfe**
-  (1.2.10, „UI wird zerstört, wenn man Speichern drückt“: dort schob sie „Mehr“ und die
+  (1.2.9, „UI wird zerstört, wenn man Speichern drückt“: dort schob sie „Mehr“ und die
   übrigen Knöpfe auf eigene Zeilen; `SaveLesenLine`, Szenario „lesen“ misst die Knöpfe vor
   und nach dem Drücken). Kopfzeile und Bearbeiten-Dialog haben je ihren eigenen Druck
   (`SavePlace`) — der Dialog öffnet nicht mit der Zeile eines Drucks in der Kopfzeile. **In Drive** liegt alles in `Sondra/Merkliste/Sondra-Merkliste.sqlite`;
@@ -1871,7 +1871,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `AppUpdate` die Version im User-Agent mit der der Seite und bietet die
   APK über den Browser an, mit genau diesem Hinweis. Die universelle APK ist
   seit yt-dlp rund 150 MB (Python und FFmpeg für drei Architekturen).
-  **„Fertig“ fragt die Seite selbst nach** (1.2.10, „bei 100 stuck“): die App sagt es mit
+  **„Fertig“ fragt die Seite selbst nach** (1.2.9, „bei 100 stuck“): die App sagt es mit
   einer einzigen Nachricht (`tellUpdate`), und eine verlorene (Seite neu verbunden, App im
   Hintergrund) liess „100 %“ für immer stehen. Solange geladen wird, fragt `AppUpdateButton`
   alle 2 s und beim Zurückkommen `updateState`; bei 100 % steht „wird geprüft …“, und öffnet
