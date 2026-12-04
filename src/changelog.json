@@ -2,6 +2,18 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.12",
+      "date": "2026-12-04",
+      "items": [
+        "Neu in der Android-App: „Quellen“ in „Lesen“. Tragen Sie dieselbe Store-Adresse ein wie in Mihon unter „Erweiterungs-Repos“, installieren Sie Erweiterungen, suchen Sie Titel und laden Sie Kapitel direkt aufs Handy — einzeln oder alle auf einmal. Sondra bringt keine Quellen mit; vor dem Hinzufügen steht der Schlüssel des Stores da, und nur damit signierte Erweiterungen laufen.",
+        "Die Kapitel liegen in „Download/Sondra/Mihon“, so wie Mihon sie ablegt, und „Lesen“ öffnet sie mit „Auf diesem Handy geladen“. Ist Google Drive verbunden, gehen sie auch nach „Sondra/Mihon“ — dort liest „Lesen“ sie auf der Website und in der Windows-App, ohne zweite Anmeldung.",
+        "Der Leser hat eine eigene Form bekommen: schwebende Leisten in den Farben von Sondra, unten das Kapitel als Band aus Seiten, am Computer rechts eine Schiene mit Ansicht, Richtung, Breite und Zoom, auf dem Handy ein Blatt mit denselben Einstellungen.",
+        "Mehrere Serien auf einmal bearbeiten, in der Merkliste wie in „Lesen“: mit Strg/⌘ oder Umschalt anklicken (oder „Mehrere auswählen“), dann unten Stand, Bewertung oder Schlagwort für alle setzen.",
+        "„Lesen“ ist schneller: die Bibliothek steht nach dem Neuladen sofort da und wird dahinter auf neue Kapitel geprüft, und Titelbilder werden einmal klein gemacht und behalten.",
+        "Der Kalender ist wieder ein eigener Reiter neben der Merkliste, und das Menü „Mehr“ einer Serie wird nicht mehr abgeschnitten."
+      ]
+    },
+    {
       "version": "1.2.11",
       "date": "2026-12-03",
       "items": [
