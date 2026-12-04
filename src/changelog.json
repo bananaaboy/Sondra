@@ -2,6 +2,13 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.15",
+      "date": "2026-12-04",
+      "items": [
+        "Kapitel aus „Quellen“ laden und lesen sich wieder bei Anbietern, die mit „Refresh the chapter list“ abbrachen: Sondra gibt jetzt die eigene Notiz der Quelle zu jedem Kapitel mit zurück, die neuere Erweiterungen verlangen."
+      ]
+    },
+    {
       "version": "1.2.14",
       "date": "2026-12-04",
       "items": [
