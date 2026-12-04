@@ -11,13 +11,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
-import { buildLibrary, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type Series } from '../../lib/manga'
+import { buildLibrary, deviceRoot, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type Series } from '../../lib/manga'
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
-import { readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
+import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
 import { Figures, MenuItem, MoreMenu, ShelfDivider, ViewChoice } from '../MerkParts'
 import { comickConnected, pushComickMeta, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
 import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
+import { keepScan, keptScan, sameNames, scanKey } from '../../lib/mangaCache'
 import { lesenReady } from '../../lib/sondraDb'
 import { SaveLesen, SaveLesenLine } from './reader/SaveLesen'
 import { Button, Dialog, Select, TextInput } from '../ui/primitives'
@@ -44,6 +45,8 @@ export function LesenPanel() {
   /** Where the library was read from: this device or Drive. */
   const [source, setSource] = useState<'device' | 'drive'>(() => kept.source)
   const [busy, setBusy] = useState<string | null>(null)
+  /** Shown from the names of last time; the place is being read again behind it. */
+  const [refreshing, setRefreshing] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [remembered, setRemembered] = useState<DirectoryHandle | null>(null)
   const [query, setQuery] = useState('')
@@ -113,46 +116,71 @@ export function LesenPanel() {
     if (library && library.series.length > 0) rememberLesenTitles(library.series.map((series) => series.title))
   }, [library])
 
+  // The names of last time stand at once (`mangaCache`); the place is read again behind them, and the
+  // library changes only when that finds other files (4.12.2026: „braucht immer seine Zeit“).
   const read = async (handle: DirectoryHandle) => {
     setProblem(null)
-    setBusy('Liest den Ordner …')
     try {
       if (!(await allowed(handle, 'read', true))) {
         setProblem('Ohne Erlaubnis kann Sondra den Ordner nicht lesen.')
         return
       }
-      const scanned = await scanMangaFolder(handle, {
-        onProgress: (names) => setBusy(`Liest den Ordner … ${names.toLocaleString('de-DE')} Dateien`),
-      })
-      setRoot(scanned)
-      setSource('device')
-      setOpenId(null)
+      const key = scanKey('device', handle.name)
+      const cached = await keptScan(key)
+      if (cached && cached.paths.length > 0) {
+        setRoot(deviceRoot(handle, cached.paths, cached.truncated))
+        setSource('device')
+        setOpenId(null)
+        setRefreshing(true)
+      } else setBusy('Liest den Ordner …')
       rememberLastSource('device')
       void rememberMangaFolder(handle)
       setRemembered(handle)
+      const scanned = await scanMangaFolder(handle, {
+        onProgress: cached ? undefined : (names) => setBusy(`Liest den Ordner … ${names.toLocaleString('de-DE')} Dateien`),
+      })
+      keepScan(key, { paths: scanned.paths, truncated: scanned.truncated })
+      if (!cached || !sameNames(cached.paths, scanned.paths)) {
+        setRoot(scanned)
+        setSource('device')
+        if (!cached) setOpenId(null)
+      }
     } catch (failure) {
       setProblem(failure instanceof DOMException && failure.name === 'AbortError' ? null : 'Der Ordner liess sich nicht lesen.')
     } finally {
       setBusy(null)
+      setRefreshing(false)
     }
   }
 
   const readDrive = async (folder: DriveFolderChoice) => {
     setProblem(null)
-    setBusy('Liest den Ordner in Drive …')
+    const key = scanKey('drive', folder.id)
     try {
-      const scanned = await scanDriveFolder(folder, {
-        onProgress: (names) => setBusy(`Liest den Ordner in Drive … ${names.toLocaleString('de-DE')} Dateien`),
-      })
-      setRoot(scanned)
-      setSource('drive')
-      setOpenId(null)
+      const cached = await keptScan(key)
+      if (cached?.drive && cached.paths.length > 0) {
+        const files = new Map(Object.entries(cached.drive).map(([path, [id, size]]) => [path, { id, size }]))
+        setRoot(driveRoot(folder, files, cached.truncated))
+        setSource('drive')
+        setOpenId(null)
+        setRefreshing(true)
+      } else setBusy('Liest den Ordner in Drive …')
       rememberLastSource('drive')
       rememberDriveFolder(folder)
+      const scanned = await scanDriveFolder(folder, {
+        onProgress: cached ? undefined : (names) => setBusy(`Liest den Ordner in Drive … ${names.toLocaleString('de-DE')} Dateien`),
+      })
+      keepScan(key, { paths: scanned.paths, truncated: scanned.truncated, drive: scanned.driveIds })
+      if (!cached?.drive || !sameNames(cached.paths, scanned.paths)) {
+        setRoot(scanned)
+        setSource('drive')
+        if (!cached?.drive) setOpenId(null)
+      }
     } catch (failure) {
       setProblem(failure instanceof DOMException && failure.name === 'AbortError' ? null : readProblem(failure))
     } finally {
       setBusy(null)
+      setRefreshing(false)
     }
   }
 
@@ -381,6 +409,11 @@ export function LesenPanel() {
           {busy ? (
             <p role="status" className="m-0 text-small text-prose">
               {busy}
+            </p>
+          ) : refreshing ? (
+            <p role="status" className="m-0 flex items-center gap-[8px] text-small text-prose">
+              <span aria-hidden className="size-[6px] animate-pulse rounded-pill bg-ink" />
+              Sucht nach neuen Kapiteln …
             </p>
           ) : null}
           {problem ? (

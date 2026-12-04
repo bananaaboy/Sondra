@@ -48,13 +48,14 @@ import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rat
 import { Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
 import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
+import { cover, coverNow } from '../../../lib/mangaCache'
 import { SeriesTracking } from './ComickTracking'
 
 /** Covers are made two at a time, and only for tiles that are on the screen. */
 let coverQueue: Promise<unknown> = Promise.resolve()
 let coverRunning = 0
 async function limited<T>(job: () => Promise<T>): Promise<T> {
-  while (coverRunning >= 2) await coverQueue.catch(() => undefined).then(() => new Promise((resolve) => setTimeout(resolve, 60)))
+  while (coverRunning >= 3) await coverQueue.catch(() => undefined).then(() => new Promise((resolve) => setTimeout(resolve, 60)))
   coverRunning += 1
   const run = job()
   coverQueue = run.catch(() => undefined)
@@ -72,36 +73,41 @@ async function limited<T>(job: () => Promise<T>): Promise<T> {
  */
 export function useCover(root: MangaRoot, series: Series, prefs: SeriesPrefs): [React.RefObject<HTMLElement | null>, string | null, string | null] {
   const holder = useRef<HTMLElement>(null)
-  const [auto, setAuto] = useState<string | null>(null)
+  // The place, the series and the file the picture comes from: the same picture from the same file is made once.
+  const source = series.cover ?? series.chapters[0]?.path ?? ''
+  const key = `${root.id ?? root.name}|${source}`
+  const [auto, setAuto] = useState<string | null>(() => coverNow(key))
   useEffect(() => {
     const node = holder.current
-    if (!node || prefs.cover) return
+    if (prefs.cover || !source) return
+    const ready = coverNow(key)
+    if (ready) {
+      setAuto(ready)
+      return
+    }
+    if (!node) return
     let live = true
-    let made: string | null = null
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return
         observer.disconnect()
-        void limited(async () => {
-          try {
-            const blob = series.cover ? await root.blob(series.cover) : await (await openChapter(root, series.chapters[0])).load(0)
-            if (!live) return
-            made = URL.createObjectURL(blob)
-            setAuto(made)
-          } catch {
+        // Kept small on the device after the first time; only a first one reads the file (a few at a time).
+        cover(key, () => limited(async () => (series.cover ? root.blob(series.cover) : (await openChapter(root, series.chapters[0])).load(0))))
+          .then((url) => {
+            if (live && url) setAuto(url)
+          })
+          .catch(() => {
             // No picture: the tile keeps its plain face.
-          }
-        })
+          })
       },
-      { rootMargin: '300px' },
+      { rootMargin: '600px' },
     )
     observer.observe(node)
     return () => {
       live = false
       observer.disconnect()
-      if (made) URL.revokeObjectURL(made)
     }
-  }, [root, series, prefs.cover])
+  }, [root, series, prefs.cover, key, source])
   return [holder, prefs.cover ?? auto, auto]
 }
 
