@@ -245,6 +245,65 @@ await bad.getByText('Das ist nicht lesbar').waitFor({ timeout: 10_000 })
 check('Teilen: ein kaputter Link wird gesagt, die Seite bleibt heil', true)
 await broken.close()
 
+// Many at once (4.12.2026): Ctrl and Shift take series, the dock changes them in one write.
+{
+  const bulk = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+  await bulk.addInitScript((seed) => {
+    if (!sessionStorage.getItem('seeded')) localStorage.setItem('sondra:saved_links', JSON.stringify(seed)), sessionStorage.setItem('seeded', '1')
+  }, items)
+  const desk = await bulk.newPage()
+  desk.on('pageerror', (e) => {
+    if (!harmless(e)) errors.push(String(e))
+  })
+  await desk.goto(`${BASE}#merkliste`)
+  const card = (name) => desk.locator('main [data-pick]', { hasText: name }).first()
+  await card('Frieren').waitFor({ timeout: 15_000 })
+  await card('Frieren').getByRole('button').first().click({ modifiers: ['Control'] })
+  const dock = desk.locator('[data-bulk-dock]')
+  check('Mehrfach: Strg + Klick wählt eine Serie, statt sie zu öffnen', (await dock.getByText('1 ausgewählt').count()) === 1 && (await desk.getByRole('button', { name: 'Zurück zur Merkliste' }).count()) === 0)
+  await card('Nachholen').locator('button').first().click({ modifiers: ['Shift'] })
+  await dock.getByText('3 ausgewählt').waitFor({ timeout: 5000 }).catch(() => undefined)
+  check('Mehrfach: Umschalt + Klick nimmt alles dazwischen', (await dock.getByText('3 ausgewählt').count()) === 1 && (await desk.locator('main [data-chosen]').count()) === 3)
+  await card('Nana').getByRole('button').first().click({ modifiers: ['Control'] })
+  await dock.getByText('2 ausgewählt').waitFor({ timeout: 5000 }).catch(() => undefined)
+  check('Mehrfach: Strg + Klick nimmt eine wieder weg', (await dock.getByText('2 ausgewählt').count()) === 1)
+  await dock.getByLabel('Stand der ausgewählten setzen').selectOption('paused')
+  await dock.getByLabel('Bewertung der ausgewählten setzen').selectOption('4')
+  await dock.getByLabel('Schlagwort zu den ausgewählten hinzufügen').fill('Wochenende')
+  await dock.getByLabel('Schlagwort zu den ausgewählten hinzufügen').press('Enter')
+  const stored = async () => desk.evaluate(() => Object.fromEntries(JSON.parse(localStorage.getItem('sondra:saved_links') ?? '[]').map((item) => [item.title, [item.status, item.rating ?? 0, (item.tags ?? []).join(',')]])))
+  const after = await stored()
+  check(
+    'Mehrfach: Stand, Bewertung und Schlagwort gelten für die beiden gewählten, nicht für die dritte',
+    JSON.stringify(after) === JSON.stringify({ Nachholen: ['paused', 4, 'Wochenende'], Frieren: ['paused', 4, 'Wochenende'], Nana: ['watching', 0, ''] }),
+    JSON.stringify(after),
+  )
+  check('Mehrfach: die Auswahl bleibt, auch wenn die Serien die Gruppe wechseln', (await desk.locator('main section[aria-label="Pausiert"] [data-chosen]').count()) === 2)
+  await dock.getByLabel('Schlagwort von den ausgewählten entfernen').selectOption('Wochenende')
+  check('Mehrfach: ein Schlagwort lässt sich auch wieder wegnehmen', !/Wochenende/.test(JSON.stringify(await stored())))
+  await desk.keyboard.press('Escape')
+  await dock.waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined)
+  check('Mehrfach: Escape beendet das Auswählen', (await dock.count()) === 0 && (await desk.locator('main [data-chosen]').count()) === 0)
+  // Ctrl+A takes every series shown; removing asks once and can be undone.
+  await card('Nana').getByRole('button').first().click({ modifiers: ['Control'] })
+  await desk.keyboard.press('Control+a')
+  check('Mehrfach: Strg+A nimmt alle gezeigten', (await dock.getByText('3 ausgewählt').count()) === 1)
+  await card('Nana').getByRole('button').first().click({ modifiers: ['Control'] })
+  await dock.getByRole('button', { name: 'Entfernen …' }).click()
+  await dock.getByRole('button', { name: '2 von der Merkliste nehmen' }).click()
+  check('Mehrfach: Entfernen nimmt genau die gewählten weg', JSON.stringify(Object.keys(await stored())) === JSON.stringify(['Nana']))
+  await desk.getByRole('status').filter({ hasText: '2 Serien sind von der Merkliste' }).getByRole('button', { name: 'Rückgängig' }).click()
+  check('Mehrfach: „Rückgängig“ bringt beide zurück, an ihren Platz', JSON.stringify(Object.keys(await stored())) === JSON.stringify(['Nachholen', 'Frieren', 'Nana']))
+  // With the finger: „Auswählen“ behind „Mehr“, then a tap takes.
+  await desk.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await desk.getByRole('button', { name: 'Mehrere auswählen' }).click()
+  await card('Frieren').getByRole('button').first().click()
+  check('Mehrfach: nach „Mehrere auswählen“ nimmt ein Tipp, statt zu öffnen', (await dock.getByText('1 ausgewählt').count()) === 1)
+  await desk.screenshot({ path: `${OUT}merkliste-mehrfach.png` })
+  await dock.getByRole('button', { name: 'Fertig' }).click()
+  await bulk.close()
+}
+
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join(' | '))
 await browser.close()
 finish()

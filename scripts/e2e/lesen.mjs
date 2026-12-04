@@ -889,6 +889,25 @@ async function saveKeepsHeader(page, label) {
   check('„Nur Ungelesenes“ lässt die gelesene Serie weg', (await page.locator('main div.group > button.rounded-card').count()) === 2)
   await page.getByRole('button', { name: 'Nur Ungelesenes' }).click()
 
+  // Many at once (4.12.2026): Ctrl and Shift take series, the dock changes them together.
+  const shelf = page.locator('main [data-pick]')
+  await shelf.nth(0).locator('button.rounded-card').click({ modifiers: ['Control'] })
+  await shelf.nth(2).locator('button.rounded-card').click({ modifiers: ['Shift'] })
+  const dock = page.locator('[data-bulk-dock]')
+  await dock.getByText('3 ausgewählt').waitFor({ timeout: 5000 }).catch(() => undefined)
+  check('Mehrfach: Strg + Klick, dann Umschalt + Klick nimmt alle drei', (await dock.getByText('3 ausgewählt').count()) === 1 && (await page.locator('main [data-chosen]').count()) === 3)
+  await dock.getByLabel('Stand der ausgewählten setzen').selectOption('paused')
+  check('Mehrfach: alle drei stehen unter „Pausiert“', (await page.locator('main section[aria-label="Pausiert"] [data-pick]').count()) === 3)
+  await dock.getByLabel('Schlagwort zu den ausgewählten hinzufügen').fill('Stapel')
+  await dock.getByLabel('Schlagwort zu den ausgewählten hinzufügen').press('Enter')
+  check('Mehrfach: das Schlagwort steht an allen drei (und als Filter)', (await page.getByRole('button', { name: '#Stapel' }).count()) === 1 && Object.values(await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}'))).filter((prefs) => (prefs.tags ?? []).includes('Stapel')).length === 3)
+  await dock.getByLabel('Schlagwort von den ausgewählten entfernen').selectOption('Stapel')
+  await dock.getByLabel('Stand der ausgewählten setzen').selectOption('-')
+  check('Mehrfach: „Sondra raten lassen“ gibt jeder Serie ihren eigenen Stand zurück', (await page.locator('main section[aria-label="Fertig"] [data-pick]').count()) === 1 && (await page.locator('main section[aria-label="Pausiert"]').count()) === 0)
+  await page.keyboard.press('Escape')
+  await dock.waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined)
+  check('Mehrfach: Escape beendet das Auswählen', (await dock.count()) === 0)
+
   // Poster or list, and the order, behind „Mehr“.
   const fromMenu = async (name) => {
     await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()

@@ -12,11 +12,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { buildLibrary, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type Series } from '../../lib/manga'
-import { displayName, READ_STATUS_OPTIONS, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
+import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
 import { Figures, MenuItem, MoreMenu, ShelfDivider, ViewChoice } from '../MerkParts'
-import { comickConnected, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
+import { comickConnected, pushComickMeta, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
+import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { lesenReady } from '../../lib/sondraDb'
 import { SaveLesen, SaveLesenLine } from './reader/SaveLesen'
 import { Button, Dialog, Select, TextInput } from '../ui/primitives'
@@ -256,6 +257,19 @@ export function LesenPanel() {
     ...group,
     entries: ordered(matching.filter((series) => stateOf(series) === group.value && (view.filter === 'all' || view.filter === group.value))),
   })).filter((group) => group.entries.length > 0)
+  // Many at once (`BulkEdit`): the ids as they stand on the page.
+  const order = groups.flatMap((group) => group.entries.map((series) => series.id))
+  const pick = useBulkPick(openId || reading ? [] : order)
+  const chosenSeries = all.filter((series) => pick.chosen.has(series.id))
+  const chosenTags = [...new Set(chosenSeries.flatMap((series) => prefsOf(series).tags ?? []))].sort((a, b) => a.localeCompare(b, 'de'))
+  const changeChosen = (patch: Parameters<typeof setManySeriesPrefs>[1], comick = false) => {
+    setManySeriesPrefs(
+      chosenSeries.map((series) => series.title),
+      patch,
+    )
+    // State and stars go to Comick too, through its own queue (55 a minute).
+    if (comick) for (const series of chosenSeries) pushComickMeta(series, readStands())
+  }
   const chaptersRead = all.reduce((sum, series) => sum + (series.chapters.length - unreadCount(series, stands)), 0)
   const unreadTotal = all.reduce((sum, series) => sum + unreadCount(series, stands), 0)
   const markNext = (series: Series, chapter: Chapter) => {
@@ -327,6 +341,7 @@ export function LesenPanel() {
                       <MenuItem onClick={() => setDialog('dice')}>Zufällige Serie würfeln</MenuItem>
                       <MenuItem onClick={() => setDialog('stats')}>Statistiken</MenuItem>
                       <MenuItem onClick={() => setDialog('backup')}>Sicherung …</MenuItem>
+                      {library.series.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}
                     </>
                   ) : null}
                   <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
@@ -483,6 +498,7 @@ export function LesenPanel() {
                 ) : null}
               </div>
 
+              <div {...pick.capture} className="contents">
               {groups.length === 0 ? (
                 <p className="text-small text-prose">{needle ? `Keine Serie passt zu „${query}“.` : 'Keine Serie passt zu dieser Auswahl.'}</p>
               ) : (
@@ -495,7 +511,7 @@ export function LesenPanel() {
                       </h3>
                       <ul className="rise-list m-0 flex max-w-none list-none flex-col p-0">
                         {group.entries.map((series) => (
-                          <SeriesRow key={series.id} root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                          <SeriesRow key={series.id} root={root} series={series} stands={stands} chosen={pick.chosen.has(series.id)} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
                         ))}
                       </ul>
                     </section>
@@ -514,15 +530,16 @@ export function LesenPanel() {
                           </h3>
                           <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-[12px]">
                             {group.entries.map((series) => (
-                              <ReadingCard
-                                key={series.id}
-                                root={root}
-                                series={series}
-                                stands={stands}
-                                onOpen={() => setOpenId(series.id)}
-                                onRead={(start) => setReading({ series, start })}
-                                onMark={(chapter) => markNext(series, chapter)}
-                              />
+                              <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
+                                <ReadingCard
+                                  root={root}
+                                  series={series}
+                                  stands={stands}
+                                  onOpen={() => setOpenId(series.id)}
+                                  onRead={(start) => setReading({ series, start })}
+                                  onMark={(chapter) => markNext(series, chapter)}
+                                />
+                              </Pickable>
                             ))}
                           </div>
                         </section>
@@ -537,7 +554,9 @@ export function LesenPanel() {
                               <section key={group.value} aria-label={group.label} className="rise-list contents">
                                 <ShelfDivider label={group.label} count={group.entries.length} status={group.value} />
                                 {group.entries.map((series) => (
-                                  <SeriesTile key={series.id} root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                                  <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
+                                    <SeriesTile root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                                  </Pickable>
                                 ))}
                               </section>
                             ))}
@@ -547,6 +566,57 @@ export function LesenPanel() {
                   </>
                 )
               )}
+              </div>
+              <BulkDock<ReadStatus | '-'>
+                pick={pick}
+                total={order.length}
+                statuses={[...READ_STATUS_OPTIONS, { value: '-', label: 'Sondra raten lassen' }]}
+                onStatus={(status) => changeChosen(() => ({ status: status === null || status === '-' ? undefined : status }), true)}
+                onRating={(rating) => changeChosen(() => ({ rating: rating || undefined }), true)}
+                tags={chosenTags}
+                onTag={(tag, on) =>
+                  changeChosen((prefs) => {
+                    const have = prefs.tags ?? []
+                    const has = have.some((entry) => entry.toLowerCase() === tag.toLowerCase())
+                    if (on === has) return null
+                    return { tags: on ? [...have, tag] : have.filter((entry) => entry.toLowerCase() !== tag.toLowerCase()) }
+                  })
+                }
+                extra={
+                  <>
+                    <Select
+                      aria-label="Art der ausgewählten setzen"
+                      value=""
+                      disabled={pick.chosen.size === 0}
+                      onChange={(event) => event.target.value && changeChosen(() => ({ kind: event.target.value as SeriesKind }))}
+                      className="w-auto! py-[7px] text-small"
+                    >
+                      <option value="">Art …</option>
+                      {(Object.keys(KIND_LABEL) as SeriesKind[]).map((kind) => (
+                        <option key={kind} value={kind}>
+                          {KIND_LABEL[kind]}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select
+                      aria-label="Kapitel der ausgewählten markieren"
+                      value=""
+                      disabled={pick.chosen.size === 0}
+                      onChange={(event) => {
+                        const read = event.target.value === 'read'
+                        if (!event.target.value) return
+                        for (const series of chosenSeries) markChapters(series, series.chapters, read)
+                        setStands(readStands())
+                      }}
+                      className="w-auto! py-[7px] text-small"
+                    >
+                      <option value="">Kapitel …</option>
+                      <option value="read">Alle als gelesen markieren</option>
+                      <option value="unread">Alle als ungelesen markieren</option>
+                    </Select>
+                  </>
+                }
+              />
               {library.unsupported > 0 ? (
                 <p className="m-0 text-small text-muted">
                   {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CB7, 7z, EPUB …) liest Sondra noch nicht.

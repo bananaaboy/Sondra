@@ -121,6 +121,7 @@ import { sendAppNotification } from '../../lib/notifications'
 import { useSession } from '../../state/store'
 import { ChoiceRow } from '../editor/EditorShell'
 import { CoverField, CoverWithFormat, Group, ratioOf } from '../CoverField'
+import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, Stars, ViewChoice } from '../MerkParts'
 import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
 import { leftLabel, standLabel, statusOf } from '../../lib/merkRows'
@@ -454,6 +455,7 @@ export function MerklistePanel() {
   const [editing, setEditing] = useState<string | null>(null)
   const [season, setSeason] = useState<{ id: string; number: number; part: number } | null>(null)
   const [removed, setRemoved] = useState<{ item: SavedLinkItem; index: number } | null>(null)
+  const [removedMany, setRemovedMany] = useState<{ item: SavedLinkItem; index: number }[] | null>(null)
   const [anytypeOpen, setAnytypeOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -640,6 +642,31 @@ export function MerklistePanel() {
     }
   }, [items.length, stats.watchingCount, openId])
 
+  // Many at once: the ids as they stand on the page (Shift's runs, Ctrl+A).
+  const order = useMemo(() => groups.flatMap((group) => group.entries.map((item) => item.id)), [groups])
+  const pick = useBulkPick(openId ? [] : order)
+  const chosenTags = useMemo(() => allTags(items.filter((item) => pick.chosen.has(item.id))), [items, pick.chosen])
+  // One write for all of them; each changed series counts as changed now, so a
+  // copy elsewhere (Drive, Anytype) does not win the next round with the old state.
+  const changeChosen = (change: (item: SavedLinkItem) => Partial<SavedLinkItem> | null) => {
+    const now = Date.now()
+    setMerkItems((current) =>
+      current.map((item) => {
+        if (!pick.chosen.has(item.id)) return item
+        const patch = change(item)
+        return patch ? { ...item, ...patch, updatedAt: now } : item
+      }),
+    )
+  }
+  const removeChosen = () => {
+    const gone = items.map((item, index) => ({ item, index })).filter(({ item }) => pick.chosen.has(item.id))
+    for (const { item } of gone) noteRemoved(item.id)
+    setMerkItems((current) => current.filter((entry) => !pick.chosen.has(entry.id)))
+    setRemovedMany(gone)
+    setRemoved(null)
+    pick.stop()
+  }
+
   const openItem = openId ? (items.find((item) => item.id === openId) ?? null) : null
   const editingItem = items.find((item) => item.id === editing) ?? null
   const seasonItem = season ? (items.find((item) => item.id === season.id) ?? null) : null
@@ -733,6 +760,7 @@ export function MerklistePanel() {
                 <MenuItem onClick={() => setShuffleOpen(true)}>Zufällige Serie würfeln</MenuItem>
                 <MenuItem onClick={() => setStatsOpen(true)}>Statistiken</MenuItem>
                 <MenuItem onClick={() => setSharing(true)}>Liste teilen</MenuItem>
+                {items.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}
                 {items.length > 1 ? (
                   <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
                     <span className="text-micro font-semibold text-prose">Ansicht</span>
@@ -798,6 +826,23 @@ export function MerklistePanel() {
           />
         ) : null}
 
+        {removedMany ? (
+          <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
+            <span>
+              {removedMany.length} {removedMany.length === 1 ? 'Serie ist' : 'Serien sind'} von der Merkliste.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                for (const { item, index } of removedMany) restoreMerkItem(item, index)
+                setRemovedMany(null)
+              }}
+              className={`${linkClass} font-semibold`}
+            >
+              Rückgängig
+            </button>
+          </p>
+        ) : null}
         {removed ? (
           <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
             <span>„{removed.item.title}“ ist von der Merkliste.</span>
@@ -905,6 +950,7 @@ export function MerklistePanel() {
         </div>
       ) : null}
 
+      <div {...pick.capture} className="contents">
       {items.length === 0 ? (
         <EmptyState onAdd={() => setAdding(true)} onFolder={() => setPanel('folder')} />
       ) : groups.length === 0 ? (
@@ -918,7 +964,7 @@ export function MerklistePanel() {
             </h3>
             <ul className="rise-list flex flex-col" onPointerDown={() => setFocusedId(null)}>
               {group.entries.map((item) => (
-                <SeriesRow key={item.id} item={item} onOpen={() => openSeries(item.id)} isFocused={focusedId === item.id} />
+                <SeriesRow key={item.id} item={item} onOpen={() => openSeries(item.id)} isFocused={focusedId === item.id} chosen={pick.chosen.has(item.id)} />
               ))}
             </ul>
           </section>
@@ -940,15 +986,16 @@ export function MerklistePanel() {
                   className="rise-list grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-[12px]"
                 >
                   {group.entries.map((item) => (
-                    <WatchingCard
-                      key={item.id}
-                      item={item}
-                      onOpen={() => openSeries(item.id)}
-                      isFocused={focusedId === item.id}
-                      onFocus={(event) => {
-                        if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(item.id)
-                      }}
-                    />
+                    <Pickable key={item.id} id={item.id} chosen={pick.chosen.has(item.id)}>
+                      <WatchingCard
+                        item={item}
+                        onOpen={() => openSeries(item.id)}
+                        isFocused={focusedId === item.id}
+                        onFocus={(event) => {
+                          if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(item.id)
+                        }}
+                      />
+                    </Pickable>
                   ))}
                 </div>
               </section>
@@ -969,16 +1016,17 @@ export function MerklistePanel() {
                     <section key={group.value} aria-label={group.label} className="rise-list contents">
                       <ShelfDivider label={group.label} count={group.entries.length} status={group.value} />
                       {group.entries.map((item) => (
-                        <SeriesTile
-                          key={item.id}
-                          item={item}
-                          onOpen={() => openSeries(item.id)}
-                          isFocused={focusedId === item.id}
-                          onFocus={(event) => {
-                            // Tab sets the keyboard's place; a click does not.
-                            if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(item.id)
-                          }}
-                        />
+                        <Pickable key={item.id} id={item.id} chosen={pick.chosen.has(item.id)}>
+                          <SeriesTile
+                            item={item}
+                            onOpen={() => openSeries(item.id)}
+                            isFocused={focusedId === item.id}
+                            onFocus={(event) => {
+                              // Tab sets the keyboard's place; a click does not.
+                              if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(item.id)
+                            }}
+                          />
+                        </Pickable>
                       ))}
                     </section>
                   ))}
@@ -987,6 +1035,27 @@ export function MerklistePanel() {
           ) : null}
         </>
       )}
+
+      </div>
+
+      <BulkDock
+        pick={pick}
+        total={order.length}
+        statuses={STATUS_OPTIONS}
+        onStatus={(status) => status && changeChosen(() => ({ status }))}
+        onRating={(rating) => changeChosen(() => ({ rating: rating || undefined }))}
+        tags={chosenTags}
+        onTag={(tag, on) =>
+          changeChosen((item) => {
+            const have = item.tags ?? []
+            const has = have.some((entry) => entry.toLowerCase() === tag.toLowerCase())
+            if (on === has) return null
+            return { tags: on ? [...have, tag] : have.filter((entry) => entry.toLowerCase() !== tag.toLowerCase()) }
+          })
+        }
+        onRemove={removeChosen}
+        removeLabel="von der Merkliste nehmen"
+      />
 
       <Transfer items={items} link={anytypeLink} onAnytype={() => setAnytypeOpen(true)} />
       {dialogs}
@@ -1874,7 +1943,7 @@ function readView(): MerkView {
  * stands, the bar with its count, what is left, and the step forward. For a
  * long list, where the shelf of posters asks for a lot of scrolling.
  */
-function SeriesRow({ item, onOpen, isFocused }: { item: SavedLinkItem; onOpen: () => void; isFocused?: boolean }) {
+function SeriesRow({ item, onOpen, isFocused, chosen = false }: { item: SavedLinkItem; onOpen: () => void; isFocused?: boolean; chosen?: boolean }) {
   const progress = itemProgress(item)
   const cover = seriesCover(item)
   const [broken, setBroken] = useState<string | null>(null)
@@ -1891,7 +1960,9 @@ function SeriesRow({ item, onOpen, isFocused }: { item: SavedLinkItem; onOpen: (
   return (
     <li
       onClick={onOpen}
-      className={`group grid max-w-none cursor-pointer grid-cols-[40px_minmax(0,1fr)_76px] items-center gap-x-[14px] rounded-nav border-t border-line px-[8px] py-[8px] first:border-t-0 hover:bg-panel-soft sm:grid-cols-[44px_minmax(0,1fr)_150px_76px] lg:grid-cols-[44px_minmax(0,1fr)_170px_190px_76px] ${
+      data-pick={item.id}
+      data-chosen={chosen ? '' : undefined}
+      className={`group grid max-w-none cursor-pointer ${chosen ? 'bg-panel-soft ring-2 ring-inset ring-ink' : ''} grid-cols-[40px_minmax(0,1fr)_76px] items-center gap-x-[14px] rounded-nav border-t border-line px-[8px] py-[8px] first:border-t-0 hover:bg-panel-soft sm:grid-cols-[44px_minmax(0,1fr)_150px_76px] lg:grid-cols-[44px_minmax(0,1fr)_170px_190px_76px] ${
         isFocused ? 'ring-2 ring-ink' : ''
       }`}
     >
