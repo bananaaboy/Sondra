@@ -72,6 +72,18 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const shownChapter = useRef<string | null>(null)
   // The bar is there from the start, on a phone too; a tap in the middle of a page hides it, and brings it back.
   const [chrome, setChrome] = useState(true)
+  /** On a phone the settings are a sheet from below (as in Mihon); on a wide screen they stand open in the bottom bar. */
+  const wide = useWide()
+  const [sheet, setSheet] = useState(false)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const sheetOpen = useRef(false)
+  sheetOpen.current = sheet && !wide
+  useEffect(() => {
+    if (!chrome) setSheet(false)
+  }, [chrome])
+  useEffect(() => {
+    if (sheet && !wide) sheetRef.current?.querySelector<HTMLElement>('button[aria-pressed="true"], button')?.focus()
+  }, [sheet, wide])
   /** Picking a stretch of the pages to keep as a picture, and what came of the last one. */
   const [cropping, setCropping] = useState(false)
   const croppingRef = useRef(false)
@@ -362,7 +374,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       if (target && /^(input|select|textarea)$/i.test(target.tagName)) return
       const forward = settings.rtl ? 'ArrowLeft' : 'ArrowRight'
       const back = settings.rtl ? 'ArrowRight' : 'ArrowLeft'
-      if (event.key === 'Escape') (croppingRef.current ? (setCropping(false), setDrag(null)) : onClose())
+      if (event.key === 'Escape') (croppingRef.current ? (setCropping(false), setDrag(null)) : sheetOpen.current ? setSheet(false) : onClose())
       else if (event.key === 'f' || event.key === 'F') void toggleFullscreen()
       else if (event.key === '+' || event.key === '=') zoomBy(1.25)
       else if (event.key === '-') zoomBy(0.8)
@@ -424,7 +436,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
             {picture(index, 'block h-auto w-full select-none')}
           </div>
         ))}
-        <div className="flex flex-col items-center gap-[12px] px-[16px] py-[40px] text-center text-stage-ink">
+        <div className="flex flex-col items-center gap-[12px] px-[16px] pb-[170px] pt-[40px] text-center text-stage-ink">
           <p className="m-0 text-body">Ende von {chapterLabel(chapter, chapterIndex).label}.</p>
           {chapterIndex + 1 < chapters.length ? (
             <Button onClick={() => goChapter(1)}>Nächstes Kapitel: {chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label}</Button>
@@ -552,156 +564,139 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   }, [shotNote])
   const dragRect = drag ? { left: Math.min(drag.x0, drag.x1), top: Math.min(drag.y0, drag.y1), width: Math.abs(drag.x1 - drag.x0), height: Math.abs(drag.y1 - drag.y0) } : null
 
+  /* -- The bars ----------------------------------------------------------------------------------------- */
+  const label = chapterLabel(chapter, chapterIndex).label
+  const counter = pages ? (settings.mode === 'strip' ? `${page + 1}/${pages.count}` : `${shown.map((i) => i + 1).join('–')}/${pages.count}`) : null
+  const flip = settings.rtl && settings.mode !== 'strip'
+  const goPage = (index: number) => {
+    if (!pages) return
+    const at = Math.max(0, Math.min(pages.count - 1, index))
+    if (settings.mode === 'strip') {
+      ensure(at)
+      scroller.current?.querySelector(`[data-page="${at}"]`)?.scrollIntoView({ block: 'start' })
+    } else setPage(at)
+  }
+  const chip = (on: boolean) => `press rounded-pill px-[12px] py-[7px] ${on ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`
+  const round = 'press grid size-[44px] shrink-0 place-items-center rounded-pill bg-stage/90 ring-1 ring-white/10 hover:bg-stage-soft disabled:opacity-30'
+  const plain = 'press grid size-[40px] shrink-0 place-items-center rounded-pill hover:bg-white/10'
+
+  // How the pages are shown: open in the bottom bar on a wide screen, in a sheet on a phone (as Mihon does).
+  const settingsControls = (
+    <>
+      <div className="flex flex-wrap items-center gap-[4px]" role="group" aria-label="Ansicht">
+        {MODES.map((mode) => (
+          <button key={mode.id} type="button" title={mode.title} aria-pressed={settings.mode === mode.id} onClick={() => update({ mode: mode.id })} className={chip(settings.mode === mode.id)}>
+            {mode.label}
+          </button>
+        ))}
+      </div>
+      {settings.mode !== 'strip' ? (
+        <button type="button" aria-pressed={settings.rtl} title="Manga: die nächste Seite liegt links" onClick={() => update({ rtl: !settings.rtl })} className={chip(settings.rtl)}>
+          Von rechts
+        </button>
+      ) : (
+        <div className="flex items-center gap-[4px]" role="group" aria-label="Breite der Seiten">
+          {(
+            [
+              ['Schmal', 55],
+              ['Mittel', 75],
+              ['Breit', 100],
+            ] as const
+          ).map(([text, width]) => (
+            <button key={text} type="button" aria-pressed={settings.width === width} onClick={() => update({ width })} className={chip(settings.width === width)}>
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+      {settings.mode === 'single' ? (
+        <button type="button" onClick={() => update({ fit: settings.fit === 'height' ? 'width' : 'height' })} className={chip(false)} title="Die Seite füllt die Höhe oder die Breite">
+          {settings.fit === 'height' ? 'Höhe' : 'Breite'}
+        </button>
+      ) : null}
+      <div className="flex items-center gap-[2px]" role="group" aria-label="Zoom" title="Mausrad: zoomen (im Streifen Strg + Mausrad) · Doppelklick · + und −">
+        <button type="button" onClick={() => zoomBy(0.8)} disabled={zoom <= ZOOM_MIN} aria-label="Verkleinern" className={`${chip(false)} disabled:opacity-30`}>
+          −
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom(1)}
+          aria-label={`Zoom ${Math.round(zoom * 100)} Prozent, zurücksetzen`}
+          title="Zoom zurücksetzen (0)"
+          className={`${chip(false)} value min-w-[4.4em] text-center`}
+        >
+          {Math.round(zoom * 100)} %
+        </button>
+        <button type="button" onClick={() => zoomBy(1.25)} disabled={zoom >= ZOOM_MAX} aria-label="Vergrössern" className={`${chip(false)} disabled:opacity-30`}>
+          +
+        </button>
+      </div>
+    </>
+  )
+  const chapterSelect = (
+    <select
+      aria-label="Zu Kapitel springen"
+      value={chapterIndex}
+      onChange={(event) => setChapterIndex(Number(event.target.value))}
+      className="max-w-[10em] rounded-pill border-0 bg-white/10 px-[12px] py-[7px] text-small text-stage-ink outline-none hover:bg-white/20"
+    >
+      {chapters.map((entry, index) => (
+        <option key={entry.id} value={index} className="text-ink">
+          {chapterLabel(entry, index).label}
+        </option>
+      ))}
+    </select>
+  )
+
   return createPortal(
-    <div ref={frame} role="dialog" aria-label={`${name}, ${chapterLabel(chapter, chapterIndex).label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
-      {chrome ? (
-        <div className="relative z-20 flex flex-wrap items-center gap-x-[12px] gap-y-[6px] border-b border-white/10 bg-stage px-[max(12px,env(safe-area-inset-left))] pb-[8px] pt-[max(8px,env(safe-area-inset-top))] text-small">
-          <Button size="sm" variant="quiet" onClick={onClose}>
-            Schliessen
-          </Button>
-          <span className="min-w-0 flex-1 truncate" title={`${name} — ${chapter.title}`}>
-            <span className="font-semibold">{name}</span> · {chapterLabel(chapter, chapterIndex).label}
-            {pages ? (
-              <span className="value ml-[8px] text-micro text-stage-ink/70">{settings.mode === 'strip' ? `${page + 1}/${pages.count}` : `${shown.map((i) => i + 1).join('–')}/${pages.count}`}</span>
-            ) : null}
-          </span>
-          <div className="flex flex-wrap items-center gap-[4px]" role="group" aria-label="Ansicht">
-            {MODES.map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                title={mode.title}
-                aria-pressed={settings.mode === mode.id}
-                onClick={() => update({ mode: mode.id })}
-                className={`press rounded-nav px-[10px] py-[6px] ${settings.mode === mode.id ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}
-              >
-                {mode.label}
-              </button>
-            ))}
-            {settings.mode !== 'strip' ? (
-              <button
-                type="button"
-                aria-pressed={settings.rtl}
-                title="Manga: die nächste Seite liegt links"
-                onClick={() => update({ rtl: !settings.rtl })}
-                className={`press rounded-nav px-[10px] py-[6px] ${settings.rtl ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}
-              >
-                Von rechts
-              </button>
-            ) : (
-              <div className="flex items-center gap-[4px]" role="group" aria-label="Breite der Seiten">
-                {(
-                  [
-                    ['Schmal', 55],
-                    ['Mittel', 75],
-                    ['Breit', 100],
-                  ] as const
-                ).map(([label, width]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    aria-pressed={settings.width === width}
-                    onClick={() => update({ width })}
-                    className={`press rounded-nav px-[10px] py-[6px] ${settings.width === width ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {settings.mode === 'single' ? (
-              <button
-                type="button"
-                onClick={() => update({ fit: settings.fit === 'height' ? 'width' : 'height' })}
-                className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20"
-                title="Die Seite füllt die Höhe oder die Breite"
-              >
-                {settings.fit === 'height' ? 'Höhe' : 'Breite'}
-              </button>
-            ) : null}
-            <div className="flex items-center gap-[2px]" role="group" aria-label="Zoom" title="Mausrad: zoomen (im Streifen Strg + Mausrad) · Doppelklick · + und −">
-              <button
-                type="button"
-                onClick={() => zoomBy(0.8)}
-                disabled={zoom <= ZOOM_MIN}
-                aria-label="Verkleinern"
-                className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
-              >
-                −
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(1)}
-                aria-label={`Zoom ${Math.round(zoom * 100)} Prozent, zurücksetzen`}
-                title="Zoom zurücksetzen (0)"
-                className="press value min-w-[4.2em] rounded-nav bg-white/10 px-[8px] py-[6px] text-center hover:bg-white/20"
-              >
-                {Math.round(zoom * 100)} %
-              </button>
-              <button
-                type="button"
-                onClick={() => zoomBy(1.25)}
-                disabled={zoom >= ZOOM_MAX}
-                aria-label="Vergrössern"
-                className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
-              >
-                +
-              </button>
+    <div ref={frame} role="dialog" aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
+      {body}
+      {chrome && !cropping ? (
+        <div className="drop absolute inset-x-0 top-0 z-20 border-b border-white/10 bg-stage/95 pl-[max(6px,env(safe-area-inset-left))] pr-[max(6px,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] text-small">
+          <div className="flex items-center gap-[4px] py-[6px]">
+            <button type="button" onClick={onClose} aria-label="Schliessen" title="Schliessen (Esc)" className={plain}>
+              <Icon d="M12.5 4.5L7 10l5.5 5.5" />
+            </button>
+            <div className="min-w-0 flex-1 px-[4px]" title={`${name} — ${chapter.title}`}>
+              <p className="m-0 truncate text-body font-semibold leading-tight">
+                {name}
+                <span className="sr-only"> · </span>
+              </p>
+              <p className="m-0 truncate leading-tight text-stage-ink/75">
+                {label}
+                {counter ? (
+                  <>
+                    {' · '}
+                    <span className="value">{counter}</span>
+                  </>
+                ) : null}
+              </p>
             </div>
-            <select
-              aria-label="Zu Kapitel springen"
-              value={chapterIndex}
-              onChange={(event) => setChapterIndex(Number(event.target.value))}
-              className="max-w-[9em] rounded-nav border-0 bg-white/10 px-[8px] py-[6px] text-small text-stage-ink outline-none hover:bg-white/20"
-            >
-              {chapters.map((entry, index) => (
-                <option key={entry.id} value={index} className="text-ink">
-                  {chapterLabel(entry, index).label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => goChapter(-1)}
-              disabled={chapterIndex === 0}
-              aria-label="Vorheriges Kapitel"
-              title="Vorheriges Kapitel ([)"
-              className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              onClick={() => goChapter(1)}
-              disabled={chapterIndex + 1 >= chapters.length}
-              aria-label="Nächstes Kapitel"
-              title="Nächstes Kapitel (])"
-              className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20 disabled:opacity-30"
-            >
-              ›
-            </button>
             <button
               type="button"
               aria-pressed={cropping}
+              aria-label="Bild"
               onClick={() => (setCropping((on) => !on), setDrag(null))}
               title="Einen Ausschnitt der Seiten als Bild aufnehmen"
-              className={`press rounded-nav px-[10px] py-[6px] ${cropping ? 'bg-stage-ink text-stage' : 'bg-white/10 hover:bg-white/20'}`}
+              className={`press flex h-[40px] shrink-0 items-center gap-[6px] rounded-pill px-[10px] ${cropping ? 'bg-stage-ink text-stage' : 'hover:bg-white/10'}`}
             >
-              Bild
+              <Icon d="M6 2.5v11.5h11.5M2.5 6H14v11.5" />
+              <span className="hidden sm:inline">Bild</span>
             </button>
             {settings.mode !== 'strip' ? (
-              <button type="button" onClick={() => void takePages()} title="Die Seite ganz als Bild aufnehmen" className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20">
-                Ganze Seite
+              <button type="button" onClick={() => void takePages()} aria-label="Ganze Seite" title="Die Seite ganz als Bild aufnehmen" className="press flex h-[40px] shrink-0 items-center gap-[6px] rounded-pill px-[10px] hover:bg-white/10">
+                <Icon d="M5 3h10v14H5zM8 7h4M8 10h4" />
+                <span className="hidden sm:inline">Ganze Seite</span>
               </button>
             ) : null}
-            <button type="button" onClick={() => void toggleFullscreen()} className="press rounded-nav bg-white/10 px-[10px] py-[6px] hover:bg-white/20" title="Vollbild (F)">
-              Vollbild
+            <button type="button" onClick={() => void toggleFullscreen()} aria-label="Vollbild" title="Vollbild (F)" className={plain}>
+              <Icon d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5" />
             </button>
           </div>
-          {cropping || shotNote ? (
-            <p role="status" className={`m-0 basis-full text-small ${shotNote?.failed ? 'font-semibold' : 'text-stage-ink/80'}`}>
-              {cropping ? 'Ziehen Sie den Ausschnitt über die Seite auf — Esc bricht ab.' : shotNote?.text}
-              {!cropping && shotNote && !shotNote.failed && onGallery ? (
+          {shotNote ? (
+            <p role="status" className={`m-0 px-[10px] pb-[8px] text-small ${shotNote.failed ? 'font-semibold' : 'text-stage-ink/80'}`}>
+              {shotNote.text}
+              {!shotNote.failed && onGallery ? (
                 <button type="button" onClick={onGallery} className="ml-[10px] underline">
                   Galerie ansehen
                 </button>
@@ -710,7 +705,66 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
           ) : null}
         </div>
       ) : null}
-      {body}
+      {chrome && !cropping ? (
+        <div className="dock absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-[8px] px-[max(10px,env(safe-area-inset-left))] pb-[max(12px,env(safe-area-inset-bottom))] text-small">
+          <div className={`flex w-full max-w-[820px] items-center gap-[8px] ${flip ? 'flex-row-reverse' : ''}`}>
+            <button type="button" onClick={() => goChapter(-1)} disabled={chapterIndex === 0} aria-label="Vorheriges Kapitel" title="Vorheriges Kapitel ([)" className={round}>
+              <Icon d={flip ? 'M7.5 4.5L13 10l-5.5 5.5' : 'M12.5 4.5L7 10l5.5 5.5'} />
+            </button>
+            <div className={`flex min-w-0 flex-1 items-center gap-[12px] rounded-pill bg-stage/90 px-[16px] py-[10px] ring-1 ring-white/10 ${flip ? 'flex-row-reverse' : ''}`}>
+              <span className="value min-w-[1.6em] text-center">{pages ? (settings.mode === 'strip' ? page + 1 : shown[0] + 1) : '–'}</span>
+              <input
+                type="range"
+                aria-label="Seite wählen"
+                min={1}
+                max={Math.max(1, pages?.count ?? 1)}
+                value={pages ? page + 1 : 1}
+                disabled={!pages || pages.count < 2}
+                dir={flip ? 'rtl' : 'ltr'}
+                onChange={(event) => goPage(Number(event.target.value) - 1)}
+                className="stage-range min-w-0 flex-1"
+              />
+              <span className="value min-w-[1.6em] text-center">{pages?.count ?? '–'}</span>
+            </div>
+            <button type="button" onClick={() => goChapter(1)} disabled={chapterIndex + 1 >= chapters.length} aria-label="Nächstes Kapitel" title="Nächstes Kapitel (])" className={round}>
+              <Icon d={flip ? 'M12.5 4.5L7 10l5.5 5.5' : 'M7.5 4.5L13 10l-5.5 5.5'} />
+            </button>
+          </div>
+          {wide ? (
+            <div className="flex max-w-full flex-wrap items-center justify-center gap-[6px] rounded-card bg-stage/90 p-[6px] ring-1 ring-white/10">
+              {settingsControls}
+              {chapterSelect}
+            </div>
+          ) : (
+            <div className="flex items-center gap-[8px] rounded-pill bg-stage/90 p-[4px] ring-1 ring-white/10">
+              {chapterSelect}
+              <button type="button" onClick={() => setSheet(true)} aria-expanded={sheet} className="press flex items-center gap-[6px] rounded-pill px-[12px] py-[7px] hover:bg-white/10">
+                <Icon d="M3 6h9M15 6h2M3 14h2M8 14h9M12 3.5v5M5 11.5v5" />
+                Leseeinstellungen
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+      {chrome && sheet && !wide ? (
+        <>
+          <div aria-hidden className="absolute inset-0 z-30 bg-black/40" onClick={() => setSheet(false)} />
+          <div
+            ref={sheetRef}
+            role="group"
+            aria-label="Leseeinstellungen"
+            className="sheet absolute inset-x-0 bottom-0 z-40 flex flex-col gap-[14px] rounded-t-[20px] bg-stage-soft px-[16px] pb-[max(16px,env(safe-area-inset-bottom))] pt-[14px] text-small ring-1 ring-white/10"
+          >
+            <div className="flex items-center justify-between">
+              <p className="m-0 text-body font-semibold">Leseeinstellungen</p>
+              <button type="button" onClick={() => setSheet(false)} className="press rounded-pill bg-white/10 px-[14px] py-[7px] hover:bg-white/20">
+                Fertig
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-[8px]">{settingsControls}</div>
+          </div>
+        </>
+      ) : null}
       {cropping ? (
         <div
           className="absolute inset-0 z-10 cursor-crosshair touch-none"
@@ -731,7 +785,45 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
           {dragRect ? <div className="pointer-events-none fixed border-2 border-stage-accent bg-white/10 ring-1 ring-black/50" style={dragRect} /> : null}
         </div>
       ) : null}
+      {cropping ? (
+        // While a stretch is drawn, the bars give the whole page to it; one line at the foot says how, and how to stop.
+        <div className="dock absolute inset-x-0 bottom-[max(16px,env(safe-area-inset-bottom))] z-20 flex justify-center px-[12px]">
+          <p role="status" className="m-0 flex items-center gap-[12px] rounded-pill bg-stage/95 py-[6px] pl-[16px] pr-[6px] text-small ring-1 ring-white/15">
+            Ziehen Sie den Ausschnitt über die Seite auf — Esc bricht ab.
+            <button
+              type="button"
+              title="Aufnahme abbrechen (Esc)"
+              onClick={() => (setCropping(false), setDrag(null))}
+              className="press rounded-pill bg-stage-ink px-[12px] py-[6px] text-stage"
+            >
+              Abbrechen
+            </button>
+          </p>
+        </div>
+      ) : null}
     </div>,
     document.body,
   )
+}
+
+/** A line icon on a 20-px grid, in the colour of the text. */
+function Icon({ d }: { d: string }) {
+  return (
+    <svg aria-hidden viewBox="0 0 20 20" className="size-[20px]" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  )
+}
+
+/** Whether the screen is wide enough for the reader's settings to stand open in its bottom bar. */
+function useWide(): boolean {
+  const query = '(min-width: 640px)'
+  const [wide, setWide] = useState(() => typeof window === 'undefined' || window.matchMedia(query).matches)
+  useEffect(() => {
+    const list = window.matchMedia(query)
+    const change = () => setWide(list.matches)
+    list.addEventListener('change', change)
+    return () => list.removeEventListener('change', change)
+  }, [])
+  return wide
 }
