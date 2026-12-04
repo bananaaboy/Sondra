@@ -1260,7 +1260,16 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   und Name (Szenario „quellen“, Block 1.2.12). **Ein gelesenes Kapitel bleibt gelesen**, wenn es
   wieder geöffnet und auf einer früheren Seite verlassen wird (`readAtOpen` im Leser, wie Mihon);
   ungelesen macht es nur „als ungelesen markieren“. Der Dienst ist gebaut und
-  durch Lint, aber auf keinem Telefon gelaufen.
+  durch Lint, aber auf keinem Telefon gelaufen. **Die Pfade der Liste tragen `downloads/`**
+  (`MihonFolder`: `downloads/<Quelle>/<Titel>/<Kapitel>.cbz`), und `/__app/mihon/` bedient genau diese
+  Form (`keptPath` in `lib/quellen.ts`); die Seite setzte bis 4.12.2026 ein zweites `downloads/` davor und
+  nahm beim Abruf eines weg. „Auf diesem Handy“ traf so zufällig den richtigen Pfad, aber ein Kapitel,
+  das von der Seite eines Titels geöffnet wurde (`openTitle` mit dem `path` der App), war auf einem
+  echten Handy ein 404 — der Nachbau im Szenario machte denselben Fehler und blieb grün. Drive bekam
+  dadurch `Sondra/Mihon/downloads/downloads/…`. Er hält sich jetzt an die Form der App. **Ein
+  Fehler ist Code und Grund** (`error`, ab 1.2.14 `detail`: `network`, `storage`, `source`, …); 1.2.13
+  schickt die Ausnahme selbst als `error`, und `jobProblem` liest das (vorher stand nur „Die Quelle
+  meldete einen Fehler.“ da).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

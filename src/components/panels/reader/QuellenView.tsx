@@ -27,6 +27,7 @@ import { phoneToDriveOn, sendPhoneChaptersToDrive, setPhoneToDrive } from '../..
 import { lesenReady } from '../../../lib/sondraDb'
 import { Button, Dialog, Notice, TextInput, Toggle } from '../../ui/primitives'
 import {
+  jobProblem,
   languageName,
   pictureUrl,
   problemText,
@@ -1414,7 +1415,7 @@ function MangaPage({
                       <span className="truncate text-micro text-muted">
                         {[done ? 'gelesen' : null, chapter.scanlator, chapter.date > 0 ? new Date(chapter.date).toLocaleDateString('de-CH') : null].filter(Boolean).join(' · ') || ' '}
                       </span>
-                      {job?.state === 'failed' ? <span className="text-micro text-ink">! {job.error ? problemText(new QuellenError(job.error)) : 'Nicht geladen'}</span> : null}
+                      {job?.state === 'failed' ? <span className="text-micro text-ink">! {job.error ? problemText(jobProblem(job)) : 'Nicht geladen'}</span> : null}
                     </span>
                   </button>
                   {kept ? (
@@ -1480,7 +1481,7 @@ function JobsBar({ jobs, onLibrary, onCleared }: { jobs: QJob[]; onLibrary: () =
       if (isRejected(error)) setOutdated(true)
     }
   }
-  const reason = failed[0]?.error ? problemText(new QuellenError(failed[0].error)) : null
+  const reason = failed[0]?.error ? problemText(jobProblem(failed[0])) : null
 
   return (
     <div

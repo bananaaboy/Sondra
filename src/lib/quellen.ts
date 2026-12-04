@@ -88,7 +88,9 @@ export interface QJob {
   state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
   page: number
   pages: number
+  /** A code (`network`, `storage`, `source`, `no-pages` …); from 1.2.14 on the exception is in `detail`. */
   error: string | null
+  detail?: string | null
   where: string | null
 }
 
@@ -168,9 +170,32 @@ export function languageName(code: string): string {
 }
 
 /** The short code an answer carries, as a sentence. */
+/**
+ * Why a chapter did not come down, as a [QuellenError]. An app of 1.2.13 sends the exception itself as
+ * `error` („SocketTimeoutException: timeout“, „HttpException: HTTP error 403“) — read as a code, it matched
+ * nothing, and the page said only „Die Quelle meldete einen Fehler.“ From 1.2.14 on code and detail come apart.
+ */
+export function jobProblem(job: Pick<QJob, 'error' | 'detail'>): QuellenError {
+  const error = job.error ?? ''
+  if (/^[a-z-]+$/.test(error)) return new QuellenError(error, job.detail ?? undefined)
+  if (/nicht beschreibbar|nicht anlegbar|IOException: rename|EACCES|ENOSPC|No space|Permission denied|SecurityException/i.test(error)) return new QuellenError('storage', error)
+  if (/HttpException|Timeout|UnknownHost|ConnectException|SSL|Socket|EOFException|IOException|connection/i.test(error)) return new QuellenError('network', error)
+  return new QuellenError('source', error || undefined)
+}
+
+/** A reason in plain words: „HttpException: HTTP error 403“ is „HTTP 403“, a timeout says so. */
+function plainDetail(detail?: string): string | undefined {
+  if (!detail) return undefined
+  const http = /HTTP error (\d+)/.exec(detail)
+  if (http) return `HTTP ${http[1]}`
+  if (/Timeout/i.test(detail)) return 'Zeitüberschreitung'
+  if (/UnknownHost/i.test(detail)) return 'keine Verbindung zum Internet oder Adresse unbekannt'
+  return detail
+}
+
 export function problemText(error: unknown): string {
   const code = error instanceof QuellenError ? error.code : 'source'
-  const detail = error instanceof QuellenError ? error.detail : error instanceof Error ? error.message : undefined
+  const detail = plainDetail(error instanceof QuellenError ? error.detail : error instanceof Error ? error.message : undefined)
   switch (code) {
     case 'rejected':
       return 'Diese Fassung der App kennt Quellen noch nicht. Aktualisieren Sie Sondra (oben „Nach Updates suchen“).'
@@ -206,6 +231,8 @@ export function problemText(error: unknown): string {
       return 'Diese Quelle ist nicht mehr installiert.'
     case 'no-pages':
       return 'Die Quelle nannte für dieses Kapitel keine Seiten.'
+    case 'storage':
+      return `Sondra konnte das Kapitel nicht in „Download/Sondra/Mihon“ speichern${detail ? ` (${detail})` : ''}.`
     case 'permission':
       return 'Ohne Erlaubnis für den Speicher kann Sondra nichts nach „Download“ schreiben.'
     case 'network':
@@ -217,6 +244,12 @@ export function problemText(error: unknown): string {
   }
 }
 
+/** A path from the app's kept list, always as `downloads/<Quelle>/<Titel>/<Datei>` (the app writes it so). */
+export function keptPath(path: string): string {
+  const bare = path.replace(/^\/+/, '')
+  return bare.startsWith('downloads/') ? bare : `downloads/${bare}`
+}
+
 /**
  * What Sondra downloaded onto this phone, as a library root (`downloads/<Quelle>/<Titel>/<Kapitel>.cbz`
  * like Mihon's folder). The app serves exactly the files on its kept list under `/__app/mihon/`, with
@@ -224,8 +257,10 @@ export function problemText(error: unknown): string {
  */
 export async function phoneRoot(): Promise<MangaRoot> {
   const files = await quellen.kept()
-  const sizes = new Map(files.map((file) => [`downloads/${file.path}`, file.size]))
-  const address = (path: string) => `/__app/mihon/${path.replace(/^downloads\//, '').split('/').map(encodeURIComponent).join('/')}`
+  // The app lists `downloads/<Quelle>/…` and serves exactly that path; the library wants the same form.
+  const sizes = new Map(files.map((file) => [keptPath(file.path), file.size]))
+  const asked = new Map(files.map((file) => [keptPath(file.path), file.path]))
+  const address = (path: string) => `/__app/mihon/${(asked.get(path) ?? path).split('/').map(encodeURIComponent).join('/')}`
   const fetched = async (path: string, init?: RequestInit) => {
     const response = await fetch(address(path), { cache: 'no-store', ...init })
     if (!response.ok) throw new Error(response.status === 404 ? 'Die Datei liegt nicht mehr auf dem Handy.' : `Antwort ${response.status}`)

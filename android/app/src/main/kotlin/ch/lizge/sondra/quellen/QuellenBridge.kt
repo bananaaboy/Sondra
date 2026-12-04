@@ -400,5 +400,6 @@ object QuellenBridge {
         .put("page", page)
         .put("pages", pages)
         .put("error", error ?: JSONObject.NULL)
+        .put("detail", detail ?: JSONObject.NULL)
         .put("where", where ?: JSONObject.NULL)
 }

@@ -11,7 +11,7 @@
 import { blobSource } from './zipRead'
 import type { MangaRoot } from './manga'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveRange, readDriveTree } from './googleDrive'
-import { quellen } from './quellen'
+import { keptPath, quellen } from './quellen'
 
 /** The folder below „Sondra“. */
 export const MIHON_IN_DRIVE = ['Mihon']
@@ -60,7 +60,8 @@ export function sendPhoneChaptersToDrive(onProgress?: (done: number, total: numb
       try {
         const response = await fetch(`/__app/mihon/${file.path.split('/').map(encodeURIComponent).join('/')}`, { cache: 'no-store' })
         if (!response.ok) throw new Error(String(response.status))
-        const parts = file.path.split('/')
+        // `downloads/<Quelle>/…` on the phone is `Sondra/Mihon/downloads/<Quelle>/…` in Drive, not `…/downloads/downloads/…`.
+        const parts = keptPath(file.path).split('/').slice(1)
         const name = parts.pop() ?? file.path
         await putIntoSondra([...MIHON_IN_DRIVE, 'downloads', ...parts], name, await response.blob(), name.endsWith('.jpg') ? 'image/jpeg' : 'application/zip')
         sent.add(`${file.path}:${file.size}`)

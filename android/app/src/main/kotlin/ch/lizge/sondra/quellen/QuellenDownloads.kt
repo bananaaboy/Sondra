@@ -64,7 +64,9 @@ object QuellenDownloads {
         @Volatile var state = "queued"
         @Volatile var page = 0
         @Volatile var pages = 0
+        /** A code the page knows (`network`, `storage`, `source`, `no-pages` …); what happened is in [detail]. */
         @Volatile var error: String? = null
+        @Volatile var detail: String? = null
         @Volatile var where: String? = null
         /** Counted in the notification after the queue. */
         @Volatile var reported = false
@@ -137,6 +139,7 @@ object QuellenDownloads {
         jobs.filter { (id == null || it.id == id) && (it.state == "failed" || it.state == "cancelled") }.forEach { job ->
             job.state = "queued"
             job.error = null
+            job.detail = null
             job.page = 0
             job.pages = 0
             job.reported = false
@@ -198,7 +201,13 @@ object QuellenDownloads {
                 }.awaitAll()
             }
             val info = comicInfo(job, source)
-            MihonFolder.write(dir, name, "application/vnd.comicbook+zip") { out -> zip(files, info, out) }
+            try {
+                MihonFolder.write(dir, name, "application/vnd.comicbook+zip") { out -> zip(files, info, out) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                throw SavingProblem(e)
+            }
             if (!job.thumbnail.isNullOrBlank() && !MihonFolder.exists("$dir/cover.jpg")) {
                 // Only a picture: a cover that does not come leaves the chapter as it is.
                 try {
@@ -217,7 +226,14 @@ object QuellenDownloads {
         } catch (e: Throwable) {
             Log.e(TAG, "Kapitel nicht geladen: ${job.chapter.name}", e)
             job.state = "failed"
-            job.error = (e as? StoreProblem)?.message ?: e.rootMessage
+            // Code and detail apart: an app of 1.2.13 sent the exception as the code, and the page could only say „ein Fehler“.
+            job.error = when (e) {
+                is StoreProblem -> e.message
+                is SavingProblem -> "storage"
+                is java.io.IOException, is eu.kanade.tachiyomi.network.HttpException -> "network"
+                else -> "source"
+            }
+            job.detail = if (e is StoreProblem) null else e.rootMessage
         } finally {
             cache.deleteRecursively()
             changed(job)
@@ -471,3 +487,6 @@ object MihonFolder {
         override fun close() = inner.close()
     }
 }
+
+/** Writing the chapter into Download/Sondra/Mihon failed — not the source, not the network. */
+class SavingProblem(cause: Throwable) : Exception(cause.message, cause)

@@ -107,11 +107,13 @@ function bridge({ key, cbzSize, old, version }) {
       // As a phone that lost its connection once: the third chapter fails the first time.
       if (job.chapter === 'Kapitel 3' && !state.failedOnce) {
         state.failedOnce = true
-        Object.assign(job, { state: 'failed', error: 'network' })
+        // As the real app 1.2.13 sends it: the exception itself as `error` (from 1.2.14: `network` + `detail`).
+        Object.assign(job, { state: 'failed', error: 'SocketTimeoutException: timeout' })
         return send({ event: 'quellen-job', job: { ...job } })
       }
-      state.kept.push({ path: `${dir}/${job.chapter}.cbz`, size: cbzSize, at: Date.now() })
-      if (!state.kept.some((k) => k.path === `${dir}/cover.jpg`)) state.kept.push({ path: `${dir}/cover.jpg`, size: 10, at: Date.now() })
+      // As the real app lists them (`MihonFolder`): `downloads/<Quelle>/<Titel>/<Kapitel>.cbz`.
+      state.kept.push({ path: `downloads/${dir}/${job.chapter}.cbz`, size: cbzSize, at: Date.now() })
+      if (!state.kept.some((k) => k.path === `downloads/${dir}/cover.jpg`)) state.kept.push({ path: `downloads/${dir}/cover.jpg`, size: 10, at: Date.now() })
       Object.assign(job, { state: 'done', page: 4, pages: 4, error: null, where: `Sondra/Mihon/downloads/${dir}/${job.chapter}.cbz` })
       send({ event: 'quellen-job', job: { ...job } })
     }, at + 500)
@@ -154,7 +156,7 @@ function bridge({ key, cbzSize, old, version }) {
           chapters: chaptersOf(m.source).map((c) => {
             const kept = state.kept.find((k) => k.path.endsWith(`/${c.name}.cbz`))
             // 1.2.13 names where a kept chapter lies; 1.2.12 did not.
-            return { ...c, kept: Boolean(kept), ...(kept && version !== '1.2.12' ? { path: `downloads/${kept.path}` } : {}) }
+            return { ...c, kept: Boolean(kept), ...(kept && version !== '1.2.12' ? { path: kept.path } : {}) }
           }),
         }
       case 'pages':
@@ -210,6 +212,7 @@ const setUp = async (options) => {
   await context.addInitScript(bridge, { key: KEY, cbzSize: CBZ.length, ...options })
   const ranges = []
   const online = []
+  const misses = []
   await context.route('**/__app/quellen/bild**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: COVER }))
   await context.route('**/__app/quellen/seite**', (route) => {
     online.push(route.request().url())
@@ -217,6 +220,12 @@ const setUp = async (options) => {
   })
   await context.route('**/__app/mihon/**', (route) => {
     const url = decodeURIComponent(new URL(route.request().url()).pathname)
+    // As the app (`QuellenBridge.kept`): only a path exactly as on its list — `downloads/<Quelle>/…` —, anything else is 404.
+    const wanted = url.slice('/__app/mihon/'.length)
+    if (!/^downloads\/(?!downloads\/)[^/]+\/[^/]+\/[^/]+$/.test(wanted)) {
+      misses.push(wanted)
+      return route.fulfill({ status: 404, body: '' })
+    }
     if (url.endsWith('cover.jpg')) return route.fulfill({ status: 200, contentType: 'image/png', body: COVER })
     const range = route.request().headers().range
     const match = range && /bytes=(\d+)-(\d+)/.exec(range)
@@ -234,12 +243,12 @@ const setUp = async (options) => {
   page.on('pageerror', (e) => {
     if (!harmless(e)) errors.push(String(e))
   })
-  return { context, page, ranges, online }
+  return { context, page, ranges, online, misses }
 }
 
 /* -- The app, from nothing to a chapter read ------------------------------------------------------- */
 {
-  const { context, page, ranges, online } = await setUp({ old: false })
+  const { context, page, ranges, online, misses } = await setUp({ old: false })
   await page.goto(`${BASE}#lesen`)
   const panel = page.locator('[role="tabpanel"]')
   const switcher = panel.locator('[data-lesen-switch]')
@@ -376,7 +385,8 @@ const setUp = async (options) => {
   await page.screenshot({ path: `${OUT}quellen-laden.png` })
   await jobs.locator('[data-jobs-summary]').waitFor({ timeout: 8_000 })
   check('Ein Kapitel scheitert: die Leiste sagt es', (await jobs.locator('[data-jobs-summary]').innerText()).includes('2 geladen, 1 nicht geladen'))
-  check('… mit dem Grund', (await jobs.locator('[data-jobs-reason]').innerText()).includes('Kapitel 3: Die Seite antwortete nicht'))
+  const reason = await jobs.locator('[data-jobs-reason]').innerText()
+  check('… mit dem Grund (auch wie 1.2.13 ihn sendet)', reason.includes('Kapitel 3: Die Seite antwortete nicht (Zeitüberschreitung)'), reason)
   await page.screenshot({ path: `${OUT}quellen-fehler.png` })
   await jobs.getByRole('button', { name: 'Erneut versuchen' }).click()
   await page.waitForFunction(() => document.querySelector('[data-jobs-summary]')?.textContent?.includes('3 Kapitel geladen'), null, { timeout: 8_000 }).catch(() => undefined)
@@ -406,6 +416,7 @@ const setUp = async (options) => {
   await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
   check('Ein Kapitel vom Handy öffnet im Leser', await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 300)))
   check('Das CBZ wurde mit Range gelesen, nicht ganz geholt', ranges.length > 0, ranges.slice(0, 3).join(' '))
+  check('Die Seite fragt die App nach genau den Pfaden ihrer Liste (`downloads/…`)', misses.length === 0, misses.slice(0, 3).join(' '))
   await page.screenshot({ path: `${OUT}quellen-leser.png` })
   await page.keyboard.press('Escape')
   await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
