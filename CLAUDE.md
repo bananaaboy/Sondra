@@ -1058,6 +1058,18 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Reiter wechselt und zurückkommt, sieht sie sofort, ohne dass der Ordner neu
   gelesen wird — geöffnet wird die Bibliothek, nicht die zuletzt offene Serie
   (wie in der Merkliste). Erst „Anderer Ordner“ oder ein Neuladen liest neu.
+  **Schnell auch nach dem Neuladen** (4.12.2026, „braucht immer seine Zeit, bis es
+  alle Kapitel gefunden hat“, „Covers schneller laden“; `lib/mangaCache.ts`,
+  IndexedDB `sondra-lesen-cache`): die Namen der letzten Lesung eines Ordners
+  (`scans`, bei Drive mit Kennung und Grösse je Datei) stellen die Bibliothek
+  sofort hin, und der Ordner wird dahinter neu gelesen („Sucht nach neuen
+  Kapiteln …“); nur wenn er andere Namen findet, ändert sich die Bibliothek
+  (`sameNames`). Gelesen wird der Ordner mit acht Unterordnern zugleich
+  (`WALK_PARALLEL`). **Titelbilder** werden einmal klein gemacht (in Halbschritten auf
+  höchstens 600 px Höhe, JPEG) und in `covers` behalten (höchstens 1 500), für die
+  Sitzung auch im Speicher — eine Kachel, die wiederkommt, liest nichts; drei
+  entstehen gleichzeitig, 600 px bevor die Kachel ins Bild kommt. Szenario
+  „lesen“ (ein absichtlich langsamer Ordner: die Bibliothek steht nach unter 3 s).
   **Der Leser hat eine eigene Form** (4.12.2026: erst „wie Mihon“, dann „sieht
   nicht nach Sondra aus, sondern barebone“ und „übernimm es nicht von Mihon, komm
   mit etwas Eigenem“): auf der dunklen Bühne schweben **Kapseln in Papier und
@@ -1516,6 +1528,17 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   eine Zeile mit kleinem Poster, Stand, Balken mit Zähler, „noch 6 · 2 Std.
   24 Min.“ und +1 — `li` bekommt `max-w-none`, sonst greift die 34em-Regel.
   Sortierung „Am wenigsten übrig“ (Restzeit, Unbekanntes zuletzt).
+  **Mehrere auf einmal bearbeiten** (4.12.2026, „bulk bearbeiten … Shift und Ctrl …
+  Status anpassen und alles, was es gemeinsam hat“; `components/BulkEdit.tsx`, in
+  Merkliste und „Lesen“ gleich): Strg/⌘ + Klick nimmt eine Serie dazu oder weg,
+  Umschalt + Klick einen Bereich (`clickSelect` wie im Ordner), Strg+A alle
+  gezeigten, Escape beendet es; mit dem Finger „Mehrere auswählen“ in „Mehr“, dann
+  wählt ein Tipp. Eine Leiste unten (`BulkDock`) setzt Stand, Bewertung,
+  Schlagwort dazu oder weg und entfernt (nach Rückfrage; die Merkliste mit
+  „Rückgängig“); „Lesen“ dazu Art und „gelesen/ungelesen“. Geschrieben wird
+  einmal für alle (`setManySeriesPrefs`, ein `setMerkItems`). **„Mehr“ hängt im
+  Body** (`MoreMenu` in `MerkParts.tsx`, Portal mit `fixed`, in einem `dialog` in
+  diesen): auf der Serienseite schnitt `overflow-hidden` es ab.
   `CoverImage` liegt in `components/CoverImage.tsx`, damit „In Staffel
   einordnen“ Poster zeichnet, ohne die Merkliste zu laden.
 - **Merkliste in Anytype** (nur in der App): `desktop/anytype.mjs` spricht im
