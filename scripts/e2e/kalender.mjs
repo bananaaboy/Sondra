@@ -39,7 +39,7 @@ const pad = (n) => String(n).padStart(2, '0')
   const { context, page } = await open()
   await page.goto(`${BASE}#kalender`)
   await page.getByRole('heading', { name: 'Kalender' }).waitFor({ timeout: 15_000 })
-  check('Adresse #kalender öffnet den Kalender, unter dem Reiter „Merkliste“, oben „Kalender“ gewählt', ((await page.locator('[data-family-switch="serien"] [aria-current="page"]').textContent()) ?? '').includes('Kalender') && (await page.locator('[data-family="serien"]').getAttribute('aria-current')) === 'page' && (await page.getByText('Diese Woche ist leer.').count()) === 1)
+  check('Adresse #kalender öffnet den Kalender, als eigener Reiter neben der Merkliste (4.12.2026), ohne Umschalter', ((await page.locator('[data-tabrow] [aria-current="page"]').first().textContent()) ?? '').includes('Kalender') && (await page.locator('[data-family-switch]').count()) === 0 && (await page.getByText('Diese Woche ist leer.').count()) === 1)
   check('Sieben Tage, Montag bis Sonntag', (await page.locator('section[aria-label]').filter({ has: page.locator('h3') }).count()) === 7)
   check('Heute ist markiert, „Heute“ ist in dieser Woche aus', (await page.getByText('heute', { exact: true }).count()) === 1 && (await page.getByRole('button', { name: 'Heute', exact: true }).isDisabled()))
 

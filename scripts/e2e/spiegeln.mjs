@@ -35,8 +35,8 @@ const hideUsb = () => Object.defineProperty(Navigator.prototype, 'usb', { get: (
   await page.waitForSelector('[data-tab]')
   await page.waitForTimeout(700)
   const labels = await page.locator('[data-tab]').allInnerTexts()
-  check('Reiter: elf Einträge, nichts hinter „Mehr“', labels.length === 11 && (await page.getByRole('button', { name: /^Mehr/ }).count()) === 0, labels.join(' | '))
-  check('Reiter: Merkliste und Geräte fassen je zwei Ansichten; Galerie, Abspielen und Ordner sind eigene Reiter', (await page.locator('[data-family]').count()) === 2 && ['Galerie', 'Abspielen', 'Ordner'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
+  check('Reiter: zwölf Einträge, nichts hinter „Mehr“', labels.length === 12 && (await page.getByRole('button', { name: /^Mehr/ }).count()) === 0, labels.join(' | '))
+  check('Reiter: Geräte fasst zwei Ansichten; Kalender (4.12.2026), Galerie, Abspielen und Ordner sind eigene Reiter', (await page.locator('[data-family]').count()) === 1 && ['Merkliste', 'Kalender', 'Galerie', 'Abspielen', 'Ordner'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
   check('Reiter: Gruppen Bearbeiten, Ton, Aufnehmen', ['Bearbeiten', 'Ton', 'Aufnehmen'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
 
   const group = page.locator('[data-group="ton"]')

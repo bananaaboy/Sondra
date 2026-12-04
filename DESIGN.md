@@ -655,10 +655,11 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
   auch zu denen hinter „Mehr“; der gewählte bleibt der einzige mit
   `tabIndex 0`.
 - **Ein Reiter je Aufgabe** (2.12.2026, „fass alle Tabs zusammen, wo es
-  Sinn macht“): elf Einträge statt zwölf. Zwei Aufgaben haben eine zweite
-  Ansicht, die zu ihnen gehört — Merkliste und Kalender, Geräte und Handy
-  spiegeln. Galerie, Abspielen und Ordner bleiben ausdrücklich eigene
-  Reiter (Wünsche vom selben Tag). Sie stehen als **ein**
+  Sinn macht“): zwölf Einträge. Eine Aufgabe hat eine zweite Ansicht, die
+  zu ihr gehört — Geräte und Handy spiegeln. Galerie, Abspielen und Ordner
+  bleiben ausdrücklich eigene Reiter (Wünsche vom selben Tag), der Kalender
+  ist es seit dem 4.12.2026 wieder („Merkliste von Kalender trennen“). Sie
+  stehen als **ein**
   Reiter ohne Menü (er öffnet die erste), und oben auf der Seite als Pillen
   (`FamilySwitch`, ein `nav` mit `aria-current`) — dieselben Pillen wie die
   Filter, damit sie als „welche Ansicht“ lesen und nicht als zweite
