@@ -830,10 +830,14 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `lib/zipRead.ts`, `lib/mangaMemory.ts`, 29.11.2026, Wunsch: ein Manga-Leser,
   weil die Mangas bisher über „Handy spiegeln“ aus Mihon gelesen wurden):
   Manga, Manhwa und Comics aus einem Ordner auf diesem Gerät — **leer, bis ein
-  Ordner gewählt ist; es gibt keine eingebauten Quellen, und Sondra holt nichts
-  von Manga-Seiten** (Quellen und Erweiterungen bleiben in Mihon; ein eigener
-  Abruf fremder Seiten wurde bewusst nicht gebaut: gross, brüchig, und viele
-  Seiten liefern Inhalt ohne Erlaubnis). Gelesen wird, was Mihon schreibt
+  Ordner gewählt ist; es gibt keine eingebauten Quellen.** Bis zum 4.12.2026
+  holte Sondra gar nichts von Manga-Seiten (ein eigener Abruf fremder Seiten:
+  gross, brüchig, viele Seiten liefern Inhalt ohne Erlaubnis). **Seither gibt es in
+  der Android-App „Quellen“** (Wunsch: „in Android einen extra Untertab …
+  Quellen … die gleiche Quelle wie Mihon … vom Handy aus alle Chapters
+  downloaden über Sondra“, „standardmässig sind keine Quellen gegeben“): Sondra
+  baut keinen eigenen Abruf, sondern führt Mihons Erweiterungen aus einem Store
+  aus, den die Person selbst einträgt — siehe „Quellen“ unten. Gelesen wird, was Mihon schreibt
   (`downloads/<Quelle>/<Titel>/<Kapitel>` als Bilderordner oder `.cbz`,
   `local/<Titel>/…` mit `cover.jpg` daneben) und alles, was so liegt.
   **Die Bibliothek sind reine Funktionen über Pfade** (`buildLibrary`): ein
@@ -1188,6 +1192,39 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   speichern“, Verschieben, Löschen mit zweiter Frage. Der Betrachter: grosse
   Pfeile auf dem Bild, ein Klick (oder Z) zeigt die Originalgrösse, Wischen mit
   dem Finger, Pos1/Ende, Entf fragt nach dem Löschen; unten Datum und Herkunft.
+- **Quellen** (nur Android-App, 4.12.2026, 1.2.12; `android/app/src/main/kotlin/ch/lizge/sondra/quellen/`,
+  `lib/quellen.ts`, `reader/QuellenView.tsx`, `lib/mihonDrive.ts`): in „Lesen“ stehen oben die Pillen
+  **„Bibliothek | Quellen“** — nur, wo `SondraNative` da ist; die Website und die Windows-App
+  zeigen sie nicht (dort fehlt die Laufzeit, die eine Android-Erweiterung braucht). **Nichts ist
+  eingebaut:** ein Store kommt über die Adresse, die man in Mihon unter „Erweiterungs-Repos“ einträgt
+  (`index.min.json`, `repo.json` oder `index.pb`; nur https), und vor dem Vertrauen stehen Name,
+  Anzahl und der **Signaturschlüssel** in Courier samt dem Satz, dass Erweiterungen mit Sondras
+  Rechten laufen. Danach nimmt die App nur Erweiterungen, die mit genau diesem Schlüssel signiert
+  sind (SHA-256 des Zertifikats), nennt der Store später einen anderen, vertraut sie ihm nicht mehr
+  (`key-changed`). Keiyoushi steht nur in den Prüfungen (Workflow, `launch-check.sh`), nie im Code
+  der App. **Der Wirt** ist Mihons eigener Weg, übernommen (Apache-2.0, `public/lizenzen/mihon-…`):
+  die Schnittstelle `source-api` (Pakete `eu.kanade.tachiyomi.*`), `NetworkHelper`, Injekt mit
+  denselben Bindungen, `DelegateLastPathClassLoader`; die APK wird geladen, nicht installiert
+  (`filesDir/exts/<Paket>.ext`, schreibgeschützt), Lib-Fassung 1.4 bis 1.6, ab Android 8 (wie
+  Mihon). OkHttp bleibt bei **5.4.0**: 5.5 verlangt compileSdk 37. **Erweiterungen rufen Mihons
+  Klassen beim Namen**, R8 sieht das nie — die Regeln in `proguard-rules.pro` halten die Pakete;
+  `scripts/android-abi.mjs` prüft im Workflow 60 zufällige Erweiterungen eines öffentlichen Stores
+  gegen den Release-Dex (jede Klasse, Methode, jedes Feld), und `QuellenProbe` (nur `adb shell`,
+  `android.permission.DUMP`) spielt auf dem Emulator den ganzen Weg: Store, Erweiterung
+  (MangaDex), „Beliebt“, Kapitel, Download — am 4.12.2026 dort durchgelaufen (19 Seiten). Ein
+  echtes Telefon hat es noch nicht gesehen. **Geladen** wird wie Mihon ablegt:
+  `Download/Sondra/Mihon/downloads/<Quelle (SPRACHE)>/<Titel>/<Kapitel>.cbz` mit `ComicInfo.xml`,
+  `cover.jpg` daneben (ab Android 10 MediaStore, sonst mit Speicher-Erlaubnis), ein Kapitel nach
+  dem anderen, drei Seiten zugleich, mit `quellen-job`-Ereignissen für die Leiste unten. **„Lesen“
+  liest das Handy** („Auf diesem Handy geladen“, `phoneRoot`): die App bedient genau die Dateien
+  ihrer Liste unter `/__app/mihon/…` mit Range (der Service Worker lässt `/__app/` durch), Bilder
+  der Quellen unter `/__app/quellen/bild` mit den Kopfzeilen der Quelle. **„Sondra/Mihon“ in
+  Drive:** ist Drive verbunden (der Datei-Zugang `drive.file`), gehen fertige Kapitel auch dorthin
+  (Schalter, an; Satz auf `panel-cool`), und „Lesen“ auf Website und Windows-App öffnet
+  „„Sondra/Mihon“ in Drive“ ohne zweite Anmeldung — Sondra hat die Dateien selbst angelegt. Der
+  Lesezugang `drive.readonly` („Anderer Ordner in Drive …“) steht nur noch da, wo er eingerichtet
+  ist; der Code bleibt. Eine App vor 1.2.12 antwortet `rejected`, die Seite sagt „Aktualisieren
+  Sie Sondra“. Szenario „quellen“ (nachgebaute App, echte CBZ mit Range).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
