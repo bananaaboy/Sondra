@@ -66,6 +66,8 @@ object QuellenDownloads {
         @Volatile var pages = 0
         @Volatile var error: String? = null
         @Volatile var where: String? = null
+        /** Counted in the notification after the queue. */
+        @Volatile var reported = false
     }
 
     /** One chapter on the device, for „Lesen“ (served under /__app/mihon/). */
@@ -87,6 +89,12 @@ object QuellenDownloads {
 
     fun jobs(): List<Job> = jobs.toList()
 
+    /** The page and the notification hear of every change. */
+    private fun changed(job: Job) {
+        onChange?.invoke(job)
+        runCatching { QuellenService.changed(Quellen.app) }
+    }
+
     @Synchronized
     fun enqueue(source: HttpSource, mangaUrl: String, title: String, thumbnail: String?, chapters: List<SChapter>): Int {
         var added = 0
@@ -102,7 +110,7 @@ object QuellenDownloads {
                 chapter = chapter,
             )
             jobs.add(job)
-            onChange?.invoke(job)
+            changed(job)
             added++
         }
         // Done and failed jobs older than the last fifty go.
@@ -116,10 +124,33 @@ object QuellenDownloads {
         jobs.filter { id == null || it.id == id }.forEach { job ->
             if (job.state == "queued") {
                 job.state = "cancelled"
-                onChange?.invoke(job)
+                changed(job)
             }
             if (job.state == "running" && current === job) currentWork?.cancel()
         }
+    }
+
+    /** Failed chapters (or one of them) back into the queue, with the details they were asked with. */
+    @Synchronized
+    fun retry(id: String?): Int {
+        var again = 0
+        jobs.filter { (id == null || it.id == id) && (it.state == "failed" || it.state == "cancelled") }.forEach { job ->
+            job.state = "queued"
+            job.error = null
+            job.page = 0
+            job.pages = 0
+            job.reported = false
+            changed(job)
+            again++
+        }
+        if (again > 0 && worker?.isActive != true) worker = Quellen.scope.launch { work() }
+        return again
+    }
+
+    /** Finished, failed and cancelled jobs leave the list (the bar on the page closes). */
+    @Synchronized
+    fun clear() {
+        jobs.removeAll { it.state != "queued" && it.state != "running" }
     }
 
     private suspend fun work() {
@@ -136,7 +167,7 @@ object QuellenDownloads {
 
     private suspend fun run(job: Job) {
         job.state = "running"
-        onChange?.invoke(job)
+        changed(job)
         val cache = File(Quellen.app.cacheDir, "quellen-seiten/${job.id}")
         try {
             val source = Quellen.source(job.sourceId) as? HttpSource ?: throw StoreProblem("no-source")
@@ -145,13 +176,13 @@ object QuellenDownloads {
             if (MihonFolder.exists("$dir/$name")) {
                 job.state = "done"
                 job.where = "$ROOT/$dir/$name"
-                onChange?.invoke(job)
+                changed(job)
                 return
             }
             val pages = source.getPageList(job.chapter)
             if (pages.isEmpty()) throw StoreProblem("no-pages")
             job.pages = pages.size
-            onChange?.invoke(job)
+            changed(job)
             cache.mkdirs()
             val gate = Semaphore(3)
             val files = coroutineScope {
@@ -160,7 +191,7 @@ object QuellenDownloads {
                         gate.withPermit {
                             val file = fetchPage(source, page, index, cache)
                             synchronized(job) { job.page++ }
-                            onChange?.invoke(job)
+                            changed(job)
                             file
                         }
                     }
@@ -189,14 +220,16 @@ object QuellenDownloads {
             job.error = (e as? StoreProblem)?.message ?: e.rootMessage
         } finally {
             cache.deleteRecursively()
-            onChange?.invoke(job)
+            changed(job)
         }
     }
 
     private suspend fun fetchPage(source: HttpSource, page: Page, index: Int, dir: File): File {
         var lastError: Throwable? = null
-        repeat(3) { attempt ->
+        repeat(4) { attempt ->
             try {
+                // An address that came with the page list may have run out (signed links do); asked again on a retry.
+                if (attempt > 0 && page.url.isNotBlank()) page.imageUrl = null
                 if (page.imageUrl.isNullOrBlank()) page.imageUrl = source.getImageUrl(page)
                 source.getImage(page).use { response ->
                     val type = response.body.contentType()?.let { "${it.type}/${it.subtype}" }
@@ -208,7 +241,7 @@ object QuellenDownloads {
                 throw e
             } catch (e: Throwable) {
                 lastError = e
-                kotlinx.coroutines.delay(1000L * (attempt + 1))
+                kotlinx.coroutines.delay(1500L * (attempt + 1))
             }
         }
         throw lastError ?: IOException("page")
@@ -331,20 +364,66 @@ object MihonFolder {
 
     /** `dir` and `name` relative to Download/Sondra/Mihon/downloads. */
     fun exists(relative: String): Boolean {
-        val entry = kept().find { it.path == "downloads/$relative" } ?: return false
+        val entry = kept().find { it.path == "downloads/$relative" } ?: return adopt(relative)
         return runCatching {
             Quellen.app.contentResolver.openFileDescriptor(Uri.parse(entry.uri), "r")?.use { true } ?: false
         }.getOrDefault(false).also { if (!it) forget(entry.path) }
+    }
+
+    private fun mediaPath(dir: String) = "${Environment.DIRECTORY_DOWNLOADS}/$MIHON/downloads/$dir/"
+
+    /**
+     * A finished file this app wrote before, that the list no longer names (the list was cleared, or the
+     * page asked before it was written down): taken as kept instead of loaded again as „name (1).cbz“.
+     */
+    private fun adopt(relative: String): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return false
+        val dir = relative.substringBeforeLast('/', "")
+        val name = relative.substringAfterLast('/')
+        return runCatching {
+            Quellen.app.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.SIZE),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
+                arrayOf(mediaPath(dir), name),
+                null,
+            )?.use { rows ->
+                if (!rows.moveToFirst()) return@use false
+                val size = rows.getLong(1)
+                if (size <= 0) return@use false
+                val uri = android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, rows.getLong(0))
+                remember(QuellenDownloads.Kept("downloads/$relative", uri.toString(), size, System.currentTimeMillis()))
+                true
+            } ?: false
+        }.getOrDefault(false)
+    }
+
+    /** Half-written rows of an earlier try (the app was stopped while writing): gone before the new one, which keeps its name. */
+    private fun dropPending(dir: String, name: String) {
+        if (Build.VERSION.SDK_INT < 30) return
+        runCatching {
+            val args = android.os.Bundle().apply {
+                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 1")
+                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(mediaPath(dir), name))
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            }
+            Quellen.app.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID), args, null)?.use { rows ->
+                while (rows.moveToNext()) {
+                    Quellen.app.contentResolver.delete(android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, rows.getLong(0)), null, null)
+                }
+            }
+        }
     }
 
     fun write(dir: String, name: String, mime: String, body: (OutputStream) -> Unit) {
         val relative = "downloads/$dir/$name"
         val resolver = Quellen.app.contentResolver
         if (Build.VERSION.SDK_INT >= 29) {
+            dropPending(dir, name)
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$MIHON/downloads/$dir")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, mediaPath(dir))
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)

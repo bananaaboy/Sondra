@@ -2,6 +2,18 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.13",
+      "date": "2026-12-04",
+      "items": [
+        "Quellen in der Android-App laden zuverlässiger: Sondra läuft beim Laden im Vordergrund weiter (mit einer Meldung, die Kapitel und Seiten zeigt und „Abbrechen“ hat), auch wenn das Handy weggelegt wird. Scheitert ein Kapitel, steht der Grund unten in der Leiste, und „Erneut versuchen“ lädt es noch einmal.",
+        "Titel merken, ohne etwas herunterzuladen: „Merken“ auf einem Titel legt ihn unter „Gemerkt“ ab, und „Lesen“ öffnet ein Kapitel direkt aus der Quelle, Seite für Seite. Was Sie so lesen, zählt in „Lesen“ genauso wie ein geladenes Kapitel; „Nach neuen Kapiteln suchen“ zeigt, wo etwas dazukam.",
+        "Ein Anbieter ist eine Kachel, egal in wie vielen Sprachen es ihn gibt; die Sprache wählen Sie auf seiner Seite. Unter „Sprachen: … Ändern“ legen Sie fest, welche Sprachen Quellen, Erweiterungen und Suche überhaupt zeigen — zum Beispiel nur Englisch.",
+        "Eine Suche für alle Quellen: oben einen Titel eintippen, und Sondra fragt jede Quelle in Ihren Sprachen und zeigt, wo es ihn gibt.",
+        "„Migrieren …“ unter „Mehr“, auf einem Titel in den Quellen und auf einer Serie in der Bibliothek: eine andere Quelle für dieselbe Geschichte wählen, und Gelesenes (nach Kapitelnummer), Sterne, Notiz und Cover gehen mit.",
+        "„Quellen“ ist aufgeräumt: „Quellen“ mit Gemerktem und Ihren Anbietern, „Erweiterungen“ mit Stores, Installieren und „Alle aktualisieren“."
+      ]
+    },
+    {
       "version": "1.2.12",
       "date": "2026-12-04",
       "items": [

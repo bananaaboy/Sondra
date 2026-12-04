@@ -18,6 +18,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Notification for active downloads progress -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- „Quellen“: chapters keep coming down with the screen off or Sondra in the background
+         (QuellenService, a foreground service of type dataSync, as Mihon's download job). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- In-App Auto-Updater for downloading and installing newer Sondra APK releases. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Saving to Downloads before Android 10; from 10 on that needs no permission. -->
@@ -41,6 +46,11 @@
             android:name=".quellen.QuellenProbe"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+
+        <service
+            android:name=".quellen.QuellenService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <activity
             android:name=".MainActivity"

@@ -163,6 +163,7 @@ final class Bridge {
             // --- „Quellen“: extensions written for Mihon, chapters into Download/Sondra/Mihon ---
             case "quellen":
                 if ("download".equals(message.optString("action"))) {
+                    activity.askNotificationsOnce();
                     // Before Android 10 the folder needs the storage permission.
                     activity.withStorage(
                             () -> QuellenBridge.handle(message, result -> answer(reply, id, result)),
@@ -463,6 +464,7 @@ final class Bridge {
     WebResourceResponse intercept(WebResourceRequest request) {
         Uri url = request.getUrl();
         if (url == null || !MainActivity.isOwn(url) || url.getPath() == null) return null;
+        if (QuellenBridge.PAGE_PATH.equals(url.getPath())) return QuellenBridge.page(url);
         if (url.getPath().startsWith("/__app/quellen/")) return QuellenBridge.picture(url);
         if (url.getPath().startsWith(QuellenBridge.KEPT_PATH)) {
             String range = null;

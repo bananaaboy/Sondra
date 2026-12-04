@@ -43,6 +43,8 @@ export interface MangaRoot {
   truncated: boolean
   /** Random access to a file's bytes — a .cbz. */
   byteSource(path: string): Promise<ByteSource>
+  /** Quellen: a chapter that is not a file here, opened page by page from its source (null for a file). */
+  openOnline?(chapter: Chapter): Promise<PageSet> | null
   /** A file whole — a page image. */
   blob(path: string): Promise<Blob>
 }
@@ -228,6 +230,9 @@ export interface PageSet {
 }
 
 export async function openChapter(root: MangaRoot, chapter: Chapter): Promise<PageSet> {
+  // A chapter read from a source without downloading it (Quellen): its pages come one by one from the app.
+  const online = root.openOnline?.(chapter)
+  if (online) return online
   if (chapter.type === 'folder') {
     const prefix = `${chapter.path}/`
     const pages = root.paths

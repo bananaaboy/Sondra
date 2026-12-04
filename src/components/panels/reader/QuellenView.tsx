@@ -3,19 +3,28 @@
  * Quellen … die gleiche Quelle wie Mihon hinzufügen und vom Handy aus alle
  * Chapters downloaden über Sondra“; „standardmässig sind keine Quellen gegeben“).
  *
- * Four steps, each a page of its own: the overview (stores, the sources
- * installed, the extensions a store offers), a source's titles, one title with
- * its chapters, and the downloads as a bar at the bottom. What is downloaded
- * lies in Download/Sondra/Mihon in Mihon's layout and comes to the library as
- * „Auf diesem Handy“.
+ * Reworked the same day („bei vielen Anbietern sieht es nicht gut aus“, „merken
+ * ohne alles zu downloaden“, „ein Anbieter mit mehreren Sprachen in einer
+ * Kachel“, „Sprachen filtern“, „eine Suche für alle“, „unter Mehr migrieren“):
  *
- * Only in the Android app; the app does the work (`lib/quellen.ts`).
+ * - two parts: „Quellen“ (what is kept, the sources as tiles) and „Erweiterungen“
+ *   (stores, installing, updating);
+ * - one search over every source at the top, one choice of languages for all lists;
+ * - a title is kept („Merken“) and read straight from its source, page by page,
+ *   or downloaded — what was read is the same place in „Lesen“ either way;
+ * - „Mehr“ on a title moves it to another source („Migrieren …“).
+ *
+ * Only in the Android app; the app does the work (`lib/quellen.ts`), what the page
+ * keeps is in `lib/quellenLibrary.ts`.
  */
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { MoreMenu, MenuItem } from '../../MerkParts'
+import { MangaReader } from './MangaReader'
 import { driveLinked, useDrive } from '../../../lib/googleDrive'
+import { markChapters, type MangaRoot, type Series } from '../../../lib/manga'
 import { phoneToDriveOn, sendPhoneChaptersToDrive, setPhoneToDrive } from '../../../lib/mihonDrive'
+import { lesenReady } from '../../../lib/sondraDb'
 import { Button, Dialog, Notice, TextInput, Toggle } from '../../ui/primitives'
 import {
   languageName,
@@ -32,18 +41,57 @@ import {
   type QStatus,
   type QStore,
 } from '../../../lib/quellen'
+import {
+  asSeries,
+  baseLang,
+  checkBooks,
+  dropBook,
+  findBook,
+  groupSources,
+  isRejected,
+  keepBook,
+  keepIcons,
+  langShown,
+  migrate,
+  onlineRoot,
+  rankRows,
+  readChapters,
+  readIcons,
+  readNumbersOf,
+  reloadBooks,
+  sawBook,
+  searchableSources,
+  searchAll,
+  setLanguages,
+  takeMigrate,
+  useBooks,
+  useLanguages,
+  type MigrateFrom,
+  type QBook,
+  type SearchRow,
+  type SourceGroup,
+} from '../../../lib/quellenLibrary'
 
 type Screen =
   | { at: 'home' }
-  | { at: 'source'; source: QSource }
-  | { at: 'manga'; source: QSource; manga: QManga }
+  | { at: 'source'; group: SourceGroup; source: QSource }
+  | { at: 'manga'; source: QSource; manga: QManga; note?: string }
+  | { at: 'search'; query: string; from?: MigrateFrom }
 
 const ADULT_KEY = 'sondra:quellen:erwachsene'
+/** The part shown, for the session: coming back from a title lands where one was. */
+let keptTab: 'quellen' | 'erweiterungen' = 'quellen'
+
+/** „MangaDex (EN)“, as Mihon names a source's folder too. */
+const sourceLabel = (source: QSource) => `${source.name} (${source.lang.toUpperCase()})`
 
 export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
   const [status, setStatus] = useState<QStatus | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const [screen, setScreen] = useState<Screen>({ at: 'home' })
+  const [screen, setScreen] = useState<Screen>(() => {
+    const asked = takeMigrate()
+    return asked ? { at: 'search', query: asked.title, from: { title: asked.title, readNumbers: asked.readNumbers } } : { at: 'home' }
+  })
   const [jobs, setJobs] = useState<QJob[]>([])
 
   const refresh = useCallback(async () => {
@@ -59,6 +107,10 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
 
   useEffect(() => {
     void refresh()
+    // The kept titles as the newest copy has them (IndexedDB may hold a newer list than localStorage).
+    void lesenReady()
+      .then(reloadBooks)
+      .catch(() => undefined)
     // What came down while this view was closed goes to Drive now; each finished chapter right after.
     void sendPhoneChaptersToDrive().catch(() => undefined)
     return quellen.onJob((job) => {
@@ -72,6 +124,11 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
       })
     })
   }, [refresh])
+
+  // Each screen starts at its top.
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [screen])
 
   if (problem && !status) {
     return (
@@ -88,101 +145,309 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
   }
   if (!status) return <p className="text-body text-muted">Quellen werden geladen …</p>
 
+  const sourceOf = (id: string): QSource | undefined => status.installed.flatMap((ext) => ext.sources).find((source) => source.id === id)
+  const openBook = (book: QBook) => {
+    const source = sourceOf(book.source)
+    if (!source) return
+    setScreen({ at: 'manga', source, manga: { url: book.url, title: book.title, thumbnail: book.thumbnail } })
+  }
+
   return (
     <>
       {screen.at === 'home' ? (
-        <Overview status={status} onChanged={refresh} onOpen={(source) => setScreen({ at: 'source', source })} />
+        <Home
+          status={status}
+          onChanged={refresh}
+          onSearch={(query) => setScreen({ at: 'search', query })}
+          onSource={(group) => setScreen({ at: 'source', group, source: group.sources[0] })}
+          onBook={openBook}
+          sourceOf={sourceOf}
+        />
       ) : screen.at === 'source' ? (
-        <SourcePage source={screen.source} onBack={() => setScreen({ at: 'home' })} onOpen={(manga) => setScreen({ at: 'manga', source: screen.source, manga })} />
+        <SourcePage
+          group={screen.group}
+          source={screen.source}
+          onSource={(source) => setScreen({ ...screen, source })}
+          onBack={() => setScreen({ at: 'home' })}
+          onOpen={(manga) => setScreen({ at: 'manga', source: screen.source, manga })}
+        />
+      ) : screen.at === 'search' ? (
+        <SearchPage
+          key={screen.query + (screen.from ? ':m' : '')}
+          installed={status.installed}
+          query={screen.query}
+          from={screen.from}
+          onQuery={(query) => setScreen({ ...screen, query })}
+          onBack={() => setScreen({ at: 'home' })}
+          onOpen={(source, manga, note) => setScreen({ at: 'manga', source, manga, note })}
+        />
       ) : (
-        <MangaPage source={screen.source} manga={screen.manga} jobs={jobs} onBack={() => setScreen({ at: 'source', source: screen.source })} />
+        <MangaPage
+          key={`${screen.source.id}:${screen.manga.url}`}
+          source={screen.source}
+          manga={screen.manga}
+          note={screen.note}
+          jobs={jobs}
+          onBack={() => setScreen({ at: 'home' })}
+          onMigrate={(from) => setScreen({ at: 'search', query: from.title, from })}
+        />
       )}
-      <JobsBar jobs={jobs} onLibrary={onLibrary} />
+      <JobsBar jobs={jobs} onLibrary={onLibrary} onCleared={() => setJobs((list) => list.filter((job) => job.state === 'queued' || job.state === 'running'))} />
     </>
   )
 }
 
+/* -- Small shared parts ---------------------------------------------------------------------------------- */
+
+function BackLink({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="press inline-flex items-center gap-[6px] self-start rounded-nav text-small text-ink hover:underline" data-back>
+      <svg viewBox="0 0 16 16" aria-hidden className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 3.5L5.5 8l4.5 4.5" />
+      </svg>
+      {label}
+    </button>
+  )
+}
+
+function Pill({ on, onClick, children, count }: { on: boolean; onClick: () => void; children: ReactNode; count?: number }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`press inline-flex items-center gap-[6px] rounded-pill px-[14px] py-[7px] text-small ${
+        on ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:text-ink'
+      }`}
+    >
+      {children}
+      {count ? <span className={`value text-micro ${on ? 'text-on-ink' : 'text-muted'}`}>{count}</span> : null}
+    </button>
+  )
+}
+
+/** The search over every source, at the top of the overview and of the search itself. */
+function SearchField({ initial = '', onSearch, autoFocus = false }: { initial?: string; onSearch: (query: string) => void; autoFocus?: boolean }) {
+  const [draft, setDraft] = useState(initial)
+  return (
+    <form
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (draft.trim()) onSearch(draft.trim())
+      }}
+      className="flex w-full max-w-[640px] gap-[8px]"
+    >
+      <TextInput
+        type="search"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        placeholder="Titel in allen Quellen suchen"
+        aria-label="In allen Quellen suchen"
+        className="min-w-0 flex-1"
+        autoFocus={autoFocus}
+        enterKeyHint="search"
+      />
+      <Button size="sm" type="submit" disabled={!draft.trim()}>
+        Suchen
+      </Button>
+    </form>
+  )
+}
+
+/** The languages read, for every list: a line with the choice, a dialog to change it. */
+function LanguageLine({ installed, offers }: { installed: QInstalled[]; offers?: QOffer[] }) {
+  const langs = useLanguages((state) => state.langs)
+  const [open, setOpen] = useState(false)
+  const known = useMemo(() => {
+    const codes = new Set<string>(['de', 'en', ...langs])
+    for (const ext of installed) for (const source of ext.sources) codes.add(baseLang(source.lang))
+    for (const offer of offers ?? []) {
+      codes.add(baseLang(offer.lang))
+      for (const source of offer.sources) codes.add(baseLang(source.lang))
+    }
+    for (const skip of ['all', 'multi', 'other', '']) codes.delete(skip)
+    return [...codes].sort((a, b) => languageName(a).localeCompare(languageName(b), 'de'))
+  }, [installed, offers, langs])
+  const text = langs.length === 0 ? 'Alle Sprachen' : langs.map(languageName).join(', ')
+  return (
+    <>
+      <p className="flex flex-wrap items-baseline gap-x-[8px] text-small text-prose" data-quellen-sprachen>
+        <span>Sprachen:</span>
+        <span className="font-medium text-ink">{text}</span>
+        <button type="button" onClick={() => setOpen(true)} className="press underline decoration-rule hover:decoration-ink">
+          Ändern
+        </button>
+      </p>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Sprachen" size="md">
+        <div className="flex flex-col gap-[16px]">
+          <p className="text-body text-prose">Quellen, Erweiterungen und die Suche zeigen nur diese Sprachen. Quellen für alle Sprachen bleiben immer.</p>
+          <div className="flex flex-wrap gap-[6px]" role="group" aria-label="Sprachen">
+            <Pill on={langs.length === 0} onClick={() => setLanguages([])}>
+              Alle Sprachen
+            </Pill>
+            {known.map((code) => (
+              <Pill key={code} on={langs.includes(code)} onClick={() => setLanguages(langs.includes(code) ? langs.filter((item) => item !== code) : [...langs, code])}>
+                {languageName(code)}
+              </Pill>
+            ))}
+          </div>
+          <div className="flex justify-end">
+            <Button size="sm" onClick={() => setOpen(false)}>
+              Fertig
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </>
+  )
+}
+
+function Poster({ source, manga, mark }: { source: string; manga: Pick<QManga, 'title' | 'thumbnail'>; mark?: string | null }) {
+  const [failed, setFailed] = useState(false)
+  const src = pictureUrl(source, manga.thumbnail)
+  return (
+    <span className="relative block aspect-[2/3] w-full overflow-hidden rounded-card bg-panel-mid">
+      {src && !failed ? (
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center p-[10px] text-center text-small text-prose">{manga.title}</span>
+      )}
+      {mark ? <span className="absolute left-[6px] top-[6px] rounded-pill bg-ink px-[8px] py-[2px] text-micro font-semibold text-on-ink">{mark}</span> : null}
+    </span>
+  )
+}
+
+function ExtIcon({ name, pkg }: { name: string; pkg: string }) {
+  const [failed, setFailed] = useState(false)
+  const icon = readIcons()[pkg]
+  return icon && !failed ? (
+    <img src={icon} alt="" loading="lazy" onError={() => setFailed(true)} className="size-[40px] shrink-0 rounded-nav bg-panel-mid object-cover" />
+  ) : (
+    <span aria-hidden className="flex size-[40px] shrink-0 items-center justify-center rounded-nav bg-panel-mid text-body font-semibold text-ink">
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  )
+}
+
+/** „Englisch, Deutsch“ — or „Englisch, Deutsch +38“ for an extension with many. */
+function languagesText(sources: QSource[]): string {
+  const names = [...new Set(sources.map((source) => (source.lang === 'all' || source.lang === 'multi' ? 'Alle Sprachen' : languageName(source.lang))))]
+  return names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`
+}
+
 /* -- The overview ---------------------------------------------------------------------------------------- */
 
-function Overview({ status, onChanged, onOpen }: { status: QStatus; onChanged: () => Promise<void>; onOpen: (source: QSource) => void }) {
+function Home({
+  status,
+  onChanged,
+  onSearch,
+  onSource,
+  onBook,
+  sourceOf,
+}: {
+  status: QStatus
+  onChanged: () => Promise<void>
+  onSearch: (query: string) => void
+  onSource: (group: SourceGroup) => void
+  onBook: (book: QBook) => void
+  sourceOf: (id: string) => QSource | undefined
+}) {
+  const [tab, setTab] = useState(keptTab)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<QStore | null>(null)
+  const [offers, setOffers] = useState<Record<string, QOffer[]>>({})
+  const langs = useLanguages((state) => state.langs)
+  const groups = groupSources(status.installed, langs)
   const empty = status.stores.length === 0
-  const sources = status.installed.flatMap((ext) => ext.sources.filter((s) => s.browsable).map((source) => ({ source, ext })))
+  useEffect(() => {
+    keptTab = tab
+  }, [tab])
+  // A store just added, nothing installed yet: what comes next is in its catalogue.
+  const nothingYet = !empty && status.installed.length === 0
+  useEffect(() => {
+    if (nothingYet) setTab('erweiterungen')
+  }, [nothingYet])
+
+  const updates = useMemo(() => {
+    const have = new Map(status.installed.map((ext) => [ext.pkg, ext.versionCode]))
+    return Object.values(offers)
+      .flat()
+      .filter((offer) => offer.supported && have.has(offer.pkg) && offer.versionCode > (have.get(offer.pkg) ?? 0))
+  }, [offers, status.installed])
 
   return (
-    <section className="flex flex-col gap-[28px]" aria-label="Quellen">
-      <header className="flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
-        <div className="min-w-0">
-          <h2 className="display-md">Quellen</h2>
-          <p className="mt-[4px] max-w-[60ch] text-body text-prose">
-            Erweiterungen wie in Mihon: Titel suchen und Kapitel auf dieses Handy laden. Sie landen in „Download/Sondra/Mihon“ — so, wie Mihon sie ablegt.
-          </p>
-        </div>
-        {!empty ? (
-          <div className="flex items-center gap-[8px]">
-            <Button size="sm" onClick={() => setAdding(true)}>
-              Store hinzufügen
-            </Button>
+    <section className="flex flex-col gap-[24px]" aria-label="Quellen">
+      <header className="flex flex-col gap-[14px]">
+        <div className="flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
+          <div className="min-w-0">
+            <h2 className="display-md">Quellen</h2>
+            <p className="mt-[4px] max-w-[60ch] text-body text-prose">Titel aus Erweiterungen wie in Mihon: direkt lesen, merken oder auf dieses Handy laden.</p>
+          </div>
+          {!empty ? (
             <MoreMenu>
+              <MenuItem onClick={() => setAdding(true)}>Store hinzufügen …</MenuItem>
               {status.stores.map((store) => (
                 <MenuItem key={store.indexUrl} onClick={() => setRemoving(store)}>
                   „{store.name}“ entfernen …
                 </MenuItem>
               ))}
             </MoreMenu>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
+        {groups.length > 0 ? <SearchField onSearch={onSearch} /> : null}
+        <LanguageLine installed={status.installed} offers={Object.values(offers).flat()} />
       </header>
 
-      <p className="max-w-[70ch] rounded-card bg-panel-cool px-[16px] py-[12px] text-small text-ink">
-        Quellen holen Titel und Seiten direkt von den Seiten der Anbieter — diese sehen, was Sie suchen und laden. Erweiterungen laufen in Sondra mit denselben Rechten wie Sondra selbst.
-      </p>
+      {empty ? (
+        <AddStore onAdded={onChanged} first />
+      ) : (
+        <>
+          <nav aria-label="Bereich" className="flex flex-wrap gap-[6px]" data-quellen-teil>
+            <Pill on={tab === 'quellen'} onClick={() => setTab('quellen')}>
+              Quellen
+            </Pill>
+            <Pill on={tab === 'erweiterungen'} onClick={() => setTab('erweiterungen')} count={updates.length}>
+              Erweiterungen
+            </Pill>
+          </nav>
 
-      <ToDrive />
-
-      {empty ? <AddStore onAdded={onChanged} first /> : null}
-
-      {sources.length > 0 ? (
-        <div className="flex flex-col gap-[12px]">
-          <h3 className="text-subheading text-ink">Ihre Quellen</h3>
-          <ul className="rise-list grid grid-cols-1 gap-[8px] sm:grid-cols-2 xl:grid-cols-3">
-            {sources.map(({ source, ext }) => (
-              <li key={source.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpen(source)}
-                  className="press flex w-full items-center justify-between gap-[12px] rounded-card bg-panel-soft px-[16px] py-[12px] text-left hover:bg-panel-mid"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-body font-semibold text-ink">{source.name}</span>
-                    <span className="block truncate text-small text-prose">
-                      {languageName(source.lang)} · {ext.name} <span className="font-mono">{ext.version}</span>
+          {tab === 'quellen' ? (
+            <>
+              <Shelf onBook={onBook} sourceOf={sourceOf} />
+              <Tiles groups={groups} installed={status.installed.length} onSource={onSource} onExtensions={() => setTab('erweiterungen')} />
+              <p className="max-w-[70ch] rounded-card bg-panel-cool px-[16px] py-[12px] text-small text-ink">
+                Quellen holen Titel und Seiten direkt von den Seiten der Anbieter — diese sehen, was Sie suchen und lesen. Erweiterungen laufen in Sondra mit denselben Rechten wie Sondra selbst.
+              </p>
+            </>
+          ) : (
+            <>
+              <ToDrive />
+              {Object.keys(status.broken).length > 0 ? (
+                <Notice tone="warn" title="Nicht geladen">
+                  {Object.entries(status.broken).map(([pkg, why]) => (
+                    <span key={pkg} className="block">
+                      <span className="font-mono">{pkg}</span>: {problemText(new QuellenError(why))}
                     </span>
-                  </span>
-                  <span aria-hidden className="text-muted">
-                    ›
-                  </span>
-                </button>
-              </li>
+                  ))}
+                </Notice>
+              ) : null}
+            </>
+          )}
+          {/* Mounted on both parts: the catalogues tell the tiles their icons and the pill its updates. */}
+          <div hidden={tab !== 'erweiterungen'} className="flex flex-col gap-[28px]">
+            {status.stores.map((store) => (
+              <Catalogue
+                key={store.indexUrl}
+                store={store}
+                installed={status.installed}
+                onChanged={onChanged}
+                onOffers={(list) => setOffers((all) => ({ ...all, [store.indexUrl]: list }))}
+              />
             ))}
-          </ul>
-        </div>
-      ) : null}
-
-      {Object.keys(status.broken).length > 0 ? (
-        <Notice tone="warn" title="Nicht geladen">
-          {Object.entries(status.broken).map(([pkg, why]) => (
-            <span key={pkg} className="block">
-              <span className="font-mono">{pkg}</span>: {problemText(new QuellenError(why))}
-            </span>
-          ))}
-        </Notice>
-      ) : null}
-
-      {status.stores.map((store) => (
-        <Catalogue key={store.indexUrl} store={store} installed={status.installed} onChanged={onChanged} />
-      ))}
+          </div>
+        </>
+      )}
 
       <Dialog open={adding} onClose={() => setAdding(false)} title="Store hinzufügen" size="md">
         <AddStore onAdded={async () => (await onChanged(), setAdding(false))} />
@@ -190,9 +455,7 @@ function Overview({ status, onChanged, onOpen }: { status: QStatus; onChanged: (
       <Dialog open={removing !== null} onClose={() => setRemoving(null)} title="Store entfernen" size="md">
         {removing ? (
           <div className="flex flex-col gap-[16px]">
-            <p className="text-body text-prose">
-              „{removing.name}“ und die Erweiterungen daraus werden entfernt. Geladene Kapitel bleiben in „Download/Sondra/Mihon“.
-            </p>
+            <p className="text-body text-prose">„{removing.name}“ und die Erweiterungen daraus werden entfernt. Geladene Kapitel bleiben in „Download/Sondra/Mihon“.</p>
             <div className="flex justify-end gap-[8px]">
               <Button variant="quiet" size="sm" onClick={() => setRemoving(null)}>
                 Abbrechen
@@ -211,6 +474,103 @@ function Overview({ status, onChanged, onOpen }: { status: QStatus; onChanged: (
           </div>
         ) : null}
       </Dialog>
+    </section>
+  )
+}
+
+/** What is kept: read from the source, without downloading. */
+function Shelf({ onBook, sourceOf }: { onBook: (book: QBook) => void; sourceOf: (id: string) => QSource | undefined }) {
+  const books = useBooks((state) => state.books)
+  const [checking, setChecking] = useState<{ done: number; total: number } | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  const check = async () => {
+    setSaid(null)
+    setChecking({ done: 0, total: books.length })
+    const result = await checkBooks((done, total) => setChecking({ done, total }))
+    setChecking(null)
+    setSaid(
+      [result.fresh === 0 ? 'Keine neuen Kapitel.' : result.fresh === 1 ? 'Ein neues Kapitel.' : `${result.fresh} neue Kapitel.`, result.failed > 0 ? `${result.failed} Quellen antworteten nicht.` : null]
+        .filter(Boolean)
+        .join(' '),
+    )
+  }
+  return (
+    <section className="flex flex-col gap-[12px]" aria-label="Gemerkt" data-quellen-gemerkt>
+      <div className="flex flex-wrap items-baseline justify-between gap-[12px] border-b border-line pb-[10px]">
+        <h3 className="flex items-baseline gap-[10px] text-subheading text-ink">
+          Gemerkt
+          {books.length > 0 ? <span className="value text-small text-muted">{books.length}</span> : null}
+        </h3>
+        {books.length > 0 ? (
+          <button type="button" disabled={checking !== null} onClick={() => void check()} className="press text-small text-prose underline decoration-rule hover:text-ink disabled:no-underline">
+            {checking ? `Sucht neue Kapitel … ${checking.done}/${checking.total}` : 'Nach neuen Kapiteln suchen'}
+          </button>
+        ) : null}
+      </div>
+      {said ? <p className="text-small text-prose">{said}</p> : null}
+      {books.length === 0 ? (
+        <p className="max-w-[64ch] text-small text-prose">Was Sie auf einer Titelseite merken, steht hier — gelesen wird direkt aus der Quelle, ohne etwas herunterzuladen.</p>
+      ) : (
+        <ul className="rise-list grid grid-cols-3 gap-x-[12px] gap-y-[16px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8">
+          {books.map((book) => {
+            const source = sourceOf(book.source)
+            return (
+              <li key={`${book.source}:${book.url}`}>
+                <button
+                  type="button"
+                  disabled={!source}
+                  onClick={() => onBook(book)}
+                  className="press group flex w-full flex-col gap-[6px] text-left disabled:opacity-60"
+                  data-book={book.title}
+                >
+                  <Poster source={book.source} manga={book} mark={book.fresh ? `${book.fresh} neu` : null} />
+                  <span className="line-clamp-2 text-small font-medium text-ink group-hover:underline">{book.title}</span>
+                  <span className="truncate text-micro text-muted">{source ? book.sourceName : `${book.sourceName} · nicht installiert`}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** The installed extensions, one tile each — whatever number of languages they bring. */
+function Tiles({ groups, installed, onSource, onExtensions }: { groups: SourceGroup[]; installed: number; onSource: (group: SourceGroup) => void; onExtensions: () => void }) {
+  return (
+    <section className="flex flex-col gap-[12px]" aria-label="Ihre Quellen">
+      <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
+        Ihre Quellen
+        {groups.length > 0 ? <span className="value text-small text-muted">{groups.length}</span> : null}
+      </h3>
+      {groups.length === 0 ? (
+        <p className="max-w-[64ch] text-small text-prose">
+          {installed > 0 ? 'Keine Ihrer Quellen gibt es in den gewählten Sprachen. ' : 'Noch keine Quelle installiert. '}
+          <button type="button" onClick={onExtensions} className="press underline decoration-rule hover:decoration-ink">
+            {installed > 0 ? 'Weitere Erweiterungen' : 'Erweiterung installieren'}
+          </button>
+        </p>
+      ) : (
+        <ul className="rise-list grid grid-cols-2 gap-[8px] sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+          {groups.map((group) => (
+            <li key={group.ext.pkg}>
+              <button
+                type="button"
+                onClick={() => onSource(group)}
+                className="press flex w-full items-center gap-[12px] rounded-card bg-panel-soft p-[12px] text-left hover:bg-panel-mid"
+                data-source-tile={group.ext.name}
+              >
+                <ExtIcon name={group.ext.name} pkg={group.ext.pkg} />
+                <span className="min-w-0">
+                  <span className="block truncate text-body font-semibold text-ink">{group.ext.name}</span>
+                  <span className="block truncate text-small text-prose">{languagesText(group.sources)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }
@@ -303,8 +663,8 @@ function AddStore({ onAdded, first = false }: { onAdded: () => Promise<void> | v
           </p>
         </div>
         <p className="text-small text-ink">
-          Erweiterungen sind Programme. Sie laufen in Sondra mit denselben Rechten wie Sondra — sie könnten sehen, wo Sie in Sondra angemeldet sind. Fügen Sie nur
-          einen Store hinzu, dem Sie vertrauen; Sondra lässt danach nur Erweiterungen mit genau diesem Schlüssel zu.
+          Erweiterungen sind Programme. Sie laufen in Sondra mit denselben Rechten wie Sondra — sie könnten sehen, wo Sie in Sondra angemeldet sind. Fügen Sie nur einen Store hinzu, dem Sie
+          vertrauen; Sondra lässt danach nur Erweiterungen mit genau diesem Schlüssel zu.
         </p>
         {problem ? <Notice tone="error">{problem}</Notice> : null}
         <div className="flex flex-wrap gap-[8px]">
@@ -324,9 +684,7 @@ function AddStore({ onAdded, first = false }: { onAdded: () => Promise<void> | v
       {first ? (
         <>
           <h3 className="text-subheading text-ink">Noch kein Store</h3>
-          <p className="text-body text-prose">
-            Sondra bringt keine Quellen mit. Tragen Sie die Adresse eines Stores ein — dieselbe, die Sie in Mihon unter „Erweiterungs-Repos“ eintragen.
-          </p>
+          <p className="text-body text-prose">Sondra bringt keine Quellen mit. Tragen Sie die Adresse eines Stores ein — dieselbe, die Sie in Mihon unter „Erweiterungs-Repos“ eintragen.</p>
         </>
       ) : (
         <p className="text-body text-prose">Die Adresse, die Sie in Mihon unter „Erweiterungs-Repos“ eintragen würden.</p>
@@ -351,20 +709,25 @@ function AddStore({ onAdded, first = false }: { onAdded: () => Promise<void> | v
   )
 }
 
-/** What one store offers: search, languages, installing and updating. */
-function Catalogue({ store, installed, onChanged }: { store: QStore; installed: QInstalled[]; onChanged: () => Promise<void> }) {
+/** What one store offers, in the chosen languages: search, installing and updating. */
+function Catalogue({ store, installed, onChanged, onOffers }: { store: QStore; installed: QInstalled[]; onChanged: () => Promise<void>; onOffers: (offers: QOffer[]) => void }) {
   const [offers, setOffers] = useState<QOffer[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [lang, setLang] = useState('de')
+  const langs = useLanguages((state) => state.langs)
   const [adult, setAdult] = useState(() => localStorage.getItem(ADULT_KEY) === '1')
   const [working, setWorking] = useState<string | null>(null)
   const [rowProblem, setRowProblem] = useState<{ pkg: string; text: string } | null>(null)
+  const told = useRef(onOffers)
+  told.current = onOffers
 
   const load = useCallback(async () => {
     setProblem(null)
     try {
-      setOffers(await quellen.catalogue(store.indexUrl))
+      const list = await quellen.catalogue(store.indexUrl)
+      setOffers(list)
+      keepIcons(list)
+      told.current(list)
     } catch (error) {
       setProblem(problemText(error))
     }
@@ -374,18 +737,20 @@ function Catalogue({ store, installed, onChanged }: { store: QStore; installed: 
     void load()
   }, [load])
 
-  const languages = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const offer of offers ?? []) counts.set(offer.lang, (counts.get(offer.lang) ?? 0) + 1)
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([code]) => code)
-  }, [offers])
-
   const installedBy = new Map(installed.map((ext) => [ext.pkg, ext]))
   const needle = query.trim().toLowerCase()
+  const inLanguage = (offer: QOffer) => langShown(offer.lang, langs) || offer.sources.some((source) => langShown(source.lang, langs))
   const shown = (offers ?? [])
     .filter((offer) => adult || !offer.nsfw)
-    .filter((offer) => (needle ? offer.name.toLowerCase().includes(needle) : lang === 'alle' || offer.lang === lang || (lang !== 'all' && offer.lang === 'all')))
-    .sort((a, b) => Number(installedBy.has(b.pkg)) - Number(installedBy.has(a.pkg)) || a.name.localeCompare(b.name))
+    .filter((offer) => (needle ? offer.name.toLowerCase().includes(needle) : inLanguage(offer)))
+    .sort((a, b) => {
+      const rank = (offer: QOffer) => {
+        const have = installedBy.get(offer.pkg)
+        return have ? (offer.versionCode > have.versionCode ? 0 : 1) : 2
+      }
+      return rank(a) - rank(b) || a.name.localeCompare(b.name)
+    })
+  const updates = (offers ?? []).filter((offer) => offer.supported && installedBy.has(offer.pkg) && offer.versionCode > (installedBy.get(offer.pkg)?.versionCode ?? 0))
 
   const install = async (offer: QOffer) => {
     setWorking(offer.pkg)
@@ -401,6 +766,20 @@ function Catalogue({ store, installed, onChanged }: { store: QStore; installed: 
     }
   }
 
+  const updateAll = async () => {
+    for (const offer of updates) {
+      setWorking(offer.pkg)
+      try {
+        await quellen.install(store.indexUrl, offer.pkg)
+      } catch (error) {
+        setRowProblem({ pkg: offer.pkg, text: problemText(error) })
+      }
+    }
+    setWorking(null)
+    await onChanged()
+    await load()
+  }
+
   const uninstall = async (offer: QOffer) => {
     setWorking(offer.pkg)
     await quellen.uninstall(offer.pkg).catch(() => undefined)
@@ -411,19 +790,30 @@ function Catalogue({ store, installed, onChanged }: { store: QStore; installed: 
 
   return (
     <section className="flex flex-col gap-[12px]" aria-label={`Erweiterungen aus ${store.name}`}>
-      <div className="flex flex-wrap items-end justify-between gap-[12px] border-t border-line pt-[20px]">
+      <div className="flex flex-wrap items-end justify-between gap-[12px] border-b border-line pb-[10px]">
         <div>
-          <h3 className="text-subheading text-ink">Erweiterungen · {store.name}</h3>
-          {offers ? <p className="text-small text-prose">{offers.length} im Store</p> : null}
+          <h3 className="text-subheading text-ink">{store.name}</h3>
+          {offers ? (
+            <p className="text-small text-prose">
+              {offers.length} Erweiterungen · {shown.length} in Ihren Sprachen
+            </p>
+          ) : null}
         </div>
-        <TextInput
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Erweiterung suchen"
-          aria-label="Erweiterung suchen"
-          className="w-full sm:w-[240px]"
-        />
+        <div className="flex w-full flex-wrap gap-[8px] sm:w-auto">
+          {updates.length > 0 ? (
+            <Button size="sm" disabled={working !== null} onClick={() => void updateAll()}>
+              Alle aktualisieren ({updates.length})
+            </Button>
+          ) : null}
+          <TextInput
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Erweiterung suchen"
+            aria-label="Erweiterung suchen"
+            className="min-w-0 flex-1 sm:w-[240px] sm:flex-none"
+          />
+        </div>
       </div>
       {problem ? (
         <Notice tone="warn">
@@ -436,23 +826,6 @@ function Catalogue({ store, installed, onChanged }: { store: QStore; installed: 
         <p className="text-small text-muted">Der Store wird gelesen …</p>
       ) : (
         <>
-          {!needle ? (
-            <nav aria-label="Sprache" className="flex flex-wrap gap-[6px]">
-              {['de', 'en', 'all', ...languages.filter((code) => !['de', 'en', 'all'].includes(code)).slice(0, 8), 'alle'].map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  aria-pressed={lang === code}
-                  onClick={() => setLang(code)}
-                  className={`press rounded-pill px-[12px] py-[6px] text-small ${
-                    lang === code ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:text-ink'
-                  }`}
-                >
-                  {code === 'alle' ? 'Alle Sprachen' : languageName(code)}
-                </button>
-              ))}
-            </nav>
-          ) : null}
           <Toggle
             checked={adult}
             onChange={(on: boolean) => {
@@ -462,21 +835,23 @@ function Catalogue({ store, installed, onChanged }: { store: QStore; installed: 
             label="Auch Erweiterungen für Erwachsene zeigen"
           />
           {shown.length === 0 ? (
-            <p className="text-small text-muted">{needle ? `Keine Erweiterung heisst „${query.trim()}“.` : 'In dieser Sprache gibt es hier keine.'}</p>
+            <p className="text-small text-muted">{needle ? `Keine Erweiterung heisst „${query.trim()}“.` : 'In Ihren Sprachen gibt es hier keine. Oben „Ändern“ wählt andere.'}</p>
           ) : (
-            <ul className="flex flex-col">
+            <ul className="grid grid-cols-1 gap-x-[24px] lg:grid-cols-2">
               {shown.slice(0, 200).map((offer) => {
                 const have = installedBy.get(offer.pkg)
                 const update = have && offer.versionCode > have.versionCode
                 const busy = working === offer.pkg
+                const langsOf = offer.sources.length > 1 ? `${new Set(offer.sources.map((source) => source.lang)).size} Sprachen` : languageName(offer.lang)
                 return (
                   <li key={offer.pkg} className="flex max-w-none items-center gap-[12px] border-b border-line py-[10px]" data-offer={offer.pkg}>
                     <img src={offer.icon} alt="" loading="lazy" className="size-[36px] shrink-0 rounded-nav bg-panel-mid" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-body text-ink">{offer.name}</p>
                       <p className="truncate text-small text-prose">
-                        {languageName(offer.lang)} · <span className="font-mono">{offer.version}</span>
+                        {langsOf} · <span className="font-mono">{offer.version}</span>
                         {offer.nsfw ? ' · für Erwachsene' : ''}
+                        {have && !update ? ' · installiert' : ''}
                       </p>
                       {rowProblem?.pkg === offer.pkg ? <p className="text-small text-ink">! {rowProblem.text}</p> : null}
                     </div>
@@ -505,7 +880,19 @@ function Catalogue({ store, installed, onChanged }: { store: QStore; installed: 
 
 /* -- A source's titles ----------------------------------------------------------------------------------- */
 
-function SourcePage({ source, onBack, onOpen }: { source: QSource; onBack: () => void; onOpen: (manga: QManga) => void }) {
+function SourcePage({
+  group,
+  source,
+  onSource,
+  onBack,
+  onOpen,
+}: {
+  group: SourceGroup
+  source: QSource
+  onSource: (source: QSource) => void
+  onBack: () => void
+  onOpen: (manga: QManga) => void
+}) {
   const [kind, setKind] = useState<'popular' | 'latest'>('popular')
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState('')
@@ -514,6 +901,8 @@ function SourcePage({ source, onBack, onOpen }: { source: QSource; onBack: () =>
   const [hasNext, setHasNext] = useState(false)
   const [busy, setBusy] = useState(true)
   const [problem, setProblem] = useState<string | null>(null)
+  const [moreLangs, setMoreLangs] = useState(false)
+  const books = useBooks((state) => state.books)
 
   const load = useCallback(
     async (nextPage: number) => {
@@ -538,18 +927,23 @@ function SourcePage({ source, onBack, onOpen }: { source: QSource; onBack: () =>
     void load(1)
   }, [load])
 
+  const languages = moreLangs ? group.all : group.sources
+  const kindOk = kind === 'latest' && !source.latest ? 'popular' : kind
+
   return (
-    <section className="flex flex-col gap-[20px]" aria-label={source.name}>
+    <section className="flex flex-col gap-[20px]" aria-label={group.ext.name}>
       <header className="flex flex-col gap-[12px]">
-        <button type="button" onClick={onBack} className="press self-start text-small text-prose underline decoration-rule hover:text-ink">
-          ‹ Quellen
-        </button>
+        <BackLink label="Quellen" onClick={onBack} />
         <div className="flex flex-wrap items-end justify-between gap-[12px]">
-          <div>
-            <h2 className="display-md">{source.name}</h2>
-            <p className="text-small text-prose">{languageName(source.lang)}</p>
+          <div className="flex min-w-0 items-center gap-[12px]">
+            <ExtIcon name={group.ext.name} pkg={group.ext.pkg} />
+            <div className="min-w-0">
+              <h2 className="display-md truncate">{group.ext.name}</h2>
+              <p className="text-small text-prose">{source.lang === 'all' || source.lang === 'multi' ? 'Alle Sprachen' : languageName(source.lang)}</p>
+            </div>
           </div>
           <form
+            role="search"
             onSubmit={(event) => {
               event.preventDefault()
               setQuery(draft.trim())
@@ -564,28 +958,35 @@ function SourcePage({ source, onBack, onOpen }: { source: QSource; onBack: () =>
                 if (!event.target.value) setQuery('')
               }}
               placeholder="Titel suchen"
-              aria-label={`In ${source.name} suchen`}
+              aria-label={`In ${group.ext.name} suchen`}
               className="min-w-0 flex-1 sm:w-[240px]"
+              enterKeyHint="search"
             />
             <Button size="sm" type="submit">
               Suchen
             </Button>
           </form>
         </div>
+        {group.all.length > 1 ? (
+          <nav aria-label="Sprache der Quelle" className="flex flex-wrap gap-[6px]" data-source-langs>
+            {languages.map((item) => (
+              <Pill key={item.id} on={item.id === source.id} onClick={() => onSource(item)}>
+                {item.lang === 'all' || item.lang === 'multi' ? 'Alle Sprachen' : languageName(item.lang)}
+              </Pill>
+            ))}
+            {group.all.length > group.sources.length ? (
+              <button type="button" onClick={() => setMoreLangs((on) => !on)} className="press px-[6px] text-small text-prose underline decoration-rule hover:text-ink">
+                {moreLangs ? 'Nur meine Sprachen' : `Weitere Sprachen (${group.all.length - group.sources.length})`}
+              </button>
+            ) : null}
+          </nav>
+        ) : null}
         {!query ? (
           <nav aria-label="Liste" className="flex gap-[6px]">
             {(['popular', ...(source.latest ? ['latest'] : [])] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={kind === k}
-                onClick={() => setKind(k as 'popular' | 'latest')}
-                className={`press rounded-pill px-[14px] py-[7px] text-small ${
-                  kind === k ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:text-ink'
-                }`}
-              >
+              <Pill key={k} on={kindOk === k} onClick={() => setKind(k as 'popular' | 'latest')}>
                 {k === 'popular' ? 'Beliebt' : 'Neu'}
-              </button>
+              </Pill>
             ))}
           </nav>
         ) : (
@@ -605,7 +1006,14 @@ function SourcePage({ source, onBack, onOpen }: { source: QSource; onBack: () =>
         )}
       </header>
 
-      {problem ? <Notice tone="warn">{problem}</Notice> : null}
+      {problem ? (
+        <Notice tone="warn">
+          {problem}{' '}
+          <button type="button" className="underline decoration-rule hover:decoration-ink" onClick={() => void load(page)}>
+            Erneut versuchen
+          </button>
+        </Notice>
+      ) : null}
       {mangas.length === 0 && busy ? <p className="text-small text-muted">Titel werden geladen …</p> : null}
       {mangas.length === 0 && !busy && !problem ? <p className="text-body text-prose">{query ? 'Nichts gefunden.' : 'Diese Quelle nennt hier keine Titel.'}</p> : null}
 
@@ -613,7 +1021,7 @@ function SourcePage({ source, onBack, onOpen }: { source: QSource; onBack: () =>
         {mangas.map((manga) => (
           <li key={manga.url}>
             <button type="button" onClick={() => onOpen(manga)} className="press group flex w-full flex-col gap-[8px] text-left" data-manga={manga.title}>
-              <Poster source={source.id} manga={manga} />
+              <Poster source={source.id} manga={manga} mark={findBook(source.id, manga.url, books) ? 'Gemerkt' : null} />
               <span className="line-clamp-2 text-small font-medium text-ink group-hover:underline">{manga.title}</span>
             </button>
           </li>
@@ -630,28 +1038,204 @@ function SourcePage({ source, onBack, onOpen }: { source: QSource; onBack: () =>
   )
 }
 
-function Poster({ source, manga }: { source: string; manga: QManga }) {
-  const [failed, setFailed] = useState(false)
-  const src = pictureUrl(source, manga.thumbnail)
+/* -- One search over every source ------------------------------------------------------------------------ */
+
+function SearchPage({
+  installed,
+  query,
+  from,
+  onQuery,
+  onBack,
+  onOpen,
+}: {
+  installed: QInstalled[]
+  query: string
+  from?: MigrateFrom
+  onQuery: (query: string) => void
+  onBack: () => void
+  onOpen: (source: QSource, manga: QManga, note?: string) => void
+}) {
+  const langs = useLanguages((state) => state.langs)
+  const sources = useMemo(() => searchableSources(installed, langs), [installed, langs])
+  const [rows, setRows] = useState<SearchRow[]>([])
+  const [target, setTarget] = useState<{ source: QSource; manga: QManga } | null>(null)
+  const books = useBooks((state) => state.books)
+
+  useEffect(() => {
+    const stop = new AbortController()
+    void searchAll(sources, query, setRows, stop.signal)
+    return () => stop.abort()
+  }, [sources, query])
+
+  const ranked = rankRows(rows)
+  const busy = rows.filter((row) => row.state === 'waiting' || row.state === 'searching').length
+  const found = rows.filter((row) => row.mangas.length > 0).length
+
   return (
-    <span className="relative block aspect-[2/3] w-full overflow-hidden rounded-card bg-panel-mid">
-      {src && !failed ? (
-        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
-      ) : (
-        <span className="absolute inset-0 flex items-center justify-center p-[10px] text-center text-small text-prose">{manga.title}</span>
-      )}
-    </span>
+    <section className="flex flex-col gap-[20px]" aria-label={from ? `„${from.title}“ migrieren` : 'Suche in allen Quellen'} data-quellen-suche>
+      <header className="flex flex-col gap-[12px]">
+        <BackLink label="Quellen" onClick={onBack} />
+        <div>
+          <h2 className="display-md break-words">{from ? `„${from.title}“ migrieren` : 'In allen Quellen'}</h2>
+          <p className="mt-[4px] max-w-[64ch] text-body text-prose">
+            {from
+              ? 'Wählen Sie, aus welcher Quelle der Titel künftig kommt. Gelesenes und Ihre Angaben gehen mit; geladene Kapitel bleiben auf dem Handy.'
+              : `${sources.length} Quellen in Ihren Sprachen — ${busy > 0 ? `noch ${busy} am Suchen` : `${found} mit Treffern`}.`}
+          </p>
+        </div>
+        <SearchField initial={query} onSearch={onQuery} />
+        <LanguageLine installed={installed} />
+      </header>
+
+      {sources.length === 0 ? <p className="text-body text-prose">In den gewählten Sprachen ist keine Quelle installiert.</p> : null}
+
+      <div className="flex flex-col gap-[18px]">
+        {ranked.map((row) => (
+          <section key={row.source.id} aria-label={sourceLabel(row.source)} className="flex flex-col gap-[8px]" data-search-row={sourceLabel(row.source)}>
+            <h3 className="flex items-baseline gap-[10px] text-body font-semibold text-ink">
+              {row.source.name}
+              <span className="text-small font-normal text-muted">
+                {row.source.lang === 'all' || row.source.lang === 'multi' ? 'Alle Sprachen' : languageName(row.source.lang)}
+                {row.state === 'done' ? ` · ${row.mangas.length === 0 ? 'nichts gefunden' : `${row.mangas.length} Treffer`}` : row.state === 'failed' ? '' : ' · sucht …'}
+              </span>
+            </h3>
+            {row.state === 'failed' ? <p className="text-small text-prose">! {problemText(row.problem)}</p> : null}
+            {row.mangas.length > 0 ? (
+              <ul className="-mx-[4px] flex snap-x gap-[12px] overflow-x-auto px-[4px] pb-[6px]">
+                {row.mangas.slice(0, 20).map((manga) => (
+                  <li key={manga.url} className="w-[108px] shrink-0 snap-start sm:w-[128px]">
+                    <button
+                      type="button"
+                      onClick={() => (from ? setTarget({ source: row.source, manga }) : onOpen(row.source, manga))}
+                      className="press group flex w-full flex-col gap-[6px] text-left"
+                      data-manga={manga.title}
+                    >
+                      <Poster source={row.source.id} manga={manga} mark={findBook(row.source.id, manga.url, books) ? 'Gemerkt' : null} />
+                      <span className="line-clamp-2 text-small font-medium text-ink group-hover:underline">{manga.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ))}
+      </div>
+
+      {from && target ? (
+        <MigrateDialog
+          from={from}
+          target={target}
+          onClose={() => setTarget(null)}
+          onDone={(note) => {
+            setTarget(null)
+            onOpen(target.source, target.manga, note)
+          }}
+        />
+      ) : null}
+    </section>
+  )
+}
+
+/** The last step of a migration: what the new source has, what goes with the title. */
+function MigrateDialog({
+  from,
+  target,
+  onClose,
+  onDone,
+}: {
+  from: MigrateFrom
+  target: { source: QSource; manga: QManga }
+  onClose: () => void
+  onDone: (note: string) => void
+}) {
+  const [found, setFound] = useState<{ manga: QManga; chapters: QChapter[] } | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [read, setRead] = useState(true)
+  const [settings, setSettings] = useState(true)
+  useEffect(() => {
+    let live = true
+    quellen
+      .manga(target.source.id, target.manga)
+      .then((answer) => live && setFound(answer))
+      .catch((error) => live && setProblem(problemText(error)))
+    return () => {
+      live = false
+    }
+  }, [target])
+  const numbers = new Set(from.readNumbers.map((n) => Math.round(n * 1000)))
+  const matching = found ? found.chapters.filter((chapter) => chapter.number >= 0 && numbers.has(Math.round(chapter.number * 1000))).length : 0
+  const go = (keepOld: boolean) => {
+    if (!found) return
+    const result = migrate(from, { source: target.source, sourceName: sourceLabel(target.source), manga: found.manga, chapters: found.chapters }, { read, settings, keepOld })
+    onDone(
+      `${keepOld ? 'Kopiert' : 'Migriert'} nach ${sourceLabel(target.source)}${read && from.readNumbers.length > 0 ? ` — ${result.read === 1 ? 'ein gelesenes Kapitel' : `${result.read} gelesene Kapitel`} übernommen` : ''}.`,
+    )
+  }
+  return (
+    <Dialog open onClose={onClose} title="Migrieren" size="md">
+      <div className="flex flex-col gap-[16px]" data-migrate-dialog>
+        <div className="grid grid-cols-[72px_1fr] gap-[14px]">
+          <Poster source={target.source.id} manga={found?.manga ?? target.manga} />
+          <div className="min-w-0">
+            <p className="break-words text-subheading text-ink">{found?.manga.title ?? target.manga.title}</p>
+            <p className="text-small text-prose">{sourceLabel(target.source)}</p>
+            <p className="mt-[4px] text-small text-prose">{found ? `${found.chapters.length} Kapitel` : problem ? '' : 'Kapitel werden geladen …'}</p>
+          </div>
+        </div>
+        {problem ? <Notice tone="warn">{problem}</Notice> : null}
+        <Toggle
+          checked={read}
+          onChange={setRead}
+          label="Gelesene Kapitel übernehmen"
+          hint={from.readNumbers.length === 0 ? 'Bisher ist nichts gelesen.' : found ? `${matching} von ${from.readNumbers.length} gelesenen Kapiteln gibt es dort (nach Nummer).` : undefined}
+        />
+        <Toggle checked={settings} onChange={setSettings} label="Sterne, Notiz, Stand und Cover übernehmen" hint="Was beim neuen Titel schon eingetragen ist, bleibt." />
+        <div className="flex flex-wrap justify-end gap-[8px]">
+          <Button size="sm" variant="quiet" onClick={onClose}>
+            Abbrechen
+          </Button>
+          {from.book ? (
+            <Button size="sm" variant="quiet" disabled={!found} onClick={() => go(true)}>
+              Kopieren
+            </Button>
+          ) : null}
+          <Button size="sm" disabled={!found} onClick={() => go(false)}>
+            Migrieren
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   )
 }
 
 /* -- One title ------------------------------------------------------------------------------------------- */
 
-function MangaPage({ source, manga, jobs, onBack }: { source: QSource; manga: QManga; jobs: QJob[]; onBack: () => void }) {
+function MangaPage({
+  source,
+  manga,
+  note,
+  jobs,
+  onBack,
+  onMigrate,
+}: {
+  source: QSource
+  manga: QManga
+  note?: string
+  jobs: QJob[]
+  onBack: () => void
+  onMigrate: (from: MigrateFrom) => void
+}) {
   const [details, setDetails] = useState<QManga>(manga)
   const [chapters, setChapters] = useState<QChapter[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [newestFirst, setNewestFirst] = useState(true)
+  const [reading, setReading] = useState<{ root: MangaRoot; series: Series; start: number } | null>(null)
+  const [opening, setOpening] = useState(false)
+  const [readSet, setReadSet] = useState<Set<string>>(new Set())
+  const [longText, setLongText] = useState(false)
+  const book = useBooks((state) => findBook(source.id, manga.url, state.books))
+  const label = sourceLabel(source)
 
   const load = useCallback(async () => {
     setProblem(null)
@@ -659,6 +1243,8 @@ function MangaPage({ source, manga, jobs, onBack }: { source: QSource; manga: QM
       const found = await quellen.manga(source.id, manga)
       setDetails(found.manga)
       setChapters(found.chapters)
+      setReadSet(readChapters(found.manga.title, found.chapters))
+      sawBook(source.id, manga.url, found.chapters.length, found.manga)
     } catch (error) {
       setProblem(problemText(error))
     }
@@ -671,8 +1257,15 @@ function MangaPage({ source, manga, jobs, onBack }: { source: QSource; manga: QM
   // A chapter counts as kept once its job is done in this session too.
   const jobOf = (chapter: QChapter) => [...jobs].reverse().find((job) => job.source === source.id && job.url === chapter.url)
   const isKept = (chapter: QChapter) => chapter.kept || jobOf(chapter)?.state === 'done'
-  const missing = (chapters ?? []).filter((chapter) => !isKept(chapter) && !['queued', 'running'].includes(jobOf(chapter)?.state ?? ''))
+  const waiting = (chapter: QChapter) => ['queued', 'running'].includes(jobOf(chapter)?.state ?? '')
+  const missing = (chapters ?? []).filter((chapter) => !isKept(chapter) && !waiting(chapter))
+  const unreadMissing = missing.filter((chapter) => !readSet.has(chapter.url))
   const ordered = chapters ? (newestFirst ? chapters : [...chapters].reverse()) : []
+  // The next to read: oldest first, the first not read to the end after the last one read.
+  const oldestFirst = chapters ? [...chapters].reverse() : []
+  const lastRead = oldestFirst.reduce((at, chapter, index) => (readSet.has(chapter.url) ? index : at), -1)
+  const next = oldestFirst.slice(lastRead + 1).find((chapter) => !readSet.has(chapter.url)) ?? (lastRead < 0 ? oldestFirst[0] : undefined)
+  const nextFive = oldestFirst.slice(lastRead + 1).filter((chapter) => !isKept(chapter) && !waiting(chapter)).slice(0, 5)
 
   const download = async (list: QChapter[]) => {
     if (list.length === 0) return
@@ -688,20 +1281,93 @@ function MangaPage({ source, manga, jobs, onBack }: { source: QSource; manga: QM
     }
   }
 
+  const read = async (chapter: QChapter) => {
+    if (!chapters) return
+    setOpening(true)
+    try {
+      // Chapters done in this session are on the phone too: the list is asked again so they are read from there.
+      const fresh = jobs.some((job) => job.source === source.id && job.state === 'done') ? await quellen.manga(source.id, details).then((a) => a.chapters).catch(() => chapters) : chapters
+      const series = asSeries(source, label, details, fresh)
+      const root = await onlineRoot(source, fresh)
+      setReading({ root, series, start: Math.max(0, series.chapters.findIndex((item) => item.id === chapter.url)) })
+    } catch (error) {
+      setProblem(problemText(error))
+    } finally {
+      setOpening(false)
+    }
+  }
+
+  const mark = (list: QChapter[], value: boolean) => {
+    markChapters({ title: details.title }, list.map((chapter) => ({ title: chapter.name })), value)
+    if (chapters) setReadSet(readChapters(details.title, chapters))
+  }
+
+  const toggleKeep = () => {
+    if (book) dropBook(source.id, manga.url)
+    else keepBook(source, label, details, chapters?.length)
+  }
+
+  const migrateFrom = (): MigrateFrom => ({
+    title: details.title,
+    book: book ?? undefined,
+    readNumbers: chapters ? readNumbersOf(details.title, chapters) : [],
+  })
+
   return (
     <section className="flex flex-col gap-[24px]" aria-label={details.title}>
-      <button type="button" onClick={onBack} className="press self-start text-small text-prose underline decoration-rule hover:text-ink">
-        ‹ {source.name}
-      </button>
-      <header className="grid grid-cols-[96px_1fr] gap-[16px] sm:grid-cols-[160px_1fr] sm:gap-[24px]">
+      <BackLink label="Quellen" onClick={onBack} />
+      {note ? <Notice>{note}</Notice> : null}
+      <header className="grid grid-cols-[104px_minmax(0,1fr)] gap-x-[16px] gap-y-[14px] sm:grid-cols-[176px_minmax(0,1fr)] sm:gap-x-[28px]">
         <Poster source={source.id} manga={details} />
         <div className="flex min-w-0 flex-col gap-[8px]">
           <h2 className="display-md break-words">{details.title}</h2>
-          {details.author || details.artist ? (
-            <p className="text-small text-prose">{[...new Set([details.author, details.artist].filter(Boolean))].join(', ')}</p>
+          <p className="text-small text-prose">
+            {[label, details.author || details.artist ? [...new Set([details.author, details.artist].filter(Boolean))].join(', ') : null].filter(Boolean).join(' · ')}
+          </p>
+          {details.genre ? <p className="text-small text-muted">{details.genre}</p> : null}
+          {details.description ? (
+            <div className="hidden sm:block">
+              <p className={`max-w-[72ch] whitespace-pre-line text-small text-prose ${longText ? '' : 'line-clamp-4'}`}>{details.description}</p>
+              {details.description.length > 280 ? (
+                <button type="button" onClick={() => setLongText((on) => !on)} className="press text-small text-prose underline decoration-rule hover:text-ink">
+                  {longText ? 'Weniger' : 'Mehr lesen'}
+                </button>
+              ) : null}
+            </div>
           ) : null}
-          {details.genre ? <p className="text-small text-prose">{details.genre}</p> : null}
-          {details.description ? <p className="line-clamp-5 max-w-[70ch] whitespace-pre-line text-small text-prose">{details.description}</p> : null}
+        </div>
+        {details.description ? (
+          <div className="col-span-2 sm:hidden">
+            <p className={`whitespace-pre-line text-small text-prose ${longText ? '' : 'line-clamp-3'}`}>{details.description}</p>
+            {details.description.length > 160 ? (
+              <button type="button" onClick={() => setLongText((on) => !on)} className="press text-small text-prose underline decoration-rule hover:text-ink">
+                {longText ? 'Weniger' : 'Mehr lesen'}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="col-span-2 flex flex-wrap items-center gap-[8px] sm:col-start-2">
+          {next ? (
+            <Button className="w-full sm:w-auto" disabled={opening} onClick={() => void read(next)} data-read-next>
+              {opening ? 'Wird geöffnet …' : `${lastRead >= 0 ? 'Weiterlesen' : 'Lesen'}: ${next.name}`}
+            </Button>
+          ) : null}
+          <Button variant={book ? 'quiet' : 'primary'} aria-pressed={Boolean(book)} onClick={toggleKeep} data-keep>
+            {book ? '✓ Gemerkt' : 'Merken'}
+          </Button>
+          <Button variant="quiet" disabled={sending || missing.length === 0 || !chapters} onClick={() => void download(missing)}>
+            {!chapters ? 'Alle laden' : missing.length > 0 ? `Alle laden (${missing.length})` : chapters.every(isKept) ? 'Alle auf dem Handy' : 'Wird geladen …'}
+          </Button>
+          <MoreMenu align="left" size="md">
+            <MenuItem onClick={() => onMigrate(migrateFrom())}>Migrieren …</MenuItem>
+            {nextFive.length > 0 ? <MenuItem onClick={() => void download(nextFive)}>Nächste {nextFive.length} laden</MenuItem> : null}
+            {unreadMissing.length > 0 && unreadMissing.length !== missing.length ? <MenuItem onClick={() => void download(unreadMissing)}>Ungelesene laden ({unreadMissing.length})</MenuItem> : null}
+            {chapters && chapters.length > 0 ? <MenuItem onClick={() => mark(chapters, true)}>Alle als gelesen markieren</MenuItem> : null}
+            {chapters && readSet.size > 0 ? <MenuItem onClick={() => mark(chapters, false)}>Alle als ungelesen markieren</MenuItem> : null}
+            {details.web ? (
+              <MenuItem onClick={() => window.open(details.web ?? '', '_blank', 'noopener')}>Im Browser öffnen</MenuItem>
+            ) : null}
+          </MoreMenu>
         </div>
       </header>
 
@@ -718,39 +1384,43 @@ function MangaPage({ source, manga, jobs, onBack }: { source: QSource; manga: QM
 
       {chapters ? (
         <div className="flex flex-col gap-[12px]">
-          <div className="flex flex-wrap items-center justify-between gap-[12px] border-t border-line pt-[16px]">
-            <h3 className="text-subheading text-ink">
-              {chapters.length} Kapitel{chapters.some(isKept) ? ` · ${chapters.filter(isKept).length} auf dem Handy` : ''}
+          <div className="flex flex-wrap items-baseline justify-between gap-[12px] border-b border-line pb-[10px]">
+            <h3 className="flex items-baseline gap-[10px] text-subheading text-ink">
+              Kapitel
+              <span className="value text-small text-muted">
+                {chapters.length}
+                {readSet.size > 0 ? ` · ${readSet.size} gelesen` : ''}
+                {chapters.some(isKept) ? ` · ${chapters.filter(isKept).length} auf dem Handy` : ''}
+              </span>
             </h3>
-            <div className="flex flex-wrap gap-[8px]">
-              <Button size="sm" variant="quiet" onClick={() => setNewestFirst((on) => !on)}>
-                {newestFirst ? 'Älteste zuerst' : 'Neueste zuerst'}
-              </Button>
-              <Button size="sm" disabled={sending || missing.length === 0} onClick={() => void download(missing)}>
-                {missing.length > 0 ? `Alle laden (${missing.length})` : chapters.every(isKept) ? 'Alle auf dem Handy' : 'Wird geladen …'}
-              </Button>
-            </div>
+            <button type="button" onClick={() => setNewestFirst((on) => !on)} className="press text-small text-prose underline decoration-rule hover:text-ink">
+              {newestFirst ? 'Älteste zuerst' : 'Neueste zuerst'}
+            </button>
           </div>
           {chapters.length === 0 ? <p className="text-body text-prose">Diese Quelle nennt keine Kapitel.</p> : null}
-          <ul className="flex flex-col">
+          <ul className="m-0 flex max-w-none list-none flex-col p-0">
             {ordered.map((chapter) => {
               const job = jobOf(chapter)
               const kept = isKept(chapter)
+              const done = readSet.has(chapter.url)
               return (
-                <li key={chapter.url} className="cv-row flex max-w-none items-center gap-[12px] border-b border-line py-[10px]" data-chapter={chapter.name}>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-body text-ink">{chapter.name}</p>
-                    <p className="truncate text-small text-prose">
-                      {[chapter.scanlator, chapter.date > 0 ? new Date(chapter.date).toLocaleDateString('de-CH') : null].filter(Boolean).join(' · ') || ' '}
-                    </p>
-                    {job?.state === 'failed' ? <p className="text-small text-ink">! {job.error ? problemText(new QuellenError(job.error)) : 'Nicht geladen'}</p> : null}
-                  </div>
+                <li key={chapter.url} className="cv-row flex max-w-none items-center gap-[8px] border-b border-line" data-chapter={chapter.name}>
+                  <button type="button" disabled={opening} onClick={() => void read(chapter)} className="press flex min-w-0 flex-1 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft">
+                    <span className={`size-[8px] shrink-0 rounded-pill ${done ? 'bg-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={`truncate text-small ${done ? 'text-muted' : 'font-medium text-ink'}`}>{chapter.name}</span>
+                      <span className="truncate text-micro text-muted">
+                        {[done ? 'gelesen' : null, chapter.scanlator, chapter.date > 0 ? new Date(chapter.date).toLocaleDateString('de-CH') : null].filter(Boolean).join(' · ') || ' '}
+                      </span>
+                      {job?.state === 'failed' ? <span className="text-micro text-ink">! {job.error ? problemText(new QuellenError(job.error)) : 'Nicht geladen'}</span> : null}
+                    </span>
+                  </button>
                   {kept ? (
-                    <span className="text-small text-prose">✓ Auf dem Handy</span>
+                    <span className="shrink-0 pr-[4px] text-small text-prose">✓ Auf dem Handy</span>
                   ) : job?.state === 'running' ? (
-                    <span className="font-mono text-small text-ink">{job.pages ? `${job.page}/${job.pages}` : '…'}</span>
+                    <span className="shrink-0 pr-[4px] font-mono text-small text-ink">{job.pages ? `${job.page}/${job.pages}` : '…'}</span>
                   ) : job?.state === 'queued' ? (
-                    <span className="text-small text-muted">Wartet</span>
+                    <span className="shrink-0 pr-[4px] text-small text-muted">Wartet</span>
                   ) : (
                     <Button size="sm" variant="quiet" disabled={sending} onClick={() => void download([chapter])}>
                       {job?.state === 'failed' ? 'Erneut' : 'Laden'}
@@ -762,56 +1432,120 @@ function MangaPage({ source, manga, jobs, onBack }: { source: QSource; manga: QM
           </ul>
         </div>
       ) : null}
+
+      {reading ? (
+        <MangaReader
+          root={reading.root}
+          series={reading.series}
+          chapters={reading.series.chapters}
+          start={reading.start}
+          onClose={() => {
+            setReading(null)
+            if (chapters) setReadSet(readChapters(details.title, chapters))
+          }}
+        />
+      ) : null}
     </section>
   )
 }
 
 /* -- Downloads ------------------------------------------------------------------------------------------- */
 
-function JobsBar({ jobs, onLibrary }: { jobs: QJob[]; onLibrary: () => void }) {
+function JobsBar({ jobs, onLibrary, onCleared }: { jobs: QJob[]; onLibrary: () => void; onCleared: () => void }) {
   const open = jobs.filter((job) => job.state === 'queued' || job.state === 'running')
   const running = jobs.find((job) => job.state === 'running')
-  const [recent, setRecent] = useState(0)
   const done = jobs.filter((job) => job.state === 'done').length
+  const failed = jobs.filter((job) => job.state === 'failed')
+  const [hidden, setHidden] = useState(false)
+  const [outdated, setOutdated] = useState(false)
+  // A new download shows the bar again.
   useEffect(() => {
-    if (open.length === 0 && done > 0) setRecent(done)
-  }, [open.length, done])
-  if (open.length === 0 && recent === 0) return null
+    if (open.length > 0) setHidden(false)
+  }, [open.length])
+  if (hidden || (open.length === 0 && done === 0 && failed.length === 0)) return null
+
+  const close = () => {
+    setHidden(true)
+    void quellen
+      .clearJobs()
+      .then(onCleared)
+      .catch(() => undefined)
+  }
+  const retry = async () => {
+    try {
+      await quellen.retry()
+    } catch (error) {
+      if (isRejected(error)) setOutdated(true)
+    }
+  }
+  const reason = failed[0]?.error ? problemText(new QuellenError(failed[0].error)) : null
+
   return (
     <div
       role="status"
-      className="dock fixed inset-x-[12px] bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-[560px] items-center gap-[12px] rounded-card bg-raised px-[16px] py-[12px] shadow-[var(--shadow-lift)] ring-1 ring-rule"
+      className="dock fixed inset-x-[12px] bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-[560px] flex-col gap-[8px] rounded-card bg-raised px-[16px] py-[12px] shadow-[var(--shadow-lift)] ring-1 ring-rule"
       data-quellen-jobs
     >
-      <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-[12px]">
+        <div className="min-w-0 flex-1">
+          {open.length > 0 ? (
+            <>
+              <p className="truncate text-small font-semibold text-ink">
+                Lädt {open.length} Kapitel{failed.length > 0 ? ` · ${failed.length} nicht geladen` : ''}
+              </p>
+              <p className="truncate text-small text-prose">
+                {running ? `${running.title} · ${running.chapter}` : 'Wartet …'}
+                {running?.pages ? <span className="font-mono"> {` ${running.page}/${running.pages}`}</span> : null}
+              </p>
+            </>
+          ) : (
+            <p className="text-small text-ink" data-jobs-summary>
+              {failed.length === 0
+                ? done === 1
+                  ? 'Ein Kapitel geladen.'
+                  : `${done} Kapitel geladen.`
+                : done === 0
+                  ? failed.length === 1
+                    ? 'Ein Kapitel nicht geladen.'
+                    : `${failed.length} Kapitel nicht geladen.`
+                  : `${done} geladen, ${failed.length} nicht geladen.`}
+            </p>
+          )}
+        </div>
         {open.length > 0 ? (
-          <>
-            <p className="truncate text-small font-semibold text-ink">
-              Lädt {open.length} Kapitel
-            </p>
-            <p className="truncate text-small text-prose">
-              {running ? `${running.title} · ${running.chapter}` : 'Wartet …'}
-              {running?.pages ? <span className="font-mono"> {` ${running.page}/${running.pages}`}</span> : null}
-            </p>
-          </>
-        ) : (
-          <p className="truncate text-small text-ink">{recent === 1 ? 'Ein Kapitel geladen.' : `${recent} Kapitel geladen.`}</p>
-        )}
-      </div>
-      {open.length > 0 ? (
-        <Button size="sm" variant="quiet" onClick={() => void quellen.cancel()}>
-          Abbrechen
-        </Button>
-      ) : (
-        <>
-          <Button size="sm" onClick={onLibrary}>
-            In „Lesen“ öffnen
+          <Button size="sm" variant="quiet" onClick={() => void quellen.cancel()}>
+            Abbrechen
           </Button>
-          <button type="button" aria-label="Schliessen" onClick={() => setRecent(0)} className="press rounded-pill px-[8px] py-[4px] text-prose hover:text-ink">
+        ) : (
+          <button type="button" aria-label="Schliessen" onClick={close} className="press rounded-pill px-[8px] py-[4px] text-prose hover:text-ink">
             ×
           </button>
+        )}
+      </div>
+      {failed.length > 0 && open.length === 0 ? (
+        <>
+          {reason ? (
+            <p className="text-small text-prose" data-jobs-reason>
+              ! {failed[0].chapter}: {reason}
+            </p>
+          ) : null}
+          {outdated ? <p className="text-small text-ink">Diese Fassung der App kann das noch nicht. Aktualisieren Sie Sondra (oben „Nach Updates suchen“).</p> : null}
         </>
-      )}
+      ) : null}
+      {open.length === 0 ? (
+        <div className="flex flex-wrap gap-[8px]">
+          {failed.length > 0 ? (
+            <Button size="sm" variant={done > 0 ? 'quiet' : 'primary'} onClick={() => void retry()}>
+              Erneut versuchen
+            </Button>
+          ) : null}
+          {done > 0 ? (
+            <Button size="sm" onClick={onLibrary}>
+              In „Lesen“ öffnen
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }

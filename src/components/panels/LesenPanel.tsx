@@ -11,7 +11,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
-import { buildLibrary, deviceRoot, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type Series } from '../../lib/manga'
+import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../lib/manga'
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
@@ -30,6 +30,7 @@ import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
+import { requestMigrate } from '../../lib/quellenLibrary'
 import { mihonDriveRoot, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
 import { driveLinked, driveReadable, useDrive } from '../../lib/googleDrive'
 
@@ -85,7 +86,17 @@ export function LesenPanel() {
         ))}
       </nav>
       {part === 'library' ? (
-        <LesenLibrary phoneAsk={phoneAsk} />
+        <LesenLibrary
+          phoneAsk={phoneAsk}
+          onMigrate={(series, stands) => {
+            // „Migrieren …“ on a series: Quellen opens with a search for it, and what was read goes along by number.
+            requestMigrate({
+              title: series.title,
+              readNumbers: series.chapters.filter((chapter) => chapter.number !== null && isFinished(stands[standKey(series.title, chapter.title)])).map((chapter) => chapter.number as number),
+            })
+            setPart('quellen')
+          }}
+        />
       ) : (
         <Suspense fallback={<p className="text-body text-muted">Quellen werden geladen …</p>}>
           <QuellenView onLibrary={() => (setPhoneAsk((n) => n + 1), setPart('library'))} />
@@ -95,7 +106,7 @@ export function LesenPanel() {
   )
 }
 
-function LesenLibrary({ phoneAsk = 0 }: { phoneAsk?: number }) {
+function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrate?: (series: Series, stands: Record<string, ReadStand>) => void }) {
   const [root, setRoot] = useState<MangaRoot | null>(() => kept.root)
   /** Where the library was read from: this device or Drive. */
   const [source, setSource] = useState<'device' | 'drive' | 'phone' | 'mihon'>(() => kept.source)
@@ -428,7 +439,7 @@ function LesenLibrary({ phoneAsk = 0 }: { phoneAsk?: number }) {
       {reading && root ? <MangaReader root={root} series={reading.series} chapters={reading.series.chapters} start={reading.start} onClose={() => setReading(null)} onGallery={() => (setReading(null), useSession.getState().setPanel('gallery'))} /> : null}
 
       {opened && root ? (
-        <SeriesPage root={root} series={opened} stands={stands} onStands={() => setStands(readStands())} onBack={() => setOpenId(null)} onRead={(start) => setReading({ series: opened, start })} />
+        <SeriesPage root={root} series={opened} stands={stands} onStands={() => setStands(readStands())} onBack={() => setOpenId(null)} onRead={(start) => setReading({ series: opened, start })} onMigrate={onMigrate ? () => onMigrate(opened, stands) : undefined} />
       ) : (
         <>
           <header className="flex flex-col gap-[20px]">

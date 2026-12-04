@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -170,9 +171,19 @@ object QuellenBridge {
             )
             JSONObject().put("added", added)
         }
+        "download-retry" -> JSONObject().put("again", QuellenDownloads.retry(m.optString("job").ifBlank { null }))
+        "download-clear" -> {
+            QuellenDownloads.clear()
+            JSONObject()
+        }
         "download-cancel" -> {
             QuellenDownloads.cancel(m.optString("job").ifBlank { null })
             JSONObject()
+        }
+        "pages" -> {
+            val source = Quellen.source(m.getString("source").toLong()) as? HttpSource ?: throw StoreProblem("no-source")
+            val pages = pageList(source, m.getString("chapter"))
+            JSONObject().put("count", pages.size)
         }
         "kept" -> JSONObject().put(
             "files",
@@ -201,6 +212,60 @@ object QuellenBridge {
             WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), ByteArrayInputStream(bytes))
         } catch (e: Throwable) {
             missing()
+        }
+    }
+
+    const val PAGE_PATH = "/__app/quellen/seite"
+
+    /** The last chapters read without downloading: their page lists, asked once (a source answers slowly). */
+    private val pageLists = object : LinkedHashMap<String, List<Page>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Page>>?) = size > 8
+    }
+
+    private suspend fun pageList(source: HttpSource, chapterUrl: String): List<Page> {
+        val key = "${source.id}\u0000$chapterUrl"
+        synchronized(pageLists) { pageLists[key] }?.let { return it }
+        val pages = withTimeout(90_000) { source.getPageList(SChapter.create().apply { url = chapterUrl }) }
+        if (pages.isEmpty()) throw StoreProblem("no-pages")
+        synchronized(pageLists) { pageLists[key] = pages }
+        return pages
+    }
+
+    /**
+     * One page of a chapter read without downloading it: `/__app/quellen/seite?q=<source>&c=<chapter>&i=<index>`,
+     * fetched with the source's client and headers, never kept on the phone.
+     */
+    @JvmStatic
+    fun page(url: Uri): WebResourceResponse? {
+        if (url.path != PAGE_PATH || !Quellen.supported) return null
+        val source = url.getQueryParameter("q")?.toLongOrNull()?.let { Quellen.source(it) } as? HttpSource ?: return missing()
+        val chapter = url.getQueryParameter("c") ?: return missing()
+        val index = url.getQueryParameter("i")?.toIntOrNull() ?: return missing()
+        return try {
+            val bytes = runBlocking {
+                val pages = pageList(source, chapter)
+                val page = pages.getOrNull(index) ?: throw StoreProblem("no-pages")
+                var last: Throwable? = null
+                var result: ByteArray? = null
+                for (attempt in 0 until 3) {
+                    try {
+                        if (attempt > 0 && page.url.isNotBlank()) page.imageUrl = null
+                        if (page.imageUrl.isNullOrBlank()) page.imageUrl = withTimeout(60_000) { source.getImageUrl(page) }
+                        result = withTimeout(90_000) { source.getImage(page).use { it.body.bytes() } }
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        last = e
+                        kotlinx.coroutines.delay(1000L * (attempt + 1))
+                    }
+                }
+                result ?: throw (last ?: IOException("page"))
+            }
+            val type = URLConnection.guessContentTypeFromStream(ByteArrayInputStream(bytes)) ?: "image/jpeg"
+            WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(bytes))
+        } catch (e: Throwable) {
+            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), ByteArrayInputStream((e.rootMessage).toByteArray()))
         }
     }
 
@@ -321,6 +386,8 @@ object QuellenBridge {
             .put("number", chapter_number.toDouble())
             .put("date", date_upload)
             .put("kept", "downloads/$file" in kept)
+            // Where „Lesen“ finds it on the phone (served under /__app/mihon/), so a kept chapter is read from there.
+            .put("path", if ("downloads/$file" in kept) "downloads/$file" else JSONObject.NULL)
     }
 
     private fun QuellenDownloads.Job.toJson() = JSONObject()

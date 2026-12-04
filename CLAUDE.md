@@ -1227,6 +1227,35 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Lesezugang `drive.readonly` („Ordner in Google Drive …“) steht auf der leeren Seite nur noch, wo
   er eingerichtet ist; in „Mehr“ bleibt er (mit dem Feld für eine eigene Client-ID). Eine App vor 1.2.12 antwortet `rejected`, die Seite sagt „Aktualisieren
   Sie Sondra“. Szenario „quellen“ (nachgebaute App, echte CBZ mit Range).
+  **Neu geordnet am selben Tag** (1.2.13, „es lädt nicht richtig runter … bei vielen Anbietern sieht es
+  nicht gut aus … merken ohne alles zu downloaden … ein Anbieter mit mehreren Sprachen in einer Kachel …
+  Sprachen filtern … eine Suche für alle … unter Mehr migrieren“; `lib/quellenLibrary.ts`): **zwei
+  Teile** als Pillen, „Quellen“ (Gemerktes, die Anbieter) und „Erweiterungen“ (Stores, Installieren,
+  „Alle aktualisieren“; ein neuer Store ohne Installiertes öffnet dort). **Eine Kachel je Erweiterung**
+  (`groupSources`), nie je Sprache — die Sprachen stehen auf ihrer Seite als Pillen, die übrigen hinter
+  „Weitere Sprachen (n)“; das Symbol kommt aus dem Katalog (`sondra:quellen:symbole`). **Eine Wahl der
+  Sprachen für alles** (`sondra:quellen:sprachen`, Vorgabe die des Browsers und Englisch, leer = alle;
+  `all`/`multi` immer, `other` nur bei allen). **Eine Suche über alle Quellen** (`searchAll`, vier
+  zugleich, Reihen mit Treffern zuerst). **Merken ohne Laden:** „Merken“ legt den Titel nach
+  `sondra:lesen:quellen` (ein Schlüssel von „Lesen“, also IndexedDB und App-Datei wie die Stände),
+  „Gemerkt“ steht oben, „Nach neuen Kapiteln suchen“ zählt nach. **Online lesen:** ein Kapitel öffnet
+  im Leser direkt aus der Quelle — `MangaRoot.openOnline`, die App nennt die Seitenzahl (`pages`) und
+  liefert jede Seite unter `/__app/quellen/seite?q=&c=&i=` (Seitenlisten im Speicher, acht Kapitel,
+  drei Versuche je Bild); ein geladenes Kapitel liest das CBZ. Der Stand gehört Titel und Kapitelname
+  wie überall, also gilt online Gelesenes auch für das Geladene. **„Migrieren …“** unter „Mehr“ auf
+  einem Titel und auf einer Serie der Bibliothek (`requestMigrate`): die Suche über alle Quellen mit
+  dem Titel, dann ein Fenster, das sagt, wie viele gelesene Kapitel es dort gibt (nach Nummer); mit
+  hinüber gehen Gelesenes und, wo der neue Titel nichts hat, Sterne, Notiz, Stand und Cover; „Kopieren“
+  lässt den alten gemerkt. **Laden, das hält** (`QuellenService.kt`): ein Vordergrunddienst `dataSync`
+  mit Teil-Wakelock und einer Meldung (Kapitel, Seiten, „Abbrechen“) läuft genau so lange wie die
+  Schlange — ohne ihn fror Android die App ein, sobald das Handy weglag, und die Seiten kamen als
+  Zeitüberschreitung zurück; danach eine Meldung „n geladen, m nicht geladen“. Gestoppt wird er erst
+  nach `startForeground`. Die Erlaubnis für Meldungen wird beim ersten Laden einmal gefragt. Eine
+  Seite wird viermal versucht; MediaStore übernimmt eine schon fertige Datei und räumt halbe
+  Einträge weg. Die Leiste unten sagt nach dem Laden den Grund des ersten Fehlers und hat „Erneut
+  versuchen“ (`download-retry`) und „Schliessen“ (`download-clear`). Eine App vor 1.2.13 kennt
+  `pages`/`download-retry` nicht (`rejected`): die Seite sagt „aktualisieren“. Der Dienst ist gebaut und
+  durch Lint, aber auf keinem Telefon gelaufen.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

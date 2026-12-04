@@ -1,0 +1,429 @@
+/**
+ * What „Quellen“ keeps on the page (4.12.2026, Wunsch: „man soll auch merken
+ * können ohne alles zu downloaden“, „einen Anbieter mit mehreren Sprachen in
+ * einer Kachel“, „Sprachen filtern“, „eine Suche für alle“, „migrieren“):
+ *
+ * - the languages one reads (`sondra:quellen:sprachen`), which filter every list;
+ * - the titles kept („Gemerkt“), with the source they are read from — kept with
+ *   „Lesen“ (`lesenStore`), so they last like the places in the chapters;
+ * - the extensions as one tile each, whatever number of languages they bring;
+ * - a search over every source at once;
+ * - moving a title to another source, with what was read and set for it;
+ * - a chapter read without downloading it, as the reader opens any chapter.
+ *
+ * Pure where it can be; the app is asked through `quellen` only.
+ */
+
+import { create } from 'zustand'
+import { getLesen, setLesen } from './lesenStore'
+import { markChapters, readStands, standKey, isFinished, type Chapter, type MangaRoot, type Series } from './manga'
+import { prefsOf, setSeriesPrefs } from './mangaSeries'
+import { onlinePageUrl, phoneRoot, quellen, QuellenError, type QChapter, type QInstalled, type QManga, type QSource } from './quellen'
+
+/* -- Languages ------------------------------------------------------------------------------------------- */
+
+const LANG_KEY = 'sondra:quellen:sprachen'
+
+/** The languages of this browser (German first here), and English, which most sources have. */
+function defaultLanguages(): string[] {
+  const own = (typeof navigator === 'undefined' ? ['de'] : navigator.languages ?? [navigator.language]).map((code) => code.slice(0, 2).toLowerCase()).filter(Boolean)
+  return [...new Set([...own, 'en'])]
+}
+
+interface LangState {
+  /** Empty: every language. */
+  langs: string[]
+}
+
+function loadLanguages(): string[] {
+  try {
+    const raw = localStorage.getItem(LANG_KEY)
+    if (raw === null) return defaultLanguages()
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((code): code is string => typeof code === 'string') : defaultLanguages()
+  } catch {
+    return defaultLanguages()
+  }
+}
+
+export const useLanguages = create<LangState>(() => ({ langs: loadLanguages() }))
+
+export function setLanguages(langs: string[]): void {
+  const unique = [...new Set(langs)]
+  try {
+    localStorage.setItem(LANG_KEY, JSON.stringify(unique))
+  } catch {
+    // Only a preference.
+  }
+  useLanguages.setState({ langs: unique })
+}
+
+/**
+ * Whether a source (or an extension's language) is in the languages chosen. A source for every language
+ * („all“, „multi“) always is; „other“ only when every language is shown. `zh-Hant` counts as `zh`.
+ */
+export function langShown(lang: string, langs: string[]): boolean {
+  if (langs.length === 0) return true
+  if (lang === 'all' || lang === 'multi') return true
+  if (lang === 'other' || !lang) return false
+  const base = lang.toLowerCase().split(/[-_]/)[0]
+  return langs.includes(base)
+}
+
+/** The base code a source's language is chosen by (`pt-BR` → `pt`). */
+export const baseLang = (lang: string) => lang.toLowerCase().split(/[-_]/)[0]
+
+/* -- One tile per extension ------------------------------------------------------------------------------- */
+
+export interface SourceGroup {
+  ext: QInstalled
+  /** Its sources in the chosen languages, the first chosen language first. */
+  sources: QSource[]
+  /** Every browsable source, whatever the language — for „Weitere Sprachen“. */
+  all: QSource[]
+}
+
+/** The installed extensions as tiles: one per extension, never one per language. Those without a source in the chosen languages drop out. */
+export function groupSources(installed: QInstalled[], langs: string[]): SourceGroup[] {
+  const rank = (lang: string) => {
+    if (lang === 'all' || lang === 'multi') return -1
+    const at = langs.indexOf(baseLang(lang))
+    return at < 0 ? langs.length : at
+  }
+  return installed
+    .map((ext) => {
+      const all = ext.sources.filter((source) => source.browsable)
+      const sources = all.filter((source) => langShown(source.lang, langs)).sort((a, b) => rank(a.lang) - rank(b.lang) || a.lang.localeCompare(b.lang))
+      return { ext, sources, all }
+    })
+    .filter((group) => group.sources.length > 0)
+    .sort((a, b) => a.ext.name.localeCompare(b.ext.name))
+}
+
+/** Every source searched at once: the chosen languages, one per extension and language. */
+export function searchableSources(installed: QInstalled[], langs: string[]): QSource[] {
+  return groupSources(installed, langs).flatMap((group) => group.sources)
+}
+
+/* -- Icons, kept from the stores' catalogues -------------------------------------------------------------- */
+
+const ICON_KEY = 'sondra:quellen:symbole'
+
+export function readIcons(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(ICON_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function keepIcons(offers: { pkg: string; icon: string }[]): void {
+  const icons = readIcons()
+  let changed = false
+  for (const offer of offers) {
+    if (offer.icon && icons[offer.pkg] !== offer.icon) {
+      icons[offer.pkg] = offer.icon
+      changed = true
+    }
+  }
+  if (!changed) return
+  try {
+    localStorage.setItem(ICON_KEY, JSON.stringify(icons))
+  } catch {
+    // Without them the tiles show a letter.
+  }
+}
+
+/* -- Gemerkt: titles kept without downloading them -------------------------------------------------------- */
+
+/** Kept with „Lesen“, so it lasts as the places do (IndexedDB too, and the app's files on Windows). */
+export const BOOKS_KEY = 'sondra:lesen:quellen'
+
+export interface QBook {
+  /** The source's id (64-bit, as a string). */
+  source: string
+  /** As the source names itself, with its language: „MangaDex (EN)“. */
+  sourceName: string
+  lang: string
+  url: string
+  title: string
+  thumbnail: string | null
+  /** When it was kept. */
+  added: number
+  /** Chapters the source had when last looked at — what is beyond it is new. */
+  chapters?: number
+  /** When it was last looked at (opened or checked for new chapters). */
+  checked?: number
+  /** New chapters found since it was last opened. */
+  fresh?: number
+}
+
+export const bookKey = (source: string, url: string) => `${source}\u0000${url}`
+
+function loadBooks(): QBook[] {
+  try {
+    const parsed: unknown = JSON.parse(getLesen(BOOKS_KEY) ?? '[]')
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (book): book is QBook => !!book && typeof book === 'object' && typeof (book as QBook).source === 'string' && typeof (book as QBook).url === 'string' && typeof (book as QBook).title === 'string',
+    )
+  } catch {
+    return []
+  }
+}
+
+export const useBooks = create<{ books: QBook[] }>(() => ({ books: loadBooks() }))
+
+/** After `hydrateLesen` found the list newer elsewhere. */
+export const reloadBooks = () => useBooks.setState({ books: loadBooks() })
+
+function writeBooks(books: QBook[]) {
+  setLesen(BOOKS_KEY, JSON.stringify(books))
+  useBooks.setState({ books })
+}
+
+export function findBook(source: string, url: string, books = useBooks.getState().books): QBook | undefined {
+  return books.find((book) => book.source === source && book.url === url)
+}
+
+export function keepBook(source: QSource, sourceName: string, manga: QManga, chapters?: number): QBook {
+  const books = useBooks.getState().books
+  const have = findBook(source.id, manga.url, books)
+  const book: QBook = {
+    source: source.id,
+    sourceName,
+    lang: source.lang,
+    url: manga.url,
+    title: manga.title,
+    thumbnail: manga.thumbnail ?? have?.thumbnail ?? null,
+    added: have?.added ?? Date.now(),
+    chapters: chapters ?? have?.chapters,
+    checked: Date.now(),
+  }
+  writeBooks([book, ...books.filter((item) => item !== have)])
+  return book
+}
+
+export function dropBook(source: string, url: string): void {
+  writeBooks(useBooks.getState().books.filter((book) => !(book.source === source && book.url === url)))
+}
+
+/** The title was opened: what it has now is no longer new. */
+export function sawBook(source: string, url: string, chapters: number, manga?: QManga): void {
+  const books = useBooks.getState().books
+  const have = findBook(source, url, books)
+  if (!have) return
+  const next: QBook = { ...have, chapters, checked: Date.now(), fresh: 0, thumbnail: manga?.thumbnail ?? have.thumbnail }
+  if (have.chapters === next.chapters && !have.fresh && have.thumbnail === next.thumbnail) return
+  writeBooks(books.map((book) => (book === have ? next : book)))
+}
+
+/**
+ * Every kept title asked for its chapters, two at a time; what is beyond the count it had is „neu“.
+ * Says how far it is; a source that does not answer leaves its title as it was.
+ */
+export async function checkBooks(onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<{ fresh: number; failed: number }> {
+  const books = useBooks.getState().books
+  let done = 0
+  let fresh = 0
+  let failed = 0
+  const results = new Map<string, { chapters: number; fresh: number }>()
+  const queue = [...books]
+  const worker = async () => {
+    for (let book = queue.shift(); book; book = queue.shift()) {
+      if (signal?.aborted) return
+      try {
+        const found = await quellen.manga(book.source, { url: book.url, title: book.title, thumbnail: book.thumbnail })
+        const count = found.chapters.length
+        const added = book.chapters === undefined ? 0 : Math.max(0, count - book.chapters)
+        results.set(bookKey(book.source, book.url), { chapters: book.chapters === undefined ? count : book.chapters, fresh: (book.fresh ?? 0) + added })
+        fresh += added
+      } catch {
+        failed += 1
+      }
+      done += 1
+      onProgress?.(done, books.length)
+    }
+  }
+  await Promise.all([worker(), worker()])
+  // Written once, on the list as it is now (something may have been kept meanwhile).
+  const now = Date.now()
+  writeBooks(
+    useBooks.getState().books.map((book) => {
+      const result = results.get(bookKey(book.source, book.url))
+      return result ? { ...book, fresh: result.fresh, checked: now } : book
+    }),
+  )
+  return { fresh, failed }
+}
+
+/* -- Search over every source ----------------------------------------------------------------------------- */
+
+export interface SearchRow {
+  source: QSource
+  state: 'waiting' | 'searching' | 'done' | 'failed'
+  mangas: QManga[]
+  problem?: unknown
+}
+
+/**
+ * One query to every source, four at a time; each row is told as soon as its source answers. Rows with
+ * titles come first in the view; a source that fails says so in its row and holds up nothing.
+ */
+export async function searchAll(sources: QSource[], query: string, onRow: (rows: SearchRow[]) => void, signal?: AbortSignal): Promise<void> {
+  const rows: SearchRow[] = sources.map((source) => ({ source, state: 'waiting', mangas: [] }))
+  const tell = () => onRow(rows.map((row) => ({ ...row })))
+  tell()
+  let next = 0
+  const worker = async () => {
+    while (next < rows.length && !signal?.aborted) {
+      const row = rows[next++]
+      row.state = 'searching'
+      tell()
+      try {
+        const found = await quellen.browse(row.source.id, 'popular', query, 1)
+        if (signal?.aborted) return
+        row.mangas = found.mangas
+        row.state = 'done'
+      } catch (error) {
+        row.state = 'failed'
+        row.problem = error
+      }
+      tell()
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, rows.length) }, worker))
+}
+
+/** The rows as shown: those with titles first (in their order), then the empty ones, then those that failed. */
+export function rankRows(rows: SearchRow[]): SearchRow[] {
+  const order = (row: SearchRow) => (row.mangas.length > 0 ? 0 : row.state === 'searching' || row.state === 'waiting' ? 1 : row.state === 'done' ? 2 : 3)
+  return rows.map((row, index) => ({ row, index })).sort((a, b) => order(a.row) - order(b.row) || a.index - b.index).map(({ row }) => row)
+}
+
+/* -- Reading without downloading -------------------------------------------------------------------------- */
+
+/** The source's chapters as „Lesen“ has them: oldest first, a kept one read from the phone, the rest from the source. */
+export function asSeries(source: QSource, sourceName: string, manga: QManga, chapters: QChapter[]): Series {
+  const oldestFirst = [...chapters].reverse()
+  return {
+    id: `quellen:${source.id}:${manga.url}`,
+    title: manga.title,
+    source: sourceName,
+    dir: '',
+    cover: null,
+    chapters: oldestFirst.map(
+      (chapter): Chapter => ({
+        id: chapter.url,
+        title: chapter.name,
+        number: chapter.number >= 0 ? chapter.number : null,
+        path: chapter.kept && chapter.path ? chapter.path : `online:${chapter.url}`,
+        type: chapter.kept && chapter.path ? 'cbz' : 'folder',
+      }),
+    ),
+  }
+}
+
+/** A root for the reader: kept chapters from the phone, the others page by page from the source. */
+export async function onlineRoot(source: QSource, chapters: QChapter[]): Promise<MangaRoot> {
+  const phone = chapters.some((chapter) => chapter.kept && chapter.path) ? await phoneRoot().catch(() => null) : null
+  const none = () => Promise.reject(new Error('Dieses Kapitel liegt nicht auf dem Handy.'))
+  return {
+    name: 'Quellen',
+    id: `quellen:${source.id}`,
+    paths: phone?.paths ?? [],
+    truncated: false,
+    blob: phone ? phone.blob : none,
+    byteSource: phone ? phone.byteSource : none,
+    openOnline(chapter) {
+      if (!chapter.path.startsWith('online:')) return null
+      const url = chapter.path.slice('online:'.length)
+      return quellen.pages(source.id, url).then((count) => ({
+        count,
+        async load(index) {
+          const response = await fetch(onlinePageUrl(source.id, url, index), { cache: 'no-store' })
+          if (!response.ok) throw new Error((await response.text().catch(() => '')) || `Die Quelle gab Seite ${index + 1} nicht heraus.`)
+          return response.blob()
+        },
+      }))
+    },
+  }
+}
+
+/** Which chapters of a title are read to the end in „Lesen“ (the same places, whether read online or from the phone). */
+export function readChapters(title: string, chapters: QChapter[]): Set<string> {
+  const stands = readStands()
+  return new Set(chapters.filter((chapter) => isFinished(stands[standKey(title, chapter.name)])).map((chapter) => chapter.url))
+}
+
+/* -- Moving a title to another source --------------------------------------------------------------------- */
+
+export interface MigrateFrom {
+  title: string
+  /** Its kept entry, when it is one: it goes (migrate) or stays (copy). */
+  book?: QBook
+  /** What was read, by chapter number — from the source it leaves, or from the chapters on the phone. */
+  readNumbers: number[]
+}
+
+export interface MigrateOptions {
+  /** Take the read chapters over (by number). */
+  read: boolean
+  /** Take the stars, notes, status, cover and the rest of the series' settings over. */
+  settings: boolean
+  /** Migrate: the old entry leaves „Gemerkt“. Copy: both stay. */
+  keepOld: boolean
+}
+
+/** The numbers of the chapters read to the end, for a title in „Lesen“'s places. */
+export function readNumbersOf(title: string, chapters: { name: string; number: number }[]): number[] {
+  const stands = readStands()
+  return chapters.filter((chapter) => chapter.number >= 0 && isFinished(stands[standKey(title, chapter.name)])).map((chapter) => chapter.number)
+}
+
+/**
+ * The title now read from another source: kept there, with what was read (chapters with the same number)
+ * and its settings, if wanted. Nothing on the phone is deleted — chapters downloaded from the old source
+ * stay in „Download/Sondra/Mihon“.
+ */
+export function migrate(from: MigrateFrom, to: { source: QSource; sourceName: string; manga: QManga; chapters: QChapter[] }, options: MigrateOptions): { read: number } {
+  let read = 0
+  if (options.read && from.readNumbers.length > 0) {
+    const numbers = new Set(from.readNumbers.map((n) => Math.round(n * 1000)))
+    const hit = to.chapters.filter((chapter) => chapter.number >= 0 && numbers.has(Math.round(chapter.number * 1000)))
+    markChapters({ title: to.manga.title }, hit.map((chapter) => ({ title: chapter.name })), true)
+    read = hit.length
+  }
+  if (options.settings && from.title !== to.manga.title) {
+    const old = prefsOf(from.title)
+    const mine = prefsOf(to.manga.title)
+    // Only what the new one does not have yet: nothing set there is overwritten.
+    const patch = Object.fromEntries(Object.entries(old).filter(([field, value]) => field !== 'updatedAt' && value !== undefined && (mine as Record<string, unknown>)[field] === undefined))
+    if (Object.keys(patch).length > 0) setSeriesPrefs(to.manga.title, patch)
+  }
+  keepBook(to.source, to.sourceName, to.manga, to.chapters.length)
+  if (from.book && !options.keepOld && !(from.book.source === to.source.id && from.book.url === to.manga.url)) dropBook(from.book.source, from.book.url)
+  return { read }
+}
+
+/* -- A migration asked for from „Lesen“ ------------------------------------------------------------------- */
+
+export interface MigrateRequest {
+  title: string
+  readNumbers: number[]
+}
+
+let pendingMigrate: MigrateRequest | null = null
+/** „Migrieren …“ on a series in „Lesen“: Quellen opens with a search for it. */
+export function requestMigrate(request: MigrateRequest): void {
+  pendingMigrate = request
+}
+export function takeMigrate(): MigrateRequest | null {
+  const request = pendingMigrate
+  pendingMigrate = null
+  return request
+}
+
+/** An error as the app says it, for a row. */
+export const isRejected = (error: unknown) => error instanceof QuellenError && error.code === 'rejected'

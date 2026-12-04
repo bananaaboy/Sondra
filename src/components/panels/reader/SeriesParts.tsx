@@ -569,6 +569,7 @@ export function SeriesPage({
   onStands,
   onBack,
   onRead,
+  onMigrate,
 }: {
   root: MangaRoot
   series: Series
@@ -578,6 +579,8 @@ export function SeriesPage({
   onStands: () => void
   onBack: () => void
   onRead: (index: number) => void
+  /** Android: find the series in another source („Quellen“) and read it from there. */
+  onMigrate?: () => void
 }) {
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
   const [holder, cover, auto] = useCover(root, series, prefs)
@@ -678,6 +681,7 @@ export function SeriesPage({
               <MoreMenu align="left" size="md">
                 <MenuItem onClick={() => mark(series.chapters, true)}>Alle als gelesen markieren</MenuItem>
                 <MenuItem onClick={() => mark(series.chapters, false)}>Alle als ungelesen markieren</MenuItem>
+                {onMigrate ? <MenuItem onClick={onMigrate}>Migrieren …</MenuItem> : null}
               </MoreMenu>
             </div>
           </div>

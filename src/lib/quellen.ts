@@ -75,6 +75,8 @@ export interface QChapter {
   date: number
   /** Already in Download/Sondra/Mihon. */
   kept: boolean
+  /** Where it lies then (`downloads/…`, served under /__app/mihon/); missing from an app before 1.2.13. */
+  path?: string | null
 }
 
 export interface QJob {
@@ -139,6 +141,11 @@ export const quellen = {
       chapters: chapters.map(({ url, name, scanlator, number, date }) => ({ url, name, scanlator: scanlator ?? '', number, date })),
     }),
   cancel: (job?: string) => call<object>('download-cancel', job ? { job } : {}),
+  /** Failed chapters (or one) queued again; `rejected` from an app before 1.2.13. */
+  retry: (job?: string) => call<{ again: number }>('download-retry', job ? { job } : {}).then((a) => a.again),
+  clearJobs: () => call<object>('download-clear'),
+  /** How many pages a chapter has, asked of the source (read without downloading). */
+  pages: (source: string, chapter: string) => call<{ count: number }>('pages', { source, chapter }).then((a) => a.count),
   kept: () => call<{ files: { path: string; size: number; at: number }[] }>('kept').then((a) => a.files),
   onJob: (callback: (job: QJob) => void) => ANDROID_BRIDGE?.onQuellenJob((job) => callback(job as QJob)) ?? (() => undefined),
 }
@@ -247,4 +254,9 @@ export async function phoneRoot(): Promise<MangaRoot> {
       }
     },
   }
+}
+
+/** One page of a chapter read without downloading it, fetched by the app from the source. */
+export function onlinePageUrl(source: string, chapter: string, index: number): string {
+  return `/__app/quellen/seite?q=${encodeURIComponent(source)}&c=${encodeURIComponent(chapter)}&i=${index}`
 }

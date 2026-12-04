@@ -1,7 +1,10 @@
 // „Quellen“ in „Lesen“, as the Android app shows it — with a stand-in for the app (`SondraNative`):
 // nothing built in, a store added by its address with its key shown first, an extension installed,
-// a source's titles, a title's chapters downloaded with progress, and the library reading what lies
-// on the phone (`/__app/mihon/…` with Range, served here). An app before 1.2.12 answers `rejected`:
+// one tile per extension whatever its languages, the languages chosen once for every list, one search
+// over all sources, a title kept and read straight from its source (`/__app/quellen/seite`) without
+// downloading, „Migrieren …“ to another source with what was read going along by number, chapters
+// downloaded with one failing and „Erneut versuchen“, and the library reading what lies on the phone
+// (`/__app/mihon/…` with Range, served here). An app before 1.2.12 answers `rejected`:
 // the page says to update. On the website without the app there is no „Quellen“ at all.
 // The real extension on a real Android is android/launch-check.sh (QuellenProbe).
 import { deflateSync } from 'node:zlib'
@@ -79,16 +82,40 @@ const KEY = '9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2'
 /* -- The stand-in for the app ----------------------------------------------------------------------- */
 function bridge({ key, cbzSize, old }) {
   const send = (data) => setTimeout(() => window.SondraNative.onmessage?.({ data: JSON.stringify(data) }), 5)
-  const state = { stores: [], installed: [], kept: [], jobs: [], asked: [] }
+  const state = { stores: [], installed: [], kept: [], jobs: [], asked: [], failedOnce: false }
   window.__quellen = state
   const offers = [
-    { name: 'Beispielquelle', pkg: 'ext.de.beispiel', lang: 'de', nsfw: false },
-    { name: 'Example Source', pkg: 'ext.en.example', lang: 'en', nsfw: false },
-    { name: 'Erwachsene Quelle', pkg: 'ext.de.adult', lang: 'de', nsfw: true },
-  ].map((o) => ({ ...o, icon: '', version: '1.4.2', versionCode: 2, supported: true, installed: null, sources: [{ name: o.name, lang: o.lang }] }))
+    { name: 'Beispielquelle', pkg: 'ext.de.beispiel', lang: 'de', nsfw: false, langs: ['de'] },
+    { name: 'Example Source', pkg: 'ext.en.example', lang: 'en', nsfw: false, langs: ['en'] },
+    { name: 'Source exemple', pkg: 'ext.fr.exemple', lang: 'fr', nsfw: false, langs: ['fr'] },
+    // One extension, four languages — as Mihon's „all“ extensions: one tile, not four.
+    { name: 'Mangaquelle', pkg: 'ext.all.manga', lang: 'all', nsfw: false, langs: ['de', 'en', 'fr', 'ja'] },
+    { name: 'Erwachsene Quelle', pkg: 'ext.de.adult', lang: 'de', nsfw: true, langs: ['de'] },
+  ].map((o) => ({ ...o, icon: '', version: '1.4.2', versionCode: 2, supported: true, installed: null, sources: o.langs.map((lang) => ({ name: o.name, lang })) }))
   const store = { indexUrl: 'https://store.example/index.min.json', name: 'Beispiel-Store', badge: '', signingKey: key, website: 'https://store.example' }
-  const chapters = [1, 2, 3].map((n) => ({ url: `/c/${n}`, name: `Kapitel ${n}`, scanlator: 'Gruppe', number: n, date: Date.UTC(2026, 10, n), kept: false }))
-  const manga = (n) => ({ url: `/m/${n}`, title: n === 1 ? 'Sternenpfad' : `Titel ${n}`, thumbnail: `https://img.example/${n}.png` })
+  const isMq = (source) => String(source).startsWith('ext.all.manga')
+  // The same story in Mangaquelle names its chapters otherwise: migrating matches them by number.
+  const chaptersOf = (source) =>
+    isMq(source)
+      ? [1, 2, 3, 4].map((n) => ({ url: `/mq/c/${n}`, name: `Ch. ${n}`, scanlator: '', number: n, date: Date.UTC(2026, 10, n), kept: false })).reverse()
+      : [1, 2, 3].map((n) => ({ url: `/c/${n}`, name: `Kapitel ${n}`, scanlator: 'Gruppe', number: n, date: Date.UTC(2026, 10, n), kept: false })).reverse()
+  const manga = (source, n) =>
+    isMq(source) ? { url: `/mq/${n}`, title: n === 1 ? 'Sternenpfad' : `Manga ${n}`, thumbnail: `https://img.example/mq${n}.png` } : { url: `/m/${n}`, title: n === 1 ? 'Sternenpfad' : `Titel ${n}`, thumbnail: `https://img.example/${n}.png` }
+  const finishLater = (job, at, dir) => {
+    setTimeout(() => send({ event: 'quellen-job', job: { ...job, state: 'running', page: 2, pages: 4 } }), at)
+    setTimeout(() => {
+      // As a phone that lost its connection once: the third chapter fails the first time.
+      if (job.chapter === 'Kapitel 3' && !state.failedOnce) {
+        state.failedOnce = true
+        Object.assign(job, { state: 'failed', error: 'network' })
+        return send({ event: 'quellen-job', job: { ...job } })
+      }
+      state.kept.push({ path: `${dir}/${job.chapter}.cbz`, size: cbzSize, at: Date.now() })
+      if (!state.kept.some((k) => k.path === `${dir}/cover.jpg`)) state.kept.push({ path: `${dir}/cover.jpg`, size: 10, at: Date.now() })
+      Object.assign(job, { state: 'done', page: 4, pages: 4, error: null, where: `Sondra/Mihon/downloads/${dir}/${job.chapter}.cbz` })
+      send({ event: 'quellen-job', job: { ...job } })
+    }, at + 500)
+  }
   const handle = (m) => {
     state.asked.push(m.action)
     switch (m.action) {
@@ -104,33 +131,51 @@ function bridge({ key, cbzSize, old }) {
         return { ok: true, extensions: offers.map((o) => ({ ...o, installed: state.installed.find((i) => i.pkg === o.pkg)?.versionCode ?? null })) }
       case 'install': {
         const o = offers.find((x) => x.pkg === m.pkg)
-        const ext = { pkg: o.pkg, name: o.name, version: o.version, versionCode: o.versionCode, lang: o.lang, nsfw: o.nsfw, sources: [{ id: '1234567890123456789', name: o.name, lang: o.lang, latest: true, browsable: true }] }
+        const ext = {
+          pkg: o.pkg,
+          name: o.name,
+          version: o.version,
+          versionCode: o.versionCode,
+          lang: o.lang,
+          nsfw: o.nsfw,
+          sources: o.langs.map((lang) => ({ id: `${o.pkg}.${lang}`, name: o.name, lang, latest: true, browsable: true })),
+        }
         state.installed.push(ext)
         return { ok: true, extension: ext }
       }
       case 'browse':
-        return { ok: true, mangas: (m.query ? [1] : [1, 2, 3]).map(manga), hasNext: false }
+        if (m.query) return { ok: true, mangas: m.source.startsWith('ext.en.example') ? [] : [manga(m.source, 1)], hasNext: false }
+        return { ok: true, mangas: [1, 2, 3].map((n) => manga(m.source, n)), hasNext: false }
       case 'manga':
-        return { ok: true, manga: { ...manga(1), author: 'A. Autorin', description: 'Eine Geschichte.', genre: 'Abenteuer' }, chapters: chapters.map((c) => ({ ...c, kept: state.kept.some((k) => k.path.endsWith(`${c.name}.cbz`)) })) }
+        return {
+          ok: true,
+          manga: { ...manga(m.source, 1), author: 'A. Autorin', description: 'Eine Geschichte.', genre: 'Abenteuer' },
+          chapters: chaptersOf(m.source).map((c) => ({ ...c, kept: state.kept.some((k) => k.path.endsWith(`/${c.name}.cbz`)) })),
+        }
+      case 'pages':
+        return { ok: true, count: 3 }
       case 'download': {
-        const list = m.chapters
-        list.forEach((c, i) => {
+        m.chapters.forEach((c, i) => {
           const job = { id: `j${state.jobs.length + 1}`, source: m.source, title: m.title, chapter: c.name, url: c.url, state: 'queued', page: 0, pages: 0, error: null, where: null }
           state.jobs.push(job)
           // As the app: each chapter is announced when it joins the queue.
           send({ event: 'quellen-job', job: { ...job } })
-          const base = 400 + i * 700
-          setTimeout(() => send({ event: 'quellen-job', job: { ...job, state: 'running', page: 2, pages: 4 } }), base)
-          setTimeout(() => {
-            const dir = `Beispielquelle (DE)/${m.title}`
-            state.kept.push({ path: `${dir}/${c.name}.cbz`, size: cbzSize, at: Date.now() })
-            if (!state.kept.some((k) => k.path === `${dir}/cover.jpg`)) state.kept.push({ path: `${dir}/cover.jpg`, size: 10, at: Date.now() })
-            Object.assign(job, { state: 'done', page: 4, pages: 4, where: `Sondra/Mihon/downloads/${dir}/${c.name}.cbz` })
-            send({ event: 'quellen-job', job: { ...job } })
-          }, base + 500)
+          finishLater(job, 400 + i * 700, `Beispielquelle (DE)/${m.title}`)
         })
-        return { ok: true, added: list.length }
+        return { ok: true, added: m.chapters.length }
       }
+      case 'download-retry': {
+        const again = state.jobs.filter((job) => job.state === 'failed' && (!m.job || job.id === m.job))
+        again.forEach((job, i) => {
+          Object.assign(job, { state: 'queued', page: 0, pages: 0, error: null })
+          send({ event: 'quellen-job', job: { ...job } })
+          finishLater(job, 300 + i * 700, `Beispielquelle (DE)/${job.title}`)
+        })
+        return { ok: true, again: again.length }
+      }
+      case 'download-clear':
+        state.jobs = state.jobs.filter((job) => job.state === 'queued' || job.state === 'running')
+        return { ok: true }
       case 'download-cancel':
         return { ok: true }
       case 'kept':
@@ -153,11 +198,18 @@ function bridge({ key, cbzSize, old }) {
 
 const browser = await launch()
 const errors = []
+const ONLINE_PAGE = png(320, 480, [200, 120, 60])
 const setUp = async (options) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+  // A Swiss German browser: the sources start in German and English.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', locale: 'de-CH' })
   await context.addInitScript(bridge, { key: KEY, cbzSize: CBZ.length, ...options })
   const ranges = []
+  const online = []
   await context.route('**/__app/quellen/bild**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: COVER }))
+  await context.route('**/__app/quellen/seite**', (route) => {
+    online.push(route.request().url())
+    return route.fulfill({ status: 200, contentType: 'image/png', body: ONLINE_PAGE })
+  })
   await context.route('**/__app/mihon/**', (route) => {
     const url = decodeURIComponent(new URL(route.request().url()).pathname)
     if (url.endsWith('cover.jpg')) return route.fulfill({ status: 200, contentType: 'image/png', body: COVER })
@@ -177,12 +229,12 @@ const setUp = async (options) => {
   page.on('pageerror', (e) => {
     if (!harmless(e)) errors.push(String(e))
   })
-  return { context, page, ranges }
+  return { context, page, ranges, online }
 }
 
 /* -- The app, from nothing to a chapter read ------------------------------------------------------- */
 {
-  const { context, page, ranges } = await setUp({ old: false })
+  const { context, page, ranges, online } = await setUp({ old: false })
   await page.goto(`${BASE}#lesen`)
   const panel = page.locator('[role="tabpanel"]')
   const switcher = panel.locator('[data-lesen-switch]')
@@ -208,30 +260,122 @@ const setUp = async (options) => {
 
   const offer = (pkg) => panel.locator(`[data-offer="${pkg}"]`)
   await offer('ext.de.beispiel').waitFor({ timeout: 5_000 })
-  check('Der Katalog beginnt auf Deutsch', (await offer('ext.en.example').count()) === 0)
+  check('Ein neuer Store öffnet bei „Erweiterungen“', (await panel.locator('[data-quellen-teil] [aria-pressed="true"]').innerText()).startsWith('Erweiterungen'))
+  check('Der Katalog zeigt die Sprachen des Browsers und Englisch', (await offer('ext.en.example').count()) === 1 && (await offer('ext.fr.exemple').count()) === 0)
   check('Erweiterungen für Erwachsene sind zuerst verborgen', (await offer('ext.de.adult').count()) === 0)
-  check('Der Satz „nicht lokal“ steht auf panel-cool', await panel.getByText(/Quellen holen Titel und Seiten direkt/).evaluate((el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'))
+  check('Eine Erweiterung mit vier Sprachen ist eine Zeile', (await offer('ext.all.manga').innerText()).includes('4 Sprachen'))
   await offer('ext.de.beispiel').getByRole('button', { name: 'Installieren' }).click()
-  await panel.getByRole('heading', { name: 'Ihre Quellen' }).waitFor({ timeout: 5_000 })
-  check('Installiert: die Quelle steht unter „Ihre Quellen“', await panel.getByRole('button', { name: /Beispielquelle/ }).first().isVisible())
-  check('… und im Katalog steht „Entfernen“', await offer('ext.de.beispiel').getByRole('button', { name: 'Entfernen' }).isVisible())
+  await offer('ext.de.beispiel').getByRole('button', { name: 'Entfernen' }).waitFor({ timeout: 5_000 })
+  await offer('ext.all.manga').getByRole('button', { name: 'Installieren' }).click()
+  await offer('ext.all.manga').getByRole('button', { name: 'Entfernen' }).waitFor({ timeout: 5_000 })
+  check('Installiert: im Katalog steht „Entfernen“, Installiertes zuerst', (await panel.locator('[data-offer]').first().getAttribute('data-offer')) !== 'ext.en.example')
   await page.screenshot({ path: `${OUT}quellen-katalog.png` })
 
-  await panel.getByRole('button', { name: /^Beispielquelle/ }).first().click()
+  await panel.locator('[data-quellen-teil]').getByRole('button', { name: 'Quellen' }).click()
+  const tile = (name) => panel.locator(`[data-source-tile="${name}"]`)
+  await tile('Beispielquelle').waitFor({ timeout: 5_000 })
+  check('Eine Kachel je Anbieter: zwei Erweiterungen, zwei Kacheln', (await panel.locator('[data-source-tile]').count()) === 2)
+  check('… die mit vier Sprachen nennt die gewählten', (await tile('Mangaquelle').innerText()).includes('Deutsch, Englisch'), await tile('Mangaquelle').innerText())
+  check('Der Satz „nicht lokal“ steht auf panel-cool', await panel.getByText(/Quellen holen Titel und Seiten direkt/).evaluate((el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'))
+  check('„Gemerkt“ ist zuerst leer und sagt, wozu es da ist', await panel.locator('[data-quellen-gemerkt]').getByText(/ohne etwas herunterzuladen/).isVisible())
+  await page.screenshot({ path: `${OUT}quellen-kacheln.png` })
+
+  // Languages: only English — the German-only source goes, the one with English stays.
+  const languages = async (...names) => {
+    await panel.locator('[data-quellen-sprachen]').getByRole('button', { name: 'Ändern' }).click()
+    const dialog = page.locator('dialog[open]')
+    for (const name of names) await dialog.getByRole('button', { name, exact: true }).click()
+    await dialog.getByRole('button', { name: 'Fertig' }).click()
+  }
+  await languages('Deutsch')
+  await page.waitForTimeout(200)
+  check('Sprachen: nur Englisch — die deutsche Quelle fällt weg', (await panel.locator('[data-source-tile]').count()) === 1 && (await tile('Mangaquelle').count()) === 1)
+  check('… und die Zeile sagt es', (await panel.locator('[data-quellen-sprachen]').innerText()).includes('Englisch') && !(await panel.locator('[data-quellen-sprachen]').innerText()).includes('Deutsch'))
+  await languages('Deutsch')
+
+  await tile('Mangaquelle').click()
+  const langPills = panel.locator('[data-source-langs]')
+  await langPills.waitFor({ timeout: 5_000 })
+  check('Die Quelle nennt ihre Sprachen als Pillen, die anderen dahinter', (await langPills.innerText()).includes('Weitere Sprachen (2)'), await langPills.innerText())
   await panel.locator('[data-manga="Sternenpfad"]').waitFor({ timeout: 5_000 })
   check('Die Quelle zeigt ihre Titel mit Bild', (await panel.locator('[data-manga] img').count()) === 3)
   await page.waitForFunction(() => [...document.querySelectorAll('[data-manga] img')].every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 5_000 }).catch(() => undefined)
   check('Die Bilder kommen über die App (/__app/quellen/bild)', await page.evaluate(() => [...document.querySelectorAll('[data-manga] img')].every((img) => img.naturalWidth > 0 && img.src.includes('/__app/quellen/bild'))))
   await page.screenshot({ path: `${OUT}quellen-titel.png` })
-  await panel.locator('[data-manga="Sternenpfad"]').click()
+  await panel.locator('[data-back]').click()
+
+  // One search over every source.
+  await panel.getByRole('searchbox', { name: 'In allen Quellen suchen' }).fill('Sternenpfad')
+  await panel.getByRole('button', { name: 'Suchen', exact: true }).click()
+  const search = panel.locator('[data-quellen-suche]')
+  await search.waitFor({ timeout: 5_000 })
+  await page.waitForFunction(() => document.querySelectorAll('[data-search-row] [data-manga]').length >= 3, null, { timeout: 8_000 }).catch(() => undefined)
+  const rows = await search.locator('[data-search-row]').evaluateAll((all) => all.map((row) => row.getAttribute('data-search-row')))
+  check('Die Suche fragt jede Quelle in den gewählten Sprachen', ['Beispielquelle (DE)', 'Mangaquelle (DE)', 'Mangaquelle (EN)'].every((name) => rows.includes(name)) && !rows.some((name) => name.includes('(FR)')), rows.join(', '))
+  check('… und zeigt, wo es den Titel gibt', (await search.locator('[data-search-row] [data-manga="Sternenpfad"]').count()) === 3)
+  await page.screenshot({ path: `${OUT}quellen-suche.png` })
+
+  // Kept and read straight from the source, without downloading.
+  await search.locator('[data-search-row="Beispielquelle (DE)"] [data-manga="Sternenpfad"]').click()
   await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 5_000 })
   check('Der Titel nennt seine Kapitel', (await panel.locator('[data-chapter]').count()) === 3)
+  await panel.locator('[data-keep]').click()
+  check('„Merken“ merkt, ohne etwas zu laden', (await panel.locator('[data-keep]').getAttribute('aria-pressed')) === 'true' && !(await page.evaluate(() => window.__quellen.asked.includes('download'))))
+  await panel.locator('[data-read-next]').click()
+  await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 320), null, { timeout: 10_000 }).catch(() => undefined)
+  check('„Lesen“ öffnet das Kapitel direkt aus der Quelle', await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 320)))
+  check('… Seite für Seite über die App (/__app/quellen/seite), ohne Download', online.length > 0 && !(await page.evaluate(() => window.__quellen.asked.includes('download'))), online[0] ?? '')
+  await page.screenshot({ path: `${OUT}quellen-online.png` })
+  await page.keyboard.press('Escape')
+  await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Alle als gelesen markieren' }).click()
+  await page.waitForTimeout(200)
+  check('Von Hand gelesen: die Kapitel tragen den Punkt', (await panel.locator('[data-chapter]').filter({ hasText: 'gelesen' }).count()) === 3)
+
+  await panel.locator('[data-back]').click()
+  const shelf = panel.locator('[data-quellen-gemerkt]')
+  await shelf.locator('[data-book="Sternenpfad"]').waitFor({ timeout: 5_000 })
+  check('Gemerkt steht oben bei den Quellen', (await shelf.locator('[data-book]').count()) === 1)
+
+  // Migrate: another source for the same story, what was read goes along by number.
+  await shelf.locator('[data-book="Sternenpfad"]').click()
+  await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 5_000 })
+  await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Migrieren …' }).click()
+  await search.getByRole('heading', { name: '„Sternenpfad“ migrieren' }).waitFor({ timeout: 5_000 })
+  await page.waitForFunction(() => document.querySelectorAll('[data-search-row="Mangaquelle (DE)"] [data-manga]').length > 0, null, { timeout: 8_000 })
+  await search.locator('[data-search-row="Mangaquelle (DE)"] [data-manga="Sternenpfad"]').click()
+  const migrateDialog = page.locator('[data-migrate-dialog]')
+  await migrateDialog.getByText('4 Kapitel').waitFor({ timeout: 5_000 })
+  check('Migrieren sagt vorher, was dort liegt (nach Nummer)', await migrateDialog.getByText('3 von 3 gelesenen Kapiteln gibt es dort').isVisible())
+  await page.screenshot({ path: `${OUT}quellen-migrieren.png` })
+  await migrateDialog.getByRole('button', { name: 'Migrieren', exact: true }).click()
+  await panel.getByText(/Migriert nach Mangaquelle \(DE\) — 3 gelesene Kapitel übernommen/).waitFor({ timeout: 5_000 })
+  await panel.locator('[data-chapter="Ch. 1"]').waitFor({ timeout: 5_000 })
+  check('Nach dem Migrieren: das Gelesene steht bei der neuen Quelle', (await panel.locator('[data-chapter]').filter({ hasText: 'gelesen' }).count()) === 3)
+  check('… und es geht beim nächsten Kapitel weiter', (await panel.locator('[data-read-next]').innerText()).includes('Weiterlesen: Ch. 4'))
+  check('… und gemerkt ist der Titel jetzt dort', (await panel.locator('[data-keep]').getAttribute('aria-pressed')) === 'true')
+  await panel.locator('[data-back]').click()
+  await shelf.locator('[data-book="Sternenpfad"]').waitFor({ timeout: 5_000 })
+  check('Gemerkt: einmal, bei der neuen Quelle', (await shelf.locator('[data-book]').count()) === 1 && (await shelf.locator('[data-book]').innerText()).includes('Mangaquelle'))
+
+  // Download, one chapter fails, „Erneut versuchen“.
+  await tile('Beispielquelle').click()
+  await panel.locator('[data-manga="Sternenpfad"]').click()
+  await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 5_000 })
   await panel.getByRole('button', { name: 'Alle laden (3)' }).click()
   const jobs = page.locator('[data-quellen-jobs]')
   await jobs.getByText(/Lädt \d Kapitel/).waitFor({ timeout: 3_000 })
   check('Unten steht, was lädt', await jobs.isVisible())
   await page.screenshot({ path: `${OUT}quellen-laden.png` })
-  await jobs.getByRole('button', { name: 'In „Lesen“ öffnen' }).waitFor({ timeout: 8_000 })
+  await jobs.locator('[data-jobs-summary]').waitFor({ timeout: 8_000 })
+  check('Ein Kapitel scheitert: die Leiste sagt es', (await jobs.locator('[data-jobs-summary]').innerText()).includes('2 geladen, 1 nicht geladen'))
+  check('… mit dem Grund', (await jobs.locator('[data-jobs-reason]').innerText()).includes('Kapitel 3: Die Seite antwortete nicht'))
+  await page.screenshot({ path: `${OUT}quellen-fehler.png` })
+  await jobs.getByRole('button', { name: 'Erneut versuchen' }).click()
+  await page.waitForFunction(() => document.querySelector('[data-jobs-summary]')?.textContent?.includes('3 Kapitel geladen'), null, { timeout: 8_000 }).catch(() => undefined)
+  check('„Erneut versuchen“ lädt das gescheiterte Kapitel', (await jobs.locator('[data-jobs-summary]').innerText()).includes('3 Kapitel geladen'))
   check('Fertig: alle drei Kapitel stehen als „Auf dem Handy“', (await panel.getByText('✓ Auf dem Handy').count()) === 3)
   check('Die Kapitel gingen der Reihe nach an die App', (await page.evaluate(() => window.__quellen.jobs.map((j) => j.chapter).join(','))) === 'Kapitel 1,Kapitel 2,Kapitel 3')
 
@@ -240,17 +384,27 @@ const setUp = async (options) => {
   check('Die Bibliothek liest, was auf dem Handy liegt', await panel.getByText('Sternenpfad').first().isVisible())
   await page.screenshot({ path: `${OUT}quellen-bibliothek.png` })
   await page.locator('main div.group:has(> button.rounded-card)', { hasText: 'Sternenpfad' }).first().locator('button.rounded-card').click()
-  await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
+  const chapterList = page.locator('section[aria-label="Kapitel"]')
+  await chapterList.waitFor({ timeout: 8_000 })
+  // Read online before: the downloaded chapters count as read too — one place for what was read.
+  check('Online Gelesenes gilt auch für das Heruntergeladene', (await chapterList.locator('li').filter({ hasText: 'gelesen' }).count()) === 3)
+  await chapterList.locator('li').first().locator('button').first().click()
   await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
   check('Ein Kapitel vom Handy öffnet im Leser', await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 300)))
   check('Das CBZ wurde mit Range gelesen, nicht ganz geholt', ranges.length > 0, ranges.slice(0, 3).join(' '))
   await page.screenshot({ path: `${OUT}quellen-leser.png` })
   await page.keyboard.press('Escape')
+  await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+
+  // „Migrieren …“ also from a series of the library.
+  await panel.getByRole('button', { name: 'Mehr', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Migrieren …' }).click()
+  await panel.locator('[data-quellen-suche]').getByRole('heading', { name: '„Sternenpfad“ migrieren' }).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('„Migrieren …“ auf einer Serie der Bibliothek führt zur Suche in den Quellen', await panel.locator('[data-quellen-suche]').getByRole('heading', { name: '„Sternenpfad“ migrieren' }).isVisible().catch(() => false))
 
   // On a phone: nothing runs over the edge.
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`${BASE}#lesen`)
-  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  await panel.locator('[data-back]').click()
   await panel.getByRole('heading', { name: 'Ihre Quellen' }).waitFor({ timeout: 8_000 })
   await page.waitForTimeout(400)
   check('Handy: nichts läuft über den Rand', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))

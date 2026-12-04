@@ -123,6 +123,19 @@ public class MainActivity extends ComponentActivity {
                 if (next != null) next.run();
             });
 
+    /** Asked once, when the first chapters are queued: the downloads' notification shows only with it (Android 13+). */
+    private final ActivityResultLauncher<String> notificationPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {});
+
+    void askNotificationsOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        android.content.SharedPreferences prefs = getSharedPreferences("quellen", MODE_PRIVATE);
+        if (prefs.getBoolean("notificationsAsked", false)) return;
+        prefs.edit().putBoolean("notificationsAsked", true).apply();
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Enforce hardware acceleration on the window level for fluid 60fps canvas & video

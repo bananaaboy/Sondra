@@ -18,7 +18,7 @@ const DB = 'sondra-lesen-daten'
 const STORE = 'werte'
 
 /** Every key this keeps; nothing else is mirrored. */
-export const LESEN_KEYS = ['sondra:lesen:stand', 'sondra:lesen:entfernt', 'sondra:lesen:serien', 'sondra:lesen:einstellungen', 'sondra:lesen:quelle', 'sondra:lesen:ansicht', 'sondra:comick:links'] as const
+export const LESEN_KEYS = ['sondra:lesen:stand', 'sondra:lesen:entfernt', 'sondra:lesen:serien', 'sondra:lesen:einstellungen', 'sondra:lesen:quelle', 'sondra:lesen:ansicht', 'sondra:comick:links', 'sondra:lesen:quellen'] as const
 
 interface Entry {
   value: string
