@@ -108,6 +108,27 @@ export function setSeriesPrefs(title: string, patch: Partial<SeriesPrefs>): void
   write(map)
 }
 
+/** One change to many series, written once (`BulkEdit`): each gets the patch its present settings give. */
+export function setManySeriesPrefs(titles: string[], patch: (prefs: SeriesPrefs) => Partial<SeriesPrefs> | null): void {
+  const map = { ...useSeriesPrefs.getState().map }
+  const now = Date.now()
+  let changed = false
+  for (const title of titles) {
+    const key = seriesKey(title)
+    const before = map[key] ?? {}
+    const change = patch(before)
+    if (!change) continue
+    const next: SeriesPrefs = { ...before, ...change }
+    for (const field of Object.keys(next) as (keyof SeriesPrefs)[]) {
+      if (next[field] === undefined || next[field] === '' || next[field] === 0 || (field === 'tags' && (next.tags ?? []).length === 0)) delete next[field]
+    }
+    delete next.updatedAt
+    map[key] = { ...next, updatedAt: now }
+    changed = true
+  }
+  if (changed) write(map)
+}
+
 /** A change to how one series is read. */
 export function setSeriesReader(title: string, patch: Partial<ReaderSettings>): void {
   setSeriesPrefs(title, { reader: { ...prefsOf(title).reader, ...patch } })

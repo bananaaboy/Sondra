@@ -270,7 +270,21 @@ export function ReadingCard({
 }
 
 /** The same series as one line: a small poster, name, where it stands, a bar, the stars. */
-export function SeriesRow({ root, series, stands, onOpen, onMark }: { root: MangaRoot; series: Series; stands: Record<string, ReadStand>; onOpen: () => void; onMark: (chapter: Chapter) => void }) {
+export function SeriesRow({
+  root,
+  series,
+  stands,
+  onOpen,
+  onMark,
+  chosen = false,
+}: {
+  root: MangaRoot
+  series: Series
+  stands: Record<string, ReadStand>
+  onOpen: () => void
+  onMark: (chapter: Chapter) => void
+  chosen?: boolean
+}) {
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
   const [holder, cover] = useCover(root, series, prefs)
   const next = nextChapter(series, stands)
@@ -282,7 +296,7 @@ export function SeriesRow({ root, series, stands, onOpen, onMark }: { root: Mang
   const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
   const stateLine = unread === 0 ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
   return (
-    <li className="flex max-w-none items-center gap-[14px] border-b border-line py-[10px]">
+    <li data-pick={series.id} data-chosen={chosen ? '' : undefined} className={`flex max-w-none items-center gap-[14px] border-b border-line py-[10px] ${chosen ? 'rounded-nav bg-panel-soft ring-2 ring-inset ring-ink' : ''}`}>
       <button
         ref={holder as React.RefObject<HTMLButtonElement>}
         type="button"
