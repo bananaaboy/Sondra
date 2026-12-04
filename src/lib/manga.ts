@@ -33,6 +33,10 @@ export const MANGA_SCAN_LIMIT = 400_000
 /** What a place the reader reads from offers: every file's path, and the file when asked. */
 export interface MangaRoot {
   name: string
+  /** Which place this is (`device:Name`, `drive:<id>`): kept covers and names belong to it. */
+  id?: string
+  /** Drive: path → [file id, size], so the names can be kept and used again without a walk. */
+  driveIds?: Record<string, [string, number]>
   /** Every file below the place, `/` between the parts. */
   paths: string[]
   /** Stopped at `MANGA_SCAN_LIMIT` names. */
@@ -266,29 +270,60 @@ export async function openChapter(root: MangaRoot, chapter: Chapter): Promise<Pa
 /* -------------------------------------------------------------------------- */
 
 /** The folder the browser handed over, read for names only. */
+/** How many folders are listed at once: a Mihon library is thousands of small folders, one after the other took long. */
+const WALK_PARALLEL = 8
+
 export async function scanMangaFolder(root: DirectoryHandle, { onProgress, signal }: { onProgress?: (names: number) => void; signal?: AbortSignal } = {}): Promise<MangaRoot> {
   const paths: string[] = []
   let truncated = false
-  const walk = async (dir: DirectoryHandle, prefix: string) => {
-    for await (const child of dir.values()) {
-      if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError')
-      if (paths.length >= MANGA_SCAN_LIMIT) {
-        truncated = true
-        return
+  let running = 0
+  const waiting: (() => void)[] = []
+  // Folders are listed several at a time; each waits for a free place, not for the whole branch before it.
+  const slot = async () => {
+    while (running >= WALK_PARALLEL) await new Promise<void>((resolve) => waiting.push(resolve))
+    running += 1
+  }
+  const free = () => {
+    running -= 1
+    waiting.shift()?.()
+  }
+  let reported = 0
+  const walk = async (dir: DirectoryHandle, prefix: string): Promise<void> => {
+    const below: Promise<void>[] = []
+    await slot()
+    try {
+      for await (const child of dir.values()) {
+        if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError')
+        if (paths.length >= MANGA_SCAN_LIMIT) {
+          truncated = true
+          break
+        }
+        // Not walked at all: a hidden folder, a download not finished, Mihon's backups beside `downloads`.
+        if (skippedName(child.name) || (prefix === '' && skippedScanTop(child.name))) continue
+        const path = prefix ? `${prefix}/${child.name}` : child.name
+        if (child.kind === 'directory') below.push(walk(child, path))
+        else {
+          paths.push(path)
+          if (paths.length - reported >= 500) {
+            reported = paths.length
+            onProgress?.(paths.length)
+          }
+        }
       }
-      // Not walked at all: a hidden folder, a download not finished, Mihon's backups beside `downloads`.
-      if (skippedName(child.name) || (prefix === '' && skippedScanTop(child.name))) continue
-      const path = prefix ? `${prefix}/${child.name}` : child.name
-      if (child.kind === 'directory') await walk(child, path)
-      else {
-        paths.push(path)
-        if (paths.length % 500 === 0) onProgress?.(paths.length)
-      }
+    } finally {
+      free()
     }
+    await Promise.all(below)
   }
   await walk(root, '')
   onProgress?.(paths.length)
+  // The order of the walk depends on which folder answered first; the library sorts by itself, this keeps names stable.
+  paths.sort()
+  return deviceRoot(root, paths, truncated)
+}
 
+/** A place on this device whose names are known (just read, or kept from last time): bytes come from the handle. */
+export function deviceRoot(root: DirectoryHandle, paths: string[], truncated: boolean): MangaRoot {
   const handles = new Map<string, DirectoryHandle>([['', root]])
   const file = async (path: string): Promise<File> => {
     const at = path.lastIndexOf('/')
@@ -306,7 +341,7 @@ export async function scanMangaFolder(root: DirectoryHandle, { onProgress, signa
     }
     return (await dir.getFileHandle(path.slice(at + 1))).getFile()
   }
-  return { name: root.name, paths, truncated, byteSource: async (path) => blobSource(await file(path)), blob: file }
+  return { name: root.name, id: `device:${root.name}`, paths, truncated, byteSource: async (path) => blobSource(await file(path)), blob: file }
 }
 
 /** A folder from the file picker (`webkitdirectory`, the Android app): every file is already in hand. */
@@ -320,6 +355,7 @@ export function mangaFromFileList(list: ArrayLike<File>): MangaRoot {
   }
   return {
     name,
+    id: `list:${name}`,
     paths: [...byPath.keys()],
     truncated: all.length > MANGA_SCAN_LIMIT,
     byteSource: async (path) => blobSource(byPath.get(path) as File),

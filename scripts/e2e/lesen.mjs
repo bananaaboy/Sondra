@@ -1066,6 +1066,37 @@ async function saveKeepsHeader(page, label) {
   await page.waitForTimeout(600)
   check('Lesen bleibt geladen: zurück aus der Galerie steht die Bibliothek sofort da, ohne den Ordner neu zu lesen', (await page.evaluate(() => window.__lesenScans)) === 0 && (await page.getByText('Liest den Ordner').count()) === 0)
 
+  // Opened again later (a reload): the names of last time stand at once, the covers come small from the device,
+  // and the folder is read again behind them (4.12.2026: „braucht immer seine Zeit“). The folder answers slowly here.
+  const keptCovers = await page.evaluate(() => new Promise((resolve) => {
+    const request = indexedDB.open('sondra-lesen-cache')
+    request.onsuccess = () => {
+      const count = request.result.transaction('covers').objectStore('covers').count()
+      count.onsuccess = () => resolve(count.result)
+      count.onerror = () => resolve(-1)
+    }
+    request.onerror = () => resolve(-1)
+  }))
+  check('Lesen: die Titelbilder liegen klein auf dem Gerät', keptCovers === 3, String(keptCovers))
+  await context.addInitScript(() => {
+    const remembered = window.__sondraLesenRemembered
+    if (!remembered) return
+    const values = remembered.values.bind(remembered)
+    remembered.values = async function* slow() {
+      await new Promise((resolve) => setTimeout(resolve, 4000))
+      yield* values()
+    }
+  })
+  const reloadedAt = Date.now()
+  await page.reload()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 3_000 }).catch(() => undefined)
+  const shownAfter = Date.now() - reloadedAt
+  check('Lesen: nach dem Neuladen steht die Bibliothek sofort, bevor der Ordner fertig gelesen ist', shownAfter < 3000 && (await page.getByText('Sucht nach neuen Kapiteln').count()) === 1, `${shownAfter} ms`)
+  await page.waitForFunction(() => document.querySelectorAll('main button canvas').length === 3, null, { timeout: 3000 }).catch(() => undefined)
+  check('Lesen: die Titelbilder sind gleich da, ohne die Kapitel zu öffnen', (await page.locator('main button canvas').count()) === 3)
+  await page.getByText('Sucht nach neuen Kapiteln').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined)
+  check('Lesen: danach ist der Ordner neu gelesen, die Bibliothek unverändert', (await page.getByText('Sucht nach neuen Kapiteln').count()) === 0 && (await page.getByRole('radio', { name: /^Alle\s*3/ }).count()) === 1)
+
   await page.getByRole('button', { name: /Berserk/ }).first().click()
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()

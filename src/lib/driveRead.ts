@@ -659,6 +659,11 @@ export async function scanDriveFolder(
     pump()
   })
 
+  return driveRoot(folder, files, truncated)
+}
+
+/** A Drive folder whose names (and ids) are known — just read, or kept from last time. */
+export function driveRoot(folder: DriveFolderChoice, files: Map<string, Pick<DriveEntry, 'id' | 'size'>>, truncated: boolean): MangaRoot {
   const whole = new Map<string, Promise<Blob>>()
   const media = (id: string) => `${API}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`
 
@@ -709,5 +714,6 @@ export async function scanDriveFolder(
     }
   }
 
-  return { name: folder.name, paths: [...files.keys()], truncated, byteSource, blob }
+  const driveIds = Object.fromEntries([...files].map(([path, entry]) => [path, [entry.id, entry.size] as [string, number]]))
+  return { name: folder.name, id: `drive:${folder.id}`, paths: [...files.keys()], truncated, byteSource, blob, driveIds }
 }
