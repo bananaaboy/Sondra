@@ -1153,6 +1153,20 @@ Rechner. Weg 3 (vorhandenen Dienst verbinden) ist sichtbar, nicht gefaltet.
 Dialoge hängen am `body` (Portal): einer in einem zugeklappten Abschnitt
 öffnete sich sonst unsichtbar.
 
+**Der Leser (`MangaReader`).** Eigen, nicht nachgebaut (4.12.2026: „übernimm es
+nicht von Mihon, komm mit etwas Eigenem“). Die Seiten liegen auf der dunklen
+Bühne; was darüber schwebt, ist das Blatt selbst — Kapseln in `canvas`/`ink`,
+die dem Thema folgen, `rounded-pill`, die eine Schattenstufe. Oben links der
+Name und das Kapitel, oben rechts die Werkzeuge, unten **das Seitenband**: jede
+Seite ein Segment, Gelesenes halb, das Gezeigte voll und etwas höher, der Rest
+getönt; darüber die Seite in der Wertschrift. Es berichtet, wie weit man ist,
+statt einen Regler zu zeigen. Ausgeblendet bleibt es als feine Linie am Fuss.
+Ab `sm` hält eine Schiene rechts, wie gelesen wird (Symbol über dem Namen, wie
+die Werkzeugschiene der Studios), am Handy ein Blatt von unten. Hier liegt — als
+bewusste Ausnahme von der Umwandlungszeile — ein `<select>` mit Deckkraft 0 über
+dem Kapitelnamen: eine lange Kapitelliste ist im nativen Wähler (am Handy das
+Rad des Systems) besser aufgehoben als in einer nachgebauten.
+
 ### Motion
 
 Bewegung sagt, woher etwas kommt und dass etwas geschehen ist — nie Schmuck.
