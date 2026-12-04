@@ -21,6 +21,9 @@
  *            progress as `ytdlp` events, cancelling
  *   update   in-app auto updater for Android APK releases
  *   wake-lock keeps the screen illuminated during playback and downloads
+ *   quellen  extensions written for Mihon, run by the app (`lib/quellen.ts`):
+ *            stores, extensions, browsing a source, chapters into
+ *            Download/Sondra/Mihon, with `quellen-job` events
  */
 
 import type { OpenedFile, UpdateState } from './desktop'
@@ -44,6 +47,7 @@ const openedListeners = new Set<() => void>()
 const signInListeners = new Set<(closed: boolean) => void>()
 const updateListeners = new Set<(state: UpdateState) => void>()
 const ytdlpListeners = new Set<(event: YtdlpEvent) => void>()
+const quellenListeners = new Set<(job: unknown) => void>()
 let ids = 0
 
 if (port) {
@@ -64,6 +68,10 @@ if (port) {
     }
     if (message.event === 'ytdlp') {
       for (const listener of ytdlpListeners) listener(message as unknown as YtdlpEvent)
+      return
+    }
+    if (message.event === 'quellen-job') {
+      for (const listener of quellenListeners) listener((message as { job?: unknown }).job)
       return
     }
     if (message.event === 'update' && message.state) {
@@ -178,6 +186,9 @@ export interface AndroidBridge {
   }) => Promise<{ ok: boolean; job?: string; error?: string }>
   ytdlpCancel: (job: string) => Promise<void>
   onYtdlp: (callback: (event: YtdlpEvent) => void) => () => void
+  /** „Quellen“ (`lib/quellen.ts`); an app before 1.2.12 answers `{ ok: false, error: 'rejected' }`. */
+  quellen: (action: string, fields?: Record<string, unknown>) => Promise<Record<string, unknown>>
+  onQuellenJob: (callback: (job: unknown) => void) => () => void
 }
 
 /** The app's side of the page, or null on the website and in the Windows app. */
@@ -188,6 +199,11 @@ export const ANDROID_BRIDGE: AndroidBridge | null = port
       onSignIn: (callback) => {
         signInListeners.add(callback)
         return () => signInListeners.delete(callback)
+      },
+      quellen: (action, fields = {}) => ask<Record<string, unknown>>('quellen', { action, ...fields }),
+      onQuellenJob: (callback) => {
+        quellenListeners.add(callback)
+        return () => quellenListeners.delete(callback)
       },
       takeOpenedFiles: () => ask<OpenedFile[]>('opened'),
       onOpenedFiles: (callback) => {

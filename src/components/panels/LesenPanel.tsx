@@ -8,7 +8,7 @@
  * (`lib/manga.ts`). The reader itself is `reader/MangaReader.tsx`.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { buildLibrary, deviceRoot, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type Series } from '../../lib/manga'
@@ -29,6 +29,12 @@ import { useSession } from '../../state/store'
 import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
+import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
+import { mihonDriveRoot } from '../../lib/mihonDrive'
+import { driveLinked, driveReadable, useDrive } from '../../lib/googleDrive'
+
+/** „Quellen“ only exists in the Android app; elsewhere its code is never fetched. */
+const QuellenView = lazy(() => import('./reader/QuellenView').then((m) => ({ default: m.QuellenView })))
 
 /**
  * What was read stays read for the session (3.12.2026: „Lesen soll geladen
@@ -38,12 +44,61 @@ import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesP
  * where it came from live here, in the module, until the page is closed (the
  * library opens again, as the Merkliste does, not the series last open); a new folder or „Anderer Ordner“ replaces them.
  */
-const kept: { root: MangaRoot | null; source: 'device' | 'drive' } = { root: null, source: 'device' }
+const kept: { root: MangaRoot | null; source: 'device' | 'drive' | 'phone' | 'mihon' } = { root: null, source: 'device' }
 
+/** Which half of „Lesen“ was open, for the session (the panel unmounts with the tab). */
+let keptPart: 'library' | 'quellen' = 'library'
+
+/**
+ * In the Android app „Lesen“ has two halves (4.12.2026): the library, and
+ * „Quellen“ — extension stores as in Mihon, chapters downloaded onto the phone.
+ * Elsewhere it is the library alone.
+ */
 export function LesenPanel() {
+  const [part, setPart] = useState<'library' | 'quellen'>(() => (QUELLEN_HERE ? keptPart : 'library'))
+  /** Counts up each time „Quellen“ asks the library to show what is on the phone. */
+  const [phoneAsk, setPhoneAsk] = useState(0)
+  useEffect(() => {
+    keptPart = part
+  }, [part])
+  if (!QUELLEN_HERE) return <LesenLibrary />
+  return (
+    <div className="flex flex-col gap-[24px]">
+      <nav aria-label="Lesen: Ansicht" data-lesen-switch className="-mb-[4px] flex flex-wrap gap-[6px]">
+        {(
+          [
+            ['library', 'Bibliothek'],
+            ['quellen', 'Quellen'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={part === id ? 'page' : undefined}
+            onClick={() => setPart(id)}
+            className={`press inline-flex items-center rounded-pill px-[14px] py-[7px] text-small transition-colors duration-[var(--dur-fast)] ${
+              part === id ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft font-medium text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {part === 'library' ? (
+        <LesenLibrary phoneAsk={phoneAsk} />
+      ) : (
+        <Suspense fallback={<p className="text-body text-muted">Quellen werden geladen …</p>}>
+          <QuellenView onLibrary={() => (setPhoneAsk((n) => n + 1), setPart('library'))} />
+        </Suspense>
+      )}
+    </div>
+  )
+}
+
+function LesenLibrary({ phoneAsk = 0 }: { phoneAsk?: number }) {
   const [root, setRoot] = useState<MangaRoot | null>(() => kept.root)
   /** Where the library was read from: this device or Drive. */
-  const [source, setSource] = useState<'device' | 'drive'>(() => kept.source)
+  const [source, setSource] = useState<'device' | 'drive' | 'phone' | 'mihon'>(() => kept.source)
   const [busy, setBusy] = useState<string | null>(null)
   /** Shown from the names of last time; the place is being read again behind it. */
   const [refreshing, setRefreshing] = useState(false)
@@ -184,6 +239,42 @@ export function LesenPanel() {
     }
   }
 
+  /** What Sondra downloaded onto this phone through „Quellen“ (Android app only). */
+  const readPhone = async () => {
+    setProblem(null)
+    setBusy('Liest, was auf dem Handy liegt …')
+    try {
+      setRoot(await phoneRoot())
+      setSource('phone')
+      setOpenId(null)
+      rememberLastSource('phone')
+    } catch (failure) {
+      setProblem(problemText(failure))
+    } finally {
+      setBusy(null)
+    }
+  }
+  /** „Sondra/Mihon“ in Drive: what the Android app downloaded, with Sondra's own Drive sign-in. */
+  const readMihon = async () => {
+    setProblem(null)
+    setBusy('Liest „Sondra/Mihon“ in Drive …')
+    try {
+      setRoot(await mihonDriveRoot((names) => setBusy(`Liest „Sondra/Mihon“ in Drive … ${names.toLocaleString('de-DE')} Dateien`)))
+      setSource('mihon')
+      setOpenId(null)
+      rememberLastSource('mihon')
+    } catch (failure) {
+      setProblem(readProblem(failure))
+    } finally {
+      setBusy(null)
+    }
+  }
+  useEffect(() => {
+    if (phoneAsk > 0) void readPhone()
+    // Only when „Quellen“ asks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phoneAsk])
+
   const choose = async () => {
     if (!canPickFolder) return picker.current?.click()
     try {
@@ -233,6 +324,8 @@ export function LesenPanel() {
         setRemembered(handle)
         // Already read in this session: shown as it was, not read again.
         if (kept.root) return
+        if (QUELLEN_HERE && readLastSource() === 'phone') return void (await readPhone())
+        if (readLastSource() === 'mihon' && driveReadable()) return void (await readMihon())
         const folder = rememberedDriveFolder()
         const wantsDrive = folder !== null && (readLastSource() === 'drive' || handle === null)
         if (wantsDrive && folder) {
@@ -305,10 +398,14 @@ export function LesenPanel() {
     setStands(readStands())
   }
   const choosing = !root && !busy && !starting
+  /** Sondra's own Drive sign-in (`drive.file`): enough for „Sondra/Mihon“. */
+  const driveOn = useDrive((state) => driveLinked(state))
+  /** The reading sign-in for any folder in Drive: only offered where it is set up. */
+  const readConfigured = useDriveRead((state) => state.configured)
 
   const folderButtons = (
     <>
-      <Button size="sm" disabled={busy !== null} onClick={() => (source === 'drive' ? setRoot(null) : void choose())}>
+      <Button size="sm" disabled={busy !== null} onClick={() => (source === 'device' ? void choose() : setRoot(null))}>
         {root ? (source === 'drive' ? 'Anderer Ordner' : 'Anderer Ordner') : 'Ordner wählen'}
       </Button>
     </>
@@ -338,7 +435,7 @@ export function LesenPanel() {
                 <h2 className="display-md">Lesen</h2>
                 {root && library && library.series.length > 0 ? (
                   <p className="mt-[4px] text-body text-prose">
-                    Aus „{root.name}“{source === 'drive' ? ' in Google Drive' : ''}
+                    {source === 'phone' ? 'Auf diesem Handy, aus „Quellen“' : source === 'mihon' ? 'Aus „Sondra/Mihon“ in Google Drive' : `Aus „${root.name}“${source === 'drive' ? ' in Google Drive' : ''}`}
                     {comickSync.running ? (
                       <span className="text-muted">
                         {' · '}Comick gleicht ab ({comickSync.done}/{comickSync.total})
@@ -373,7 +470,9 @@ export function LesenPanel() {
                     </>
                   ) : null}
                   <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
-                    <MenuItem onClick={() => setDialog('drive')}>Aus Google Drive lesen …</MenuItem>
+                    {QUELLEN_HERE && source !== 'phone' ? <MenuItem onClick={() => void readPhone()}>Auf diesem Handy geladen</MenuItem> : null}
+                    {driveOn && source !== 'mihon' ? <MenuItem onClick={() => void readMihon()}>„Sondra/Mihon“ in Drive</MenuItem> : null}
+                    {readConfigured ? <MenuItem onClick={() => setDialog('drive')}>Anderer Ordner in Google Drive …</MenuItem> : null}
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
                   </div>
@@ -438,16 +537,35 @@ export function LesenPanel() {
                       „{remembered.name}“ wieder öffnen
                     </Button>
                   ) : null}
-                  <Button variant="quiet" onClick={() => setDialog('drive')}>
-                    Aus Google Drive …
-                  </Button>
+                  {QUELLEN_HERE ? (
+                    <Button variant="quiet" onClick={() => void readPhone()}>
+                      Auf diesem Handy geladen
+                    </Button>
+                  ) : null}
+                  {driveOn ? (
+                    <Button variant="quiet" onClick={() => void readMihon()}>
+                      „Sondra/Mihon“ in Drive
+                    </Button>
+                  ) : null}
+                  {readConfigured ? (
+                    <Button variant="quiet" onClick={() => setDialog('drive')}>
+                      Anderer Ordner in Drive …
+                    </Button>
+                  ) : null}
                 </div>
                 <p className="text-micro leading-[1.5] text-muted">CB7, 7z und EPUB liest Sondra noch nicht.</p>
               </div>
             </div>
           ) : null}
 
-          {root && library && library.series.length === 0 && !busy ? (
+          {root && library && library.series.length === 0 && !busy && source === 'phone' ? (
+            <div className="flex max-w-[34em] flex-col gap-[8px] border-t border-line pt-[20px]">
+              <p className="text-subheading text-ink">Noch nichts auf diesem Handy.</p>
+              <p className="text-small leading-[1.55] text-prose">Kapitel, die Sie unter „Quellen“ laden, stehen hier — in „Download/Sondra/Mihon“, so wie Mihon sie ablegt.</p>
+            </div>
+          ) : null}
+
+          {root && library && library.series.length === 0 && !busy && source !== 'phone' ? (
             <div className="flex max-w-[34em] flex-col gap-[8px] border-t border-line pt-[20px]">
               <p className="text-subheading text-ink">In „{root.name}“ liegen keine Kapitel.</p>
               <p className="text-small leading-[1.55] text-prose">

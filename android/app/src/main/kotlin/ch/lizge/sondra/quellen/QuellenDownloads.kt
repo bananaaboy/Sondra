@@ -169,9 +169,13 @@ object QuellenDownloads {
             val info = comicInfo(job, source)
             MihonFolder.write(dir, name, "application/vnd.comicbook+zip") { out -> zip(files, info, out) }
             if (!job.thumbnail.isNullOrBlank() && !MihonFolder.exists("$dir/cover.jpg")) {
-                runCatching {
+                // Only a picture: a cover that does not come leaves the chapter as it is.
+                try {
                     val bytes = source.client.newCall(GET(job.thumbnail, source.headers)).awaitSuccess().use { it.body.bytes() }
                     MihonFolder.write(dir, "cover.jpg", "image/jpeg") { it.write(bytes) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 }
             }
             job.state = "done"

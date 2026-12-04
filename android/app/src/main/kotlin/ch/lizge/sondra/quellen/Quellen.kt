@@ -109,6 +109,7 @@ object Quellen {
 
     /** Once per process: the services extensions ask Injekt for, and the extensions on disk. */
     @Synchronized
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     fun init(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext as Application

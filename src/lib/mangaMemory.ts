@@ -111,15 +111,15 @@ export interface LibraryView {
 }
 
 /** The source opened last, so the page opens it again by itself. */
-export function readLastSource(): 'device' | 'drive' | null {
+export function readLastSource(): 'device' | 'drive' | 'phone' | 'mihon' | null {
   try {
     const value = getLesen(SOURCE_KEY)
-    return value === 'device' || value === 'drive' ? value : null
+    return value === 'device' || value === 'drive' || value === 'phone' || value === 'mihon' ? value : null
   } catch {
     return null
   }
 }
-export function rememberLastSource(source: 'device' | 'drive'): void {
+export function rememberLastSource(source: 'device' | 'drive' | 'phone' | 'mihon'): void {
   try {
     setLesen(SOURCE_KEY, source)
   } catch {
