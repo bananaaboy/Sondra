@@ -297,7 +297,7 @@ async function saveKeepsHeader(page, label) {
   check('Handy: zwei Kacheln nebeneinander', new Set(tiles).size === 2, JSON.stringify(tiles))
   await page.screenshot({ path: `${OUT}lesen-handy.png` })
   await page.getByRole('button', { name: 'Mehr', exact: true }).click()
-  const menu = await page.locator('main .drop').first().boundingBox()
+  const menu = await page.locator('[data-more-menu]').first().boundingBox()
   check('Handy: das Menü „Mehr“ liegt ganz im Bild, auch wenn sein Knopf links sitzt', menu !== null && menu.x >= 0 && menu.x + menu.width <= 390, JSON.stringify(menu))
   await page.keyboard.press('Escape')
   await saveKeepsHeader(page, 'Handy')
@@ -842,6 +842,17 @@ async function saveKeepsHeader(page, label) {
     await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
     await page.getByRole('button', { name, exact: true }).click()
   }
+  // „Mehr“ on a series page lies above everything: each item is what a click there hits (4.12.2026: it was cut off).
+  await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
+  const covered = await page.locator('[data-more-menu]').evaluate((menu) =>
+    [...menu.querySelectorAll('button')].filter((item) => {
+      const rect = item.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return !(hit && item.contains(hit))
+    }).map((item) => item.textContent),
+  )
+  check('„Mehr“ auf der Serienseite wird von nichts verdeckt', covered.length === 0, covered.join('|'))
+  await page.keyboard.press('Escape')
   await fromMore('Alle als ungelesen markieren')
   check('Alle als ungelesen', JSON.stringify(await rowsRead()) === JSON.stringify([false, false, false]))
   await fromMore('Alle als gelesen markieren')
