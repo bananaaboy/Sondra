@@ -1058,12 +1058,25 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Reiter wechselt und zurückkommt, sieht sie sofort, ohne dass der Ordner neu
   gelesen wird — geöffnet wird die Bibliothek, nicht die zuletzt offene Serie
   (wie in der Merkliste). Erst „Anderer Ordner“ oder ein Neuladen liest neu.
-  Die Leiste des Lesers steht **von Anfang an oben, auch am
-  Handy** (ein Tipp in die Mitte blendet sie aus und wieder ein), mit
-  Kapitel-Sprung. **Die Bühne des Lesers ist dunkel in
-  beiden Themen: ihre Schrift ist `stage-ink`, nie `on-ink`** (im dunklen Thema fast
-  schwarz — am 1.12.2026 stand die Leiste dort unlesbar auf Schwarz; das Szenario
-  misst jetzt den Kontrast jeder Beschriftung). **Zoom** (1–4×): Mausrad über einer
+  **Der Leser hat eine eigene Form** (4.12.2026: erst „wie Mihon“, dann „sieht
+  nicht nach Sondra aus, sondern barebone“ und „übernimm es nicht von Mihon, komm
+  mit etwas Eigenem“): auf der dunklen Bühne schweben **Kapseln in Papier und
+  Tinte des Themas** mit der einen Schattenstufe — oben links Zurück, Name und
+  Kapitel (der Kapitelname ist selbst die Auswahl „Zu Kapitel springen“, die Liste
+  liegt unsichtbar darüber), oben rechts Bild, Ganze Seite, Vollbild; unten **das
+  Kapitel als Seitenband**: je Seite ein Segment (gelesen, hier, noch nicht; ab
+  161 Seiten ein durchgehender Balken), darüber „Seite 3/24“ in Courier, die
+  Kapitelpfeile daneben, ein unsichtbarer Schieber „Seite wählen“ darüber für
+  Finger, Maus und Tasten; ausgeblendet bleibt das Band als feine Linie am Fuss.
+  **Ab `sm` steht rechts eine Schiene** wie in den Studios (Ansicht, Richtung bzw.
+  Breite, Einpassen, Zoom — Symbol über Namen), **am Handy ein Blatt**
+  „Leseeinstellungen“ mit denselben Wahlen als Pillen. Beim Aufziehen eines
+  Ausschnitts weicht alles einer Kapsel unten mit „Abbrechen“. Die Bedienung steht
+  **von Anfang an da, auch am Handy** (ein Tipp in die Mitte blendet sie aus und
+  wieder ein). **Die Bühne des Lesers ist dunkel in beiden Themen** — Schrift
+  direkt auf ihr ist `stage-ink`, nie `on-ink` (am 1.12.2026 stand die Leiste im
+  dunklen Thema unlesbar auf Schwarz; das Szenario misst den Kontrast jeder
+  Beschriftung oben). **Zoom** (1–4×): Mausrad über einer
   Seite, im Streifen Strg + Mausrad (das Mausrad allein scrollt dort; ein Pinch
   auf dem Trackpad ist Strg + Rad), „+“ „−“ „0“, die Knöpfe in der Leiste,
   Doppelklick (1 ↔ 2,5×), zwei Finger; vergrössert wird um den Zeiger, ein Zug

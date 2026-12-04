@@ -406,49 +406,6 @@ input[type='range']:disabled {
   cursor: not-allowed;
 }
 
-/* The reader's page slider (as Mihon's): a light track on the dark stage,
-   the thumb in the stage's one colour. Plain CSS, not a utility: the rules
-   above are unlayered and would win over any layer — the thumb was ink, dark
-   green on the dark stage. */
-input[type='range'].stage-range {
-  height: 22px;
-  cursor: pointer;
-}
-input[type='range'].stage-range::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--color-stage-ink) 30%, transparent);
-}
-input[type='range'].stage-range::-moz-range-track {
-  height: 4px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--color-stage-ink) 30%, transparent);
-}
-input[type='range'].stage-range::-moz-range-progress {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--color-stage-accent);
-}
-input[type='range'].stage-range::-webkit-slider-thumb {
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
-  background: var(--color-stage-accent);
-}
-input[type='range'].stage-range::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  background: var(--color-stage-accent);
-}
-input[type='range'].stage-range:focus-visible {
-  outline: 2px solid var(--color-stage-accent);
-  outline-offset: 4px;
-  border-radius: 999px;
-}
-input[type='range'].stage-range:disabled {
-  cursor: default;
-}
-
 /* The select's own arrow, drawn as two halves of a square in the theme's
    muted ink, so it follows light and dark. */
 select.sondra-select {
