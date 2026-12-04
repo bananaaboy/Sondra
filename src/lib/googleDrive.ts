@@ -1212,6 +1212,12 @@ export async function readDriveTree(options: { signal?: AbortSignal; onProgress?
   return client.tree(options)
 }
 
+/** The contents of one folder below „Sondra“ into another (see `relocate` in `driveClient.ts`). */
+export async function relocateInDrive(from: string[], to: string[]): Promise<{ moved: number; left: number }> {
+  await ready()
+  return client.relocate(from, to)
+}
+
 /** Bytes `start` to `end` (exclusive) of a file in Sondra's folder; `null` when Drive sent it whole. */
 export async function readDriveRange(id: string, start: number, end: number): Promise<Uint8Array | null> {
   await ready()

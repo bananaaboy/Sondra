@@ -230,6 +230,7 @@ const standIn: typeof fetch = async (input, init = {}) => {
     file.parents = [...file.parents.filter((parent) => parent !== remove), ...(add ? [add] : [])]
     const fields = JSON.parse(new TextDecoder().decode(await bodyBytes(init.body)) || '{}')
     if (fields.appProperties) file.appProperties = { ...(file.appProperties ?? {}), ...fields.appProperties }
+    if (typeof fields.trashed === 'boolean') file.trashed = fields.trashed
     file.modifiedTime = now()
     return json(meta(file))
   }
@@ -447,6 +448,30 @@ const blob = (data: Uint8Array, type = 'application/octet-stream') => new Blob([
   check('Verschoben, mit Notiz', [pathOf(made[0].id), moved.parents, moved.appProperties?.sondraFolge], ['Sondra/Serien/Frieren/Staffel 1/Frieren S01E01.mkv', [target], '1'])
   const after = await client.tree()
   check('Baum danach: Datei im Staffel-Ordner, Notiz mitgeliefert', after.files.find((file) => file.id === made[0].id)?.appProperties?.sondraSerie, 'fr')
+}
+
+{
+  // „Sondra/Mihon“ becomes „Sondra/Lesen“ (4.12.2026): moved, merged into folders of the same name, nothing overwritten.
+  const client = makeClient()
+  check('Umzug: ohne alten Ordner nichts zu tun', await client.relocate(['Nirgends'], ['Lesen']), { moved: 0, left: 0 })
+  const oldTitle = await client.folderAt(['Mihon', 'downloads', 'Quelle (EN)', 'Titel'])
+  const one = create({ name: 'Kapitel 1.cbz', parents: [oldTitle] }, new Uint8Array(3))
+  const two = create({ name: 'Kapitel 2.cbz', parents: [oldTitle] }, new Uint8Array(4))
+  const newTitle = await client.folderAt(['Lesen', 'downloads', 'Quelle (EN)', 'Titel'])
+  const taken = create({ name: 'Kapitel 2.cbz', parents: [newTitle] }, new Uint8Array(4))
+  const first = await client.relocate(['Mihon'], ['Lesen'])
+  check('Umzug: in den gleichnamigen Ordner, belegter Name bleibt liegen', [first, pathOf(one.id), pathOf(two.id), pathOf(taken.id)], [
+    { moved: 1, left: 1 },
+    'Sondra/Lesen/downloads/Quelle (EN)/Titel/Kapitel 1.cbz',
+    'Sondra/Mihon/downloads/Quelle (EN)/Titel/Kapitel 2.cbz',
+    'Sondra/Lesen/downloads/Quelle (EN)/Titel/Kapitel 2.cbz',
+  ])
+  const up = (id: string) => files.get(id)!.parents[0]
+  const oldRoot = up(up(up(oldTitle)))
+  check('Umzug: der alte Ordner bleibt, solange etwas darin liegt', files.get(oldRoot)!.trashed, false)
+  files.get(taken.id)!.trashed = true
+  const second = await client.relocate(['Mihon'], ['Lesen'])
+  check('Umzug: der Rest folgt, der leere alte Ordner geht in den Papierkorb', [second.left, pathOf(two.id), files.get(oldRoot)!.trashed], [0, 'Sondra/Lesen/downloads/Quelle (EN)/Titel/Kapitel 2.cbz', true])
 }
 
 /* -- The app's sign-in ---------------------------------------------------------- */

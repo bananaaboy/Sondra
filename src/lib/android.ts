@@ -23,7 +23,7 @@
  *   wake-lock keeps the screen illuminated during playback and downloads
  *   quellen  extensions written for Mihon, run by the app (`lib/quellen.ts`):
  *            stores, extensions, browsing a source, chapters into
- *            Download/Sondra/Mihon, with `quellen-job` events
+ *            Download/Sondra/Lesen, with `quellen-job` events
  */
 
 import type { OpenedFile, UpdateState } from './desktop'

@@ -1215,15 +1215,15 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   echtes Telefon hat es noch nicht gesehen, und was die Seite davon sieht — die Oberfläche, das Lesen
   über `/__app/mihon/` mit Range, die Bilder über `/__app/quellen/bild` — ist nur mit der
   nachgebauten App im Szenario geprüft, nicht im WebView. **Geladen** wird wie Mihon ablegt:
-  `Download/Sondra/Mihon/downloads/<Quelle (SPRACHE)>/<Titel>/<Kapitel>.cbz` mit `ComicInfo.xml`,
+  `Download/Sondra/Lesen/downloads/<Quelle (SPRACHE)>/<Titel>/<Kapitel>.cbz` mit `ComicInfo.xml`,
   `cover.jpg` daneben (ab Android 10 MediaStore, sonst mit Speicher-Erlaubnis), ein Kapitel nach
   dem anderen, drei Seiten zugleich, mit `quellen-job`-Ereignissen für die Leiste unten. **„Lesen“
   liest das Handy** („Auf diesem Handy geladen“, `phoneRoot`): die App bedient genau die Dateien
   ihrer Liste unter `/__app/mihon/…` mit Range (der Service Worker lässt `/__app/` durch), Bilder
-  der Quellen unter `/__app/quellen/bild` mit den Kopfzeilen der Quelle. **„Sondra/Mihon“ in
+  der Quellen unter `/__app/quellen/bild` mit den Kopfzeilen der Quelle. **„Sondra/Lesen“ in
   Drive:** ist Drive verbunden (der Datei-Zugang `drive.file`), gehen fertige Kapitel auch dorthin
   (Schalter, an; Satz auf `panel-cool`), und „Lesen“ auf Website und Windows-App öffnet
-  „„Sondra/Mihon“ in Drive“ ohne zweite Anmeldung — Sondra hat die Dateien selbst angelegt. Der
+  „„Sondra/Lesen“ in Drive“ ohne zweite Anmeldung — Sondra hat die Dateien selbst angelegt. Der
   Lesezugang `drive.readonly` („Ordner in Google Drive …“) steht auf der leeren Seite nur noch, wo
   er eingerichtet ist; in „Mehr“ bleibt er (mit dem Feld für eine eigene Client-ID). Eine App vor 1.2.12 antwortet `rejected`, die Seite sagt „Aktualisieren
   Sie Sondra“. Szenario „quellen“ (nachgebaute App, echte CBZ mit Range).
@@ -1266,9 +1266,21 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   nahm beim Abruf eines weg. „Auf diesem Handy“ traf so zufällig den richtigen Pfad, aber ein Kapitel,
   das von der Seite eines Titels geöffnet wurde (`openTitle` mit dem `path` der App), war auf einem
   echten Handy ein 404 — der Nachbau im Szenario machte denselben Fehler und blieb grün. Drive bekam
-  dadurch `Sondra/Mihon/downloads/downloads/…`; beim Lesen zählt das als `downloads/…`
+  dadurch `Sondra/Mihon/downloads/downloads/…` (heute `Sondra/Lesen/…`); beim Lesen zählt das als `downloads/…`
   (`mihonDrivePaths` in `lib/mihonPaths.ts`, die richtige Ablage gewinnt), damit ein Titel aus beiden
-  Ordnern eine Serie bleibt. Verschoben wird in Drive nichts. Er hält sich jetzt an die Form der App. **Ein
+  Ordnern eine Serie bleibt; das doppelte `downloads/` wird nicht verschoben. Er hält sich jetzt an die Form der App.
+  **Der Ordner heisst „Lesen“, nicht „Mihon“** (4.12.2026, „Ordner soll nicht Mihon sondern Lesen heissen“): auf
+  dem Handy `Download/Sondra/Lesen`, in Drive `Sondra/Lesen` (neben der alten `Sondra-Lesen.json`, die die
+  Bibliothek nicht stört). Was schon in `Sondra/Mihon` lag, zieht einmal um: in Drive `relocate` in
+  `driveClient.ts` (über `fromOldFolder` in `lib/mihonDrive.ts`, vor dem Senden und vor dem Lesen; gleichnamige
+  Ordner werden zusammengelegt, eine Datei, deren Name in „Lesen“ schon belegt ist, bleibt liegen und wird beim
+  nächsten Mal wieder versucht, der leere alte Ordner geht in Drives Papierkorb; gemerkt in
+  `sondra:quellen:drive-umgezogen`), auf dem Handy `MihonFolder.moveFromOld` beim ersten Lesen der Liste
+  (MediaStore: `RELATIVE_PATH` umgeschrieben, die Adresse bleibt; vor Android 10 `renameTo` und neue Adresse;
+  Marke `quellen/umgezogen` erst, wenn nichts mehr liegt). Was nicht umziehen kann, bleibt, wo es ist, und wird
+  von dort weiter bedient. Die Pfade der Liste (`downloads/…`) und `/__app/mihon/` ändern sich nicht. Der Teil auf
+  dem Handy wirkt erst mit der nächsten App-Fassung und ist auf keinem Telefon gelaufen; der in Drive prüft
+  `verify:drive` gegen den Nachbau. **Ein
   Fehler ist Code und Grund** (`error`, ab 1.2.14 `detail`: `network`, `storage`, `source`, …); 1.2.13
   schickt die Ausnahme selbst als `error`, und `jobProblem` liest das (vorher stand nur „Die Quelle
   meldete einen Fehler.“ da).

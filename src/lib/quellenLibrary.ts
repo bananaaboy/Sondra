@@ -399,7 +399,7 @@ export function readNumbersOf(title: string, chapters: { name: string; number: n
 /**
  * The title now read from another source: kept there, with what was read (chapters with the same number)
  * and its settings, if wanted. Nothing on the phone is deleted — chapters downloaded from the old source
- * stay in „Download/Sondra/Mihon“.
+ * stay in „Download/Sondra/Lesen“.
  */
 export function migrate(from: MigrateFrom, to: { source: QSource; sourceName: string; manga: QManga; chapters: QChapter[] }, options: MigrateOptions): { read: number } {
   let read = 0

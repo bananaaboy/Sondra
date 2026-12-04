@@ -34,13 +34,14 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Chapters from a source, kept as Mihon keeps them:
- * `Download/Sondra/Mihon/downloads/<Quelle (SPRACHE)>/<Titel>/<Scanlator_Kapitel>.cbz`,
+ * `Download/Sondra/Lesen/downloads/<Quelle (SPRACHE)>/<Titel>/<Scanlator_Kapitel>.cbz`
+ * (until 4.12.2026 `Download/Sondra/Mihon`; [MihonFolder] moves what lay there),
  * each with a ComicInfo.xml, and a `cover.jpg` beside the chapters.
  *
  * Names follow Mihon's DownloadProvider and DiskUtil.buildValidFilename
  * (https://github.com/mihonapp/mihon, Apache License 2.0) with its defaults
  * (no chapter-name hash, non-ASCII allowed), so Mihon pointed at
- * `Download/Sondra/Mihon` finds them as its own, and „Lesen“ reads them as it
+ * `Download/Sondra/Lesen` finds them as its own, and „Lesen“ reads them as it
  * reads any Mihon folder.
  *
  * One chapter at a time, three pages of it at once. A chapter is written only
@@ -48,7 +49,7 @@ import java.util.zip.ZipOutputStream
  */
 object QuellenDownloads {
     private const val TAG = "SondraQuellen"
-    const val ROOT = "Sondra/Mihon/downloads"
+    const val ROOT = "Sondra/Lesen/downloads"
     private const val MAX_FILE_NAME_BYTES = 240
 
     /** What the page sees of a job. */
@@ -75,7 +76,7 @@ object QuellenDownloads {
     /** One chapter on the device, for „Lesen“ (served under /__app/mihon/). */
     @Serializable
     data class Kept(
-        /** Under Download/Sondra/Mihon, with forward slashes: `downloads/Quelle (EN)/Titel/Kapitel.cbz`. */
+        /** Under Download/Sondra/Lesen, with forward slashes: `downloads/Quelle (EN)/Titel/Kapitel.cbz`. */
         val path: String,
         /** content:// (Android 10+) or file:// before. */
         val uri: String,
@@ -352,33 +353,100 @@ object QuellenDownloads {
 }
 
 /**
- * The folder `Download/Sondra/Mihon` on the phone: MediaStore from Android 10
+ * The folder `Download/Sondra/Lesen` on the phone: MediaStore from Android 10
  * on (no permission needed), the file system before (the app asks for the
  * storage permission first). What Sondra wrote there is listed in
  * `quellen/geladen.json`, so „Lesen“ can be served it without asking for access
  * to all files.
  */
 object MihonFolder {
-    private const val MIHON = "Sondra/Mihon"
+    /** 4.12.2026: „Lesen“, not „Mihon“ — the chapters belong to the tab („Ordner soll nicht Mihon sondern Lesen heissen“). */
+    private const val MIHON = "Sondra/Lesen"
+    private const val OLD = "Sondra/Mihon"
     private val listFile by lazy { File(Quellen.app.filesDir, "quellen/geladen.json").apply { parentFile?.mkdirs() } }
+    private val movedMarker by lazy { File(Quellen.app.filesDir, "quellen/umgezogen") }
+    @Volatile private var checked = false
 
     @Synchronized
-    fun kept(): List<QuellenDownloads.Kept> = runCatching {
+    fun kept(): List<QuellenDownloads.Kept> {
+        if (!checked) {
+            checked = true
+            runCatching { moveFromOld() }.onFailure { Log.w("SondraQuellen", "Umzug nach $MIHON: ${it.message}") }
+        }
+        return read()
+    }
+
+    private fun read(): List<QuellenDownloads.Kept> = runCatching {
         StoreIndex.json.decodeFromString<List<QuellenDownloads.Kept>>(listFile.readText())
     }.getOrDefault(emptyList())
 
+    /**
+     * What the list names in Download/Sondra/Mihon moves to Download/Sondra/Lesen, once per install. The list keeps
+     * its paths (`downloads/…`), only where a file lies changes; a file that cannot move stays and is still served
+     * from where it is (by its address), and the next start tries again.
+     */
+    private fun moveFromOld() {
+        if (movedMarker.exists()) return
+        val before = read()
+        if (before.isEmpty()) {
+            movedMarker.writeText("1")
+            return
+        }
+        var left = 0
+        val after = before.map { entry ->
+            val moved = runCatching { moveOne(entry) }.getOrNull()
+            if (moved == null) left++
+            moved ?: entry
+        }
+        if (after != before) listFile.writeText(StoreIndex.json.encodeToString(after))
+        if (left == 0) movedMarker.writeText("1")
+        Log.i("SondraQuellen", "Umzug nach $MIHON: ${before.size - left} von ${before.size}")
+    }
+
+    /** The entry where it lies now, or null when moving it failed (tried again next start). */
+    private fun moveOne(entry: QuellenDownloads.Kept): QuellenDownloads.Kept? {
+        val uri = Uri.parse(entry.uri)
+        if (uri.scheme == "file") {
+            val file = File(uri.path ?: return null)
+            val oldPart = "/$OLD/"
+            if (!file.path.contains(oldPart)) return entry
+            val target = File(file.path.replace(oldPart, "/$MIHON/"))
+            // Gone already (deleted by hand): nothing to move; `exists` drops the entry when it is asked for.
+            if (!file.exists()) return if (target.exists()) entry.copy(uri = Uri.fromFile(target).toString()) else entry
+            target.parentFile?.mkdirs()
+            if (target.exists() || !file.renameTo(target)) return null
+            // Folders left empty behind it go (only empty ones: `delete` refuses anything else).
+            var dir = file.parentFile
+            while (dir != null && dir.path.contains("/$OLD") && dir.delete()) dir = dir.parentFile
+            return entry.copy(uri = Uri.fromFile(target).toString())
+        }
+        val resolver = Quellen.app.contentResolver
+        val path = resolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use { rows ->
+            if (rows.moveToFirst()) rows.getString(0) else null
+        } ?: return entry // no such row any more: nothing to move (see above)
+        val oldRoot = "${Environment.DIRECTORY_DOWNLOADS}/$OLD/"
+        if (!path.startsWith(oldRoot)) return entry
+        val moved = resolver.update(
+            uri,
+            ContentValues().apply { put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$MIHON/" + path.removePrefix(oldRoot)) },
+            null,
+            null,
+        )
+        return if (moved > 0) entry else null
+    }
+
     @Synchronized
     private fun remember(entry: QuellenDownloads.Kept) {
-        val list = kept().filterNot { it.path == entry.path } + entry
+        val list = read().filterNot { it.path == entry.path } + entry
         listFile.writeText(StoreIndex.json.encodeToString(list))
     }
 
     @Synchronized
     fun forget(path: String) {
-        listFile.writeText(StoreIndex.json.encodeToString(kept().filterNot { it.path == path }))
+        listFile.writeText(StoreIndex.json.encodeToString(read().filterNot { it.path == path }))
     }
 
-    /** `dir` and `name` relative to Download/Sondra/Mihon/downloads. */
+    /** `dir` and `name` relative to Download/Sondra/Lesen/downloads. */
     fun exists(relative: String): Boolean {
         val entry = kept().find { it.path == "downloads/$relative" } ?: return adopt(relative)
         return runCatching {
@@ -488,5 +556,5 @@ object MihonFolder {
     }
 }
 
-/** Writing the chapter into Download/Sondra/Mihon failed — not the source, not the network. */
+/** Writing the chapter into Download/Sondra/Lesen failed — not the source, not the network. */
 class SavingProblem(cause: Throwable) : Exception(cause.message, cause)

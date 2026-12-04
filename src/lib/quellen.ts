@@ -1,7 +1,7 @@
 /**
  * „Quellen“ on the page: what the Android app (`ch.lizge.sondra.quellen`) runs —
  * extension stores as Mihon has them, their extensions, browsing a source and
- * chapters downloaded into `Download/Sondra/Mihon` in Mihon's layout.
+ * chapters downloaded into `Download/Sondra/Lesen` in Mihon's layout.
  *
  * Nothing is built in (4.12.2026: „standardmässig sind keine Quellen gegeben“):
  * a store is added by its address, its signing key is shown before it is
@@ -76,7 +76,7 @@ export interface QChapter {
   scanlator: string | null
   number: number
   date: number
-  /** Already in Download/Sondra/Mihon. */
+  /** Already in Download/Sondra/Lesen. */
   kept: boolean
   /** Where it lies then (`downloads/…`, served under /__app/mihon/); missing from an app before 1.2.13. */
   path?: string | null
@@ -235,7 +235,7 @@ export function problemText(error: unknown): string {
     case 'no-pages':
       return 'Die Quelle nannte für dieses Kapitel keine Seiten.'
     case 'storage':
-      return `Sondra konnte das Kapitel nicht in „Download/Sondra/Mihon“ speichern${detail ? ` (${detail})` : ''}.`
+      return `Sondra konnte das Kapitel nicht in „Download/Sondra/Lesen“ speichern${detail ? ` (${detail})` : ''}.`
     case 'permission':
       return 'Ohne Erlaubnis für den Speicher kann Sondra nichts nach „Download“ schreiben.'
     case 'network':

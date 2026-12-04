@@ -331,7 +331,7 @@ check('Stand: mittendrin ist nicht fertig', isFinished(readStands()[standKey('Be
 saveStands(Object.fromEntries(Array.from({ length: STANDS_KEPT + 100 }, (_, i) => [`k${i}`, { page: 0, total: 1, at: 100 + i }])))
 check('Stand: höchstens so viele werden behalten, die neuesten', [Object.keys(readStands()).length, `k${STANDS_KEPT + 99}` in readStands(), 'k0' in readStands()], [STANDS_KEPT, true, false])
 
-// Downloaded chapters: one path form for the app's list, /__app/mihon/ and „Sondra/Mihon“ in Drive.
+// Downloaded chapters: one path form for the app's list, /__app/mihon/ and „Sondra/Lesen“ in Drive.
 check('Pfad der App: bleibt wie er ist', keptPath('downloads/MangaDex (EN)/Titel/Ch. 1.cbz'), 'downloads/MangaDex (EN)/Titel/Ch. 1.cbz')
 check('Pfad ohne downloads/ (Nachbau vor 4.12.2026): bekommt es einmal', keptPath('MangaDex (EN)/Titel/Ch. 1.cbz'), 'downloads/MangaDex (EN)/Titel/Ch. 1.cbz')
 const inDrive = mihonDrivePaths([

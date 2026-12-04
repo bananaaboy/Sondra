@@ -160,7 +160,7 @@ final class Bridge {
                 activity.setPageDark(message.optBoolean("dark"));
                 break;
 
-            // --- „Quellen“: extensions written for Mihon, chapters into Download/Sondra/Mihon ---
+            // --- „Quellen“: extensions written for Mihon, chapters into Download/Sondra/Lesen ---
             case "quellen":
                 if ("download".equals(message.optString("action"))) {
                     activity.askNotificationsOnce();

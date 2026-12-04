@@ -114,7 +114,7 @@ function bridge({ key, cbzSize, old, version }) {
       // As the real app lists them (`MihonFolder`): `downloads/<Quelle>/<Titel>/<Kapitel>.cbz`.
       state.kept.push({ path: `downloads/${dir}/${job.chapter}.cbz`, size: cbzSize, at: Date.now() })
       if (!state.kept.some((k) => k.path === `downloads/${dir}/cover.jpg`)) state.kept.push({ path: `downloads/${dir}/cover.jpg`, size: 10, at: Date.now() })
-      Object.assign(job, { state: 'done', page: 4, pages: 4, error: null, where: `Sondra/Mihon/downloads/${dir}/${job.chapter}.cbz` })
+      Object.assign(job, { state: 'done', page: 4, pages: 4, error: null, where: `Sondra/Lesen/downloads/${dir}/${job.chapter}.cbz` })
       send({ event: 'quellen-job', job: { ...job } })
     }, at + 500)
   }

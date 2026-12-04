@@ -433,6 +433,71 @@ export function createDriveClient({
     return parentId
   }
 
+  /** A folder below „Sondra“ by its path, only if it is there (nothing is made). */
+  async function folderIfThere(path: string[]): Promise<string | null> {
+    let parentId = await folder('root')
+    for (const name of path) {
+      const found = await json<{ files?: Record<string, unknown>[] }>(
+        `${endpoints.api}/files?${query({
+          q: `name = ${quote(name)} and mimeType = '${FOLDER_TYPE}' and ${quote(parentId)} in parents and trashed = false`,
+          fields: 'files(id,name)',
+          spaces: 'drive',
+          pageSize: '10',
+        })}`,
+      )
+      const id = found.files?.[0]?.id
+      if (!id) return null
+      parentId = String(id)
+    }
+    return parentId
+  }
+
+  /** What lies directly in a folder (files and folders). */
+  async function children(id: string): Promise<DriveFile[]> {
+    const all: DriveFile[] = []
+    let pageToken = ''
+    do {
+      const page = await json<{ files?: Record<string, unknown>[]; nextPageToken?: string }>(
+        `${endpoints.api}/files?${query({
+          q: `${quote(id)} in parents and trashed = false`,
+          fields: `nextPageToken,files(${FILE_FIELDS})`,
+          spaces: 'drive',
+          pageSize: '1000',
+          ...(pageToken ? { pageToken } : {}),
+        })}`,
+      )
+      all.push(...(page.files ?? []).map(asFile))
+      pageToken = page.nextPageToken ?? ''
+    } while (pageToken)
+    return all
+  }
+
+  /** Everything in `fromId` into `toId`: folders of the same name are merged, a file whose name is taken stays. */
+  async function mergeInto(fromId: string, toId: string): Promise<{ moved: number; left: number }> {
+    const there = await children(toId)
+    let moved = 0
+    let left = 0
+    for (const entry of await children(fromId)) {
+      const isFolder = entry.mimeType === FOLDER_TYPE
+      const same = there.find((other) => other.name === entry.name && (other.mimeType === FOLDER_TYPE) === isFolder)
+      if (!same) {
+        await json(`${endpoints.api}/files/${encodeURIComponent(entry.id)}?${query({ addParents: toId, removeParents: fromId, fields: 'id' })}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+          body: '{}',
+        })
+        moved += 1
+      } else if (isFolder) {
+        const inner = await mergeInto(entry.id, same.id)
+        moved += inner.moved
+        left += inner.left
+      } else {
+        left += 1
+      }
+    }
+    return { moved, left }
+  }
+
   async function putIn(parentId: string, name: string, data: Blob, options: PutOptions): Promise<PutResult> {
     const existing = await find(parentId, name)
     if (existing && options.mode === 'skip-same' && existing.size === data.size) {
@@ -531,6 +596,26 @@ export function createDriveClient({
     },
 
     folderAt,
+
+    /**
+     * What lies in the folder `from` (below „Sondra“) goes into `to`, made if missing: folders of the same name are
+     * merged, a file whose name is already taken stays where it is. Folders that end up empty go to the bin.
+     * Nothing happens when `from` is not there.
+     */
+    async relocate(from: string[], to: string[]): Promise<{ moved: number; left: number }> {
+      const fromId = await folderIfThere(from)
+      if (!fromId) return { moved: 0, left: 0 }
+      const result = await mergeInto(fromId, await folderAt(to))
+      if (result.left === 0) {
+        await call(`${endpoints.api}/files/${encodeURIComponent(fromId)}?fields=id`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+          body: JSON.stringify({ trashed: true }),
+        }).catch(() => undefined)
+      }
+      foldersAt.clear()
+      return result
+    },
 
     /** Moves a file into another folder, with Sondra's notes on it. */
     async move(id: string, { to, from, appProperties }: { to: string; from?: string; appProperties?: Record<string, string> }): Promise<DriveFile> {

@@ -267,12 +267,12 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
       setBusy(null)
     }
   }
-  /** „Sondra/Mihon“ in Drive: what the Android app downloaded, with Sondra's own Drive sign-in. */
+  /** „Sondra/Lesen“ in Drive: what the Android app downloaded, with Sondra's own Drive sign-in. */
   const readMihon = async () => {
     setProblem(null)
-    setBusy('Liest „Sondra/Mihon“ in Drive …')
+    setBusy('Liest „Sondra/Lesen“ in Drive …')
     try {
-      setRoot(await mihonDriveRoot((names) => setBusy(`Liest „Sondra/Mihon“ in Drive … ${names.toLocaleString('de-DE')} Dateien`)))
+      setRoot(await mihonDriveRoot((names) => setBusy(`Liest „Sondra/Lesen“ in Drive … ${names.toLocaleString('de-DE')} Dateien`)))
       setSource('mihon')
       setOpenId(null)
       rememberLastSource('mihon')
@@ -411,7 +411,7 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
     setStands(readStands())
   }
   const choosing = !root && !busy && !starting
-  /** Sondra's own Drive sign-in (`drive.file`): enough for „Sondra/Mihon“. */
+  /** Sondra's own Drive sign-in (`drive.file`): enough for „Sondra/Lesen“. */
   const driveOn = useDrive((state) => driveLinked(state))
   /** The reading sign-in for any folder in Drive: on the page only where it is set up; „Mehr“ always has it (and the field for an own client id). */
   const readConfigured = useDriveRead((state) => state.configured)
@@ -448,7 +448,7 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
                 <h2 className="display-md">Lesen</h2>
                 {root && library && library.series.length > 0 ? (
                   <p className="mt-[4px] text-body text-prose">
-                    {source === 'phone' ? 'Auf diesem Handy, aus „Quellen“' : source === 'mihon' ? 'Aus „Sondra/Mihon“ in Google Drive' : `Aus „${root.name}“${source === 'drive' ? ' in Google Drive' : ''}`}
+                    {source === 'phone' ? 'Auf diesem Handy, aus „Quellen“' : source === 'mihon' ? 'Aus „Sondra/Lesen“ in Google Drive' : `Aus „${root.name}“${source === 'drive' ? ' in Google Drive' : ''}`}
                     {comickSync.running ? (
                       <span className="text-muted">
                         {' · '}Comick gleicht ab ({comickSync.done}/{comickSync.total})
@@ -484,7 +484,7 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
                   ) : null}
                   <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
                     {QUELLEN_HERE && source !== 'phone' ? <MenuItem onClick={() => void readPhone()}>Auf diesem Handy geladen</MenuItem> : null}
-                    {driveOn && source !== 'mihon' ? <MenuItem onClick={() => void readMihon()}>„Sondra/Mihon“ in Drive</MenuItem> : null}
+                    {driveOn && source !== 'mihon' ? <MenuItem onClick={() => void readMihon()}>„Sondra/Lesen“ in Drive</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('drive')}>Ordner in Google Drive …</MenuItem>
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
@@ -557,7 +557,7 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
                   ) : null}
                   {driveOn ? (
                     <Button variant="quiet" onClick={() => void readMihon()}>
-                      „Sondra/Mihon“ in Drive
+                      „Sondra/Lesen“ in Drive
                     </Button>
                   ) : null}
                   {readConfigured ? (
@@ -574,7 +574,7 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
           {root && library && library.series.length === 0 && !busy && source === 'phone' ? (
             <div className="flex max-w-[34em] flex-col gap-[8px] border-t border-line pt-[20px]">
               <p className="text-subheading text-ink">Noch nichts auf diesem Handy.</p>
-              <p className="text-small leading-[1.55] text-prose">Kapitel, die Sie unter „Quellen“ laden, stehen hier — in „Download/Sondra/Mihon“, so wie Mihon sie ablegt.</p>
+              <p className="text-small leading-[1.55] text-prose">Kapitel, die Sie unter „Quellen“ laden, stehen hier — in „Download/Sondra/Lesen“, so wie Mihon sie ablegt.</p>
             </div>
           ) : null}
 

@@ -455,7 +455,7 @@ function Home({
       <Dialog open={removing !== null} onClose={() => setRemoving(null)} title="Store entfernen" size="md">
         {removing ? (
           <div className="flex flex-col gap-[16px]">
-            <p className="text-body text-prose">„{removing.name}“ und die Erweiterungen daraus werden entfernt. Geladene Kapitel bleiben in „Download/Sondra/Mihon“.</p>
+            <p className="text-body text-prose">„{removing.name}“ und die Erweiterungen daraus werden entfernt. Geladene Kapitel bleiben in „Download/Sondra/Lesen“.</p>
             <div className="flex justify-end gap-[8px]">
               <Button variant="quiet" size="sm" onClick={() => setRemoving(null)}>
                 Abbrechen
@@ -575,14 +575,14 @@ function Tiles({ groups, installed, onSource, onExtensions }: { groups: SourceGr
   )
 }
 
-/** Chapters from the phone also into „Sondra/Mihon“ in Drive, so the website and the Windows app read them. */
+/** Chapters from the phone also into „Sondra/Lesen“ in Drive, so the website and the Windows app read them. */
 function ToDrive() {
   const linked = useDrive((state) => driveLinked(state))
   const [on, setOn] = useState(phoneToDriveOn)
   if (!linked) {
     return (
       <p className="max-w-[70ch] text-small text-prose">
-        Mit Google Drive verbunden (oben „Drive anmelden“), legt Sondra die Kapitel auch in „Sondra/Mihon“ ab — dann liest „Lesen“ sie auf der Website und in der Windows-App, ohne weitere Anmeldung.
+        Mit Google Drive verbunden (oben „Drive anmelden“), legt Sondra die Kapitel auch in „Sondra/Lesen“ ab — dann liest „Lesen“ sie auf der Website und in der Windows-App, ohne weitere Anmeldung.
       </p>
     )
   }
@@ -595,7 +595,7 @@ function ToDrive() {
           setPhoneToDrive(next)
           if (next) void sendPhoneChaptersToDrive().catch(() => undefined)
         }}
-        label="Geladene Kapitel auch in Google Drive ablegen („Sondra/Mihon“)"
+        label="Geladene Kapitel auch in Google Drive ablegen („Sondra/Lesen“)"
       />
       <p className="rounded-card bg-panel-cool px-[14px] py-[10px] text-small text-ink">Dort liest „Lesen“ sie auf der Website und in der Windows-App. Was Sie in Drive speichern, verlässt dieses Gerät.</p>
     </div>

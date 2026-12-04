@@ -13,7 +13,7 @@ import kotlinx.coroutines.withTimeout
 /**
  * A check on a real Android, for android/launch-check.sh: adds a store, installs
  * one extension from it, lists its popular titles, reads one title's chapters
- * and downloads a chapter into Download/Sondra/Mihon — the whole way a person
+ * and downloads a chapter into Download/Sondra/Lesen — the whole way a person
  * goes, under the release build's R8.
  *
  * Only the shell or the system can send it (the receiver asks for
