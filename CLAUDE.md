@@ -1212,7 +1212,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   gegen den Release-Dex (jede Klasse, Methode, jedes Feld), und `QuellenProbe` (nur `adb shell`,
   `android.permission.DUMP`) spielt auf dem Emulator den ganzen Weg: Store, Erweiterung
   (MangaDex), „Beliebt“, Kapitel, Download — am 4.12.2026 dort durchgelaufen (19 Seiten). Ein
-  echtes Telefon hat es noch nicht gesehen. **Geladen** wird wie Mihon ablegt:
+  echtes Telefon hat es noch nicht gesehen, und was die Seite davon sieht — die Oberfläche, das Lesen
+  über `/__app/mihon/` mit Range, die Bilder über `/__app/quellen/bild` — ist nur mit der
+  nachgebauten App im Szenario geprüft, nicht im WebView. **Geladen** wird wie Mihon ablegt:
   `Download/Sondra/Mihon/downloads/<Quelle (SPRACHE)>/<Titel>/<Kapitel>.cbz` mit `ComicInfo.xml`,
   `cover.jpg` daneben (ab Android 10 MediaStore, sonst mit Speicher-Erlaubnis), ein Kapitel nach
   dem anderen, drei Seiten zugleich, mit `quellen-job`-Ereignissen für die Leiste unten. **„Lesen“
@@ -1222,8 +1224,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Drive:** ist Drive verbunden (der Datei-Zugang `drive.file`), gehen fertige Kapitel auch dorthin
   (Schalter, an; Satz auf `panel-cool`), und „Lesen“ auf Website und Windows-App öffnet
   „„Sondra/Mihon“ in Drive“ ohne zweite Anmeldung — Sondra hat die Dateien selbst angelegt. Der
-  Lesezugang `drive.readonly` („Anderer Ordner in Drive …“) steht nur noch da, wo er eingerichtet
-  ist; der Code bleibt. Eine App vor 1.2.12 antwortet `rejected`, die Seite sagt „Aktualisieren
+  Lesezugang `drive.readonly` („Ordner in Google Drive …“) steht auf der leeren Seite nur noch, wo
+  er eingerichtet ist; in „Mehr“ bleibt er (mit dem Feld für eine eigene Client-ID). Eine App vor 1.2.12 antwortet `rejected`, die Seite sagt „Aktualisieren
   Sie Sondra“. Szenario „quellen“ (nachgebaute App, echte CBZ mit Range).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
