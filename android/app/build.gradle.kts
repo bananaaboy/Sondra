@@ -2,6 +2,8 @@ import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 // One version for website, Windows app and Android app: the website's package.json.
@@ -79,6 +81,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // AppInfo (vendored from Mihon) reports the app's version to extensions.
+    buildFeatures {
+        buildConfig = true
+    }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -94,4 +101,30 @@ dependencies {
     // Downloading as in the Windows app: yt-dlp on the device (YtDlp.java).
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+
+    // Quellen (ch.lizge.sondra.quellen): what an extension written for Mihon
+    // links against at run time. The versions are Mihon's own; an extension
+    // compiled against them calls into these classes by name, so a different
+    // major version can break it (scripts/android-abi.mjs checks the samples).
+    // okhttp is 5.4.0, not Mihon's 5.5.1: 5.5 needs compileSdk 37 and AGP 9; same 5.x API.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:1.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:1.13.0")
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
+    implementation("com.squareup.okhttp3:okhttp-brotli:5.4.0")
+    implementation("com.squareup.okhttp3:okhttp-zstd:5.4.0")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.4.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:5.4.0")
+    implementation("org.jsoup:jsoup:1.24.1")
+    implementation("io.reactivex:rxjava:1.3.8")
+    implementation("uy.kohesive.injekt:injekt-core:1.16.1")
+    implementation("com.github.zhanghai.quickjs-java:quickjs-android:547f5b1597")
+    implementation("androidx.preference:preference-ktx:1.2.1")
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
