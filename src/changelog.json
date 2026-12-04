@@ -2,6 +2,16 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.14",
+      "date": "2026-12-04",
+      "items": [
+        "Der Ordner für Kapitel aus „Quellen“ heisst jetzt „Lesen“: auf dem Handy „Download/Sondra/Lesen“, in Google Drive „Sondra/Lesen“. Was schon in „Mihon“ lag, zieht beim ersten Start von selbst um; leere alte Ordner auf dem Handy können Sie danach löschen.",
+        "Scheitert ein Kapitel beim Laden, steht jetzt der Grund da — keine Verbindung, Zeitüberschreitung, kein Platz zum Speichern oder ein Fehler der Quelle — statt nur „Die Quelle meldete einen Fehler“.",
+        "Ein geladenes Kapitel öffnet sich auch von der Seite eines Titels aus; vorher fand „Lesen“ es dort nicht.",
+        "Kapitel, die in Drive doppelt verschachtelt abgelegt wurden, zählen wieder zu ihrer Serie, statt als zweite Serie zu erscheinen."
+      ]
+    },
+    {
       "version": "1.2.13",
       "date": "2026-12-04",
       "items": [
