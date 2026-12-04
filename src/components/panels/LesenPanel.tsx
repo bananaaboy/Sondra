@@ -30,7 +30,7 @@ import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
-import { mihonDriveRoot } from '../../lib/mihonDrive'
+import { mihonDriveRoot, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
 import { driveLinked, driveReadable, useDrive } from '../../lib/googleDrive'
 
 /** „Quellen“ only exists in the Android app; elsewhere its code is never fetched. */
@@ -245,6 +245,8 @@ function LesenLibrary({ phoneAsk = 0 }: { phoneAsk?: number }) {
     setBusy('Liest, was auf dem Handy liegt …')
     try {
       setRoot(await phoneRoot())
+      // Chapters finished while „Quellen“ was closed reach Drive now (when it is linked and switched on).
+      void sendPhoneChaptersToDrive().catch(() => undefined)
       setSource('phone')
       setOpenId(null)
       rememberLastSource('phone')
@@ -400,7 +402,7 @@ function LesenLibrary({ phoneAsk = 0 }: { phoneAsk?: number }) {
   const choosing = !root && !busy && !starting
   /** Sondra's own Drive sign-in (`drive.file`): enough for „Sondra/Mihon“. */
   const driveOn = useDrive((state) => driveLinked(state))
-  /** The reading sign-in for any folder in Drive: only offered where it is set up. */
+  /** The reading sign-in for any folder in Drive: on the page only where it is set up; „Mehr“ always has it (and the field for an own client id). */
   const readConfigured = useDriveRead((state) => state.configured)
 
   const folderButtons = (
@@ -472,7 +474,7 @@ function LesenLibrary({ phoneAsk = 0 }: { phoneAsk?: number }) {
                   <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
                     {QUELLEN_HERE && source !== 'phone' ? <MenuItem onClick={() => void readPhone()}>Auf diesem Handy geladen</MenuItem> : null}
                     {driveOn && source !== 'mihon' ? <MenuItem onClick={() => void readMihon()}>„Sondra/Mihon“ in Drive</MenuItem> : null}
-                    {readConfigured ? <MenuItem onClick={() => setDialog('drive')}>Anderer Ordner in Google Drive …</MenuItem> : null}
+                    <MenuItem onClick={() => setDialog('drive')}>Ordner in Google Drive …</MenuItem>
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
                   </div>
@@ -549,7 +551,7 @@ function LesenLibrary({ phoneAsk = 0 }: { phoneAsk?: number }) {
                   ) : null}
                   {readConfigured ? (
                     <Button variant="quiet" onClick={() => setDialog('drive')}>
-                      Anderer Ordner in Drive …
+                      Ordner in Google Drive …
                     </Button>
                   ) : null}
                 </div>
