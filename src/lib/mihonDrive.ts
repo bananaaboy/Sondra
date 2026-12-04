@@ -11,6 +11,7 @@
 import { blobSource } from './zipRead'
 import type { MangaRoot } from './manga'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveRange, readDriveTree } from './googleDrive'
+import { mihonDrivePaths } from './mihonPaths'
 import { keptPath, quellen } from './quellen'
 
 /** The folder below „Sondra“. */
@@ -82,7 +83,7 @@ export function sendPhoneChaptersToDrive(onProgress?: (done: number, total: numb
 /** „Sondra/Mihon“ in Drive as a library: names first, bytes when a chapter is opened (a CBZ with Range). */
 export async function mihonDriveRoot(onProgress?: (files: number) => void): Promise<MangaRoot> {
   const { files, truncated } = await readDriveTree({ under: MIHON_IN_DRIVE, onProgress })
-  const byPath = new Map(files.map((file) => [file.path, file]))
+  const byPath = mihonDrivePaths(files)
   const whole = new Map<string, Promise<Blob>>()
   const blob = (path: string): Promise<Blob> => {
     const file = byPath.get(path)

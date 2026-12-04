@@ -8,6 +8,7 @@
  */
 
 import { deflateRawSync } from 'node:zlib'
+import { keptPath, mihonDrivePaths } from '../src/lib/mihonPaths'
 
 const store = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = {
@@ -329,6 +330,22 @@ check('Weitermachen: ein angefangenes Kapitel geht vor', nextChapter(berserk, re
 check('Stand: mittendrin ist nicht fertig', isFinished(readStands()[standKey('Berserk', 'Chapter 2.5')]), false)
 saveStands(Object.fromEntries(Array.from({ length: STANDS_KEPT + 100 }, (_, i) => [`k${i}`, { page: 0, total: 1, at: 100 + i }])))
 check('Stand: höchstens so viele werden behalten, die neuesten', [Object.keys(readStands()).length, `k${STANDS_KEPT + 99}` in readStands(), 'k0' in readStands()], [STANDS_KEPT, true, false])
+
+// Downloaded chapters: one path form for the app's list, /__app/mihon/ and „Sondra/Mihon“ in Drive.
+check('Pfad der App: bleibt wie er ist', keptPath('downloads/MangaDex (EN)/Titel/Ch. 1.cbz'), 'downloads/MangaDex (EN)/Titel/Ch. 1.cbz')
+check('Pfad ohne downloads/ (Nachbau vor 4.12.2026): bekommt es einmal', keptPath('MangaDex (EN)/Titel/Ch. 1.cbz'), 'downloads/MangaDex (EN)/Titel/Ch. 1.cbz')
+const inDrive = mihonDrivePaths([
+  { path: 'downloads/downloads/Q (EN)/Titel/Ch. 1.cbz', id: 'alt-1' },
+  { path: 'downloads/downloads/Q (EN)/Titel/Ch. 2.cbz', id: 'alt-2' },
+  { path: 'downloads/Q (EN)/Titel/Ch. 2.cbz', id: 'neu-2' },
+  { path: 'downloads/Q (EN)/Titel/Ch. 3.cbz', id: 'neu-3' },
+])
+check('Drive: downloads/downloads/ zählt als downloads/, die richtige Ablage gewinnt', [...inDrive].map(([path, file]) => `${path}=${file.id}`).sort(), [
+  'downloads/Q (EN)/Titel/Ch. 1.cbz=alt-1',
+  'downloads/Q (EN)/Titel/Ch. 2.cbz=neu-2',
+  'downloads/Q (EN)/Titel/Ch. 3.cbz=neu-3',
+])
+check('Drive: ein Titel aus beiden Ordnern ist eine Serie', buildLibrary([...inDrive.keys()]).series.map((serie) => [serie.title, serie.chapters.length]), [['Titel', 3]])
 
 if (failures > 0) {
   console.error(`\n${failures} Prüfung(en) fehlgeschlagen.`)

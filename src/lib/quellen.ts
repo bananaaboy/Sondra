@@ -14,6 +14,9 @@
 import { ANDROID_BRIDGE } from './android'
 import type { MangaRoot } from './manga'
 import { blobSource } from './zipRead'
+import { keptPath } from './mihonPaths'
+
+export { keptPath }
 
 export interface QStore {
   indexUrl: string
@@ -242,12 +245,6 @@ export function problemText(error: unknown): string {
     default:
       return `Die Quelle meldete einen Fehler${detail ? `: ${detail}` : ''}.`
   }
-}
-
-/** A path from the app's kept list, always as `downloads/<Quelle>/<Titel>/<Datei>` (the app writes it so). */
-export function keptPath(path: string): string {
-  const bare = path.replace(/^\/+/, '')
-  return bare.startsWith('downloads/') ? bare : `downloads/${bare}`
 }
 
 /**

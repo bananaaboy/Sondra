@@ -1266,7 +1266,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   nahm beim Abruf eines weg. „Auf diesem Handy“ traf so zufällig den richtigen Pfad, aber ein Kapitel,
   das von der Seite eines Titels geöffnet wurde (`openTitle` mit dem `path` der App), war auf einem
   echten Handy ein 404 — der Nachbau im Szenario machte denselben Fehler und blieb grün. Drive bekam
-  dadurch `Sondra/Mihon/downloads/downloads/…`. Er hält sich jetzt an die Form der App. **Ein
+  dadurch `Sondra/Mihon/downloads/downloads/…`; beim Lesen zählt das als `downloads/…`
+  (`mihonDrivePaths` in `lib/mihonPaths.ts`, die richtige Ablage gewinnt), damit ein Titel aus beiden
+  Ordnern eine Serie bleibt. Verschoben wird in Drive nichts. Er hält sich jetzt an die Form der App. **Ein
   Fehler ist Code und Grund** (`error`, ab 1.2.14 `detail`: `network`, `storage`, `source`, …); 1.2.13
   schickt die Ausnahme selbst als `error`, und `jobProblem` liest das (vorher stand nur „Die Quelle
   meldete einen Fehler.“ da).
