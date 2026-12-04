@@ -1283,7 +1283,14 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `verify:drive` gegen den Nachbau. **Ein
   Fehler ist Code und Grund** (`error`, ab 1.2.14 `detail`: `network`, `storage`, `source`, …); 1.2.13
   schickt die Ausnahme selbst als `error`, und `jobProblem` liest das (vorher stand nur „Die Quelle
-  meldete einen Fehler.“ da).
+  meldete einen Fehler.“ da). **Die Notiz der Quelle reist mit** (`memo`, ab 1.2.15): neuere
+  Erweiterungen legen an `SChapter`/`SManga` eine eigene Notiz ab (`memo`, ein `JsonObject`, z. B. der
+  Pfad des Titels) und verlangen sie beim Laden der Seiten zurück — ohne sie „IllegalStateException:
+  Refresh the chapter list“, auf einem echten Handy am 4.12.2026 so gemeldet. Die Brücke gibt sie als
+  JSON-Text mit jedem Titel und Kapitel heraus, die Seite hält sie (`QBook.memo`, `QChapter.memo`) und
+  schickt sie bei `manga`, `download` und `pages` zurück; die App merkt sich die Notiz der zuletzt
+  gelesenen Kapitel auch für `/__app/quellen/seite` (`pageMemos`, 64). Szenario „quellen“: der Nachbau
+  lehnt ein Kapitel ohne seine Notiz genau so ab.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

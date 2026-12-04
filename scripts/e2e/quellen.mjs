@@ -82,7 +82,7 @@ const KEY = '9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2'
 /* -- The stand-in for the app ----------------------------------------------------------------------- */
 function bridge({ key, cbzSize, old, version }) {
   const send = (data) => setTimeout(() => window.SondraNative.onmessage?.({ data: JSON.stringify(data) }), 5)
-  const state = { stores: [], installed: [], kept: [], jobs: [], asked: [], failedOnce: false }
+  const state = { stores: [], installed: [], kept: [], jobs: [], asked: [], failedOnce: false, refused: [] }
   window.__quellen = state
   const offers = [
     { name: 'Beispielquelle', pkg: 'ext.de.beispiel', lang: 'de', nsfw: false, langs: ['de'] },
@@ -99,6 +99,11 @@ function bridge({ key, cbzSize, old, version }) {
     isMq(source)
       ? [1, 2, 3, 4].map((n) => ({ url: `/mq/c/${n}`, name: `Ch. ${n}`, scanlator: '', number: n, date: Date.UTC(2026, 10, n), kept: false })).reverse()
       : [1, 2, 3].map((n) => ({ url: `/c/${n}`, name: `Kapitel ${n}`, scanlator: 'Gruppe', number: n, date: Date.UTC(2026, 10, n), kept: false })).reverse()
+  // As newer extensions (source-api 1.6): the chapter's id lives in `memo`, and a chapter handed back without it
+  // is refused with „Refresh the chapter list“ — the error a real phone showed until the memo went with every chapter.
+  const memoed = version !== '1.2.12'
+  const withMemo = (chapter) => (memoed ? { ...chapter, memo: JSON.stringify({ id: chapter.url }) } : chapter)
+  const memoMissing = (chapter) => memoed && chapter.memo !== JSON.stringify({ id: chapter.url })
   const manga = (source, n) =>
     isMq(source) ? { url: `/mq/${n}`, title: n === 1 ? 'Sternenpfad' : `Manga ${n}`, thumbnail: `https://img.example/mq${n}.png` } : { url: `/m/${n}`, title: n === 1 ? 'Sternenpfad' : `Titel ${n}`, thumbnail: `https://img.example/${n}.png` }
   const finishLater = (job, at, dir) => {
@@ -153,13 +158,17 @@ function bridge({ key, cbzSize, old, version }) {
         return {
           ok: true,
           manga: { ...manga(m.source, 1), author: 'A. Autorin', description: 'Eine Geschichte.', genre: 'Abenteuer' },
-          chapters: chaptersOf(m.source).map((c) => {
+          chapters: chaptersOf(m.source).map(withMemo).map((c) => {
             const kept = state.kept.find((k) => k.path.endsWith(`/${c.name}.cbz`))
             // 1.2.13 names where a kept chapter lies; 1.2.12 did not.
             return { ...c, kept: Boolean(kept), ...(kept && version !== '1.2.12' ? { path: kept.path } : {}) }
           }),
         }
       case 'pages':
+        if (memoMissing({ url: m.chapter, memo: m.memo })) {
+          state.refused.push(m.chapter)
+          return { ok: false, error: 'source', detail: 'IllegalStateException: Refresh the chapter list' }
+        }
         return { ok: true, count: 3 }
       case 'download': {
         m.chapters.forEach((c, i) => {
@@ -167,6 +176,11 @@ function bridge({ key, cbzSize, old, version }) {
           state.jobs.push(job)
           // As the app: each chapter is announced when it joins the queue.
           send({ event: 'quellen-job', job: { ...job } })
+          if (memoMissing(c)) {
+            state.refused.push(c.url)
+            Object.assign(job, { state: 'failed', error: 'source', detail: 'IllegalStateException: Refresh the chapter list' })
+            return send({ event: 'quellen-job', job: { ...job } })
+          }
           finishLater(job, 400 + i * 700, `Beispielquelle (DE)/${m.title}`)
         })
         return { ok: true, added: m.chapters.length }
@@ -393,6 +407,11 @@ const setUp = async (options) => {
   check('„Erneut versuchen“ lädt das gescheiterte Kapitel', (await jobs.locator('[data-jobs-summary]').innerText()).includes('3 Kapitel geladen'))
   check('Fertig: alle drei Kapitel stehen als „Auf dem Handy“', (await panel.getByText('✓ Auf dem Handy').count()) === 3)
   check('Die Kapitel gingen der Reihe nach an die App', (await page.evaluate(() => window.__quellen.jobs.map((j) => j.chapter).join(','))) === 'Kapitel 1,Kapitel 2,Kapitel 3')
+  check(
+    'Jedes Kapitel ging mit der Notiz der Quelle (memo) zurück — ohne sie: „Refresh the chapter list“',
+    (await page.evaluate(() => window.__quellen.refused.length)) === 0,
+    (await page.evaluate(() => window.__quellen.refused.join(', '))) || '',
+  )
 
   // A downloaded chapter, opened on its title's page, is read from the phone — not from the source again.
   const onlineBefore = online.length

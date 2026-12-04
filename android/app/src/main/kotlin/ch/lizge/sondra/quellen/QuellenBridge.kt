@@ -15,6 +15,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import mihon.core.common.extensions.EMPTY
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -134,6 +138,7 @@ object QuellenBridge {
                 url = m.getString("url")
                 title = m.optString("title")
                 thumbnail_url = m.optString("thumbnail").ifBlank { null }
+                memo = memoOf(m.optString("memo"))
             }
             val update = withTimeout(90_000) { source.getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = true) }
             val details = update.manga.apply {
@@ -141,6 +146,7 @@ object QuellenBridge {
                 if (title.isBlank()) title = manga.title
                 url = manga.url
                 if (thumbnail_url.isNullOrBlank()) thumbnail_url = manga.thumbnail_url
+                if (memo.isEmpty()) memo = manga.memo
             }
             val dir = QuellenDownloads.sourceDirName(source) + "/" + QuellenDownloads.buildValidFilename(details.title)
             val kept = MihonFolder.kept().map { it.path }.toSet()
@@ -159,6 +165,7 @@ object QuellenBridge {
                         scanlator = c.optString("scanlator").ifBlank { null }
                         chapter_number = c.optDouble("number", -1.0).toFloat()
                         date_upload = c.optLong("date", 0)
+                        memo = memoOf(c.optString("memo"))
                     }
                 }
             }
@@ -182,7 +189,7 @@ object QuellenBridge {
         }
         "pages" -> {
             val source = Quellen.source(m.getString("source").toLong()) as? HttpSource ?: throw StoreProblem("no-source")
-            val pages = pageList(source, m.getString("chapter"))
+            val pages = pageList(source, m.getString("chapter"), memoOf(m.optString("memo")))
             JSONObject().put("count", pages.size)
         }
         "kept" -> JSONObject().put(
@@ -222,10 +229,24 @@ object QuellenBridge {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Page>>?) = size > 8
     }
 
-    private suspend fun pageList(source: HttpSource, chapterUrl: String): List<Page> {
+    /** The memo the page named for a chapter read online, for a page asked after its list fell out of [pageLists]. */
+    private val pageMemos = object : LinkedHashMap<String, JsonObject>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JsonObject>?) = size > 64
+    }
+
+    private suspend fun pageList(source: HttpSource, chapterUrl: String, memo: JsonObject? = null): List<Page> {
         val key = "${source.id}\u0000$chapterUrl"
         synchronized(pageLists) { pageLists[key] }?.let { return it }
-        val pages = withTimeout(90_000) { source.getPageList(SChapter.create().apply { url = chapterUrl }) }
+        if (memo != null && memo.isNotEmpty()) synchronized(pageMemos) { pageMemos[key] = memo }
+        val known = memo?.takeIf { it.isNotEmpty() } ?: synchronized(pageMemos) { pageMemos[key] } ?: JsonObject.EMPTY
+        val pages = withTimeout(90_000) {
+            source.getPageList(
+                SChapter.create().apply {
+                    url = chapterUrl
+                    this.memo = known
+                },
+            )
+        }
         if (pages.isEmpty()) throw StoreProblem("no-pages")
         synchronized(pageLists) { pageLists[key] = pages }
         return pages
@@ -366,8 +387,19 @@ object QuellenBridge {
             ),
         )
 
+    /**
+     * What a source keeps on a title or chapter for itself (`memo`, since source-api 1.6): newer extensions store the
+     * chapter's id there and refuse a chapter without it („Refresh the chapter list“). The page holds it as text and
+     * hands it back untouched.
+     */
+    private fun memoOf(text: String?): JsonObject =
+        if (text.isNullOrBlank()) JsonObject.EMPTY else runCatching { Json.parseToJsonElement(text).jsonObject }.getOrDefault(JsonObject.EMPTY)
+
+    private fun JsonObject.asText(): Any = if (isEmpty()) JSONObject.NULL else toString()
+
     private fun SManga.toJson(source: CatalogueSource) = JSONObject()
         .put("url", url)
+        .put("memo", memo.asText())
         .put("title", title)
         .put("thumbnail", thumbnail_url ?: JSONObject.NULL)
         .put("author", author ?: JSONObject.NULL)
@@ -381,6 +413,7 @@ object QuellenBridge {
         val file = "$dir/${QuellenDownloads.chapterFileName(this)}.cbz"
         return JSONObject()
             .put("url", url)
+            .put("memo", memo.asText())
             .put("name", name)
             .put("scanlator", scanlator ?: JSONObject.NULL)
             .put("number", chapter_number.toDouble())

@@ -68,6 +68,11 @@ export interface QManga {
   genre?: string | null
   status?: number
   web?: string | null
+  /**
+   * What the source noted on the title for itself (Mihon's `SManga.memo`, JSON as text): handed back untouched.
+   * Missing from an app before 1.2.15.
+   */
+  memo?: string | null
 }
 
 export interface QChapter {
@@ -80,6 +85,11 @@ export interface QChapter {
   kept: boolean
   /** Where it lies then (`downloads/…`, served under /__app/mihon/); missing from an app before 1.2.13. */
   path?: string | null
+  /**
+   * What the source noted on the chapter for itself (`SChapter.memo`, JSON as text). Newer extensions keep the
+   * chapter's id there and answer „Refresh the chapter list“ without it — so it goes back with every chapter.
+   */
+  memo?: string | null
 }
 
 export interface QJob {
@@ -136,21 +146,22 @@ export const quellen = {
   browse: (source: string, kind: 'popular' | 'latest', query: string, page: number) =>
     call<{ mangas: QManga[]; hasNext: boolean }>('browse', { source, kind, query, page }),
   manga: (source: string, manga: QManga) =>
-    call<{ manga: QManga; chapters: QChapter[] }>('manga', { source, url: manga.url, title: manga.title, thumbnail: manga.thumbnail ?? '' }),
+    call<{ manga: QManga; chapters: QChapter[] }>('manga', { source, url: manga.url, title: manga.title, thumbnail: manga.thumbnail ?? '', memo: manga.memo ?? '' }),
   download: (source: string, manga: QManga, chapters: QChapter[]) =>
     call<{ added: number }>('download', {
       source,
       url: manga.url,
       title: manga.title,
       thumbnail: manga.thumbnail ?? '',
-      chapters: chapters.map(({ url, name, scanlator, number, date }) => ({ url, name, scanlator: scanlator ?? '', number, date })),
+      memo: manga.memo ?? '',
+      chapters: chapters.map(({ url, name, scanlator, number, date, memo }) => ({ url, name, scanlator: scanlator ?? '', number, date, memo: memo ?? '' })),
     }),
   cancel: (job?: string) => call<object>('download-cancel', job ? { job } : {}),
   /** Failed chapters (or one) queued again; `rejected` from an app before 1.2.13. */
   retry: (job?: string) => call<{ again: number }>('download-retry', job ? { job } : {}).then((a) => a.again),
   clearJobs: () => call<object>('download-clear'),
   /** How many pages a chapter has, asked of the source (read without downloading). */
-  pages: (source: string, chapter: string) => call<{ count: number }>('pages', { source, chapter }).then((a) => a.count),
+  pages: (source: string, chapter: string, memo?: string | null) => call<{ count: number }>('pages', { source, chapter, memo: memo ?? '' }).then((a) => a.count),
   kept: () => call<{ files: { path: string; size: number; at: number }[] }>('kept').then((a) => a.files),
   onJob: (callback: (job: QJob) => void) => ANDROID_BRIDGE?.onQuellenJob((job) => callback(job as QJob)) ?? (() => undefined),
 }

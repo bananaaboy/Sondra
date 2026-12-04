@@ -157,6 +157,8 @@ export interface QBook {
   checked?: number
   /** New chapters found since it was last opened. */
   fresh?: number
+  /** The source's own note on the title (`QManga.memo`), handed back when it is asked again. */
+  memo?: string | null
 }
 
 export const bookKey = (source: string, url: string) => `${source}\u0000${url}`
@@ -197,6 +199,7 @@ export function keepBook(source: QSource, sourceName: string, manga: QManga, cha
     url: manga.url,
     title: manga.title,
     thumbnail: manga.thumbnail ?? have?.thumbnail ?? null,
+    ...(manga.memo || have?.memo ? { memo: manga.memo || have?.memo } : {}),
     added: have?.added ?? Date.now(),
     chapters: chapters ?? have?.chapters,
     checked: Date.now(),
@@ -214,8 +217,8 @@ export function sawBook(source: string, url: string, chapters: number, manga?: Q
   const books = useBooks.getState().books
   const have = findBook(source, url, books)
   if (!have) return
-  const next: QBook = { ...have, chapters, checked: Date.now(), fresh: 0, thumbnail: manga?.thumbnail ?? have.thumbnail }
-  if (have.chapters === next.chapters && !have.fresh && have.thumbnail === next.thumbnail) return
+  const next: QBook = { ...have, chapters, checked: Date.now(), fresh: 0, thumbnail: manga?.thumbnail ?? have.thumbnail, ...(manga?.memo ? { memo: manga.memo } : {}) }
+  if (have.chapters === next.chapters && !have.fresh && have.thumbnail === next.thumbnail && have.memo === next.memo) return
   writeBooks(books.map((book) => (book === have ? next : book)))
 }
 
@@ -234,7 +237,7 @@ export async function checkBooks(onProgress?: (done: number, total: number) => v
     for (let book = queue.shift(); book; book = queue.shift()) {
       if (signal?.aborted) return
       try {
-        const found = await quellen.manga(book.source, { url: book.url, title: book.title, thumbnail: book.thumbnail })
+        const found = await quellen.manga(book.source, { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo })
         const count = found.chapters.length
         const added = book.chapters === undefined ? 0 : Math.max(0, count - book.chapters)
         results.set(bookKey(book.source, book.url), { chapters: book.chapters === undefined ? count : book.chapters, fresh: (book.fresh ?? 0) + added })
@@ -352,7 +355,7 @@ export async function openTitle(source: QSource, sourceName: string, manga: QMan
     openOnline(chapter) {
       if (!chapter.path.startsWith('online:')) return null
       const url = chapter.path.slice('online:'.length)
-      return quellen.pages(source.id, url).then((count) => ({
+      return quellen.pages(source.id, url, chapters.find((item) => item.url === url)?.memo).then((count) => ({
         count,
         async load(index) {
           const response = await fetch(onlinePageUrl(source.id, url, index), { cache: 'no-store' })

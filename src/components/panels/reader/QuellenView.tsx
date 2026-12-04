@@ -149,7 +149,7 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
   const openBook = (book: QBook) => {
     const source = sourceOf(book.source)
     if (!source) return
-    setScreen({ at: 'manga', source, manga: { url: book.url, title: book.title, thumbnail: book.thumbnail } })
+    setScreen({ at: 'manga', source, manga: { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo } })
   }
 
   return (
@@ -1291,7 +1291,7 @@ function MangaPage({
       const start = Math.max(0, series.chapters.findIndex((item) => item.id === chapter.url))
       // Read from the source: asked here first, so an app that cannot says so on the page, not in the reader.
       const target = series.chapters[start]
-      if (target?.path.startsWith('online:')) await quellen.pages(source.id, chapter.url)
+      if (target?.path.startsWith('online:')) await quellen.pages(source.id, chapter.url, chapter.memo)
       setReading({ root, series, start })
     } catch (error) {
       setProblem(isRejected(error) ? 'Direkt aus der Quelle lesen kann Sondra erst ab 1.2.13. Aktualisieren Sie die App (oben „Nach Updates suchen“) — oder laden Sie das Kapitel aufs Handy.' : problemText(error))
