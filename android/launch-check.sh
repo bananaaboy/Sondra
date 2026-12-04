@@ -92,3 +92,29 @@ adb shell am force-stop "$pkg"
 check "Neustart" "Seite geladen: https://sondra.lizge.ch/" \
   -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "${main[@]}"
 echo "Sondra startet ohne Absturz."
+
+# „Quellen“ with a real extension, under the release build's R8: a public
+# store is added, one extension installed, its titles listed, a chapter
+# downloaded (QuellenProbe; only the shell may send it). A class or method the
+# extension misses fails here; a site that does not answer only says so.
+# The app has no store built in — this address is the test's.
+adb logcat -c
+adb shell am broadcast -n "$pkg/.quellen.QuellenProbe" \
+  --es store "https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json" \
+  --es pkg "eu.kanade.tachiyomi.extension.all.mangadex" > /dev/null
+probe=""
+for _ in $(seq 1 360); do
+  log="$(adb logcat -d)"
+  grep -q "Process: $pkg, PID" <<< "$log" && fail "Quellen: Sondra ist abgestürzt"
+  probe="$(grep -o "SondraApp: Quellen-Probe: .*" <<< "$log" || true)"
+  grep -q "Quellen-Probe: \(Kapitel gespeichert\|Netz\|FEHLER\)" <<< "$probe" && break
+  sleep 1
+done
+echo "$probe"
+grep -q "Quellen-Probe: FEHLER" <<< "$probe" && fail "Quellen: die Erweiterung läuft nicht"
+grep -q "Quellen-Probe: geladen" <<< "$probe" || fail "Quellen: keine Erweiterung geladen"
+if grep -q "Quellen-Probe: Netz" <<< "$probe"; then echo "::warning::Quellen: die Seite der Quelle antwortete nicht — geprüft ist das Laden, nicht der Download"; fi
+if [ -n "$shots" ]; then
+  adb exec-out screencap -p > "$shots/quellen.png"
+fi
+echo "Quellen: eine echte Erweiterung lädt und läuft."

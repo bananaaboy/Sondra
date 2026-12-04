@@ -13,8 +13,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.util.Log;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
+
+import ch.lizge.sondra.quellen.QuellenBridge;
 
 import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.webkit.JavaScriptReplyProxy;
@@ -79,6 +82,8 @@ final class Bridge {
         this.saver = new Saver(activity);
         this.downloader = new Downloader(activity);
         this.ytdlp = new YtDlp(activity, this);
+        // „Quellen“: extensions written for Mihon (Kotlin, ch.lizge.sondra.quellen).
+        QuellenBridge.start(activity, this::tellEvent);
         // What the app's own sign-in kept before it went the website's way.
         activity.deleteSharedPreferences("drive");
     }
@@ -153,6 +158,22 @@ final class Bridge {
                 break;
             case "theme":
                 activity.setPageDark(message.optBoolean("dark"));
+                break;
+
+            // --- „Quellen“: extensions written for Mihon, chapters into Download/Sondra/Mihon ---
+            case "quellen":
+                if ("download".equals(message.optString("action"))) {
+                    // Before Android 10 the folder needs the storage permission.
+                    activity.withStorage(
+                            () -> QuellenBridge.handle(message, result -> answer(reply, id, result)),
+                            () -> {
+                                try {
+                                    answer(reply, id, new JSONObject().put("ok", false).put("error", "permission"));
+                                } catch (JSONException ignored) {}
+                            });
+                } else {
+                    QuellenBridge.handle(message, result -> answer(reply, id, result));
+                }
                 break;
 
             // --- yt-dlp on the device, as in the Windows app ---
@@ -439,11 +460,21 @@ final class Bridge {
      * The page fetching a shared file: streamed from Android, once. Any other
      * address goes to the network as usual (null).
      */
-    WebResourceResponse intercept(Uri url) {
-        if (url == null || !MainActivity.isOwn(url) || url.getPath() == null
-                || !url.getPath().startsWith(OPENED_PATH)) {
-            return null;
+    WebResourceResponse intercept(WebResourceRequest request) {
+        Uri url = request.getUrl();
+        if (url == null || !MainActivity.isOwn(url) || url.getPath() == null) return null;
+        if (url.getPath().startsWith("/__app/quellen/")) return QuellenBridge.picture(url);
+        if (url.getPath().startsWith(QuellenBridge.KEPT_PATH)) {
+            String range = null;
+            Map<String, String> asked = request.getRequestHeaders();
+            if (asked != null) {
+                for (Map.Entry<String, String> header : asked.entrySet()) {
+                    if ("range".equalsIgnoreCase(header.getKey())) range = header.getValue();
+                }
+            }
+            return QuellenBridge.kept(url, range);
         }
+        if (!url.getPath().startsWith(OPENED_PATH)) return null;
         String token = url.getPath().substring(OPENED_PATH.length());
         Uri uri = served.remove(token);
         String type = servedTypes.remove(token);

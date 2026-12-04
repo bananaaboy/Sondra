@@ -29,6 +29,7 @@ on:
     paths:
       - android/**
       - package.json
+      - scripts/android-abi.mjs
       - .github/workflows/android.yml
   workflow_dispatch:
     inputs:
@@ -158,6 +159,17 @@ jobs:
             echo "$digest"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # „Quellen“ load extensions written for Mihon into the app; they call
+      # Mihon's libraries by name, which R8 never sees. A sample of a public
+      # store's extensions against the release dex: a class or method R8 took
+      # away fails here, not on a phone. (Test only — the app has no store
+      # built in.)
+      - name: Check the app against extensions
+        run: |
+          set -euo pipefail
+          node scripts/android-abi.mjs --index https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json --sample 60 \
+            android/app/build/outputs/apk/release/app-universal-release.apk
 
       - uses: actions/upload-artifact@v5
         with:

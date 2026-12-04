@@ -1,0 +1,390 @@
+package ch.lizge.sondra.quellen
+
+import android.content.ContentValues
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Log
+import android.webkit.MimeTypeMap
+import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
+import java.util.concurrent.ConcurrentLinkedDeque
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Chapters from a source, kept as Mihon keeps them:
+ * `Download/Sondra/Mihon/downloads/<Quelle (SPRACHE)>/<Titel>/<Scanlator_Kapitel>.cbz`,
+ * each with a ComicInfo.xml, and a `cover.jpg` beside the chapters.
+ *
+ * Names follow Mihon's DownloadProvider and DiskUtil.buildValidFilename
+ * (https://github.com/mihonapp/mihon, Apache License 2.0) with its defaults
+ * (no chapter-name hash, non-ASCII allowed), so Mihon pointed at
+ * `Download/Sondra/Mihon` finds them as its own, and „Lesen“ reads them as it
+ * reads any Mihon folder.
+ *
+ * One chapter at a time, three pages of it at once. A chapter is written only
+ * whole: pages go to the cache first, the archive is made once all are there.
+ */
+object QuellenDownloads {
+    private const val TAG = "SondraQuellen"
+    const val ROOT = "Sondra/Mihon/downloads"
+    private const val MAX_FILE_NAME_BYTES = 240
+
+    /** What the page sees of a job. */
+    class Job(
+        val id: String,
+        val sourceId: Long,
+        val sourceName: String,
+        val mangaUrl: String,
+        val mangaTitle: String,
+        val thumbnail: String?,
+        val chapter: SChapter,
+    ) {
+        @Volatile var state = "queued"
+        @Volatile var page = 0
+        @Volatile var pages = 0
+        @Volatile var error: String? = null
+        @Volatile var where: String? = null
+    }
+
+    /** One chapter on the device, for „Lesen“ (served under /__app/mihon/). */
+    @Serializable
+    data class Kept(
+        /** Under Download/Sondra/Mihon, with forward slashes: `downloads/Quelle (EN)/Titel/Kapitel.cbz`. */
+        val path: String,
+        /** content:// (Android 10+) or file:// before. */
+        val uri: String,
+        val size: Long,
+        val at: Long,
+    )
+
+    private val jobs = ConcurrentLinkedDeque<Job>()
+    private var worker: kotlinx.coroutines.Job? = null
+    private var current: Job? = null
+    private var currentWork: kotlinx.coroutines.Job? = null
+    var onChange: ((Job) -> Unit)? = null
+
+    fun jobs(): List<Job> = jobs.toList()
+
+    @Synchronized
+    fun enqueue(source: HttpSource, mangaUrl: String, title: String, thumbnail: String?, chapters: List<SChapter>): Int {
+        var added = 0
+        for (chapter in chapters) {
+            if (jobs.any { it.sourceId == source.id && it.chapter.url == chapter.url && it.state in setOf("queued", "running") }) continue
+            val job = Job(
+                id = "${System.currentTimeMillis()}-${chapter.url.hashCode()}",
+                sourceId = source.id,
+                sourceName = sourceDirName(source),
+                mangaUrl = mangaUrl,
+                mangaTitle = title,
+                thumbnail = thumbnail,
+                chapter = chapter,
+            )
+            jobs.add(job)
+            onChange?.invoke(job)
+            added++
+        }
+        // Done and failed jobs older than the last fifty go.
+        while (jobs.size > 200) jobs.firstOrNull { it.state != "queued" && it.state != "running" }?.let { jobs.remove(it) } ?: break
+        if (worker?.isActive != true) worker = Quellen.scope.launch { work() }
+        return added
+    }
+
+    @Synchronized
+    fun cancel(id: String?) {
+        jobs.filter { id == null || it.id == id }.forEach { job ->
+            if (job.state == "queued") {
+                job.state = "cancelled"
+                onChange?.invoke(job)
+            }
+            if (job.state == "running" && current === job) currentWork?.cancel()
+        }
+    }
+
+    private suspend fun work() {
+        while (true) {
+            val job = synchronized(this) { jobs.firstOrNull { it.state == "queued" } } ?: return
+            current = job
+            coroutineScope {
+                currentWork = launch { run(job) }
+            }
+            current = null
+            currentWork = null
+        }
+    }
+
+    private suspend fun run(job: Job) {
+        job.state = "running"
+        onChange?.invoke(job)
+        val cache = File(Quellen.app.cacheDir, "quellen-seiten/${job.id}")
+        try {
+            val source = Quellen.source(job.sourceId) as? HttpSource ?: throw StoreProblem("no-source")
+            val dir = listOf(job.sourceName, buildValidFilename(job.mangaTitle)).joinToString("/")
+            val name = chapterFileName(job.chapter) + ".cbz"
+            if (MihonFolder.exists("$dir/$name")) {
+                job.state = "done"
+                job.where = "$ROOT/$dir/$name"
+                onChange?.invoke(job)
+                return
+            }
+            val pages = source.getPageList(job.chapter)
+            if (pages.isEmpty()) throw StoreProblem("no-pages")
+            job.pages = pages.size
+            onChange?.invoke(job)
+            cache.mkdirs()
+            val gate = Semaphore(3)
+            val files = coroutineScope {
+                pages.mapIndexed { index, page ->
+                    async {
+                        gate.withPermit {
+                            val file = fetchPage(source, page, index, cache)
+                            synchronized(job) { job.page++ }
+                            onChange?.invoke(job)
+                            file
+                        }
+                    }
+                }.awaitAll()
+            }
+            val info = comicInfo(job, source)
+            MihonFolder.write(dir, name, "application/vnd.comicbook+zip") { out -> zip(files, info, out) }
+            if (!job.thumbnail.isNullOrBlank() && !MihonFolder.exists("$dir/cover.jpg")) {
+                runCatching {
+                    val bytes = source.client.newCall(GET(job.thumbnail, source.headers)).awaitSuccess().use { it.body.bytes() }
+                    MihonFolder.write(dir, "cover.jpg", "image/jpeg") { it.write(bytes) }
+                }
+            }
+            job.state = "done"
+            job.where = "$ROOT/$dir/$name"
+            Log.i(TAG, "Kapitel geladen: ${job.where}")
+        } catch (e: CancellationException) {
+            job.state = "cancelled"
+        } catch (e: Throwable) {
+            Log.e(TAG, "Kapitel nicht geladen: ${job.chapter.name}", e)
+            job.state = "failed"
+            job.error = (e as? StoreProblem)?.message ?: e.rootMessage
+        } finally {
+            cache.deleteRecursively()
+            onChange?.invoke(job)
+        }
+    }
+
+    private suspend fun fetchPage(source: HttpSource, page: Page, index: Int, dir: File): File {
+        var lastError: Throwable? = null
+        repeat(3) { attempt ->
+            try {
+                if (page.imageUrl.isNullOrBlank()) page.imageUrl = source.getImageUrl(page)
+                source.getImage(page).use { response ->
+                    val type = response.body.contentType()?.let { "${it.type}/${it.subtype}" }
+                    val bytes = response.body.bytes()
+                    val ext = imageExtension(bytes, type)
+                    return File(dir, "%03d.%s".format(index + 1, ext)).apply { writeBytes(bytes) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                lastError = e
+                kotlinx.coroutines.delay(1000L * (attempt + 1))
+            }
+        }
+        throw lastError ?: IOException("page")
+    }
+
+    private fun imageExtension(bytes: ByteArray, type: String?): String {
+        fun at(vararg b: Int) = b.withIndex().all { (i, v) -> i < bytes.size && bytes[i] == v.toByte() }
+        return when {
+            at(0xFF, 0xD8, 0xFF) -> "jpg"
+            at(0x89, 0x50, 0x4E, 0x47) -> "png"
+            at(0x47, 0x49, 0x46) -> "gif"
+            bytes.size > 12 && at(0x52, 0x49, 0x46, 0x46) && String(bytes, 8, 4) == "WEBP" -> "webp"
+            bytes.size > 12 && String(bytes, 4, 4) == "ftyp" -> "avif"
+            else -> type?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) } ?: "jpg"
+        }
+    }
+
+    /** Pages stored, not deflated (images are packed already) — the same as Mihon's archives. */
+    private fun zip(files: List<File>, comicInfo: String, out: OutputStream) {
+        ZipOutputStream(out).use { zip ->
+            fun stored(name: String, bytes: ByteArray) {
+                val crc = CRC32().apply { update(bytes) }
+                zip.putNextEntry(
+                    ZipEntry(name).apply {
+                        method = ZipEntry.STORED
+                        size = bytes.size.toLong()
+                        compressedSize = bytes.size.toLong()
+                        this.crc = crc.value
+                    },
+                )
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+            files.forEach { stored(it.name, it.readBytes()) }
+            stored("ComicInfo.xml", comicInfo.toByteArray())
+        }
+    }
+
+    private fun comicInfo(job: Job, source: HttpSource): String {
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        fun tag(name: String, value: String?) = if (value.isNullOrBlank()) "" else "  <$name>${esc(value)}</$name>\n"
+        val number = job.chapter.chapter_number.takeIf { it >= 0 }?.let {
+            if (it % 1 == 0f) it.toInt().toString() else it.toString()
+        }
+        val web = runCatching { source.getChapterUrl(job.chapter) }.getOrNull()
+        return buildString {
+            append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+            append("<ComicInfo xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n")
+            append(tag("Title", job.chapter.name))
+            append(tag("Series", job.mangaTitle))
+            append(tag("Number", number))
+            append(tag("Web", web))
+            append(tag("Translator", job.chapter.scanlator))
+            append("</ComicInfo>\n")
+        }
+    }
+
+    /* -- Names, as Mihon makes them -------------------------------------------------------------------- */
+
+    fun sourceDirName(source: eu.kanade.tachiyomi.source.Source): String =
+        buildValidFilename(if (source is HttpSource) source.toString() else "${source.name} (${source.lang.uppercase()})")
+
+    fun chapterFileName(chapter: SChapter): String {
+        val name = chapter.name.ifBlank { "Chapter" }
+        val scanlator = chapter.scanlator
+        return buildValidFilename(
+            if (scanlator.isNullOrBlank()) name else "${scanlator}_$name",
+            MAX_FILE_NAME_BYTES - 11,
+        )
+    }
+
+    fun buildValidFilename(original: String, maxBytes: Int = MAX_FILE_NAME_BYTES): String {
+        val name = original.trim('.', ' ')
+        if (name.isEmpty()) return "(invalid)"
+        val sb = StringBuilder(name.length)
+        name.forEach { c ->
+            val valid = !(c in '\u0000'..'\u001f') && c !in "\"*/:<>?\\|\u007f"
+            sb.append(if (valid) c else '_')
+        }
+        return truncateToLength(sb.toString(), maxBytes)
+    }
+
+    private fun truncateToLength(s: String, maxBytes: Int): String {
+        val bytes = s.toByteArray(Charsets.UTF_8)
+        if (bytes.size <= maxBytes) return s
+        val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.IGNORE)
+        val out = CharBuffer.allocate(maxBytes)
+        decoder.decode(ByteBuffer.wrap(bytes, 0, maxBytes), out, true)
+        decoder.flush(out)
+        return String(out.array(), 0, out.position())
+    }
+}
+
+/**
+ * The folder `Download/Sondra/Mihon` on the phone: MediaStore from Android 10
+ * on (no permission needed), the file system before (the app asks for the
+ * storage permission first). What Sondra wrote there is listed in
+ * `quellen/geladen.json`, so „Lesen“ can be served it without asking for access
+ * to all files.
+ */
+object MihonFolder {
+    private const val MIHON = "Sondra/Mihon"
+    private val listFile by lazy { File(Quellen.app.filesDir, "quellen/geladen.json").apply { parentFile?.mkdirs() } }
+
+    @Synchronized
+    fun kept(): List<QuellenDownloads.Kept> = runCatching {
+        StoreIndex.json.decodeFromString<List<QuellenDownloads.Kept>>(listFile.readText())
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    private fun remember(entry: QuellenDownloads.Kept) {
+        val list = kept().filterNot { it.path == entry.path } + entry
+        listFile.writeText(StoreIndex.json.encodeToString(list))
+    }
+
+    @Synchronized
+    fun forget(path: String) {
+        listFile.writeText(StoreIndex.json.encodeToString(kept().filterNot { it.path == path }))
+    }
+
+    /** `dir` and `name` relative to Download/Sondra/Mihon/downloads. */
+    fun exists(relative: String): Boolean {
+        val entry = kept().find { it.path == "downloads/$relative" } ?: return false
+        return runCatching {
+            Quellen.app.contentResolver.openFileDescriptor(Uri.parse(entry.uri), "r")?.use { true } ?: false
+        }.getOrDefault(false).also { if (!it) forget(entry.path) }
+    }
+
+    fun write(dir: String, name: String, mime: String, body: (OutputStream) -> Unit) {
+        val relative = "downloads/$dir/$name"
+        val resolver = Quellen.app.contentResolver
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$MIHON/downloads/$dir")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Downloads nicht beschreibbar")
+            try {
+                var size = 0L
+                resolver.openOutputStream(uri)?.use { out ->
+                    val counting = CountingStream(out)
+                    body(counting)
+                    size = counting.count
+                } ?: throw IOException("Downloads nicht beschreibbar")
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                remember(QuellenDownloads.Kept(relative, uri.toString(), size, System.currentTimeMillis()))
+            } catch (e: Throwable) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "$MIHON/downloads/$dir")
+            if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Ordner nicht anlegbar")
+            val file = File(folder, name)
+            val part = File(folder, "$name.part")
+            try {
+                part.outputStream().use(body)
+                if (!part.renameTo(file)) throw IOException("rename")
+            } finally {
+                part.delete()
+            }
+            remember(QuellenDownloads.Kept(relative, Uri.fromFile(file).toString(), file.length(), System.currentTimeMillis()))
+        }
+    }
+
+    private class CountingStream(private val inner: OutputStream) : OutputStream() {
+        var count = 0L
+        override fun write(b: Int) {
+            inner.write(b)
+            count++
+        }
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            inner.write(b, off, len)
+            count += len
+        }
+        override fun flush() = inner.flush()
+        override fun close() = inner.close()
+    }
+}

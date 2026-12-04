@@ -1,0 +1,337 @@
+package ch.lizge.sondra.quellen
+
+import android.net.Uri
+import android.os.Build
+import android.webkit.WebResourceResponse
+import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.net.URLConnection
+
+/**
+ * The page's side of „Quellen“: one bridge message, `quellen`, with an
+ * `action`; the answer is `{ ok: true, … }` or `{ ok: false, error }`, where
+ * `error` is a short code the page turns into a sentence.
+ *
+ * Source ids are 64-bit and go as strings: JavaScript numbers lose them.
+ * Pictures of a source (covers) are fetched by the app with the source's own
+ * client and headers, at `/__app/quellen/bild?q=<id>&u=<address>` — many sites
+ * refuse a picture without their Referer.
+ */
+object QuellenBridge {
+    const val PICTURE_PATH = "/__app/quellen/bild"
+
+    fun interface Answer {
+        fun answer(result: JSONObject)
+    }
+
+    fun interface Events {
+        fun tell(event: JSONObject)
+    }
+
+    @JvmStatic
+    fun start(context: android.content.Context, events: Events) {
+        Quellen.init(context)
+        QuellenDownloads.onChange = { job -> events.tell(JSONObject().put("event", "quellen-job").put("job", job.toJson())) }
+    }
+
+    @JvmStatic
+    fun handle(message: JSONObject, done: Answer) {
+        val action = message.optString("action")
+        if (!Quellen.supported) {
+            done.answer(JSONObject().put("ok", false).put("error", "android-too-old").put("sdk", Build.VERSION.SDK_INT))
+            return
+        }
+        Quellen.scope.launch {
+            val result = try {
+                Quellen.awaitReady()
+                run(action, message).put("ok", true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: StoreProblem) {
+                JSONObject().put("ok", false).put("error", e.message ?: "problem")
+            } catch (e: IOException) {
+                JSONObject().put("ok", false).put("error", "network").put("detail", e.rootMessage)
+            } catch (e: Throwable) {
+                JSONObject().put("ok", false).put("error", "source").put("detail", e.rootMessage)
+            }
+            done.answer(result)
+        }
+    }
+
+    private suspend fun run(action: String, m: JSONObject): JSONObject = when (action) {
+        "status" -> JSONObject()
+            .put("stores", JSONArray(Quellen.stores().map { it.toJson() }))
+            .put("installed", JSONArray(Quellen.installed().map { it.toJson() }))
+            .put("broken", JSONObject(Quellen.brokenOnes() as Map<*, *>))
+            .put("jobs", JSONArray(QuellenDownloads.jobs().map { it.toJson() }))
+        "inspect" -> {
+            val (store, list) = Quellen.inspect(m.getString("url"))
+            JSONObject().put("store", store.toJson()).put("count", list.size).put("nsfw", list.count { it.nsfw })
+        }
+        "add-store" -> JSONObject().put("store", Quellen.addStore(m.getString("url"), m.getString("key")).toJson())
+        "remove-store" -> {
+            Quellen.removeStore(m.getString("indexUrl"))
+            JSONObject()
+        }
+        "catalogue" -> {
+            val installed = Quellen.installed().associateBy { it.pkg }
+            JSONObject().put(
+                "extensions",
+                JSONArray(
+                    Quellen.catalogue(m.getString("indexUrl")).map { ext ->
+                        JSONObject()
+                            .put("name", ext.name)
+                            .put("pkg", ext.pkg)
+                            .put("icon", ext.iconUrl)
+                            .put("lang", ext.lang)
+                            .put("version", ext.versionName)
+                            .put("versionCode", ext.versionCode)
+                            .put("nsfw", ext.nsfw)
+                            .put("supported", ext.lib == 1.4 || ext.lib == 1.6)
+                            .put("installed", installed[ext.pkg]?.versionCode ?: JSONObject.NULL)
+                            .put("sources", JSONArray(ext.sources.map { JSONObject().put("name", it.name).put("lang", it.lang) }))
+                    },
+                ),
+            )
+        }
+        "install" -> JSONObject().put("extension", Quellen.install(m.getString("indexUrl"), m.getString("pkg")).toJson())
+        "uninstall" -> {
+            Quellen.uninstall(m.getString("pkg"))
+            JSONObject()
+        }
+        "browse" -> {
+            val source = Quellen.catalogueSource(m.getString("source").toLong())
+            val page = m.optInt("page", 1).coerceAtLeast(1)
+            val query = m.optString("query").trim()
+            val found: MangasPage = withTimeout(60_000) {
+                when {
+                    query.isNotEmpty() -> source.getSearchManga(page, query, source.getFilterList())
+                    m.optString("kind") == "latest" && source.supportsLatest -> source.getLatestUpdates(page)
+                    else -> source.getPopularManga(page)
+                }
+            }
+            JSONObject()
+                .put("mangas", JSONArray(found.mangas.map { it.toJson(source) }))
+                .put("hasNext", found.hasNextPage)
+        }
+        "manga" -> {
+            val source = Quellen.catalogueSource(m.getString("source").toLong())
+            val manga = SManga.create().apply {
+                url = m.getString("url")
+                title = m.optString("title")
+                thumbnail_url = m.optString("thumbnail").ifBlank { null }
+            }
+            val update = withTimeout(90_000) { source.getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = true) }
+            val details = update.manga.apply {
+                // A source may return details without the address or title it was asked for.
+                if (title.isBlank()) title = manga.title
+                url = manga.url
+                if (thumbnail_url.isNullOrBlank()) thumbnail_url = manga.thumbnail_url
+            }
+            val dir = QuellenDownloads.sourceDirName(source) + "/" + QuellenDownloads.buildValidFilename(details.title)
+            val kept = MihonFolder.kept().map { it.path }.toSet()
+            JSONObject()
+                .put("manga", details.toJson(source))
+                .put("chapters", JSONArray(update.chapters.map { it.toJson(dir, kept) }))
+        }
+        "download" -> {
+            val source = Quellen.source(m.getString("source").toLong()) as? HttpSource ?: throw StoreProblem("no-source")
+            val chapters = m.getJSONArray("chapters").let { array ->
+                (0 until array.length()).map { i ->
+                    val c = array.getJSONObject(i)
+                    SChapter.create().apply {
+                        url = c.getString("url")
+                        name = c.optString("name")
+                        scanlator = c.optString("scanlator").ifBlank { null }
+                        chapter_number = c.optDouble("number", -1.0).toFloat()
+                        date_upload = c.optLong("date", 0)
+                    }
+                }
+            }
+            val added = QuellenDownloads.enqueue(
+                source,
+                m.getString("url"),
+                m.getString("title"),
+                m.optString("thumbnail").ifBlank { null },
+                chapters,
+            )
+            JSONObject().put("added", added)
+        }
+        "download-cancel" -> {
+            QuellenDownloads.cancel(m.optString("job").ifBlank { null })
+            JSONObject()
+        }
+        "kept" -> JSONObject().put(
+            "files",
+            JSONArray(MihonFolder.kept().map { JSONObject().put("path", it.path).put("size", it.size).put("at", it.at) }),
+        )
+        else -> throw StoreProblem("rejected")
+    }
+
+    /**
+     * A source's picture for the page, fetched with the source's client and
+     * headers. Runs on the WebView's request thread; null for any other address.
+     */
+    @JvmStatic
+    fun picture(url: Uri): WebResourceResponse? {
+        if (url.path != PICTURE_PATH || !Quellen.supported) return null
+        val source = url.getQueryParameter("q")?.toLongOrNull()?.let { Quellen.source(it) } as? HttpSource ?: return missing()
+        val address = url.getQueryParameter("u") ?: return missing()
+        if (!address.startsWith("https://") && !address.startsWith("http://")) return missing()
+        return try {
+            val bytes = runBlocking {
+                withTimeout(30_000) {
+                    source.client.newCall(GET(address, source.headers)).awaitSuccess().use { it.body.bytes() }
+                }
+            }
+            val type = URLConnection.guessContentTypeFromStream(ByteArrayInputStream(bytes)) ?: "image/jpeg"
+            WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), ByteArrayInputStream(bytes))
+        } catch (e: Throwable) {
+            missing()
+        }
+    }
+
+    const val KEPT_PATH = "/__app/mihon/"
+
+    /**
+     * A chapter Sondra downloaded, for „Lesen“: `/__app/mihon/<path from kept>`,
+     * with Range (a CBZ is read from its end first). Only files on the kept list:
+     * the page cannot name any other file on the phone.
+     */
+    @JvmStatic
+    fun kept(url: Uri, range: String?): WebResourceResponse? {
+        val path = url.path ?: return null
+        if (!path.startsWith(KEPT_PATH) || !Quellen.supported) return null
+        val wanted = path.removePrefix(KEPT_PATH)
+        val entry = MihonFolder.kept().find { it.path == wanted } ?: return missing()
+        return try {
+            val resolver = Quellen.app.contentResolver
+            val descriptor = resolver.openAssetFileDescriptor(Uri.parse(entry.uri), "r") ?: return missing()
+            val size = descriptor.length.takeIf { it >= 0 } ?: entry.size
+            val input = descriptor.createInputStream()
+            val type = if (wanted.endsWith(".jpg")) "image/jpeg" else "application/zip"
+            val match = range?.let { Regex("""bytes=(\d*)-(\d*)""").find(it) }
+            val headers = mutableMapOf("Accept-Ranges" to "bytes", "Cache-Control" to "no-store")
+            if (match == null) {
+                headers["Content-Length"] = size.toString()
+                return WebResourceResponse(type, null, 200, "OK", headers, input)
+            }
+            val (a, b) = match.destructured
+            val start: Long
+            val end: Long
+            if (a.isEmpty()) {
+                start = (size - (b.toLongOrNull() ?: 0)).coerceAtLeast(0)
+                end = size - 1
+            } else {
+                start = a.toLong()
+                end = (b.toLongOrNull() ?: (size - 1)).coerceAtMost(size - 1)
+            }
+            if (start > end || start >= size) {
+                input.close()
+                return WebResourceResponse(type, null, 416, "Range Not Satisfiable", mapOf("Content-Range" to "bytes */$size"), ByteArrayInputStream(ByteArray(0)))
+            }
+            var skipped = 0L
+            while (skipped < start) {
+                val n = input.skip(start - skipped)
+                if (n <= 0) break
+                skipped += n
+            }
+            val length = end - start + 1
+            headers["Content-Range"] = "bytes $start-$end/$size"
+            headers["Content-Length"] = length.toString()
+            WebResourceResponse(type, null, 206, "Partial Content", headers, Limited(input, length))
+        } catch (e: Exception) {
+            missing()
+        }
+    }
+
+    private class Limited(private val inner: java.io.InputStream, private var left: Long) : java.io.InputStream() {
+        override fun read(): Int = if (left <= 0) -1 else inner.read().also { if (it >= 0) left-- }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) return -1
+            val n = inner.read(b, off, minOf(len.toLong(), left).toInt())
+            if (n > 0) left -= n
+            return n
+        }
+        override fun close() = inner.close()
+    }
+
+    private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+    /* -- To JSON ---------------------------------------------------------------------------------------- */
+
+    private fun Store.toJson() = JSONObject()
+        .put("indexUrl", indexUrl)
+        .put("name", name)
+        .put("badge", badge)
+        .put("signingKey", signingKey)
+        .put("website", website)
+
+    private fun Quellen.Loaded.toJson() = JSONObject()
+        .put("pkg", pkg)
+        .put("name", name)
+        .put("version", versionName)
+        .put("versionCode", versionCode)
+        .put("lang", lang)
+        .put("nsfw", nsfw)
+        .put(
+            "sources",
+            JSONArray(
+                sources.map { source ->
+                    JSONObject()
+                        .put("id", source.id.toString())
+                        .put("name", source.name)
+                        .put("lang", source.lang)
+                        .put("latest", (source as? CatalogueSource)?.supportsLatest ?: false)
+                        .put("browsable", source is CatalogueSource)
+                },
+            ),
+        )
+
+    private fun SManga.toJson(source: CatalogueSource) = JSONObject()
+        .put("url", url)
+        .put("title", title)
+        .put("thumbnail", thumbnail_url ?: JSONObject.NULL)
+        .put("author", author ?: JSONObject.NULL)
+        .put("artist", artist ?: JSONObject.NULL)
+        .put("description", description ?: JSONObject.NULL)
+        .put("genre", genre ?: JSONObject.NULL)
+        .put("status", status)
+        .put("web", (source as? HttpSource)?.let { runCatching { it.getMangaUrl(this) }.getOrNull() } ?: JSONObject.NULL)
+
+    private fun SChapter.toJson(dir: String, kept: Set<String>): JSONObject {
+        val file = "$dir/${QuellenDownloads.chapterFileName(this)}.cbz"
+        return JSONObject()
+            .put("url", url)
+            .put("name", name)
+            .put("scanlator", scanlator ?: JSONObject.NULL)
+            .put("number", chapter_number.toDouble())
+            .put("date", date_upload)
+            .put("kept", "downloads/$file" in kept)
+    }
+
+    private fun QuellenDownloads.Job.toJson() = JSONObject()
+        .put("id", id)
+        .put("source", sourceId.toString())
+        .put("title", mangaTitle)
+        .put("chapter", chapter.name)
+        .put("url", chapter.url)
+        .put("state", state)
+        .put("page", page)
+        .put("pages", pages)
+        .put("error", error ?: JSONObject.NULL)
+        .put("where", where ?: JSONObject.NULL)
+}

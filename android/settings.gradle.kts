@@ -12,6 +12,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // quickjs-android, the JavaScript engine Mihon gives extensions, is only on JitPack.
+        maven("https://jitpack.io") { content { includeGroup("com.github.zhanghai.quickjs-java") } }
     }
 }
 

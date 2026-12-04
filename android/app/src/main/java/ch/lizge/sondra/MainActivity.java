@@ -174,7 +174,7 @@ public class MainActivity extends ComponentActivity {
             ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat() {
                 @Override
                 public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
-                    return bridge.intercept(request.getUrl());
+                    return bridge.intercept(request);
                 }
             });
         }
@@ -446,7 +446,7 @@ public class MainActivity extends ComponentActivity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            return bridge.intercept(request.getUrl());
+            return bridge.intercept(request);
         }
 
         @Override
