@@ -4,7 +4,8 @@
  * poster that is only a name.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 import { Button } from './ui/primitives'
 
@@ -30,37 +31,73 @@ export function ProgressBar({ fraction, label, thick = false }: { fraction: numb
  */
 export function MoreMenu({ children, align = 'right', size = 'sm' }: { children: ReactNode; align?: 'left' | 'right'; size?: 'sm' | 'md' }) {
   const [open, setOpen] = useState(false)
-  const [place, setPlace] = useState<{ side: 'left' | 'right'; shift: number }>({ side: align, shift: 0 })
+  const [spot, setSpot] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
+  const [host, setHost] = useState<HTMLElement | null>(null)
   const box = useRef<HTMLSpanElement>(null)
-  // The menu opens to the side that has room. On a narrow screen the button can sit so that neither side holds the
-  // whole menu; then it is pushed back inside the screen instead of running off its edge.
-  useLayoutEffect(() => {
-    if (!open || !box.current) return
+  const menu = useRef<HTMLDivElement>(null)
+  // The menu hangs in the body, not under its button: a series page sits in a
+  // block that clips (`overflow-hidden` for its blurred backdrop), and the menu
+  // was cut off there (4.12.2026, „das Mehr-Menü wird verdeckt“). It opens to
+  // the side that has room, below the button or, without room there, above it,
+  // and always stays inside the screen.
+  const place = useCallback(() => {
+    if (!box.current) return
     const rect = box.current.getBoundingClientRect()
     const width = Math.min(260, window.innerWidth - 16)
-    const room = { right: rect.right - width >= 8, left: rect.left + width <= window.innerWidth - 8 }
-    const other = align === 'left' ? 'right' : 'left'
-    if (room[align]) setPlace({ side: align, shift: 0 })
-    else if (room[other]) setPlace({ side: other, shift: 0 })
-    else setPlace({ side: 'left', shift: Math.min(0, window.innerWidth - 8 - width - rect.left) })
-  }, [open, align])
+    const wanted = align === 'left' ? rect.left : rect.right - width
+    const other = align === 'left' ? rect.right - width : rect.left
+    const fits = (left: number) => left >= 8 && left + width <= window.innerWidth - 8
+    const left = fits(wanted) ? wanted : fits(other) ? other : Math.max(8, Math.min(wanted, window.innerWidth - 8 - width))
+    const height = menu.current?.offsetHeight ?? 0
+    const below = window.innerHeight - rect.bottom - 6
+    // In a modal dialog the menu hangs in the dialog (the top layer covers the
+    // body); a dialog that moves or is moving holds `fixed` to itself.
+    const holder = box.current.closest('dialog') ?? document.body
+    setHost(holder)
+    const style = holder === document.body ? null : getComputedStyle(holder)
+    const own = style && (style.transform !== 'none' || style.filter !== 'none' || style.contain.includes('paint') || style.willChange.includes('transform'))
+    const origin = own ? holder.getBoundingClientRect() : { left: 0, top: 0, bottom: window.innerHeight }
+    if (height && below < height + 8 && rect.top - 6 > below) setSpot({ left: left - origin.left, bottom: origin.bottom - rect.top + 6 })
+    else setSpot({ left: left - origin.left, top: rect.bottom + 6 - origin.top })
+  }, [align])
+  useLayoutEffect(() => {
+    if (!open) {
+      setSpot(null)
+      return
+    }
+    place()
+  }, [open, place])
+  // Once it is drawn, its height says whether it fits below.
+  useLayoutEffect(() => {
+    if (open && spot && menu.current) {
+      const rect = menu.current.getBoundingClientRect()
+      if (spot.top !== undefined && rect.bottom > window.innerHeight - 8) place()
+    }
+  }, [open, spot, place])
   useEffect(() => {
     if (!open) return undefined
     const away = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false)
+      const target = event.target as Node
+      if (!box.current?.contains(target) && !menu.current?.contains(target)) setOpen(false)
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.stopPropagation()
       setOpen(false)
+      box.current?.querySelector('button')?.focus()
     }
+    const follow = () => place()
     document.addEventListener('mousedown', away)
     window.addEventListener('keydown', escape, true)
+    window.addEventListener('resize', follow)
+    window.addEventListener('scroll', follow, true)
     return () => {
       document.removeEventListener('mousedown', away)
       window.removeEventListener('keydown', escape, true)
+      window.removeEventListener('resize', follow)
+      window.removeEventListener('scroll', follow, true)
     }
-  }, [open])
+  }, [open, place])
   return (
     <span ref={box} className="relative">
       <Button type="button" size={size} variant="quiet" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
@@ -69,18 +106,23 @@ export function MoreMenu({ children, align = 'right', size = 'sm' }: { children:
           <path d="M4 6l4 4 4-4" />
         </svg>
       </Button>
-      {open ? (
-        <div
-          onClick={(event) => {
-            // An action closes it; a choice inside (the view, the order) leaves it open.
-            if ((event.target as HTMLElement).closest('[data-closes]')) setOpen(false)
-          }}
-          style={place.shift ? { left: place.shift } : undefined}
-          className={`drop elevate-lift absolute ${place.side === 'left' ? 'left-0' : 'right-0'} top-full z-30 mt-[6px] flex w-[260px] max-w-[calc(100vw-16px)] flex-col gap-[2px] rounded-card bg-raised p-[6px] ring-1 ring-inset ring-rule`}
-        >
-          {children}
-        </div>
-      ) : null}
+      {open
+        ? createPortal(
+            <div
+              ref={menu}
+              data-more-menu
+              onClick={(event) => {
+                // An action closes it; a choice inside (the view, the order) leaves it open.
+                if ((event.target as HTMLElement).closest('[data-closes]')) setOpen(false)
+              }}
+              style={spot ? { left: spot.left, top: spot.top, bottom: spot.bottom } : { left: 0, top: 0, visibility: 'hidden' }}
+              className="drop elevate-lift fixed z-[60] flex max-h-[calc(100vh-24px)] w-[260px] max-w-[calc(100vw-16px)] flex-col gap-[2px] overflow-y-auto rounded-card bg-raised p-[6px] ring-1 ring-inset ring-rule"
+            >
+              {children}
+            </div>,
+            host ?? document.body,
+          )
+        : null}
     </span>
   )
 }
