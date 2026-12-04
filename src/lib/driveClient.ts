@@ -433,25 +433,41 @@ export function createDriveClient({
     return parentId
   }
 
+  async function putIn(parentId: string, name: string, data: Blob, options: PutOptions): Promise<PutResult> {
+    const existing = await find(parentId, name)
+    if (existing && options.mode === 'skip-same' && existing.size === data.size) {
+      options.onProgress?.(data.size, data.size)
+      return { file: existing, skipped: true, replaced: false }
+    }
+    const mime = options.mime || data.type || 'application/octet-stream'
+    options.onProgress?.(0, data.size)
+    const file =
+      data.size <= SIMPLE_LIMIT
+        ? await simple(parentId, name, data, mime, existing, options.signal)
+        : await resumable(parentId, name, data, mime, existing, options)
+    options.onProgress?.(data.size, data.size)
+    return { file, skipped: false, replaced: Boolean(existing) }
+  }
+
   return {
     folder,
 
     /** Puts a file into one of Sondra's folders. */
     async put(key: DriveFolder, name: string, data: Blob, options: PutOptions): Promise<PutResult> {
-      const parentId = await folder(key)
-      const existing = await find(parentId, name)
-      if (existing && options.mode === 'skip-same' && existing.size === data.size) {
-        options.onProgress?.(data.size, data.size)
-        return { file: existing, skipped: true, replaced: false }
-      }
-      const mime = options.mime || data.type || 'application/octet-stream'
-      options.onProgress?.(0, data.size)
-      const file =
-        data.size <= SIMPLE_LIMIT
-          ? await simple(parentId, name, data, mime, existing, options.signal)
-          : await resumable(parentId, name, data, mime, existing, options)
-      options.onProgress?.(data.size, data.size)
-      return { file, skipped: false, replaced: Boolean(existing) }
+      return putIn(await folder(key), name, data, options)
+    },
+
+    /** Puts a file into a folder by its path below „Sondra“ (made where missing): [„Mihon“, „downloads“, …]. */
+    async putAt(path: string[], name: string, data: Blob, options: PutOptions): Promise<PutResult> {
+      return putIn(await folderAt(path), name, data, options)
+    },
+
+    /** Bytes `start` to `end` (exclusive) of a file; `null` when Drive sent the whole file instead. */
+    async range(id: string, start: number, end: number, signal?: AbortSignal): Promise<Uint8Array | null> {
+      const response = await call(`${endpoints.api}/files/${encodeURIComponent(id)}?alt=media`, { signal, headers: { Range: `bytes=${start}-${end - 1}` } })
+      if (response.status === 206) return new Uint8Array(await response.arrayBuffer())
+      await response.body?.cancel().catch(() => undefined)
+      return null
     },
 
     /** The files in one of Sondra's folders, newest first. */
@@ -474,11 +490,12 @@ export function createDriveClient({
      * with its path inside, „Heruntergeladen/Frieren S01E01.mp4“. Only what
      * Sondra put there — `drive.file` shows nothing else.
      */
-    async tree({ limit = 20_000, signal, onProgress }: { limit?: number; signal?: AbortSignal; onProgress?: (files: number) => void } = {}) {
+    async tree({ limit = 20_000, signal, onProgress, under }: { limit?: number; signal?: AbortSignal; onProgress?: (files: number) => void; under?: string[] } = {}) {
       const files: (DriveFile & { path: string })[] = []
       const dirs: string[] = ['']
       let truncated = false
-      const queue: { id: string; path: string }[] = [{ id: await folder('root'), path: '' }]
+      // `under`: only one folder below „Sondra“ (its paths start there), made if missing.
+      const queue: { id: string; path: string }[] = [{ id: under?.length ? await folderAt(under) : await folder('root'), path: '' }]
       while (queue.length > 0) {
         const { id, path } = queue.shift()!
         let pageToken = ''

@@ -1207,9 +1207,22 @@ export async function openDriveProject(file: DriveFile): Promise<number> {
 }
 
 /** Everything in Sondra's folder in Drive, its subfolders walked through. On the website a click may sign in first. */
-export async function readDriveTree(options: { signal?: AbortSignal; onProgress?: (files: number) => void; limit?: number } = {}) {
+export async function readDriveTree(options: { signal?: AbortSignal; onProgress?: (files: number) => void; limit?: number; under?: string[] } = {}) {
   await ready()
   return client.tree(options)
+}
+
+/** Bytes `start` to `end` (exclusive) of a file in Sondra's folder; `null` when Drive sent it whole. */
+export async function readDriveRange(id: string, start: number, end: number): Promise<Uint8Array | null> {
+  await ready()
+  return client.range(id, start, end)
+}
+
+/** A file into a folder by its path below „Sondra“; one of the same name and size is not sent again. */
+export async function putIntoSondra(path: string[], name: string, data: Blob, mime: string): Promise<{ skipped: boolean }> {
+  await ready()
+  const { skipped } = await client.putAt(path, name, data, { mode: 'skip-same', mime })
+  return { skipped }
 }
 
 /** Whether Drive can be read right now, without a click to sign in. */
