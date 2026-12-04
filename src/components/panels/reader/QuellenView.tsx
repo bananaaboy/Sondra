@@ -42,7 +42,6 @@ import {
   type QStore,
 } from '../../../lib/quellen'
 import {
-  asSeries,
   baseLang,
   checkBooks,
   dropBook,
@@ -53,7 +52,7 @@ import {
   keepIcons,
   langShown,
   migrate,
-  onlineRoot,
+  openTitle,
   rankRows,
   readChapters,
   readIcons,
@@ -1287,11 +1286,14 @@ function MangaPage({
     try {
       // Chapters done in this session are on the phone too: the list is asked again so they are read from there.
       const fresh = jobs.some((job) => job.source === source.id && job.state === 'done') ? await quellen.manga(source.id, details).then((a) => a.chapters).catch(() => chapters) : chapters
-      const series = asSeries(source, label, details, fresh)
-      const root = await onlineRoot(source, fresh)
-      setReading({ root, series, start: Math.max(0, series.chapters.findIndex((item) => item.id === chapter.url)) })
+      const { root, series } = await openTitle(source, label, details, fresh)
+      const start = Math.max(0, series.chapters.findIndex((item) => item.id === chapter.url))
+      // Read from the source: asked here first, so an app that cannot says so on the page, not in the reader.
+      const target = series.chapters[start]
+      if (target?.path.startsWith('online:')) await quellen.pages(source.id, chapter.url)
+      setReading({ root, series, start })
     } catch (error) {
-      setProblem(problemText(error))
+      setProblem(isRejected(error) ? 'Direkt aus der Quelle lesen kann Sondra erst ab 1.2.13. Aktualisieren Sie die App (oben „Nach Updates suchen“) — oder laden Sie das Kapitel aufs Handy.' : problemText(error))
     } finally {
       setOpening(false)
     }

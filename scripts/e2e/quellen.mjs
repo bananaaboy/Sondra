@@ -80,7 +80,7 @@ const COVER = png(200, 300, [30, 110, 90])
 const KEY = '9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2'
 
 /* -- The stand-in for the app ----------------------------------------------------------------------- */
-function bridge({ key, cbzSize, old }) {
+function bridge({ key, cbzSize, old, version }) {
   const send = (data) => setTimeout(() => window.SondraNative.onmessage?.({ data: JSON.stringify(data) }), 5)
   const state = { stores: [], installed: [], kept: [], jobs: [], asked: [], failedOnce: false }
   window.__quellen = state
@@ -118,6 +118,7 @@ function bridge({ key, cbzSize, old }) {
   }
   const handle = (m) => {
     state.asked.push(m.action)
+    if (version === '1.2.12' && ['pages', 'download-retry', 'download-clear'].includes(m.action)) return { ok: false, error: 'rejected' }
     switch (m.action) {
       case 'status':
         return { ok: true, stores: state.stores, installed: state.installed, broken: {}, jobs: state.jobs }
@@ -150,7 +151,11 @@ function bridge({ key, cbzSize, old }) {
         return {
           ok: true,
           manga: { ...manga(m.source, 1), author: 'A. Autorin', description: 'Eine Geschichte.', genre: 'Abenteuer' },
-          chapters: chaptersOf(m.source).map((c) => ({ ...c, kept: state.kept.some((k) => k.path.endsWith(`/${c.name}.cbz`)) })),
+          chapters: chaptersOf(m.source).map((c) => {
+            const kept = state.kept.find((k) => k.path.endsWith(`/${c.name}.cbz`))
+            // 1.2.13 names where a kept chapter lies; 1.2.12 did not.
+            return { ...c, kept: Boolean(kept), ...(kept && version !== '1.2.12' ? { path: `downloads/${kept.path}` } : {}) }
+          }),
         }
       case 'pages':
         return { ok: true, count: 3 }
@@ -379,6 +384,15 @@ const setUp = async (options) => {
   check('Fertig: alle drei Kapitel stehen als „Auf dem Handy“', (await panel.getByText('✓ Auf dem Handy').count()) === 3)
   check('Die Kapitel gingen der Reihe nach an die App', (await page.evaluate(() => window.__quellen.jobs.map((j) => j.chapter).join(','))) === 'Kapitel 1,Kapitel 2,Kapitel 3')
 
+  // A downloaded chapter, opened on its title's page, is read from the phone — not from the source again.
+  const onlineBefore = online.length
+  const rangesBefore = ranges.length
+  await panel.locator('[data-chapter="Kapitel 2"] button').first().click()
+  await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
+  check('Ein geladenes Kapitel liest die Titelseite vom Handy (CBZ mit Range)', ranges.length > rangesBefore && online.length === onlineBefore, `${ranges.length - rangesBefore} Range, ${online.length - onlineBefore} online`)
+  await page.keyboard.press('Escape')
+  await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+
   await jobs.getByRole('button', { name: 'In „Lesen“ öffnen' }).click()
   await panel.getByText('Auf diesem Handy, aus „Quellen“').waitFor({ timeout: 8_000 })
   check('Die Bibliothek liest, was auf dem Handy liegt', await panel.getByText('Sternenpfad').first().isVisible())
@@ -409,6 +423,32 @@ const setUp = async (options) => {
   await page.waitForTimeout(400)
   check('Handy: nichts läuft über den Rand', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
   await page.screenshot({ path: `${OUT}quellen-handy.png` })
+  await context.close()
+}
+
+/* -- An app of 1.2.12 with this page: what it cannot do is said, what it can still works ------------- */
+{
+  const { context, page, ranges } = await setUp({ version: '1.2.12' })
+  await page.goto(`${BASE}#lesen`)
+  const panel = page.locator('[role="tabpanel"]')
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  await panel.getByRole('textbox', { name: 'Adresse des Stores' }).fill('https://store.example')
+  await panel.getByRole('button', { name: 'Prüfen' }).click()
+  await panel.locator('[data-store-trust]').getByRole('button', { name: 'Vertrauen und hinzufügen' }).click()
+  await panel.locator('[data-offer="ext.de.beispiel"]').getByRole('button', { name: 'Installieren' }).click()
+  await panel.locator('[data-offer="ext.de.beispiel"]').getByRole('button', { name: 'Entfernen' }).waitFor({ timeout: 5_000 })
+  await panel.locator('[data-quellen-teil]').getByRole('button', { name: 'Quellen' }).click()
+  await panel.locator('[data-source-tile="Beispielquelle"]').click()
+  await panel.locator('[data-manga="Sternenpfad"]').click()
+  await panel.locator('[data-read-next]').click()
+  await panel.getByText(/erst ab 1\.2\.13/).waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('App 1.2.12: „Lesen“ aus der Quelle sagt, ab welcher Fassung es geht', await panel.getByText(/erst ab 1\.2\.13/).isVisible())
+  check('… und nicht, die App kenne Quellen nicht', (await panel.getByText(/kennt Quellen noch nicht/).count()) === 0)
+  await panel.locator('[data-chapter="Kapitel 1"]').getByRole('button', { name: 'Laden' }).click()
+  await panel.locator('[data-chapter="Kapitel 1"]').getByText('✓ Auf dem Handy').waitFor({ timeout: 8_000 })
+  await panel.locator('[data-chapter="Kapitel 1"] button').first().click()
+  await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
+  check('App 1.2.12: ein geladenes Kapitel öffnet trotzdem (vom Handy, ohne `path`)', ranges.length > 0 && (await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 300))))
   await context.close()
 }
 

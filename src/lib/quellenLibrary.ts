@@ -325,11 +325,24 @@ export function asSeries(source: QSource, sourceName: string, manga: QManga, cha
   }
 }
 
-/** A root for the reader: kept chapters from the phone, the others page by page from the source. */
-export async function onlineRoot(source: QSource, chapters: QChapter[]): Promise<MangaRoot> {
-  const phone = chapters.some((chapter) => chapter.kept && chapter.path) ? await phoneRoot().catch(() => null) : null
+/**
+ * The reader's root and series for a title: kept chapters from the phone, the others page by page from the
+ * source. An app of 1.2.12 names no `path` for a kept chapter; it is found on the phone's list by title and
+ * chapter name (as Mihon names the file, with or without the scanlator in front).
+ */
+export async function openTitle(source: QSource, sourceName: string, manga: QManga, chapters: QChapter[]): Promise<{ root: MangaRoot; series: Series }> {
+  const phone = chapters.some((chapter) => chapter.kept) ? await phoneRoot().catch(() => null) : null
+  const found = chapters.map((chapter) => {
+    if (!chapter.kept || chapter.path || !phone) return chapter
+    const wanted = [chapter.name, chapter.scanlator ? `${chapter.scanlator}_${chapter.name}` : null].filter((name): name is string => Boolean(name)).map((name) => standKey(manga.title, name))
+    const path = phone.paths.find((item) => {
+      const parts = item.split('/')
+      return /\.cbz$/i.test(item) && parts.length >= 3 && wanted.includes(standKey(parts[parts.length - 2], parts[parts.length - 1].replace(/\.cbz$/i, '')))
+    })
+    return path ? { ...chapter, path } : { ...chapter, kept: false }
+  })
   const none = () => Promise.reject(new Error('Dieses Kapitel liegt nicht auf dem Handy.'))
-  return {
+  const root: MangaRoot = {
     name: 'Quellen',
     id: `quellen:${source.id}`,
     paths: phone?.paths ?? [],
@@ -349,6 +362,7 @@ export async function onlineRoot(source: QSource, chapters: QChapter[]): Promise
       }))
     },
   }
+  return { root, series: asSeries(source, sourceName, manga, found) }
 }
 
 /** Which chapters of a title are read to the end in „Lesen“ (the same places, whether read online or from the phone). */

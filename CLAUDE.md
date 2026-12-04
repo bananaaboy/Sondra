@@ -1253,8 +1253,13 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   nach `startForeground`. Die Erlaubnis für Meldungen wird beim ersten Laden einmal gefragt. Eine
   Seite wird viermal versucht; MediaStore übernimmt eine schon fertige Datei und räumt halbe
   Einträge weg. Die Leiste unten sagt nach dem Laden den Grund des ersten Fehlers und hat „Erneut
-  versuchen“ (`download-retry`) und „Schliessen“ (`download-clear`). Eine App vor 1.2.13 kennt
-  `pages`/`download-retry` nicht (`rejected`): die Seite sagt „aktualisieren“. Der Dienst ist gebaut und
+  versuchen“ (`download-retry`) und „Schliessen“ (`download-clear`). Eine App von 1.2.12 lädt diese
+  Seite schon (die Website ist die Seite der App) und kennt `pages`, `download-retry`,
+  `download-clear` und `path` nicht: „Lesen“ aus der Quelle sagt dann „erst ab 1.2.13“ statt in
+  den Leser zu gehen, ein geladenes Kapitel findet `openTitle` auf der Liste des Handys nach Titel
+  und Name (Szenario „quellen“, Block 1.2.12). **Ein gelesenes Kapitel bleibt gelesen**, wenn es
+  wieder geöffnet und auf einer früheren Seite verlassen wird (`readAtOpen` im Leser, wie Mihon);
+  ungelesen macht es nur „als ungelesen markieren“. Der Dienst ist gebaut und
   durch Lint, aber auf keinem Telefon gelaufen.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab

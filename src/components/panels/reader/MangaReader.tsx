@@ -70,6 +70,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const [page, setPage] = useState(0)
   /** The chapter whose pages are the ones shown: a place is only saved for that one. */
   const shownChapter = useRef<string | null>(null)
+  const readAtOpen = useRef<string | null>(null)
   // The bar is there from the start, on a phone too; a tap in the middle of a page hides it, and brings it back.
   const [chrome, setChrome] = useState(true)
   /** On a phone the settings are a sheet from below (as in Mihon); on a wide screen they stand open in the bottom bar. */
@@ -186,6 +187,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         const stand = readStands()[standKey(series.title, chapter.title)]
         const at = stand && !isFinished(stand) ? Math.min(stand.page, opened.count - 1) : 0
         setSlots(Array.from({ length: opened.count }, () => ({})))
+        readAtOpen.current = isFinished(stand) ? chapter.title : null
         shownChapter.current = chapter.title
         setPage(at)
         setPages(opened)
@@ -267,6 +269,8 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   useEffect(() => {
     if (!pages || shownChapter.current !== chapter.title) return
     const stand = { page, total: pages.count, at: Date.now() }
+    // A chapter that was read to the end when it was opened stays read, whatever page it is left on (as in Mihon); „ungelesen“ is a choice of its own.
+    if (readAtOpen.current === chapter.title && !isFinished(stand)) return
     saveStand(standKey(series.title, chapter.title), stand)
     // The last page reached: Comick hears of it, where the series is linked.
     if (isFinished(stand)) void reportFinished(series.title, chapter.title, series, readStands())
