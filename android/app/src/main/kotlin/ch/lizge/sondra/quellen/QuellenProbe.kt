@@ -78,13 +78,14 @@ class QuellenProbe : BroadcastReceiver() {
             val chapter = update.chapters.lastOrNull() ?: return
             val http = source as? HttpSource ?: return
             QuellenDownloads.enqueue(http, manga.url, manga.title, manga.thumbnail_url, listOf(chapter))
+            var saved = false
             withTimeout(180_000) {
                 while (true) {
                     val job = QuellenDownloads.jobs().last()
                     if (job.state == "done") {
                         removedCheck()
                         say("Kapitel gespeichert: ${job.where} (${job.pages} Seiten)")
-                        directCheck(http, manga, update.chapters)
+                        saved = true
                         break
                     }
                     if (job.state == "failed") {
@@ -95,6 +96,9 @@ class QuellenProbe : BroadcastReceiver() {
                     delay(1000)
                 }
             }
+            // Its own time, not what the first chapter left of its 180 s: a check that ran out there logged „Netz“
+            // and the run stayed green without the direct path having been tried.
+            if (saved) directCheck(http, manga, update.chapters)
         } catch (e: Throwable) {
             val linkage = generateSequence(e) { it.cause }.any { it is LinkageError }
             say(if (linkage) "FEHLER in der Quelle: ${e.rootMessage}" else "Netz: ${e.rootMessage}")

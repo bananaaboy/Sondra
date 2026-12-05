@@ -1343,7 +1343,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Datei auf dem Handy kommt“; `DriveDirect.kt`, `feedAppDrive`/`watchAppDrive` in `lib/mihonDrive.ts`): unter
   „Nur Google Drive“ lädt **die App selbst** hoch. Die Seite fragt mit `direct: true` (`directToDrive`: nur wenn
   die App `direct` in ihren Einstellungen nennt und Drive eingerichtet ist); die App packt das CBZ im eigenen
-  Cache (`cacheDir/quellen-drive`, beim Start geleert), schickt es resumabel nach
+  Cache (`cacheDir/quellen-drive`, einmal je Prozess beim Start geleert — nicht bei jedem Neubau der Seite, der Dienst kann gerade daraus senden), schickt es resumabel nach
   `Sondra/Lesen/downloads/<Quelle>/<Titel>` und löscht die Cache-Kopie; die Liste nennt es `phone: false, drive:
   true` (`rememberInDrive`). **Nichts davon steht je in `Download/Sondra/Lesen`**, und die Speichergrenze zählt es
   nicht. Ob direkt, entscheidet der **Auftrag** (`Job.direct`), nicht ob gerade ein Token da ist — sonst landete ein

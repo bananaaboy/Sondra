@@ -97,8 +97,17 @@ object DriveDirect {
         synchronized(folders) { folders.clear() }
     }
 
-    /** Left in the cache by an app that was stopped while sending; nothing is mid-way at start. */
+    @Volatile private var swept = false
+
+    /**
+     * Left in the cache by an app that was stopped while sending: cleared once per process, at its start, when
+     * nothing can be mid-way. Not again when the page is built anew (dark mode, coming back, a rebuilt WebView) —
+     * the service may be sending a chapter from there right then.
+     */
+    @Synchronized
     fun sweep() {
+        if (swept) return
+        swept = true
         runCatching { File(Quellen.app.cacheDir, "quellen-drive").deleteRecursively() }
     }
 
