@@ -23,10 +23,11 @@ import { MoreMenu, MenuItem } from '../../MerkParts'
 import { MangaReader } from './MangaReader'
 import { driveLinked, useDrive } from '../../../lib/googleDrive'
 import { markChapters, type MangaRoot, type Series } from '../../../lib/manga'
-import { phoneToDriveOn, sendPhoneChaptersToDrive, setPhoneToDrive } from '../../../lib/mihonDrive'
+import { onSentToDrive, phoneToDriveOn, quellenSettings, sendPhoneChaptersToDrive, setPhoneToDrive, setQuellenSettings, settingsChanged } from '../../../lib/mihonDrive'
 import { lesenReady } from '../../../lib/sondraDb'
 import { Button, Dialog, Notice, TextInput, Toggle } from '../../ui/primitives'
 import {
+  bytesText,
   jobProblem,
   languageName,
   pictureUrl,
@@ -38,6 +39,8 @@ import {
   type QJob,
   type QManga,
   type QOffer,
+  type QPlace,
+  type QSettings,
   type QSource,
   type QStatus,
   type QStore,
@@ -416,13 +419,13 @@ function Home({
             <>
               <Shelf onBook={onBook} sourceOf={sourceOf} />
               <Tiles groups={groups} installed={status.installed.length} onSource={onSource} onExtensions={() => setTab('erweiterungen')} />
+              <Storage />
               <p className="max-w-[70ch] rounded-card bg-panel-cool px-[16px] py-[12px] text-small text-ink">
                 Quellen holen Titel und Seiten direkt von den Seiten der Anbieter — diese sehen, was Sie suchen und lesen. Erweiterungen laufen in Sondra mit denselben Rechten wie Sondra selbst.
               </p>
             </>
           ) : (
             <>
-              <ToDrive />
               {Object.keys(status.broken).length > 0 ? (
                 <Notice tone="warn" title="Nicht geladen">
                   {Object.entries(status.broken).map(([pkg, why]) => (
@@ -575,30 +578,191 @@ function Tiles({ groups, installed, onSource, onExtensions }: { groups: SourceGr
   )
 }
 
-/** Chapters from the phone also into „Sondra/Lesen“ in Drive, so the website and the Windows app read them. */
-function ToDrive() {
+const PLACE_TEXT: Record<QPlace, string> = {
+  drive: 'Nur Google Drive',
+  both: 'Handy und Drive',
+  phone: 'Nur Handy',
+}
+const LIMITS_GB = [0, 1, 2, 5, 10, 20]
+
+/**
+ * Where chapters go, how many come at once, how much the phone may hold (5.12.2026: „mehrere
+ * Speichermöglichkeiten … Standard nur Drive … mehrere Chapters und Bilder auf einmal … Speichergrenze“).
+ * The app keeps the settings; an app before 1.2.16 has none and keeps the old switch.
+ */
+function Storage() {
   const linked = useDrive((state) => driveLinked(state))
-  const [on, setOn] = useState(phoneToDriveOn)
-  if (!linked) {
+  const [settings, setSettings] = useState<QSettings | null | undefined>(undefined)
+  const [open, setOpen] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [freeing, setFreeing] = useState<'ask' | 'busy' | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  const [legacyOn, setLegacyOn] = useState(phoneToDriveOn)
+
+  const load = useCallback(() => {
+    settingsChanged()
+    quellenSettings()
+      .then(setSettings)
+      .catch((error) => setProblem(problemText(error)))
+  }, [])
+  useEffect(load, [load])
+
+  const change = async (next: Partial<Pick<QSettings, 'place' | 'chapters' | 'pages' | 'limitMb'>>) => {
+    setProblem(null)
+    setSaid(null)
+    try {
+      const saved = await setQuellenSettings(next)
+      setSettings(saved)
+      if (next.place && next.place !== 'phone') void sendPhoneChaptersToDrive().then(load).catch(() => undefined)
+    } catch (error) {
+      setProblem(problemText(error))
+    }
+  }
+  const free = async () => {
+    setFreeing('busy')
+    try {
+      const { count, bytes } = await quellen.freePhone()
+      setSaid(count === 0 ? 'Nichts zu entfernen.' : `${count === 1 ? 'Ein Kapitel' : `${count} Kapitel`} vom Handy entfernt (${bytesText(bytes)}) — sie bleiben in Drive.`)
+      load()
+    } catch (error) {
+      setProblem(problemText(error))
+    }
+    setFreeing(null)
+  }
+
+  if (settings === undefined) return null
+  if (settings === null) {
+    // An app before 1.2.16: the old switch, nothing else.
     return (
-      <p className="max-w-[70ch] text-small text-prose">
-        Mit Google Drive verbunden (oben „Drive anmelden“), legt Sondra die Kapitel auch in „Sondra/Lesen“ ab — dann liest „Lesen“ sie auf der Website und in der Windows-App, ohne weitere Anmeldung.
-      </p>
+      <section className="flex max-w-[70ch] flex-col gap-[8px]" aria-label="Speichern" data-quellen-ablage="alt">
+        <h3 className="border-b border-line pb-[10px] text-subheading text-ink">Speichern</h3>
+        <Toggle
+          checked={legacyOn}
+          onChange={(next: boolean) => {
+            setLegacyOn(next)
+            setPhoneToDrive(next)
+            if (next) void sendPhoneChaptersToDrive().catch(() => undefined)
+          }}
+          label="Geladene Kapitel auch in Google Drive ablegen („Sondra/Lesen“)"
+        />
+        <p className="text-small text-prose">„Nur Drive“, mehrere Kapitel gleichzeitig und eine Speichergrenze gibt es ab Sondra 1.2.16 — aktualisieren Sie die App.</p>
+      </section>
     )
   }
+
+  const limitText = settings.limitMb > 0 ? `Grenze ${bytesText(settings.limitMb * 1024 ** 2)}` : 'keine Grenze'
+  const waitsForDrive = settings.place !== 'phone' && !linked
   return (
-    <div className="flex max-w-[70ch] flex-col gap-[6px]">
-      <Toggle
-        checked={on}
-        onChange={(next: boolean) => {
-          setOn(next)
-          setPhoneToDrive(next)
-          if (next) void sendPhoneChaptersToDrive().catch(() => undefined)
-        }}
-        label="Geladene Kapitel auch in Google Drive ablegen („Sondra/Lesen“)"
-      />
-      <p className="rounded-card bg-panel-cool px-[14px] py-[10px] text-small text-ink">Dort liest „Lesen“ sie auf der Website und in der Windows-App. Was Sie in Drive speichern, verlässt dieses Gerät.</p>
-    </div>
+    <section className="flex flex-col gap-[10px]" aria-label="Speichern" data-quellen-ablage={settings.place}>
+      <div className="flex flex-wrap items-baseline justify-between gap-[12px] border-b border-line pb-[10px]">
+        <h3 className="text-subheading text-ink">Speichern</h3>
+        <button type="button" onClick={() => setOpen(true)} className="press text-small text-prose underline decoration-rule hover:text-ink">
+          Ändern
+        </button>
+      </div>
+      <p className="max-w-[70ch] text-small text-prose" data-quellen-ablage-zeile>
+        <span className="font-medium text-ink">{PLACE_TEXT[settings.place]}</span> · {settings.chapters === 1 ? 'ein Kapitel' : `${settings.chapters} Kapitel`} gleichzeitig, je{' '}
+        {settings.pages} Seiten · auf dem Handy <span className="value">{bytesText(settings.used)}</span>, {limitText}
+      </p>
+      {waitsForDrive ? (
+        <p className="max-w-[70ch] text-small text-prose">Drive ist nicht verbunden (oben „Drive anmelden“) — bis dahin bleiben geladene Kapitel auf dem Handy.</p>
+      ) : null}
+      {problem ? <Notice tone="warn">{problem}</Notice> : null}
+
+      <Dialog open={open} onClose={() => setOpen(false)} title="Speichern" size="md">
+        <div className="flex flex-col gap-[22px]" data-quellen-ablage-fenster>
+          <fieldset className="flex flex-col gap-[8px]">
+            <legend className="mb-[8px] text-body font-semibold text-ink">Wohin geladene Kapitel gehen</legend>
+            <div className="flex flex-wrap gap-[6px]">
+              {(['drive', 'both', 'phone'] as const).map((place) => (
+                <Pill key={place} on={settings.place === place} onClick={() => void change({ place })}>
+                  {PLACE_TEXT[place]}
+                  {place === 'drive' ? <span className={`text-micro ${settings.place === place ? 'text-on-ink' : 'text-muted'}`}>Standard</span> : null}
+                </Pill>
+              ))}
+            </div>
+            <p className="text-small text-prose">
+              {settings.place === 'drive'
+                ? 'Ein Kapitel kommt zuerst auf das Handy und geht von dort nach „Sondra/Lesen“ in Drive. Erst wenn Drive es ganz hat, wird es vom Handy entfernt. Gelesen wird es dann aus Drive.'
+                : settings.place === 'both'
+                  ? 'Jedes Kapitel bleibt auf dem Handy und liegt zusätzlich in „Sondra/Lesen“ in Drive.'
+                  : 'Kapitel bleiben in „Download/Sondra/Lesen“ auf dem Handy. Nichts geht nach Drive.'}
+            </p>
+            {settings.place !== 'phone' ? (
+              <>
+                {!linked ? <p className="text-small text-prose">Drive ist noch nicht verbunden (oben „Drive anmelden“) — bis dahin bleiben die Kapitel auf dem Handy.</p> : null}
+                <p className="rounded-card bg-panel-cool px-[14px] py-[10px] text-small text-ink">
+                  Was Sie in Drive speichern, verlässt dieses Gerät. Gesendet wird, solange Sondra läuft; dort liest „Lesen“ es auch auf der Website und in der Windows-App.
+                </p>
+              </>
+            ) : null}
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-[8px]">
+            <legend className="mb-[8px] text-body font-semibold text-ink">Gleichzeitig laden</legend>
+            <div className="flex flex-wrap items-center gap-[6px]" role="group" aria-label="Kapitel gleichzeitig">
+              <span className="w-[9em] text-small text-prose">Kapitel</span>
+              {[1, 2, 3, 4].map((n) => (
+                <Pill key={n} on={settings.chapters === n} onClick={() => void change({ chapters: n })}>
+                  {n}
+                </Pill>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-[6px]" role="group" aria-label="Seiten je Kapitel gleichzeitig">
+              <span className="w-[9em] text-small text-prose">Seiten je Kapitel</span>
+              {[2, 4, 6, 8].map((n) => (
+                <Pill key={n} on={settings.pages === n} onClick={() => void change({ pages: n })}>
+                  {n}
+                </Pill>
+              ))}
+            </div>
+            <p className="text-small text-prose">Mehr geht schneller, aber eine Seite bekommt dann bis zu {settings.chapters * settings.pages} Anfragen auf einmal — manche lehnen das ab. Lädt es oft nicht, nehmen Sie weniger.</p>
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-[8px]">
+            <legend className="mb-[8px] text-body font-semibold text-ink">Speichergrenze auf dem Handy</legend>
+            <div className="flex flex-wrap gap-[6px]" role="group" aria-label="Speichergrenze">
+              {LIMITS_GB.map((gb) => (
+                <Pill key={gb} on={settings.limitMb === gb * 1024} onClick={() => void change({ limitMb: gb * 1024 })}>
+                  {gb === 0 ? 'Keine' : `${gb} GB`}
+                </Pill>
+              ))}
+            </div>
+            <p className="text-small text-prose">
+              Belegt: <span className="value text-ink">{bytesText(settings.used)}</span>
+              {settings.limitMb > 0 ? <> von <span className="value text-ink">{bytesText(settings.limitMb * 1024 ** 2)}</span></> : null}. Ist die Grenze erreicht, hält das Laden an
+              {settings.place === 'drive' ? ' (oder wartet, bis Drive Platz macht)' : ''}. Sondra löscht dafür nichts von selbst.
+            </p>
+            {settings.freeableCount > 0 ? (
+              freeing === null ? (
+                <div>
+                  <Button size="sm" variant="quiet" onClick={() => setFreeing('ask')}>
+                    Vom Handy entfernen, was in Drive liegt ({settings.freeableCount}, {bytesText(settings.freeable)})
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-[8px]">
+                  <span className="text-small text-ink">{settings.freeableCount === 1 ? 'Ein Kapitel' : `${settings.freeableCount} Kapitel`} vom Handy entfernen? In Drive bleiben sie.</span>
+                  <Button size="sm" disabled={freeing === 'busy'} onClick={() => void free()}>
+                    {freeing === 'busy' ? 'Entfernt …' : 'Entfernen'}
+                  </Button>
+                  <Button size="sm" variant="quiet" disabled={freeing === 'busy'} onClick={() => setFreeing(null)}>
+                    Abbrechen
+                  </Button>
+                </div>
+              )
+            ) : null}
+            {said ? <p className="text-small text-prose" role="status">{said}</p> : null}
+          </fieldset>
+          {problem ? <Notice tone="warn">{problem}</Notice> : null}
+          <div className="flex justify-end">
+            <Button size="sm" onClick={() => setOpen(false)}>
+              Fertig
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </section>
   )
 }
 
@@ -1253,6 +1417,12 @@ function MangaPage({
   useEffect(() => {
     void load()
   }, [load])
+  // A chapter that came down (or went to Drive) is asked again: the page then says where it lies.
+  const doneHere = jobs.filter((job) => job.source === source.id && job.title === (details.title || manga.title) && job.state === 'done').length
+  useEffect(() => {
+    if (doneHere > 0) void load()
+  }, [doneHere, load])
+  useEffect(() => onSentToDrive(() => void load()), [load])
 
   // A chapter counts as kept once its job is done in this session too.
   const jobOf = (chapter: QChapter) => [...jobs].reverse().find((job) => job.source === source.id && job.url === chapter.url)
@@ -1359,7 +1529,7 @@ function MangaPage({
             {book ? '✓ Gemerkt' : 'Merken'}
           </Button>
           <Button variant="quiet" disabled={sending || missing.length === 0 || !chapters} onClick={() => void download(missing)}>
-            {!chapters ? 'Alle laden' : missing.length > 0 ? `Alle laden (${missing.length})` : chapters.every(isKept) ? 'Alle auf dem Handy' : 'Wird geladen …'}
+            {!chapters ? 'Alle laden' : missing.length > 0 ? `Alle laden (${missing.length})` : chapters.every(isKept) ? 'Alle geladen' : 'Wird geladen …'}
           </Button>
           <MoreMenu align="left" size="md">
             <MenuItem onClick={() => onMigrate(migrateFrom())}>Migrieren …</MenuItem>
@@ -1393,7 +1563,7 @@ function MangaPage({
               <span className="value text-small text-muted">
                 {chapters.length}
                 {readSet.size > 0 ? ` · ${readSet.size} gelesen` : ''}
-                {chapters.some(isKept) ? ` · ${chapters.filter(isKept).length} auf dem Handy` : ''}
+                {chapters.some(isKept) ? ` · ${chapters.filter(isKept).length} geladen` : ''}
               </span>
             </h3>
             <button type="button" onClick={() => setNewestFirst((on) => !on)} className="press text-small text-prose underline decoration-rule hover:text-ink">
@@ -1419,9 +1589,13 @@ function MangaPage({
                     </span>
                   </button>
                   {kept ? (
-                    <span className="shrink-0 pr-[4px] text-small text-prose">✓ Auf dem Handy</span>
+                    <span className="shrink-0 pr-[4px] text-small text-prose" data-where={chapter.where ?? (chapter.kept ? 'phone' : 'job')}>
+                      {chapter.where === 'drive' ? '✓ In Drive' : chapter.kept ? '✓ Auf dem Handy' : '✓ Geladen'}
+                    </span>
                   ) : job?.state === 'running' ? (
-                    <span className="shrink-0 pr-[4px] font-mono text-small text-ink">{job.pages ? `${job.page}/${job.pages}` : '…'}</span>
+                    <span className="shrink-0 pr-[4px] text-small text-ink">
+                      {job.detail === 'drive' ? 'Wartet auf Drive' : <span className="font-mono">{job.pages ? `${job.page}/${job.pages}` : '…'}</span>}
+                    </span>
                   ) : job?.state === 'queued' ? (
                     <span className="shrink-0 pr-[4px] text-small text-muted">Wartet</span>
                   ) : (
@@ -1456,7 +1630,8 @@ function MangaPage({
 
 function JobsBar({ jobs, onLibrary, onCleared }: { jobs: QJob[]; onLibrary: () => void; onCleared: () => void }) {
   const open = jobs.filter((job) => job.state === 'queued' || job.state === 'running')
-  const running = jobs.find((job) => job.state === 'running')
+  const runningAll = jobs.filter((job) => job.state === 'running')
+  const running = runningAll[0]
   const done = jobs.filter((job) => job.state === 'done').length
   const failed = jobs.filter((job) => job.state === 'failed')
   const [hidden, setHidden] = useState(false)
@@ -1498,7 +1673,8 @@ function JobsBar({ jobs, onLibrary, onCleared }: { jobs: QJob[]; onLibrary: () =
               </p>
               <p className="truncate text-small text-prose">
                 {running ? `${running.title} · ${running.chapter}` : 'Wartet …'}
-                {running?.pages ? <span className="font-mono"> {` ${running.page}/${running.pages}`}</span> : null}
+                {running?.detail === 'drive' ? ' · wartet auf Drive' : running?.pages ? <span className="font-mono"> {` ${running.page}/${running.pages}`}</span> : null}
+                {runningAll.length > 1 ? ` und ${runningAll.length - 1} weitere` : ''}
               </p>
             </>
           ) : (

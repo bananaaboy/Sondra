@@ -9,7 +9,7 @@
 // The real extension on a real Android is android/launch-check.sh (QuellenProbe).
 import { deflateSync } from 'node:zlib'
 
-import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+import { BASE, OUT, check, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
 
 /* -- A real PNG and a real CBZ ---------------------------------------------------------------------- */
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -80,9 +80,14 @@ const COVER = png(200, 300, [30, 110, 90])
 const KEY = '9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2'
 
 /* -- The stand-in for the app ----------------------------------------------------------------------- */
-function bridge({ key, cbzSize, old, version }) {
+function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwitch }) {
   const send = (data) => setTimeout(() => window.SondraNative.onmessage?.({ data: JSON.stringify(data) }), 5)
-  const state = { stores: [], installed: [], kept: [], jobs: [], asked: [], failedOnce: false, refused: [] }
+  const state = { stores: [], installed: [], kept: [], jobs: [], asked: [], failedOnce: ready === true, refused: [], fresh: true, inDrive: [] }
+  // From 1.2.16 the app keeps where chapters go, how many at once and the limit; 1.2.15 and before do not.
+  const hasSettings = !['1.2.12', '1.2.15'].includes(version)
+  state.settings = { place: place ?? 'drive', chapters: 2, pages: 4, limitMb: 0 }
+  if (place) state.fresh = false
+  if (legacySwitch) localStorage.setItem('sondra:quellen:nach-drive', legacySwitch)
   window.__quellen = state
   const offers = [
     { name: 'Beispielquelle', pkg: 'ext.de.beispiel', lang: 'de', nsfw: false, langs: ['de'] },
@@ -116,15 +121,32 @@ function bridge({ key, cbzSize, old, version }) {
         Object.assign(job, { state: 'failed', error: 'SocketTimeoutException: timeout' })
         return send({ event: 'quellen-job', job: { ...job } })
       }
+      // As the app: the limit is checked before a chapter is written; reached, the chapter fails with `limit`.
+      const limit = state.settings.limitMb * 1024 * 1024
+      if (hasSettings && limit > 0 && used() + cbzSize > limit) {
+        Object.assign(job, { state: 'failed', error: 'limit', detail: `${used()}/${limit}` })
+        return send({ event: 'quellen-job', job: { ...job } })
+      }
       // As the real app lists them (`MihonFolder`): `downloads/<Quelle>/<Titel>/<Kapitel>.cbz`.
-      state.kept.push({ path: `downloads/${dir}/${job.chapter}.cbz`, size: cbzSize, at: Date.now() })
-      if (!state.kept.some((k) => k.path === `downloads/${dir}/cover.jpg`)) state.kept.push({ path: `downloads/${dir}/cover.jpg`, size: 10, at: Date.now() })
+      const flags = hasSettings ? { phone: true, drive: false, keepOnPhone: state.settings.place !== 'drive' } : {}
+      state.kept.push({ path: `downloads/${dir}/${job.chapter}.cbz`, size: cbzSize, at: Date.now(), ...flags })
+      if (!state.kept.some((k) => k.path === `downloads/${dir}/cover.jpg`)) state.kept.push({ path: `downloads/${dir}/cover.jpg`, size: coverSize, at: Date.now(), ...flags })
       Object.assign(job, { state: 'done', page: 4, pages: 4, error: null, where: `Sondra/Lesen/downloads/${dir}/${job.chapter}.cbz` })
       send({ event: 'quellen-job', job: { ...job } })
     }, at + 500)
   }
+  const used = () => state.kept.filter((k) => k.phone !== false).reduce((sum, k) => sum + k.size, 0)
+  const settingsJson = () => {
+    const freeable = state.kept.filter((k) => k.phone !== false && k.drive)
+    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length }
+  }
+  if (ready) {
+    state.stores = [{ indexUrl: 'https://store.example/index.min.json', name: 'Beispiel-Store', badge: '', signingKey: key, website: 'https://store.example' }]
+    state.installed = [{ pkg: 'ext.de.beispiel', name: 'Beispielquelle', version: '1.4.2', versionCode: 2, lang: 'de', nsfw: false, sources: [{ id: 'ext.de.beispiel.de', name: 'Beispielquelle', lang: 'de', latest: true, browsable: true }] }]
+  }
   const handle = (m) => {
     state.asked.push(m.action)
+    if (!hasSettings && ['settings', 'set-settings', 'in-drive', 'free-phone'].includes(m.action)) return { ok: false, error: 'rejected' }
     if (version === '1.2.12' && ['pages', 'download-retry', 'download-clear'].includes(m.action)) return { ok: false, error: 'rejected' }
     switch (m.action) {
       case 'status':
@@ -159,9 +181,14 @@ function bridge({ key, cbzSize, old, version }) {
           ok: true,
           manga: { ...manga(m.source, 1), author: 'A. Autorin', description: 'Eine Geschichte.', genre: 'Abenteuer' },
           chapters: chaptersOf(m.source).map(withMemo).map((c) => {
-            const kept = state.kept.find((k) => k.path.endsWith(`/${c.name}.cbz`))
-            // 1.2.13 names where a kept chapter lies; 1.2.12 did not.
-            return { ...c, kept: Boolean(kept), ...(kept && version !== '1.2.12' ? { path: kept.path } : {}) }
+            const kept = state.kept.find((k) => (k.phone !== false || k.drive) && k.path.endsWith(`/${c.name}.cbz`))
+            // 1.2.13 names where a kept chapter lies; 1.2.12 did not. 1.2.16 says whether on the phone or only in Drive.
+            return {
+              ...c,
+              kept: Boolean(kept),
+              ...(kept && version !== '1.2.12' ? { path: kept.path } : {}),
+              ...(kept && hasSettings ? { where: kept.phone !== false ? 'phone' : 'drive' } : {}),
+            }
           }),
         }
       case 'pages':
@@ -181,7 +208,8 @@ function bridge({ key, cbzSize, old, version }) {
             Object.assign(job, { state: 'failed', error: 'source', detail: 'IllegalStateException: Refresh the chapter list' })
             return send({ event: 'quellen-job', job: { ...job } })
           }
-          finishLater(job, 400 + i * 700, `Beispielquelle (DE)/${m.title}`)
+          // As the app from 1.2.16: `chapters` at once.
+          finishLater(job, 400 + Math.floor(i / (hasSettings ? state.settings.chapters : 1)) * 700, `Beispielquelle (DE)/${m.title}`)
         })
         return { ok: true, added: m.chapters.length }
       }
@@ -201,6 +229,27 @@ function bridge({ key, cbzSize, old, version }) {
         return { ok: true }
       case 'kept':
         return { ok: true, files: state.kept }
+      case 'settings':
+        return settingsJson()
+      case 'set-settings':
+        state.fresh = false
+        for (const field of ['place', 'chapters', 'pages', 'limitMb']) if (m[field] !== undefined) state.settings[field] = m[field]
+        return settingsJson()
+      case 'in-drive': {
+        const entry = state.kept.find((k) => k.path === m.path)
+        if (!entry) return { ok: false, error: 'not-found' }
+        if (entry.size !== m.size) return { ok: false, error: 'size' }
+        state.inDrive.push(m.path)
+        entry.drive = true
+        const removed = entry.phone !== false && entry.keepOnPhone === false
+        if (removed) entry.phone = false
+        return { ok: true, removed }
+      }
+      case 'free-phone': {
+        const gone = state.kept.filter((k) => k.phone !== false && k.drive)
+        gone.forEach((k) => (k.phone = false))
+        return { ok: true, count: gone.length, bytes: gone.reduce((sum, k) => sum + k.size, 0) }
+      }
       default:
         return { ok: false, error: 'source' }
     }
@@ -223,10 +272,11 @@ const ONLINE_PAGE = png(320, 480, [200, 120, 60])
 const setUp = async (options) => {
   // A Swiss German browser: the sources start in German and English.
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', locale: 'de-CH' })
-  await context.addInitScript(bridge, { key: KEY, cbzSize: CBZ.length, ...options })
+  await context.addInitScript(bridge, { key: KEY, cbzSize: CBZ.length, coverSize: COVER.length, ...options })
   const ranges = []
   const online = []
   const misses = []
+  const served = []
   await context.route('**/__app/quellen/bild**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: COVER }))
   await context.route('**/__app/quellen/seite**', (route) => {
     online.push(route.request().url())
@@ -240,6 +290,7 @@ const setUp = async (options) => {
       misses.push(wanted)
       return route.fulfill({ status: 404, body: '' })
     }
+    served.push(wanted)
     if (url.endsWith('cover.jpg')) return route.fulfill({ status: 200, contentType: 'image/png', body: COVER })
     const range = route.request().headers().range
     const match = range && /bytes=(\d+)-(\d+)/.exec(range)
@@ -257,7 +308,7 @@ const setUp = async (options) => {
   page.on('pageerror', (e) => {
     if (!harmless(e)) errors.push(String(e))
   })
-  return { context, page, ranges, online, misses }
+  return { context, page, ranges, online, misses, served }
 }
 
 /* -- The app, from nothing to a chapter read ------------------------------------------------------- */
@@ -396,6 +447,11 @@ const setUp = async (options) => {
   const jobs = page.locator('[data-quellen-jobs]')
   await jobs.getByText(/Lädt \d Kapitel/).waitFor({ timeout: 3_000 })
   check('Unten steht, was lädt', await jobs.isVisible())
+  const twoAtOnce = await page
+    .waitForFunction(() => document.querySelector('[data-quellen-jobs]')?.textContent?.includes('und 1 weitere'), null, { timeout: 3_000 })
+    .then(() => true)
+    .catch(() => false)
+  check('Zwei Kapitel laden gleichzeitig (Vorgabe), die Leiste nennt beide', twoAtOnce)
   await page.screenshot({ path: `${OUT}quellen-laden.png` })
   await jobs.locator('[data-jobs-summary]').waitFor({ timeout: 8_000 })
   check('Ein Kapitel scheitert: die Leiste sagt es', (await jobs.locator('[data-jobs-summary]').innerText()).includes('2 geladen, 1 nicht geladen'))
@@ -423,7 +479,7 @@ const setUp = async (options) => {
   await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
 
   await jobs.getByRole('button', { name: 'In „Lesen“ öffnen' }).click()
-  await panel.getByText('Auf diesem Handy, aus „Quellen“').waitFor({ timeout: 8_000 })
+  await panel.getByText('Aus „Quellen“ geladen').waitFor({ timeout: 8_000 })
   check('Die Bibliothek liest, was auf dem Handy liegt', await panel.getByText('Sternenpfad').first().isVisible())
   await page.screenshot({ path: `${OUT}quellen-bibliothek.png` })
   await page.locator('main div.group:has(> button.rounded-card)', { hasText: 'Sternenpfad' }).first().locator('button.rounded-card').click()
@@ -452,7 +508,159 @@ const setUp = async (options) => {
   await panel.getByRole('heading', { name: 'Ihre Quellen' }).waitFor({ timeout: 8_000 })
   await page.waitForTimeout(400)
   check('Handy: nichts läuft über den Rand', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+  // Without Drive, „Nur Google Drive“ (the default) keeps everything on the phone until Drive is there.
+  const ablage = panel.locator('[data-quellen-ablage]')
+  check('Vorgabe ist „Nur Google Drive“', (await ablage.getAttribute('data-quellen-ablage')) === 'drive' && (await ablage.innerText()).includes('Nur Google Drive'))
+  check('Ohne Drive sagt die Seite, dass die Kapitel bis dahin auf dem Handy bleiben', await ablage.getByText(/bis dahin bleiben geladene Kapitel auf dem Handy/).isVisible())
+  check(
+    'Ohne Drive bleibt alles auf dem Handy, nichts gilt als in Drive',
+    await page.evaluate(() => window.__quellen.inDrive.length === 0 && window.__quellen.kept.every((k) => k.phone === true)),
+  )
   await page.screenshot({ path: `${OUT}quellen-handy.png` })
+  await context.close()
+}
+
+
+/* -- „Nur Google Drive“ with Drive: the phone copy goes only once Drive holds the chapter whole ---------------- */
+const driveSignedIn = async (context, upload = (route) => fakeDrive(route)) => {
+  // Each block starts with an empty Drive: a file of the same name and size counts as already there.
+  driveFiles.clear()
+  await context.route('https://www.googleapis.com/**', (route) => (route.request().url().includes('/upload/') || route.request().url().includes('/session/') ? upload(route) : fakeDrive(route)))
+  await context.addInitScript(() => {
+    if (sessionStorage.getItem('e2e:drive')) return
+    sessionStorage.setItem('e2e:drive', '1')
+    localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com', merkliste: false, lesen: false }))
+    localStorage.setItem('sondra:drive:token', JSON.stringify({ token: 'tok', expiresAt: Date.now() + 3600_000 }))
+  })
+}
+const toTitle = async (page) => {
+  await page.goto(`${BASE}#lesen`)
+  const panel = page.locator('[role="tabpanel"]')
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  await panel.locator('[data-source-tile="Beispielquelle"]').click()
+  await panel.locator('[data-manga="Sternenpfad"]').click()
+  await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 8_000 })
+  return panel
+}
+const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.endsWith('.cbz') && !file.trashed)
+{
+  const { context, page, served } = await setUp({ ready: true })
+  await driveSignedIn(context)
+  const panel = await toTitle(page)
+  await panel.getByRole('button', { name: 'Alle laden (3)' }).click()
+  await page.waitForFunction(() => window.__quellen.inDrive.filter((path) => path.endsWith('.cbz')).length === 3, null, { timeout: 15_000 }).catch(() => undefined)
+  const inDrive = cbzInDrive()
+  check('Nur Drive: alle drei Kapitel liegen ganz in Drive', inDrive.length === 3 && inDrive.every((file) => file.bytes.length === CBZ.length), inDrive.map((f) => `${f.name}:${f.bytes.length}`).join(' '))
+  const parents = (file) => {
+    const names = []
+    for (let id = file.parents?.[0]; id && driveFiles.get(id); id = driveFiles.get(id).parents?.[0]) names.unshift(driveFiles.get(id).name)
+    return names.join('/')
+  }
+  check('… unter „Sondra/Lesen/downloads/<Quelle>/<Titel>“', parents(inDrive[0] ?? {}) === 'Sondra/Lesen/downloads/Beispielquelle (DE)/Sternenpfad', parents(inDrive[0] ?? {}))
+  const kept = await page.evaluate(() => window.__quellen.kept.filter((k) => k.path.endsWith('.cbz')))
+  check('… und erst danach vom Handy entfernt', kept.length === 3 && kept.every((k) => k.phone === false && k.drive === true), JSON.stringify(kept))
+
+  // Back on the title: „✓ In Drive“, and the chapter is read from Drive, not asked of the phone.
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-source-tile="Beispielquelle"]').click()
+  await panel.locator('[data-manga="Sternenpfad"]').click()
+  await panel.locator('[data-chapter="Kapitel 2"]').getByText('✓ In Drive').waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Die Titelseite sagt „✓ In Drive“', (await panel.getByText('✓ In Drive').count()) === 3)
+  const servedBefore = served.filter((p) => p.endsWith('.cbz')).length
+  await panel.locator('[data-chapter="Kapitel 2"] button').first().click()
+  await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
+  check(
+    'Ein Kapitel nur in Drive öffnet im Leser — aus Drive, nicht vom Handy',
+    (await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 300))) && served.filter((p) => p.endsWith('.cbz')).length === servedBefore,
+  )
+  await page.keyboard.press('Escape')
+  await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+
+  // The settings: change place, at once, limit.
+  await panel.locator('[data-back]').click()
+  const ablage = panel.locator('[data-quellen-ablage]')
+  await ablage.getByRole('button', { name: 'Ändern' }).click()
+  const dialog = page.locator('[data-quellen-ablage-fenster]')
+  await dialog.waitFor({ timeout: 5_000 })
+  check('Im Fenster: der Satz „verlässt dieses Gerät“', await dialog.getByText(/verlässt dieses Gerät/).isVisible())
+  await page.screenshot({ path: `${OUT}quellen-speichern.png` })
+  await dialog.getByRole('group', { name: 'Kapitel gleichzeitig' }).getByRole('button', { name: '3' }).click()
+  await dialog.getByRole('group', { name: 'Speichergrenze' }).getByRole('button', { name: '2 GB' }).click()
+  await dialog.getByRole('button', { name: /Handy und Drive/ }).click()
+  await page.waitForFunction(() => window.__quellen.settings.place === 'both', null, { timeout: 3_000 }).catch(() => undefined)
+  const set = await page.evaluate(() => window.__quellen.settings)
+  check('Einstellungen gehen an die App', set.place === 'both' && set.chapters === 3 && set.limitMb === 2048, JSON.stringify(set))
+  check('„Nur Handy“ hat keinen Satz zu Drive', await (async () => {
+    await dialog.getByRole('button', { name: 'Nur Handy' }).click()
+    await page.waitForTimeout(200)
+    return (await dialog.getByText(/verlässt dieses Gerät/).count()) === 0
+  })())
+  await dialog.getByRole('button', { name: 'Fertig' }).click()
+  check('Die Zeile nennt die Wahl', (await ablage.innerText()).includes('Nur Handy') && (await ablage.innerText()).includes('3 Kapitel gleichzeitig'))
+  await context.close()
+}
+
+/* -- A Drive upload that fails: nothing leaves the phone ---------------------------------------------------- */
+{
+  const { context, page } = await setUp({ ready: true })
+  await driveSignedIn(context, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"message":"kaputt"}}' }))
+  const panel = await toTitle(page)
+  await panel.getByRole('button', { name: 'Alle laden (3)' }).click()
+  await page.locator('[data-jobs-summary]').waitFor({ timeout: 10_000 })
+  await page.waitForTimeout(1_500)
+  check(
+    'Scheitert das Senden nach Drive, bleibt jedes Kapitel auf dem Handy',
+    await page.evaluate(() => window.__quellen.inDrive.length === 0 && window.__quellen.kept.every((k) => k.phone === true)),
+  )
+  check('… und steht als „✓ Auf dem Handy“', (await panel.getByText('✓ Auf dem Handy').count()) === 3)
+  await context.close()
+}
+
+/* -- The limit: reached, the chapter is not loaded, and the page says why ----------------------------------- */
+{
+  const { context, page } = await setUp({ ready: true, place: 'phone' })
+  // A limit just over one chapter and its cover (the stand-in counts bytes like the app).
+  await context.addInitScript((mb) => {
+    window.__quellen.settings.limitMb = mb
+  }, (CBZ.length + COVER.length + 100) / 1024 / 1024)
+  const panel = await toTitle(page)
+  await panel.locator('[data-chapter="Kapitel 1"]').getByRole('button', { name: 'Laden' }).click()
+  await panel.locator('[data-chapter="Kapitel 1"]').getByText('✓ Auf dem Handy').waitFor({ timeout: 8_000 }).catch(() => undefined)
+  await panel.locator('[data-chapter="Kapitel 2"]').getByRole('button', { name: 'Laden' }).click()
+  const said = await panel
+    .locator('[data-chapter="Kapitel 2"]')
+    .getByText(/Speichergrenze/)
+    .waitFor({ timeout: 8_000 })
+    .then(() => true)
+    .catch(() => false)
+  check('Grenze erreicht: das Kapitel sagt „Speichergrenze“', said)
+  await context.close()
+}
+
+/* -- An app of 1.2.15: no settings — the old switch stays, and „Nur Handy“ from before is kept --------------- */
+{
+  const { context, page } = await setUp({ ready: true, version: '1.2.15', legacySwitch: '0' })
+  await driveSignedIn(context)
+  const panel = await toTitle(page)
+  await panel.locator('[data-chapter="Kapitel 1"]').getByRole('button', { name: 'Laden' }).click()
+  await panel.locator('[data-chapter="Kapitel 1"]').getByText('✓ Auf dem Handy').waitFor({ timeout: 8_000 })
+  await page.waitForTimeout(1_000)
+  check('App 1.2.15 mit „nicht nach Drive“: nichts geht nach Drive', cbzInDrive().length === 0 && (await page.evaluate(() => !window.__quellen.asked.includes('in-drive'))))
+  await panel.locator('[data-back]').click()
+  const old = panel.locator('[data-quellen-ablage="alt"]')
+  await old.waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('… die Seite zeigt den alten Schalter und sagt „ab Sondra 1.2.16“', (await old.count()) === 1 && (await old.getByText(/ab Sondra 1\.2\.16/).isVisible()))
+  await context.close()
+}
+
+/* -- A 1.2.16 app the first time: the old „nicht nach Drive“ becomes „Nur Handy“ ---------------------------- */
+{
+  const { context, page } = await setUp({ ready: true, legacySwitch: '0' })
+  await page.goto(`${BASE}#lesen`)
+  const panel = page.locator('[role="tabpanel"]')
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  await panel.locator('[data-quellen-ablage="phone"]').waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Die frühere Wahl „nicht nach Drive“ wird „Nur Handy“', (await page.evaluate(() => window.__quellen.settings.place)) === 'phone')
   await context.close()
 }
 

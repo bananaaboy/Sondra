@@ -12,7 +12,7 @@ import { blobSource } from './zipRead'
 import type { MangaRoot } from './manga'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveRange, readDriveTree, relocateInDrive } from './googleDrive'
 import { mihonDrivePaths } from './mihonPaths'
-import { keptPath, quellen } from './quellen'
+import { keptPath, quellen, QuellenError, type QSettings } from './quellen'
 
 /** The folder below „Sondra“ (4.12.2026: „Lesen“, not „Mihon“ — the chapters belong to the tab, not to an app). */
 export const MIHON_IN_DRIVE = ['Lesen']
@@ -48,9 +48,10 @@ function fromOldFolder(): Promise<void> {
 }
 
 const SENT_KEY = 'sondra:quellen:drive-gesendet'
+/** The switch until 5.12.2026 („auch in Drive ablegen“); '0' was a choice for the phone alone and is carried over. */
 const SETTING_KEY = 'sondra:quellen:nach-drive'
 
-/** Whether chapters downloaded on the phone also go to Drive (on unless switched off). */
+/** Whether chapters downloaded on the phone also go to Drive — the old switch, for an app before 1.2.16. */
 export function phoneToDriveOn(): boolean {
   try {
     return localStorage.getItem(SETTING_KEY) !== '0'
@@ -58,12 +59,43 @@ export function phoneToDriveOn(): boolean {
     return true
   }
 }
+
+/** The old switch, for an app before 1.2.16. */
 export function setPhoneToDrive(on: boolean): void {
   try {
     localStorage.setItem(SETTING_KEY, on ? '1' : '0')
   } catch {
-    // Only a preference.
+    // Without storage the default (on) stays.
   }
+}
+
+let settingsAsked: Promise<QSettings | null> | null = null
+/**
+ * The app's settings (`null` from an app before 1.2.16). An app that never had any gets the old switch carried
+ * over once: off meant „Nur Handy“; otherwise it starts at the new default, „Nur Drive“ — which never removes a
+ * chapter from before (those keep their phone copy, `keepOnPhone`).
+ */
+export function quellenSettings(): Promise<QSettings | null> {
+  settingsAsked ??= quellen
+    .settings()
+    .then((settings) => (settings.fresh && !phoneToDriveOn() ? quellen.setSettings({ place: 'phone' }) : settings))
+    .catch((error) => {
+      settingsAsked = null
+      if (error instanceof QuellenError && error.code === 'rejected') return null
+      throw error
+    })
+  return settingsAsked
+}
+
+export async function setQuellenSettings(next: Partial<Pick<QSettings, 'place' | 'chapters' | 'pages' | 'limitMb'>>): Promise<QSettings> {
+  const settings = await quellen.setSettings(next)
+  settingsAsked = Promise.resolve(settings)
+  return settings
+}
+
+/** Forget the settings asked before (the page asks again, e.g. for the bytes used after a round). */
+export function settingsChanged(): void {
+  settingsAsked = null
 }
 
 function sentList(): Set<string> {
@@ -75,40 +107,82 @@ function sentList(): Set<string> {
 }
 
 let running: Promise<{ sent: number; failed: number }> | null = null
+const sentListeners = new Set<() => void>()
+/** Called after a round that put chapters into Drive (a title page then shows „✓ In Drive“). */
+export function onSentToDrive(listener: () => void): () => void {
+  sentListeners.add(listener)
+  return () => sentListeners.delete(listener)
+}
+
+/** Asked again while a round ran (another chapter came down meanwhile): one more round follows. */
+let again = false
 
 /**
- * Every kept file on the phone that is not yet in Drive goes there, one after the other. Quietly does
- * nothing when Drive is not linked or the switch is off; a file that fails is tried again next time.
+ * Every chapter on the phone that Drive does not hold yet goes there, one after the other — under „Nur Drive“
+ * and „Handy und Drive“. Drive's answer is checked: only a file Drive holds with the same size is marked
+ * (`in-drive`), and only then does the app remove the phone copy of a chapter written under „Nur Drive“.
+ * Quietly does nothing when Drive is not linked; a file that fails is tried again next time.
+ * An app before 1.2.16 has no settings: the old switch decides, and a page-side list remembers what went.
  */
 export function sendPhoneChaptersToDrive(onProgress?: (done: number, total: number) => void): Promise<{ sent: number; failed: number }> {
-  running ??= (async () => {
-    if (!phoneToDriveOn() || !driveReadable()) return { sent: 0, failed: 0 }
-    await fromOldFolder()
-    const sent = sentList()
-    const files = (await quellen.kept()).filter((file) => !sent.has(`${file.path}:${file.size}`))
-    let done = 0
+  if (running) {
+    again = true
+    return running
+  }
+  running = (async () => {
+    let sent = 0
     let failed = 0
-    for (const file of files) {
-      try {
-        const response = await fetch(`/__app/mihon/${file.path.split('/').map(encodeURIComponent).join('/')}`, { cache: 'no-store' })
-        if (!response.ok) throw new Error(String(response.status))
-        // `downloads/<Quelle>/…` on the phone is `Sondra/Lesen/downloads/<Quelle>/…` in Drive, not `…/downloads/downloads/…`.
-        const parts = keptPath(file.path).split('/').slice(1)
-        const name = parts.pop() ?? file.path
-        await putIntoSondra([...MIHON_IN_DRIVE, 'downloads', ...parts], name, await response.blob(), name.endsWith('.jpg') ? 'image/jpeg' : 'application/zip')
-        sent.add(`${file.path}:${file.size}`)
-        localStorage.setItem(SENT_KEY, JSON.stringify([...sent].slice(-20_000)))
-        done += 1
-      } catch {
-        failed += 1
-      }
-      onProgress?.(done, files.length)
+    do {
+      again = false
+      const round = await sendRound(onProgress)
+      sent += round.sent
+      failed = round.failed
+    } while (again)
+    if (sent > 0) {
+      settingsChanged()
+      for (const listener of sentListeners) listener()
     }
-    return { sent: done, failed }
+    return { sent, failed }
   })().finally(() => {
     running = null
   })
   return running
+}
+
+async function sendRound(onProgress?: (done: number, total: number) => void): Promise<{ sent: number; failed: number }> {
+  if (!driveReadable()) return { sent: 0, failed: 0 }
+  const settings = await quellenSettings().catch(() => null)
+  const legacy = settings === null
+  if (legacy ? !phoneToDriveOn() : settings.place === 'phone') return { sent: 0, failed: 0 }
+  await fromOldFolder()
+  const sent = sentList()
+  const files = (await quellen.kept()).filter((file) => file.phone !== false && !file.drive && !(legacy && sent.has(`${file.path}:${file.size}`)))
+  let done = 0
+  let failed = 0
+  for (const file of files) {
+    try {
+      const response = await fetch(`/__app/mihon/${file.path.split('/').map(encodeURIComponent).join('/')}`, { cache: 'no-store' })
+      if (!response.ok) throw new Error(String(response.status))
+      const blob = await response.blob()
+      // `downloads/<Quelle>/…` on the phone is `Sondra/Lesen/downloads/<Quelle>/…` in Drive, not `…/downloads/downloads/…`.
+      const parts = keptPath(file.path).split('/').slice(1)
+      const name = parts.pop() ?? file.path
+      const put = await putIntoSondra([...MIHON_IN_DRIVE, 'downloads', ...parts], name, blob, name.endsWith('.jpg') ? 'image/jpeg' : 'application/zip')
+      if (legacy) {
+        sent.add(`${file.path}:${file.size}`)
+        localStorage.setItem(SENT_KEY, JSON.stringify([...sent].slice(-20_000)))
+      } else {
+        // Only what Drive holds whole lets the phone copy go.
+        if (put.size !== file.size || blob.size !== file.size) throw new QuellenError('size')
+        await quellen.inDrive(file.path, file.size)
+      }
+      done += 1
+    } catch {
+      failed += 1
+    }
+    onProgress?.(done, files.length)
+  }
+  return { sent: done, failed }
 }
 
 /** „Sondra/Lesen“ in Drive as a library: names first, bytes when a chapter is opened (a CBZ with Range). */

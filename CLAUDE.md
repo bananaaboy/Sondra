@@ -1291,6 +1291,25 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   schickt sie bei `manga`, `download` und `pages` zurück; die App merkt sich die Notiz der zuletzt
   gelesenen Kapitel auch für `/__app/quellen/seite` (`pageMemos`, 64). Szenario „quellen“: der Nachbau
   lehnt ein Kapitel ohne seine Notiz genau so ab.
+  **Speichern: Drive, Handy oder beides** (5.12.2026, ab 1.2.16, „mehrere Speichermöglichkeiten … Standard nur
+  Drive … mehrere Chapters und Bilder auf einmal … Speichergrenze“; `QuellenSettings.kt`, `Storage` in
+  `QuellenView.tsx`): die **App** hält die Einstellungen (`quellen/einstellungen.json`), weil die Schlange im
+  Dienst auch ohne Seite läuft — `place` „Nur Google Drive“ (Vorgabe), „Handy und Drive“, „Nur Handy“;
+  `chapters` 1–4 gleichzeitig (Vorgabe 2, je ein Arbeiter, `startWorkers`), `pages` 1–8 je Kapitel (4);
+  `limitMb` (0 = keine). **Nur Drive** schreibt das Kapitel zuerst aufs Handy (die App kann Drive nicht
+  selbst erreichen), die Seite schickt es nach `Sondra/Lesen`, prüft die Grösse in Drives Antwort und sagt
+  dann `in-drive`; **erst dann** entfernt die App die Kopie — und nur bei Kapiteln, die unter „Nur Drive“
+  geschrieben wurden (`Kept.keepOnPhone`, für alles von vorher `true`: nichts Altes verschwindet). Ein
+  Kapitel nur in Drive bleibt auf der Liste (`phone: false, drive: true`): es wird nicht neu geladen, die
+  Titelseite sagt „✓ In Drive“, `/__app/mihon/` bedient es nicht, und `phoneRoot` liest es aus Drive. Ohne
+  Drive bleibt alles auf dem Handy (die Zeile sagt es); gesendet wird, solange Sondra läuft. **Die Grenze**
+  wird vor dem Holen und vor dem Schreiben geprüft (`waitForRoom`): wartet noch etwas auf Drive, wartet das
+  Kapitel bis zehn Minuten („Wartet auf Drive“), sonst scheitert es mit `limit`. Sondra löscht dafür nichts
+  von selbst; „Vom Handy entfernen, was in Drive liegt“ (`free-phone`) fragt zweimal. Eine App bis 1.2.15
+  antwortet `rejected`: dort bleibt der alte Schalter („ab Sondra 1.2.16“); beim ersten Start von 1.2.16
+  wird ein früheres „nicht nach Drive“ zu „Nur Handy“. Szenario „quellen“ (Drive-Nachbau: nur nach ganzem
+  Upload weg, gescheiterter Upload lässt alles liegen, Grenze, 1.2.15, Übernahme des alten Schalters).
+  Parallel laden, Grenze und das Entfernen sind gebaut und durch Lint, aber **auf keinem Telefon gelaufen**.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

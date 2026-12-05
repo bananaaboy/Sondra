@@ -151,7 +151,9 @@ class QuellenService : Service() {
             channel(context)
             val jobs = QuellenDownloads.jobs()
             val waiting = jobs.count { it.state == "queued" || it.state == "running" }
-            val running = jobs.firstOrNull { it.state == "running" }
+            // Several chapters may load at once: the first named, the pages of all of them counted together.
+            val running = jobs.filter { it.state == "running" }
+            val first = running.firstOrNull()
             val cancel = PendingIntent.getService(
                 context,
                 2,
@@ -161,13 +163,17 @@ class QuellenService : Service() {
             val builder = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(if (waiting == 1) "Lädt ein Kapitel" else "Lädt $waiting Kapitel")
-                .setContentText(running?.let { "${it.mangaTitle} · ${it.chapter.name}" } ?: "Wartet …")
+                .setContentText(
+                    first?.let { "${it.mangaTitle} · ${it.chapter.name}" + if (running.size > 1) " und ${running.size - 1} weitere" else "" }
+                        ?: "Wartet …",
+                )
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .setSilent(true)
                 .setContentIntent(openApp(context))
                 .addAction(0, "Abbrechen", cancel)
-            if (running != null && running.pages > 0) builder.setProgress(running.pages, running.page, false)
+            val pages = running.sumOf { it.pages }
+            if (pages > 0) builder.setProgress(pages, running.sumOf { it.page }, false)
             else builder.setProgress(0, 0, true)
             return builder.build()
         }

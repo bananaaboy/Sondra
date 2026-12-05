@@ -448,7 +448,7 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
                 <h2 className="display-md">Lesen</h2>
                 {root && library && library.series.length > 0 ? (
                   <p className="mt-[4px] text-body text-prose">
-                    {source === 'phone' ? 'Auf diesem Handy, aus „Quellen“' : source === 'mihon' ? 'Aus „Sondra/Lesen“ in Google Drive' : `Aus „${root.name}“${source === 'drive' ? ' in Google Drive' : ''}`}
+                    {source === 'phone' ? 'Aus „Quellen“ geladen' : source === 'mihon' ? 'Aus „Sondra/Lesen“ in Google Drive' : `Aus „${root.name}“${source === 'drive' ? ' in Google Drive' : ''}`}
                     {comickSync.running ? (
                       <span className="text-muted">
                         {' · '}Comick gleicht ab ({comickSync.done}/{comickSync.total})
@@ -483,7 +483,7 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
                     </>
                   ) : null}
                   <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
-                    {QUELLEN_HERE && source !== 'phone' ? <MenuItem onClick={() => void readPhone()}>Auf diesem Handy geladen</MenuItem> : null}
+                    {QUELLEN_HERE && source !== 'phone' ? <MenuItem onClick={() => void readPhone()}>Aus „Quellen“ geladen</MenuItem> : null}
                     {driveOn && source !== 'mihon' ? <MenuItem onClick={() => void readMihon()}>„Sondra/Lesen“ in Drive</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('drive')}>Ordner in Google Drive …</MenuItem>
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
@@ -552,7 +552,7 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
                   ) : null}
                   {QUELLEN_HERE ? (
                     <Button variant="quiet" onClick={() => void readPhone()}>
-                      Auf diesem Handy geladen
+                      Aus „Quellen“ geladen
                     </Button>
                   ) : null}
                   {driveOn ? (

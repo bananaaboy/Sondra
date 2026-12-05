@@ -44,8 +44,8 @@ import java.util.zip.ZipOutputStream
  * `Download/Sondra/Lesen` finds them as its own, and „Lesen“ reads them as it
  * reads any Mihon folder.
  *
- * One chapter at a time, three pages of it at once. A chapter is written only
- * whole: pages go to the cache first, the archive is made once all are there.
+ * As many chapters and pages of each at once as [QuellenSettings] says (two and four unless changed).
+ * A chapter is written only whole: pages go to the cache first, the archive is made once all are there.
  */
 object QuellenDownloads {
     private const val TAG = "SondraQuellen"
@@ -73,21 +73,32 @@ object QuellenDownloads {
         @Volatile var reported = false
     }
 
-    /** One chapter on the device, for „Lesen“ (served under /__app/mihon/). */
+    /** One chapter Sondra downloaded, for „Lesen“ (served under /__app/mihon/ while it is on the phone). */
     @Serializable
     data class Kept(
         /** Under Download/Sondra/Lesen, with forward slashes: `downloads/Quelle (EN)/Titel/Kapitel.cbz`. */
         val path: String,
-        /** content:// (Android 10+) or file:// before. */
+        /** content:// (Android 10+) or file:// before; empty once the phone copy is gone ([phone] false). */
         val uri: String,
         val size: Long,
         val at: Long,
+        /** The file is on the phone. False once it went to Drive under „Nur Drive“ and was removed here. */
+        val phone: Boolean = true,
+        /** The page sent it to „Sondra/Lesen“ in Drive and Drive holds it with this size. */
+        val drive: Boolean = false,
+        /**
+         * Stays on the phone when it reached Drive. Written under „Nur Drive“ it does not; every chapter from
+         * before 5.12.2026 does (true when the field is missing) — a new setting never deletes what was there.
+         */
+        val keepOnPhone: Boolean = true,
     )
 
     private val jobs = ConcurrentLinkedDeque<Job>()
-    private var worker: kotlinx.coroutines.Job? = null
-    private var current: Job? = null
-    private var currentWork: kotlinx.coroutines.Job? = null
+    /** The chapters being loaded now, each with the coroutine to cancel it. */
+    private val working = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private var workers = 0
+    /** One chapter at a time checks the limit and writes; two at once would both find room for one. */
+    private val room = Any()
     var onChange: ((Job) -> Unit)? = null
 
     fun jobs(): List<Job> = jobs.toList()
@@ -118,8 +129,25 @@ object QuellenDownloads {
         }
         // Done and failed jobs older than the last fifty go.
         while (jobs.size > 200) jobs.firstOrNull { it.state != "queued" && it.state != "running" }?.let { jobs.remove(it) } ?: break
-        if (worker?.isActive != true) worker = Quellen.scope.launch { work() }
+        startWorkers()
         return added
+    }
+
+    /** As many workers as chapters may load at once (called again when the setting grows). */
+    @Synchronized
+    fun startWorkers() {
+        val want = QuellenSettings.get().chapters
+        val queued = jobs.count { it.state == "queued" }
+        while (workers < want && workers < working.size + queued) {
+            workers++
+            Quellen.scope.launch {
+                try {
+                    work()
+                } finally {
+                    synchronized(this@QuellenDownloads) { workers-- }
+                }
+            }
+        }
     }
 
     @Synchronized
@@ -129,7 +157,7 @@ object QuellenDownloads {
                 job.state = "cancelled"
                 changed(job)
             }
-            if (job.state == "running" && current === job) currentWork?.cancel()
+            if (job.state == "running") working[job.id]?.cancel()
         }
     }
 
@@ -147,7 +175,7 @@ object QuellenDownloads {
             changed(job)
             again++
         }
-        if (again > 0 && worker?.isActive != true) worker = Quellen.scope.launch { work() }
+        if (again > 0) startWorkers()
         return again
     }
 
@@ -159,36 +187,44 @@ object QuellenDownloads {
 
     private suspend fun work() {
         while (true) {
-            val job = synchronized(this) { jobs.firstOrNull { it.state == "queued" } } ?: return
-            current = job
+            // Taken and marked under the lock: two workers never get the same chapter. A worker above the
+            // current setting (it was lowered) stops once its chapter is done.
+            val job = synchronized(this) {
+                if (workers > QuellenSettings.get().chapters) return
+                jobs.firstOrNull { it.state == "queued" }?.also { it.state = "running" }
+            } ?: return
             coroutineScope {
-                currentWork = launch { run(job) }
+                val work = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { run(job) }
+                working[job.id] = work
+                work.start()
             }
-            current = null
-            currentWork = null
+            working.remove(job.id)
         }
     }
 
     private suspend fun run(job: Job) {
-        job.state = "running"
         changed(job)
         val cache = File(Quellen.app.cacheDir, "quellen-seiten/${job.id}")
         try {
             val source = Quellen.source(job.sourceId) as? HttpSource ?: throw StoreProblem("no-source")
             val dir = listOf(job.sourceName, buildValidFilename(job.mangaTitle)).joinToString("/")
             val name = chapterFileName(job.chapter) + ".cbz"
+            job.detail = null
             if (MihonFolder.exists("$dir/$name")) {
                 job.state = "done"
                 job.where = "$ROOT/$dir/$name"
                 changed(job)
                 return
             }
+            val settings = QuellenSettings.get()
+            // Full already: no page is fetched for a chapter that could not be kept.
+            waitForRoom(job, settings, 0)
             val pages = source.getPageList(job.chapter)
             if (pages.isEmpty()) throw StoreProblem("no-pages")
             job.pages = pages.size
             changed(job)
             cache.mkdirs()
-            val gate = Semaphore(3)
+            val gate = Semaphore(settings.pages)
             val files = coroutineScope {
                 pages.mapIndexed { index, page ->
                     async {
@@ -202,18 +238,24 @@ object QuellenDownloads {
                 }.awaitAll()
             }
             val info = comicInfo(job, source)
-            try {
-                MihonFolder.write(dir, name, "application/vnd.comicbook+zip") { out -> zip(files, info, out) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                throw SavingProblem(e)
+            val size = files.sumOf { it.length() } + info.length + 200L * (files.size + 1)
+            // Asked at writing time: a chapter queued under „Handy“ and written after a switch to „Nur Drive“ is a Drive chapter.
+            val keepOnPhone = QuellenSettings.get().place != "drive"
+            waitForRoom(job, QuellenSettings.get(), size)
+            synchronized(room) {
+                try {
+                    MihonFolder.write(dir, name, "application/vnd.comicbook+zip", keepOnPhone) { out -> zip(files, info, out) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    throw SavingProblem(e)
+                }
             }
             if (!job.thumbnail.isNullOrBlank() && !MihonFolder.exists("$dir/cover.jpg")) {
                 // Only a picture: a cover that does not come leaves the chapter as it is.
                 try {
                     val bytes = source.client.newCall(GET(job.thumbnail, source.headers)).awaitSuccess().use { it.body.bytes() }
-                    MihonFolder.write(dir, "cover.jpg", "image/jpeg") { it.write(bytes) }
+                    MihonFolder.write(dir, "cover.jpg", "image/jpeg", keepOnPhone) { it.write(bytes) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -230,14 +272,45 @@ object QuellenDownloads {
             // Code and detail apart: an app of 1.2.13 sent the exception as the code, and the page could only say „ein Fehler“.
             job.error = when (e) {
                 is StoreProblem -> e.message
+                is RoomProblem -> "limit"
                 is SavingProblem -> "storage"
                 is java.io.IOException, is eu.kanade.tachiyomi.network.HttpException -> "network"
                 else -> "source"
             }
-            job.detail = if (e is StoreProblem) null else e.rootMessage
+            job.detail = when (e) {
+                is StoreProblem -> null
+                is RoomProblem -> "${e.used}/${e.limit}"
+                else -> e.rootMessage
+            }
         } finally {
             cache.deleteRecursively()
             changed(job)
+        }
+    }
+
+    /**
+     * Whether [size] more bytes fit under the limit. Chapters waiting to go to Drive under „Nur Drive“ leave the
+     * phone once the page has sent them, so while there are such, it waits (up to ten minutes) instead of failing.
+     */
+    private suspend fun waitForRoom(job: Job, settings: QuellenSettings, size: Long) {
+        if (settings.limitMb <= 0) return
+        val limit = settings.limitMb * 1024 * 1024
+        val until = System.currentTimeMillis() + 10 * 60 * 1000
+        while (true) {
+            val used = MihonFolder.used()
+            if (used + size <= limit) {
+                if (job.detail == "drive") {
+                    job.detail = null
+                    changed(job)
+                }
+                return
+            }
+            if (MihonFolder.leaving() == 0 || System.currentTimeMillis() > until) throw RoomProblem(used, limit)
+            if (job.detail != "drive") {
+                job.detail = "drive"
+                changed(job)
+            }
+            kotlinx.coroutines.delay(3000)
         }
     }
 
@@ -405,6 +478,8 @@ object MihonFolder {
 
     /** The entry where it lies now, or null when moving it failed (tried again next start). */
     private fun moveOne(entry: QuellenDownloads.Kept): QuellenDownloads.Kept? {
+        // Only in Drive: nothing on the phone to move.
+        if (!entry.phone) return entry
         val uri = Uri.parse(entry.uri)
         if (uri.scheme == "file") {
             val file = File(uri.path ?: return null)
@@ -446,13 +521,62 @@ object MihonFolder {
         listFile.writeText(StoreIndex.json.encodeToString(read().filterNot { it.path == path }))
     }
 
-    /** `dir` and `name` relative to Download/Sondra/Lesen/downloads. */
+    /** `dir` and `name` relative to Download/Sondra/Lesen/downloads. A chapter only in Drive counts: it is not loaded again. */
     fun exists(relative: String): Boolean {
         val entry = kept().find { it.path == "downloads/$relative" } ?: return adopt(relative)
+        if (!entry.phone) return entry.drive
         return runCatching {
             Quellen.app.contentResolver.openFileDescriptor(Uri.parse(entry.uri), "r")?.use { true } ?: false
         }.getOrDefault(false).also { if (!it) forget(entry.path) }
     }
+
+    /** Bytes Sondra's chapters take on the phone. */
+    fun used(): Long = kept().filter { it.phone }.sumOf { it.size }
+
+    /** Chapters on the phone that leave it once they reached Drive (written under „Nur Drive“, not sent yet). */
+    fun leaving(): Int = if (QuellenSettings.get().place == "phone") 0 else kept().count { it.phone && !it.drive && !it.keepOnPhone }
+
+    /**
+     * The page sent [path] to Drive, and Drive holds it with [size] bytes: marked, and — written under „Nur Drive“ —
+     * the phone copy goes. Says whether it went. A size that does not match is not marked (the page sends it again).
+     */
+    @Synchronized
+    fun inDrive(path: String, size: Long): Boolean {
+        val list = read()
+        val entry = list.find { it.path == path } ?: return false
+        if (entry.size != size) throw StoreProblem("size")
+        var next = entry.copy(drive = true)
+        if (entry.phone && !entry.keepOnPhone && removeLocal(entry)) next = next.copy(phone = false, uri = "")
+        listFile.writeText(StoreIndex.json.encodeToString(list.map { if (it.path == path) next else it }))
+        return !next.phone
+    }
+
+    /** „Vom Handy entfernen, was in Drive liegt“: every phone copy of a chapter Drive holds. Says how many and how much. */
+    @Synchronized
+    fun freePhone(): Pair<Int, Long> {
+        var count = 0
+        var bytes = 0L
+        val list = read().map { entry ->
+            if (entry.phone && entry.drive && removeLocal(entry)) {
+                count++
+                bytes += entry.size
+                entry.copy(phone = false, uri = "")
+            } else entry
+        }
+        if (count > 0) listFile.writeText(StoreIndex.json.encodeToString(list))
+        return count to bytes
+    }
+
+    /** The phone copy of a file this app wrote; false when it could not go (another app's after a reinstall, say). */
+    private fun removeLocal(entry: QuellenDownloads.Kept): Boolean = runCatching {
+        val uri = Uri.parse(entry.uri)
+        if (uri.scheme == "file") {
+            val file = File(uri.path ?: return@runCatching false)
+            !file.exists() || file.delete()
+        } else {
+            Quellen.app.contentResolver.delete(uri, null, null) >= 0
+        }
+    }.getOrDefault(false)
 
     private fun mediaPath(dir: String) = "${Environment.DIRECTORY_DOWNLOADS}/$MIHON/downloads/$dir/"
 
@@ -499,7 +623,7 @@ object MihonFolder {
         }
     }
 
-    fun write(dir: String, name: String, mime: String, body: (OutputStream) -> Unit) {
+    fun write(dir: String, name: String, mime: String, keepOnPhone: Boolean, body: (OutputStream) -> Unit) {
         val relative = "downloads/$dir/$name"
         val resolver = Quellen.app.contentResolver
         if (Build.VERSION.SDK_INT >= 29) {
@@ -520,7 +644,7 @@ object MihonFolder {
                     size = counting.count
                 } ?: throw IOException("Downloads nicht beschreibbar")
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-                remember(QuellenDownloads.Kept(relative, uri.toString(), size, System.currentTimeMillis()))
+                remember(QuellenDownloads.Kept(relative, uri.toString(), size, System.currentTimeMillis(), keepOnPhone = keepOnPhone))
             } catch (e: Throwable) {
                 resolver.delete(uri, null, null)
                 throw e
@@ -537,7 +661,7 @@ object MihonFolder {
             } finally {
                 part.delete()
             }
-            remember(QuellenDownloads.Kept(relative, Uri.fromFile(file).toString(), file.length(), System.currentTimeMillis()))
+            remember(QuellenDownloads.Kept(relative, Uri.fromFile(file).toString(), file.length(), System.currentTimeMillis(), keepOnPhone = keepOnPhone))
         }
     }
 
@@ -555,6 +679,9 @@ object MihonFolder {
         override fun close() = inner.close()
     }
 }
+
+/** The chapter would take Sondra's chapters on the phone over the limit ([QuellenSettings.limitMb]). */
+class RoomProblem(val used: Long, val limit: Long) : Exception("limit")
 
 /** Writing the chapter into Download/Sondra/Lesen failed — not the source, not the network. */
 class SavingProblem(cause: Throwable) : Exception(cause.message, cause)

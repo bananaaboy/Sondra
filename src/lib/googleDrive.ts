@@ -1225,10 +1225,11 @@ export async function readDriveRange(id: string, start: number, end: number): Pr
 }
 
 /** A file into a folder by its path below „Sondra“; one of the same name and size is not sent again. */
-export async function putIntoSondra(path: string[], name: string, data: Blob, mime: string): Promise<{ skipped: boolean }> {
+/** Into a folder below „Sondra“; says whether it was there already and how many bytes Drive holds now (`null` when Drive did not say). */
+export async function putIntoSondra(path: string[], name: string, data: Blob, mime: string): Promise<{ skipped: boolean; size: number | null }> {
   await ready()
-  const { skipped } = await client.putAt(path, name, data, { mode: 'skip-same', mime })
-  return { skipped }
+  const { skipped, file } = await client.putAt(path, name, data, { mode: 'skip-same', mime })
+  return { skipped, size: file.size }
 }
 
 /** Whether Drive can be read right now, without a click to sign in. */

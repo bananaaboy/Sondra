@@ -149,7 +149,7 @@ object QuellenBridge {
                 if (memo.isEmpty()) memo = manga.memo
             }
             val dir = QuellenDownloads.sourceDirName(source) + "/" + QuellenDownloads.buildValidFilename(details.title)
-            val kept = MihonFolder.kept().map { it.path }.toSet()
+            val kept = MihonFolder.kept().filter { it.phone || it.drive }.associateBy { it.path }
             JSONObject()
                 .put("manga", details.toJson(source))
                 .put("chapters", JSONArray(update.chapters.map { it.toJson(dir, kept) }))
@@ -194,9 +194,47 @@ object QuellenBridge {
         }
         "kept" -> JSONObject().put(
             "files",
-            JSONArray(MihonFolder.kept().map { JSONObject().put("path", it.path).put("size", it.size).put("at", it.at) }),
+            JSONArray(
+                MihonFolder.kept().filter { it.phone || it.drive }.map {
+                    JSONObject().put("path", it.path).put("size", it.size).put("at", it.at)
+                        .put("phone", it.phone).put("drive", it.drive).put("keepOnPhone", it.keepOnPhone)
+                },
+            ),
         )
+        // 5.12.2026: where chapters go, how many at once, how much the phone may hold.
+        "settings" -> settingsJson()
+        "set-settings" -> {
+            val now = QuellenSettings.get()
+            QuellenSettings.set(
+                now.copy(
+                    place = m.optString("place").ifBlank { now.place },
+                    chapters = if (m.has("chapters")) m.getInt("chapters") else now.chapters,
+                    pages = if (m.has("pages")) m.getInt("pages") else now.pages,
+                    limitMb = if (m.has("limitMb")) m.getLong("limitMb") else now.limitMb,
+                ),
+            )
+            // More chapters at once start right away; a lowered number lets the extra workers finish their chapter.
+            QuellenDownloads.startWorkers()
+            settingsJson()
+        }
+        "in-drive" -> JSONObject().put("removed", MihonFolder.inDrive(m.getString("path"), m.getLong("size")))
+        "free-phone" -> MihonFolder.freePhone().let { (count, bytes) -> JSONObject().put("count", count).put("bytes", bytes) }
         else -> throw StoreProblem("rejected")
+    }
+
+    private fun settingsJson(): JSONObject {
+        val settings = QuellenSettings.get()
+        val kept = MihonFolder.kept()
+        return JSONObject()
+            .put("place", settings.place)
+            .put("chapters", settings.chapters)
+            .put("pages", settings.pages)
+            .put("limitMb", settings.limitMb)
+            .put("fresh", QuellenSettings.fresh())
+            .put("used", kept.filter { it.phone }.sumOf { it.size })
+            // Phone copies of chapters Drive holds: what „Vom Handy entfernen“ would free.
+            .put("freeable", kept.filter { it.phone && it.drive }.sumOf { it.size })
+            .put("freeableCount", kept.count { it.phone && it.drive })
     }
 
     /**
@@ -302,7 +340,8 @@ object QuellenBridge {
         val path = url.path ?: return null
         if (!path.startsWith(KEPT_PATH) || !Quellen.supported) return null
         val wanted = path.removePrefix(KEPT_PATH)
-        val entry = MihonFolder.kept().find { it.path == wanted } ?: return missing()
+        // Only a copy on the phone; a chapter that went to Drive is read from there.
+        val entry = MihonFolder.kept().find { it.path == wanted && it.phone } ?: return missing()
         return try {
             val resolver = Quellen.app.contentResolver
             val descriptor = resolver.openAssetFileDescriptor(Uri.parse(entry.uri), "r") ?: return missing()
@@ -409,8 +448,9 @@ object QuellenBridge {
         .put("status", status)
         .put("web", (source as? HttpSource)?.let { runCatching { it.getMangaUrl(this) }.getOrNull() } ?: JSONObject.NULL)
 
-    private fun SChapter.toJson(dir: String, kept: Set<String>): JSONObject {
+    private fun SChapter.toJson(dir: String, kept: Map<String, QuellenDownloads.Kept>): JSONObject {
         val file = "$dir/${QuellenDownloads.chapterFileName(this)}.cbz"
+        val entry = kept["downloads/$file"]
         return JSONObject()
             .put("url", url)
             .put("memo", memo.asText())
@@ -418,9 +458,14 @@ object QuellenBridge {
             .put("scanlator", scanlator ?: JSONObject.NULL)
             .put("number", chapter_number.toDouble())
             .put("date", date_upload)
-            .put("kept", "downloads/$file" in kept)
-            // Where „Lesen“ finds it on the phone (served under /__app/mihon/), so a kept chapter is read from there.
-            .put("path", if ("downloads/$file" in kept) "downloads/$file" else JSONObject.NULL)
+            .put("kept", entry != null)
+            // Where „Lesen“ finds it (on the phone under /__app/mihon/, or in „Sondra/Lesen“ in Drive), so a kept chapter is read from there.
+            .put("path", if (entry != null) "downloads/$file" else JSONObject.NULL)
+            .put("where", when {
+                entry == null -> JSONObject.NULL
+                entry.phone -> "phone"
+                else -> "drive"
+            })
     }
 
     private fun QuellenDownloads.Job.toJson() = JSONObject()

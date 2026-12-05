@@ -85,6 +85,8 @@ export interface QChapter {
   kept: boolean
   /** Where it lies then (`downloads/…`, served under /__app/mihon/); missing from an app before 1.2.13. */
   path?: string | null
+  /** On the phone, or only in „Sondra/Lesen“ in Drive (from 1.2.16; an older app means the phone). */
+  where?: 'phone' | 'drive' | null
   /**
    * What the source noted on the chapter for itself (`SChapter.memo`, JSON as text). Newer extensions keep the
    * chapter's id there and answer „Refresh the chapter list“ without it — so it goes back with every chapter.
@@ -105,6 +107,40 @@ export interface QJob {
   error: string | null
   detail?: string | null
   where: string | null
+}
+
+/** A chapter Sondra downloaded, as the app lists it. */
+export interface QKept {
+  path: string
+  size: number
+  at: number
+  /** On the phone (an app before 1.2.16 lists only those, without the field). */
+  phone?: boolean
+  /** Drive holds it whole („Sondra/Lesen“). */
+  drive?: boolean
+  /** Stays on the phone once in Drive; false for chapters written under „Nur Drive“. */
+  keepOnPhone?: boolean
+}
+
+/** Where chapters go: „Nur Drive“ (the phone copy goes once Drive holds it), „Nur Handy“, both. */
+export type QPlace = 'drive' | 'phone' | 'both'
+
+/** How chapters come down (5.12.2026), kept by the app. */
+export interface QSettings {
+  place: QPlace
+  /** Chapters at once, 1–4. */
+  chapters: number
+  /** Pages of each chapter at once, 1–8. */
+  pages: number
+  /** What Sondra's chapters may take on the phone, in MB; 0 = no limit. */
+  limitMb: number
+  /** Nothing was ever set in the app (the page then carries over an older choice). */
+  fresh: boolean
+  /** Bytes the chapters take on the phone now. */
+  used: number
+  /** Phone copies of chapters Drive holds: what „Vom Handy entfernen“ frees. */
+  freeable: number
+  freeableCount: number
 }
 
 export interface QStatus {
@@ -162,7 +198,14 @@ export const quellen = {
   clearJobs: () => call<object>('download-clear'),
   /** How many pages a chapter has, asked of the source (read without downloading). */
   pages: (source: string, chapter: string, memo?: string | null) => call<{ count: number }>('pages', { source, chapter, memo: memo ?? '' }).then((a) => a.count),
-  kept: () => call<{ files: { path: string; size: number; at: number }[] }>('kept').then((a) => a.files),
+  kept: () => call<{ files: QKept[] }>('kept').then((a) => a.files),
+  /** `rejected` from an app before 1.2.16 (then chapters stay on the phone and also go to Drive, as before). */
+  settings: () => call<QSettings>('settings'),
+  setSettings: (next: Partial<Pick<QSettings, 'place' | 'chapters' | 'pages' | 'limitMb'>>) => call<QSettings>('set-settings', next),
+  /** Drive holds `path` with `size` bytes: marked, and — written under „Nur Drive“ — the phone copy goes. */
+  inDrive: (path: string, size: number) => call<{ removed: boolean }>('in-drive', { path, size }).then((a) => a.removed),
+  /** Every phone copy of a chapter Drive holds goes from the phone. */
+  freePhone: () => call<{ count: number; bytes: number }>('free-phone'),
   onJob: (callback: (job: QJob) => void) => ANDROID_BRIDGE?.onQuellenJob((job) => callback(job as QJob)) ?? (() => undefined),
 }
 
@@ -195,6 +238,13 @@ export function jobProblem(job: Pick<QJob, 'error' | 'detail'>): QuellenError {
   if (/nicht beschreibbar|nicht anlegbar|IOException: rename|EACCES|ENOSPC|No space|Permission denied|SecurityException/i.test(error)) return new QuellenError('storage', error)
   if (/HttpException|Timeout|UnknownHost|ConnectException|SSL|Socket|EOFException|IOException|connection/i.test(error)) return new QuellenError('network', error)
   return new QuellenError('source', error || undefined)
+}
+
+/** „1,2 GB“, „340 MB“. */
+export function bytesText(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB'
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toLocaleString('de-CH', { maximumFractionDigits: 1 })} GB`
+  return `${Math.max(1, Math.round(bytes / 1024 ** 2)).toLocaleString('de-CH')} MB`
 }
 
 /** A reason in plain words: „HttpException: HTTP error 403“ is „HTTP 403“, a timeout says so. */
@@ -245,6 +295,12 @@ export function problemText(error: unknown): string {
       return 'Diese Quelle ist nicht mehr installiert.'
     case 'no-pages':
       return 'Die Quelle nannte für dieses Kapitel keine Seiten.'
+    case 'limit': {
+      const [used, limit] = (detail ?? '').split('/').map(Number)
+      return `Die Speichergrenze für Kapitel auf dem Handy ist erreicht${limit > 0 ? ` (${bytesText(used)} von ${bytesText(limit)})` : ''}. Heben Sie die Grenze an oder entfernen Sie vom Handy, was schon in Drive liegt.`
+    }
+    case 'size':
+      return 'In Drive kam die Datei nicht ganz an; Sondra schickt sie noch einmal.'
     case 'storage':
       return `Sondra konnte das Kapitel nicht in „Download/Sondra/Lesen“ speichern${detail ? ` (${detail})` : ''}.`
     case 'permission':
@@ -259,15 +315,31 @@ export function problemText(error: unknown): string {
 }
 
 /**
- * What Sondra downloaded onto this phone, as a library root (`downloads/<Quelle>/<Titel>/<Kapitel>.cbz`
- * like Mihon's folder). The app serves exactly the files on its kept list under `/__app/mihon/`, with
- * Range, so a CBZ is read from its end as from a folder or Drive.
+ * What Sondra downloaded through „Quellen“, as a library root (`downloads/<Quelle>/<Titel>/<Kapitel>.cbz`
+ * like Mihon's folder). The app serves exactly the files on its kept list that are on the phone under
+ * `/__app/mihon/`, with Range, so a CBZ is read from its end as from a folder or Drive. A chapter that went to
+ * „Sondra/Lesen“ in Drive under „Nur Drive“ (5.12.2026) is on the list without a phone copy and is read from
+ * Drive, by the same path.
  */
 export async function phoneRoot(): Promise<MangaRoot> {
   const files = await quellen.kept()
   // The app lists `downloads/<Quelle>/…` and serves exactly that path; the library wants the same form.
   const sizes = new Map(files.map((file) => [keptPath(file.path), file.size]))
   const asked = new Map(files.map((file) => [keptPath(file.path), file.path]))
+  const inDrive = new Set(files.filter((file) => file.phone === false).map((file) => keptPath(file.path)))
+  let drive: Promise<MangaRoot> | null = null
+  const driveRoot = () => {
+    // Imported here: mihonDrive imports this module.
+    drive ??= import('./mihonDrive').then(async ({ mihonDriveRoot }) => {
+      const { driveReadable } = await import('./googleDrive')
+      if (!driveReadable()) throw new Error('Dieses Kapitel liegt in Google Drive. Melden Sie sich oben bei Drive an, um es zu lesen.')
+      return mihonDriveRoot()
+    })
+    drive.catch(() => {
+      drive = null
+    })
+    return drive
+  }
   const address = (path: string) => `/__app/mihon/${(asked.get(path) ?? path).split('/').map(encodeURIComponent).join('/')}`
   const fetched = async (path: string, init?: RequestInit) => {
     const response = await fetch(address(path), { cache: 'no-store', ...init })
@@ -275,12 +347,13 @@ export async function phoneRoot(): Promise<MangaRoot> {
     return response
   }
   return {
-    name: 'Auf diesem Handy',
+    name: 'Aus „Quellen“',
     id: 'phone:mihon',
     paths: [...sizes.keys()],
     truncated: false,
-    blob: async (path) => (await fetched(path)).blob(),
+    blob: async (path) => (inDrive.has(path) ? (await driveRoot()).blob(path) : (await fetched(path)).blob()),
     byteSource: async (path) => {
+      if (inDrive.has(path)) return (await driveRoot()).byteSource(path)
       const size = sizes.get(path) ?? 0
       let whole: Promise<Blob> | null = null
       return {

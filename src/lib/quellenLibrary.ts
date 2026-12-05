@@ -344,7 +344,7 @@ export async function openTitle(source: QSource, sourceName: string, manga: QMan
     })
     return path ? { ...chapter, path } : { ...chapter, kept: false }
   })
-  const none = () => Promise.reject(new Error('Dieses Kapitel liegt nicht auf dem Handy.'))
+  const none = () => Promise.reject(new Error('Dieses Kapitel ist nicht geladen.'))
   const root: MangaRoot = {
     name: 'Quellen',
     id: `quellen:${source.id}`,
