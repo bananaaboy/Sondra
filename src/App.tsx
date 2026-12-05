@@ -16,6 +16,7 @@ import { useTheme } from './hooks/useTheme'
 import { SharedListDialog } from './components/MerklisteShare'
 import { WhatsNewDialog, WhatsNewLine } from './components/WhatsNew'
 import { watchCalendarReminders } from './lib/calendarReminders'
+import { ANDROID_BRIDGE } from './lib/android'
 import { initDevices } from './lib/devices'
 import { initPauseOnMinimize } from './lib/pauseOnMinimize'
 import { startSondraDb } from './lib/sondraDb'
@@ -32,6 +33,19 @@ export default function App() {
   useEffect(() => watchCalendarReminders(), [])
   // The one database of this device (Merkliste and „Lesen“ in `Sondra.sqlite`), kept in step from the start.
   useEffect(() => startSondraDb(), [])
+  // New chapters of kept titles in „Quellen“, looked for by themselves (Android app only; the module loads there alone).
+  useEffect(() => {
+    if (!ANDROID_BRIDGE) return
+    let stop: (() => void) | undefined
+    let gone = false
+    void import('./lib/quellenWatch').then(({ watchBooks }) => {
+      if (!gone) stop = watchBooks()
+    })
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [])
 
   return (
     <ErrorBoundary>

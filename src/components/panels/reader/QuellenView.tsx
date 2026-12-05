@@ -48,6 +48,7 @@ import {
 import {
   baseLang,
   checkBooks,
+  useBookCheck,
   dropBook,
   findBook,
   groupSources,
@@ -484,13 +485,12 @@ function Home({
 /** What is kept: read from the source, without downloading. */
 function Shelf({ onBook, sourceOf }: { onBook: (book: QBook) => void; sourceOf: (id: string) => QSource | undefined }) {
   const books = useBooks((state) => state.books)
-  const [checking, setChecking] = useState<{ done: number; total: number } | null>(null)
+  // A round started here or by the automatic check (every few hours while Sondra runs, `quellenWatch.ts`).
+  const checking = useBookCheck((state) => state)
   const [said, setSaid] = useState<string | null>(null)
   const check = async () => {
     setSaid(null)
-    setChecking({ done: 0, total: books.length })
-    const result = await checkBooks((done, total) => setChecking({ done, total }))
-    setChecking(null)
+    const result = await checkBooks()
     setSaid(
       [result.fresh === 0 ? 'Keine neuen Kapitel.' : result.fresh === 1 ? 'Ein neues Kapitel.' : `${result.fresh} neue Kapitel.`, result.failed > 0 ? `${result.failed} Quellen antworteten nicht.` : null]
         .filter(Boolean)
@@ -613,6 +613,7 @@ function Storage() {
     try {
       const saved = await setQuellenSettings(next)
       setSettings(saved)
+      if (saved.removed) setSaid(`${saved.removed === 1 ? 'Ein Kapitel' : `${saved.removed} Kapitel`} vom Handy entfernt — sie liegen in Drive.`)
       if (next.place && next.place !== 'phone') void sendPhoneChaptersToDrive().then(load).catch(() => undefined)
     } catch (error) {
       setProblem(problemText(error))
@@ -664,6 +665,12 @@ function Storage() {
         <span className="font-medium text-ink">{PLACE_TEXT[settings.place]}</span> · {settings.chapters === 1 ? 'ein Kapitel' : `${settings.chapters} Kapitel`} gleichzeitig, je{' '}
         {settings.pages} Seiten · auf dem Handy <span className="value">{bytesText(settings.used)}</span>, {limitText}
       </p>
+      {(settings.stuck ?? 0) > 0 ? (
+        <p className="max-w-[70ch] text-small text-prose" data-quellen-haengt>
+          {settings.stuck === 1 ? 'Ein Kapitel liegt' : `${settings.stuck} Kapitel liegen`} schon in Drive, aber Android liess Sondra {settings.stuck === 1 ? 'es' : 'sie'} nicht vom Handy löschen
+          (etwa nach einer Neuinstallation). Löschen Sie {settings.stuck === 1 ? 'es' : 'sie'} in „Download/Sondra/Lesen“ von Hand.
+        </p>
+      ) : null}
       {waitsForDrive ? (
         <p className="max-w-[70ch] text-small text-prose">Drive ist nicht verbunden (oben „Drive anmelden“) — bis dahin bleiben geladene Kapitel auf dem Handy.</p>
       ) : null}
@@ -683,7 +690,7 @@ function Storage() {
             </div>
             <p className="text-small text-prose">
               {settings.place === 'drive'
-                ? 'Ein Kapitel kommt zuerst auf das Handy und geht von dort nach „Sondra/Lesen“ in Drive. Erst wenn Drive es ganz hat, wird es vom Handy entfernt. Gelesen wird es dann aus Drive.'
+                ? `Ein Kapitel kommt zuerst auf das Handy und geht von dort nach „Sondra/Lesen“ in Drive. Erst wenn Drive es ganz hat, wird es vom Handy entfernt. Gelesen wird es dann aus Drive.${settings.stuck !== undefined ? ' Das gilt auch für Kapitel, die schon auf dem Handy liegen.' : ''}`
                 : settings.place === 'both'
                   ? 'Jedes Kapitel bleibt auf dem Handy und liegt zusätzlich in „Sondra/Lesen“ in Drive.'
                   : 'Kapitel bleiben in „Download/Sondra/Lesen“ auf dem Handy. Nichts geht nach Drive.'}

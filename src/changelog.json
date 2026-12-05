@@ -2,6 +2,16 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.17",
+      "date": "2026-12-05",
+      "items": [
+        "Neue Kapitel werden von selbst gesucht: In der Android-App schaut Sondra kurz nach dem Start und danach alle drei Stunden bei allen gemerkten Titeln nach, ob es neue Kapitel gibt. Was neu ist, steht als „n neu“ auf dem Titel und kommt als Meldung aufs Handy.",
+        "Die Speicherwahl gilt jetzt wirklich: Bei „Nur Handy“ geht nichts mehr nach Drive, auch wenn die App einmal nicht antwortet. Wer „Nur Google Drive“ wählt, dem nimmt Sondra auch früher geladene Kapitel vom Handy, sobald sie in Drive liegen. Lässt Android ein Kapitel nicht löschen, sagt Sondra es, statt es still liegen zu lassen.",
+        "„Lesen“ → „Mehr“: „Aus Google Drive („Sondra/Lesen“)“ liest den Ordner, den die App in Ihrem Drive angelegt hat, mit Ihrer Drive-Anmeldung — es fragt nach keiner ID mehr. Der Eintrag, der eine eigene Client-ID verlangte, ist weg, solange kein Lesezugang eingerichtet ist.",
+        "„Nach neuen Kapiteln suchen“ zählt nicht mehr doppelt, wenn man öfter sucht."
+      ]
+    },
+    {
       "version": "1.2.16",
       "date": "2026-12-05",
       "items": [

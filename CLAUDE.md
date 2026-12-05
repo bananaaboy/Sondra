@@ -1224,8 +1224,11 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Drive:** ist Drive verbunden (der Datei-Zugang `drive.file`), gehen fertige Kapitel auch dorthin
   (Schalter, an; Satz auf `panel-cool`), und „Lesen“ auf Website und Windows-App öffnet
   „„Sondra/Lesen“ in Drive“ ohne zweite Anmeldung — Sondra hat die Dateien selbst angelegt. Der
-  Lesezugang `drive.readonly` („Ordner in Google Drive …“) steht auf der leeren Seite nur noch, wo
-  er eingerichtet ist; in „Mehr“ bleibt er (mit dem Feld für eine eigene Client-ID). Eine App vor 1.2.12 antwortet `rejected`, die Seite sagt „Aktualisieren
+  Lesezugang `drive.readonly` („Anderer Ordner in Google Drive …“) steht auf der leeren Seite und in „Mehr“
+  nur, wo er eingerichtet ist (5.12.2026, 1.2.17: „will es eine Google-ID statt den Sondra-Ordner zu lesen“ —
+  auf Website und Android-App ist er es nicht, der Eintrag fragte nur nach einer Client-ID). **„Aus Google Drive
+  („Sondra/Lesen“)“** steht überall, wo Drive eingerichtet ist, auch ohne Anmeldung: der Klick meldet mit dem
+  Zugang der Kopfzeile an (`connectDrive`, im Klick, sonst blockt der Browser das Fenster) und liest dann. Eine App vor 1.2.12 antwortet `rejected`, die Seite sagt „Aktualisieren
   Sie Sondra“. Szenario „quellen“ (nachgebaute App, echte CBZ mit Range).
   **Neu geordnet am selben Tag** (1.2.13, „es lädt nicht richtig runter … bei vielen Anbietern sieht es
   nicht gut aus … merken ohne alles zu downloaden … ein Anbieter mit mehreren Sprachen in einer Kachel …
@@ -1313,6 +1316,29 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   wird ein früheres „nicht nach Drive“ zu „Nur Handy“. Szenario „quellen“ (Drive-Nachbau: nur nach ganzem
   Upload weg, gescheiterter Upload lässt alles liegen, Grenze, 1.2.15, Übernahme des alten Schalters).
   Parallel laden, Grenze und das Entfernen sind gebaut und durch Lint, aber **auf keinem Telefon gelaufen**.
+  **Die Wahl gilt wirklich** (5.12.2026, 1.2.17, „egal was ich auswähle, es speichert auf Handy und Drive“):
+  `sendRound` nimmt den alten Schalter nur noch bei `rejected` (App vor 1.2.16); jeder andere Fehler beim Lesen
+  der Einstellungen lässt die Runde aus — vorher galt er als „alte App“, und der alte Schalter (Vorgabe an)
+  schickte unter „Nur Handy“ nach Drive. `removeLocal` zählt erst als entfernt, wenn die Zeile danach weg ist
+  (`delete` antwortete mit 0 Zeilen, etwa für eine Datei nach einer Neuinstallation, und das galt als gelöscht —
+  die Liste sagte Drive, das Kapitel lag weiter auf dem Handy); was Android nicht löschen lässt, zählt
+  `stuck`, und die Zeile unter „Speichern“ sagt es. **„Nur Google Drive“ ausdrücklich gewählt** (`set-settings`
+  mit `place: drive`, auch ein Klick auf die schon gewählte Pille) gilt für alle Kapitel (`releaseToDrive`:
+  `keepOnPhone` aus, was Drive schon hat, geht sofort vom Handy, die Antwort sagt `removed`); die Vorgabe
+  allein entfernt weiter nichts von vorher. Ein übernommener Eintrag (`adopt`) folgt der Ablage von jetzt.
+  Eine App 1.2.16 kennt beides nicht — die Seite verspricht dann nichts davon. Die Emulator-Probe
+  (`QuellenProbe`) prüft unter „Nur Drive“, dass die Datei nach `inDrive` wirklich weg ist.
+  **Neue Kapitel von selbst** (1.2.17, „auto check nach neuen chapters ist wichtig“; `lib/quellenWatch.ts`, in
+  `App.tsx` nur mit `ANDROID_BRIDGE` nachgeladen): eine Minute nach dem Start, dann wenn die letzte Runde älter
+  als drei Stunden ist (alle 30 Min. und beim Zurückkommen in die App nachgesehen, `sondra:quellen:geprueft`);
+  Titel, die in der letzten Stunde geöffnet oder geprüft wurden, bleiben aus. Eine Runde, in der keine Quelle
+  antwortete, zählt nicht. Neues steht als „n neu“ und kommt als Meldung (`notify-new`, eigener Kanal „Neue
+  Kapitel“; eine App 1.2.16 antwortet `rejected`, dann nur „neu“). Nichts wird geladen, und solange Sondra
+  geschlossen ist, wird nicht gesucht. `checkBooks` zählte bis dahin bei jeder Runde das Neue noch einmal dazu
+  und setzte für einen Titel ohne Zahl nie einen Anfang; jetzt ist „neu“ = jetzt minus beim letzten Öffnen,
+  eine Runde zugleich (`useBookCheck` zeigt sie unter „Gemerkt“, wer sie auch begann). Szenario „quellen“
+  (Auto-Runde, Meldung, nicht doppelt, 1.2.16 ohne Meldung, „Nur Handy“ mit Fehler, „Nur Drive“ später gewählt).
+  Meldung, Kanal und das echte Löschen sind auf keinem Telefon gelaufen, nur gebaut und durch Lint.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

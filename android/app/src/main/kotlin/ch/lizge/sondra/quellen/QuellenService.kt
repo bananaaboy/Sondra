@@ -184,6 +184,36 @@ class QuellenService : Service() {
             runCatching { channel(context)?.notify(NOTIFICATION_ID, notification(context)) }
         }
 
+        private const val NEW_CHANNEL = "quellen-neu"
+        private const val NEW_ID = 4712
+
+        /**
+         * „Neue Kapitel“ (5.12.2026): the page checks the kept titles by itself and says here what it found.
+         * A channel of its own, louder than the quiet one of the downloads. False when Android does not let it post.
+         */
+        @SuppressLint("MissingPermission")
+        fun newChapters(context: Context, title: String, text: String): Boolean {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(NEW_CHANNEL) == null) {
+                manager.createNotificationChannel(NotificationChannel(NEW_CHANNEL, "Neue Kapitel", NotificationManager.IMPORTANCE_DEFAULT))
+            }
+            if (!canPost(context)) return false
+            return runCatching {
+                manager.notify(
+                    NEW_ID,
+                    NotificationCompat.Builder(context, NEW_CHANNEL)
+                        .setSmallIcon(android.R.drawable.stat_notify_more)
+                        .setContentTitle(title.take(120))
+                        .setContentText(text.take(400))
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(text.take(400)))
+                        .setAutoCancel(true)
+                        .setContentIntent(openApp(context))
+                        .build(),
+                )
+                true
+            }.getOrDefault(false)
+        }
+
         /** When the queue is through: how many came, and how many did not — those are worth a look. */
         @SuppressLint("MissingPermission")
         private fun summary(context: Context) {

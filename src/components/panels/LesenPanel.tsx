@@ -32,7 +32,7 @@ import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesP
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
 import { requestMigrate } from '../../lib/quellenLibrary'
 import { mihonDriveRoot, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
-import { driveLinked, driveReadable, useDrive } from '../../lib/googleDrive'
+import { connectDrive, driveReadable, useDrive } from '../../lib/googleDrive'
 
 /** „Quellen“ only exists in the Android app; elsewhere its code is never fetched. */
 const QuellenView = lazy(() => import('./reader/QuellenView').then((m) => ({ default: m.QuellenView })))
@@ -270,6 +270,11 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
   /** „Sondra/Lesen“ in Drive: what the Android app downloaded, with Sondra's own Drive sign-in. */
   const readMihon = async () => {
     setProblem(null)
+    // The sign-in of the header („Drive anmelden“), from this click — the popup has to open within it.
+    if (!driveReadable() && !(await connectDrive())) {
+      setProblem('Melden Sie sich bei Google Drive an (oben „Drive anmelden“), dann liest Sondra „Sondra/Lesen“ — den Ordner, den die App dort anlegt.')
+      return
+    }
     setBusy('Liest „Sondra/Lesen“ in Drive …')
     try {
       setRoot(await mihonDriveRoot((names) => setBusy(`Liest „Sondra/Lesen“ in Drive … ${names.toLocaleString('de-DE')} Dateien`)))
@@ -412,7 +417,8 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
   }
   const choosing = !root && !busy && !starting
   /** Sondra's own Drive sign-in (`drive.file`): enough for „Sondra/Lesen“. */
-  const driveOn = useDrive((state) => driveLinked(state))
+  // Sondra's own Drive (the sign-in of the header) can be offered wherever Drive is set up; the click signs in.
+  const driveOn = useDrive((state) => state.configured)
   /** The reading sign-in for any folder in Drive: on the page only where it is set up; „Mehr“ always has it (and the field for an own client id). */
   const readConfigured = useDriveRead((state) => state.configured)
 
@@ -484,8 +490,9 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
                   ) : null}
                   <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
                     {QUELLEN_HERE && source !== 'phone' ? <MenuItem onClick={() => void readPhone()}>Aus „Quellen“ geladen</MenuItem> : null}
-                    {driveOn && source !== 'mihon' ? <MenuItem onClick={() => void readMihon()}>„Sondra/Lesen“ in Drive</MenuItem> : null}
-                    <MenuItem onClick={() => setDialog('drive')}>Ordner in Google Drive …</MenuItem>
+                    {driveOn && source !== 'mihon' ? <MenuItem onClick={() => void readMihon()}>Aus Google Drive („Sondra/Lesen“)</MenuItem> : null}
+                    {/* A folder something else put into Drive needs the reading sign-in; offered only where it is set up (5.12.2026: it asked for a client ID). */}
+                    {readConfigured ? <MenuItem onClick={() => setDialog('drive')}>Anderer Ordner in Google Drive …</MenuItem> : null}
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
                   </div>
@@ -557,12 +564,12 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
                   ) : null}
                   {driveOn ? (
                     <Button variant="quiet" onClick={() => void readMihon()}>
-                      „Sondra/Lesen“ in Drive
+                      Aus Google Drive („Sondra/Lesen“)
                     </Button>
                   ) : null}
                   {readConfigured ? (
                     <Button variant="quiet" onClick={() => setDialog('drive')}>
-                      Ordner in Google Drive …
+                      Anderer Ordner in Google Drive …
                     </Button>
                   ) : null}
                 </div>

@@ -141,6 +141,10 @@ export interface QSettings {
   /** Phone copies of chapters Drive holds: what „Vom Handy entfernen“ frees. */
   freeable: number
   freeableCount: number
+  /** Chapters in Drive that should have left the phone under „Nur Drive“ and Android would not delete (1.2.17). */
+  stuck?: number
+  /** Phone copies removed by this very change („Nur Drive“ picked, 1.2.17). */
+  removed?: number
 }
 
 export interface QStatus {
@@ -206,6 +210,8 @@ export const quellen = {
   inDrive: (path: string, size: number) => call<{ removed: boolean }>('in-drive', { path, size }).then((a) => a.removed),
   /** Every phone copy of a chapter Drive holds goes from the phone. */
   freePhone: () => call<{ count: number; bytes: number }>('free-phone'),
+  /** A notice on the phone about new chapters of kept titles; an app before 1.2.17 answers `rejected`. */
+  notifyNew: (title: string, text: string) => call<{ posted: boolean }>('notify-new', { title, text }).then((a) => a.posted),
   onJob: (callback: (job: QJob) => void) => ANDROID_BRIDGE?.onQuellenJob((job) => callback(job as QJob)) ?? (() => undefined),
 }
 

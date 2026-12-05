@@ -591,16 +591,47 @@ object MihonFolder {
         return count to bytes
     }
 
-    /** The phone copy of a file this app wrote; false when it could not go (another app's after a reinstall, say). */
+    /**
+     * Under „Nur Drive“, chosen on purpose (5.12.2026, „egal was ich auswähle, es speichert auf Handy und Drive“):
+     * every chapter on the phone leaves it once Drive holds it — also those from before, which until then kept their
+     * copy. What Drive already holds goes now. Says how many went.
+     */
+    @Synchronized
+    fun releaseToDrive(): Int {
+        var removed = 0
+        val list = read().map { entry ->
+            val next = entry.copy(keepOnPhone = false)
+            if (next.phone && next.drive && removeLocal(next)) {
+                // Counted are chapters; a cover goes along without a word.
+                if (next.path.endsWith(".cbz")) removed++
+                next.copy(phone = false, uri = "")
+            } else next
+        }
+        listFile.writeText(StoreIndex.json.encodeToString(list))
+        return removed
+    }
+
+    /**
+     * The phone copy of a file this app wrote; true only when it is gone afterwards. `delete` answers 0 rows
+     * for a row it may not touch (another app's after a reinstall, say) — that counted as gone until 5.12.2026,
+     * and the chapter stayed on the phone while the list said Drive.
+     */
     private fun removeLocal(entry: QuellenDownloads.Kept): Boolean = runCatching {
         val uri = Uri.parse(entry.uri)
         if (uri.scheme == "file") {
             val file = File(uri.path ?: return@runCatching false)
             !file.exists() || file.delete()
         } else {
-            Quellen.app.contentResolver.delete(uri, null, null) >= 0
+            val resolver = Quellen.app.contentResolver
+            if (resolver.delete(uri, null, null) > 0) return@runCatching true
+            // Nothing deleted: fine only if the row is not there any more.
+            val stillThere = runCatching { resolver.openFileDescriptor(uri, "r")?.use { true } ?: false }.getOrDefault(false)
+            !stillThere
         }
     }.getOrDefault(false)
+
+    /** Chapters Drive holds that should have left the phone under „Nur Drive“ and could not (Android refused). */
+    fun stuck(): Int = if (QuellenSettings.get().place != "drive") 0 else kept().count { it.phone && it.drive && !it.keepOnPhone && it.path.endsWith(".cbz") }
 
     private fun mediaPath(dir: String) = "${Environment.DIRECTORY_DOWNLOADS}/$MIHON/downloads/$dir/"
 
@@ -624,7 +655,8 @@ object MihonFolder {
                 val size = rows.getLong(1)
                 if (size <= 0) return@use false
                 val uri = android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, rows.getLong(0))
-                remember(QuellenDownloads.Kept("downloads/$relative", uri.toString(), size, System.currentTimeMillis()))
+                // Taken in under the place chosen now, like a chapter written now.
+                remember(QuellenDownloads.Kept("downloads/$relative", uri.toString(), size, System.currentTimeMillis(), keepOnPhone = QuellenSettings.get().place != "drive"))
                 true
             } ?: false
         }.getOrDefault(false)

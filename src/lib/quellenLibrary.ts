@@ -222,43 +222,76 @@ export function sawBook(source: string, url: string, chapters: number, manga?: Q
   writeBooks(books.map((book) => (book === have ? next : book)))
 }
 
+/** A round of `checkBooks` that runs now, with how far it is — the „Gemerkt“ row shows it, whoever started it. */
+export const useBookCheck = create<{ done: number; total: number } | null>(() => null)
+
+export interface CheckResult {
+  fresh: number
+  failed: number
+  /** Titles with more new chapters than before this round, and how many more. */
+  news: { title: string; added: number }[]
+}
+
+let checking: Promise<CheckResult> | null = null
+
 /**
- * Every kept title asked for its chapters, two at a time; what is beyond the count it had is „neu“.
- * Says how far it is; a source that does not answer leaves its title as it was.
+ * Every kept title asked for its chapters, two at a time; what is beyond the count it had when it was last
+ * opened is „neu“. A title kept without a count gets the count it has now as its start. Says how far it is; a
+ * source that does not answer leaves its title as it was. One round at a time: the button and the automatic
+ * check (`quellenWatch.ts`) share it. `olderThan` leaves out titles looked at more recently.
+ *
+ * Until 5.12.2026 each round added what was beyond the count again, so a second round doubled „neu“, and a
+ * title without a count never showed anything new.
  */
-export async function checkBooks(onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<{ fresh: number; failed: number }> {
-  const books = useBooks.getState().books
+export function checkBooks(onProgress?: (done: number, total: number) => void, options: { olderThan?: number; signal?: AbortSignal } = {}): Promise<CheckResult> {
+  if (checking) return checking
+  checking = runCheck(onProgress, options).finally(() => {
+    checking = null
+    useBookCheck.setState(null, true)
+  })
+  return checking
+}
+
+async function runCheck(onProgress: ((done: number, total: number) => void) | undefined, { olderThan, signal }: { olderThan?: number; signal?: AbortSignal }): Promise<CheckResult> {
+  const started = Date.now()
+  const books = useBooks.getState().books.filter((book) => olderThan === undefined || !book.checked || started - book.checked >= olderThan)
   let done = 0
-  let fresh = 0
   let failed = 0
-  const results = new Map<string, { chapters: number; fresh: number }>()
+  const results = new Map<string, number>()
   const queue = [...books]
+  useBookCheck.setState({ done: 0, total: books.length }, true)
   const worker = async () => {
     for (let book = queue.shift(); book; book = queue.shift()) {
       if (signal?.aborted) return
       try {
         const found = await quellen.manga(book.source, { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo })
-        const count = found.chapters.length
-        const added = book.chapters === undefined ? 0 : Math.max(0, count - book.chapters)
-        results.set(bookKey(book.source, book.url), { chapters: book.chapters === undefined ? count : book.chapters, fresh: (book.fresh ?? 0) + added })
-        fresh += added
+        results.set(bookKey(book.source, book.url), found.chapters.length)
       } catch {
         failed += 1
       }
       done += 1
+      useBookCheck.setState({ done, total: books.length }, true)
       onProgress?.(done, books.length)
     }
   }
   await Promise.all([worker(), worker()])
-  // Written once, on the list as it is now (something may have been kept meanwhile).
+  // Written once, on the list as it is now (something may have been kept or opened meanwhile).
   const now = Date.now()
+  const news: CheckResult['news'] = []
+  let fresh = 0
   writeBooks(
     useBooks.getState().books.map((book) => {
-      const result = results.get(bookKey(book.source, book.url))
-      return result ? { ...book, fresh: result.fresh, checked: now } : book
+      const count = results.get(bookKey(book.source, book.url))
+      if (count === undefined) return book
+      const chapters = book.chapters ?? count
+      const next = Math.max(0, count - chapters)
+      const added = next - (book.fresh ?? 0)
+      if (added > 0) news.push({ title: book.title, added })
+      fresh += next
+      return { ...book, chapters, fresh: next, checked: now }
     }),
   )
-  return { fresh, failed }
+  return { fresh, failed, news }
 }
 
 /* -- Search over every source ----------------------------------------------------------------------------- */

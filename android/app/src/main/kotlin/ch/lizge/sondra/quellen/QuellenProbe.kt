@@ -69,6 +69,7 @@ class QuellenProbe : BroadcastReceiver() {
                 while (true) {
                     val job = QuellenDownloads.jobs().last()
                     if (job.state == "done") {
+                        removedCheck()
                         say("Kapitel gespeichert: ${job.where} (${job.pages} Seiten)")
                         break
                     }
@@ -84,6 +85,25 @@ class QuellenProbe : BroadcastReceiver() {
             val linkage = generateSequence(e) { it.cause }.any { it is LinkageError }
             say(if (linkage) "FEHLER in der Quelle: ${e.rootMessage}" else "Netz: ${e.rootMessage}")
         }
+    }
+
+    /**
+     * Under „Nur Drive“ (the default on a fresh phone), as if the page had sent the chapter to Drive: the phone copy
+     * has to be gone afterwards — `delete` answering 0 rows used to count as gone (5.12.2026).
+     */
+    private fun removedCheck() {
+        if (QuellenSettings.get().place != "drive") {
+            say("Nur Drive: nicht geprüft (Ablage ${QuellenSettings.get().place})")
+            return
+        }
+        val entry = MihonFolder.kept().lastOrNull { it.phone && it.path.endsWith(".cbz") }
+        if (entry == null) {
+            say("Entfernen gescheitert: kein Kapitel auf der Liste")
+            return
+        }
+        val removed = runCatching { MihonFolder.inDrive(entry.path, entry.size) }.getOrDefault(false)
+        val stillThere = runCatching { Quellen.app.contentResolver.openFileDescriptor(android.net.Uri.parse(entry.uri), "r")?.use { true } ?: false }.getOrDefault(false)
+        say(if (removed && !stillThere) "Nur Drive: vom Handy entfernt" else "Entfernen gescheitert (entfernt=$removed, noch da=$stillThere)")
     }
 
     private companion object {

@@ -151,7 +151,11 @@ export function sendPhoneChaptersToDrive(onProgress?: (done: number, total: numb
 
 async function sendRound(onProgress?: (done: number, total: number) => void): Promise<{ sent: number; failed: number }> {
   if (!driveReadable()) return { sent: 0, failed: 0 }
-  const settings = await quellenSettings().catch(() => null)
+  // Only an app that does not know settings (`rejected`, before 1.2.16) is asked about the old switch. Any other
+  // failure skips this round: until 1.2.17 it counted as „old app“, and the old switch (on by default) sent
+  // chapters to Drive under „Nur Handy“.
+  const settings = await quellenSettings().catch(() => undefined)
+  if (settings === undefined) return { sent: 0, failed: 0 }
   const legacy = settings === null
   if (legacy ? !phoneToDriveOn() : settings.place === 'phone') return { sent: 0, failed: 0 }
   await fromOldFolder()

@@ -205,6 +205,8 @@ object QuellenBridge {
         "settings" -> settingsJson()
         "set-settings" -> {
             val now = QuellenSettings.get()
+            // „Nur Drive“ picked on purpose holds for every chapter, not only the next ones.
+            val toDrive = m.optString("place") == "drive"
             QuellenSettings.set(
                 now.copy(
                     place = m.optString("place").ifBlank { now.place },
@@ -215,9 +217,12 @@ object QuellenBridge {
             )
             // More chapters at once start right away; a lowered number lets the extra workers finish their chapter.
             QuellenDownloads.startWorkers()
-            settingsJson()
+            val removed = if (toDrive) MihonFolder.releaseToDrive() else 0
+            settingsJson().put("removed", removed)
         }
         "in-drive" -> JSONObject().put("removed", MihonFolder.inDrive(m.getString("path"), m.getLong("size")))
+        // 5.12.2026: the page found new chapters of kept titles and says so on the phone.
+        "notify-new" -> JSONObject().put("posted", QuellenService.newChapters(Quellen.app, m.getString("title"), m.optString("text")))
         "free-phone" -> MihonFolder.freePhone().let { (count, bytes) -> JSONObject().put("count", count).put("bytes", bytes) }
         else -> throw StoreProblem("rejected")
     }
@@ -235,6 +240,7 @@ object QuellenBridge {
             // Phone copies of chapters Drive holds: what „Vom Handy entfernen“ would free.
             .put("freeable", kept.filter { it.phone && it.drive }.sumOf { it.size })
             .put("freeableCount", kept.count { it.phone && it.drive })
+            .put("stuck", MihonFolder.stuck())
     }
 
     /**

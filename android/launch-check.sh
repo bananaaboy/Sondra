@@ -113,6 +113,8 @@ done
 echo "$probe"
 grep -q "Quellen-Probe: FEHLER" <<< "$probe" && fail "Quellen: die Erweiterung läuft nicht"
 grep -q "Quellen-Probe: geladen" <<< "$probe" || fail "Quellen: keine Erweiterung geladen"
+# „Nur Drive“: once Drive holds a chapter, its phone copy has to be gone (not only marked so).
+grep -q "Quellen-Probe: Entfernen gescheitert" <<< "$probe" && fail "Quellen: „Nur Drive“ liess das Kapitel auf dem Handy"
 if grep -q "Quellen-Probe: Netz" <<< "$probe"; then echo "::warning::Quellen: die Seite der Quelle antwortete nicht — geprüft ist das Laden, nicht der Download"; fi
 if [ -n "$shots" ]; then
   adb exec-out screencap -p > "$shots/quellen.png"

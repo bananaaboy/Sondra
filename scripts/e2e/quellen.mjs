@@ -80,11 +80,15 @@ const COVER = png(200, 300, [30, 110, 90])
 const KEY = '9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2'
 
 /* -- The stand-in for the app ----------------------------------------------------------------------- */
-function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwitch }) {
+function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwitch, settingsFail }) {
   const send = (data) => setTimeout(() => window.SondraNative.onmessage?.({ data: JSON.stringify(data) }), 5)
   const state = { stores: [], installed: [], kept: [], jobs: [], asked: [], failedOnce: ready === true, refused: [], fresh: true, inDrive: [] }
   // From 1.2.16 the app keeps where chapters go, how many at once and the limit; 1.2.15 and before do not.
   const hasSettings = !['1.2.12', '1.2.15'].includes(version)
+  // From 1.2.17: „Nur Drive“ picked on purpose takes older chapters along, and new chapters come as a notice.
+  const is117 = hasSettings && version !== '1.2.16'
+  state.notices = []
+  state.extra = 0
   state.settings = { place: place ?? 'drive', chapters: 2, pages: 4, limitMb: 0 }
   if (place) state.fresh = false
   if (legacySwitch) localStorage.setItem('sondra:quellen:nach-drive', legacySwitch)
@@ -103,7 +107,7 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
   const chaptersOf = (source) =>
     isMq(source)
       ? [1, 2, 3, 4].map((n) => ({ url: `/mq/c/${n}`, name: `Ch. ${n}`, scanlator: '', number: n, date: Date.UTC(2026, 10, n), kept: false })).reverse()
-      : [1, 2, 3].map((n) => ({ url: `/c/${n}`, name: `Kapitel ${n}`, scanlator: 'Gruppe', number: n, date: Date.UTC(2026, 10, n), kept: false })).reverse()
+      : Array.from({ length: 3 + state.extra }, (_, i) => i + 1).map((n) => ({ url: `/c/${n}`, name: `Kapitel ${n}`, scanlator: 'Gruppe', number: n, date: Date.UTC(2026, 10, n), kept: false })).reverse()
   // As newer extensions (source-api 1.6): the chapter's id lives in `memo`, and a chapter handed back without it
   // is refused with „Refresh the chapter list“ — the error a real phone showed until the memo went with every chapter.
   const memoed = version !== '1.2.12'
@@ -138,7 +142,8 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
   const used = () => state.kept.filter((k) => k.phone !== false).reduce((sum, k) => sum + k.size, 0)
   const settingsJson = () => {
     const freeable = state.kept.filter((k) => k.phone !== false && k.drive)
-    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length }
+    const stuck = is117 ? { stuck: 0 } : {}
+    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length, ...stuck }
   }
   if (ready) {
     state.stores = [{ indexUrl: 'https://store.example/index.min.json', name: 'Beispiel-Store', badge: '', signingKey: key, website: 'https://store.example' }]
@@ -147,6 +152,9 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
   const handle = (m) => {
     state.asked.push(m.action)
     if (!hasSettings && ['settings', 'set-settings', 'in-drive', 'free-phone'].includes(m.action)) return { ok: false, error: 'rejected' }
+    if (!is117 && m.action === 'notify-new') return { ok: false, error: 'rejected' }
+    // A phone that fails once in a while: the settings cannot be read (until 1.2.17 the page then took the old switch).
+    if (settingsFail && m.action === 'settings') return { ok: false, error: 'failed', detail: 'busy' }
     if (version === '1.2.12' && ['pages', 'download-retry', 'download-clear'].includes(m.action)) return { ok: false, error: 'rejected' }
     switch (m.action) {
       case 'status':
@@ -231,10 +239,25 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
         return { ok: true, files: state.kept }
       case 'settings':
         return settingsJson()
-      case 'set-settings':
+      case 'set-settings': {
         state.fresh = false
         for (const field of ['place', 'chapters', 'pages', 'limitMb']) if (m[field] !== undefined) state.settings[field] = m[field]
-        return settingsJson()
+        // As the app from 1.2.17: „Nur Drive“ chosen holds for every chapter; what Drive holds leaves the phone now.
+        let removed = 0
+        if (is117 && m.place === 'drive') {
+          for (const k of state.kept) {
+            k.keepOnPhone = false
+            if (k.phone !== false && k.drive) {
+              k.phone = false
+              if (k.path.endsWith('.cbz')) removed += 1
+            }
+          }
+        }
+        return { ...settingsJson(), ...(is117 ? { removed } : {}) }
+      }
+      case 'notify-new':
+        state.notices.push({ title: m.title, text: m.text })
+        return { ok: true, posted: true }
       case 'in-drive': {
         const entry = state.kept.find((k) => k.path === m.path)
         if (!entry) return { ok: false, error: 'not-found' }
@@ -577,8 +600,18 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
   await page.keyboard.press('Escape')
   await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
 
-  // The settings: change place, at once, limit.
+  // „Lesen“ → „Mehr“: Sondra's own folder in Drive, with the sign-in of the header — no client ID asked.
   await panel.locator('[data-back]').click()
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Bibliothek' }).click()
+  await panel.getByRole('button', { name: 'Mehr' }).first().click()
+  const fromDrive = page.locator('[data-closes]').filter({ hasText: 'Aus Google Drive („Sondra/Lesen“)' })
+  check('„Mehr“ in „Lesen“: „Aus Google Drive („Sondra/Lesen“)“, nichts mit Client-ID', (await fromDrive.count()) === 1 && (await page.getByRole('button', { name: /Ordner in Google Drive/ }).count()) === 0)
+  await fromDrive.click()
+  await panel.getByText('Aus „Sondra/Lesen“ in Google Drive').waitFor({ timeout: 10_000 }).catch(() => undefined)
+  check('… und liest die Kapitel, die die App dort ablegte', (await panel.getByRole('button', { name: /Sternenpfad/ }).count()) >= 1)
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+
+  // The settings: change place, at once, limit.
   const ablage = panel.locator('[data-quellen-ablage]')
   await ablage.getByRole('button', { name: 'Ändern' }).click()
   const dialog = page.locator('[data-quellen-ablage-fenster]')
@@ -651,6 +684,93 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
     .then(() => true)
     .catch(() => false)
   check('Grenze erreicht: das Kapitel sagt „Speichergrenze“', said)
+  await context.close()
+}
+
+/* -- „Nur Handy“ and a settings answer that fails: nothing goes to Drive (until 1.2.17 it did) --------------- */
+{
+  const { context, page } = await setUp({ ready: true, place: 'phone', settingsFail: true })
+  await driveSignedIn(context)
+  const panel = await toTitle(page)
+  await panel.locator('[data-chapter="Kapitel 1"]').getByRole('button', { name: 'Laden' }).click()
+  await panel.locator('[data-chapter="Kapitel 1"]').getByText(/✓/).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  await page.waitForTimeout(1_500)
+  check('Nur Handy: auch wenn die App die Einstellungen nicht sagen kann, geht nichts nach Drive', cbzInDrive().length === 0 && (await page.evaluate(() => !window.__quellen.asked.includes('in-drive'))))
+  await context.close()
+}
+
+/* -- „Nur Google Drive“ chosen later: chapters from before leave the phone too, once Drive holds them -------- */
+for (const version of [undefined, '1.2.16']) {
+  const { context, page } = await setUp({ ready: true, place: 'both', version })
+  await driveSignedIn(context)
+  const panel = await toTitle(page)
+  await panel.getByRole('button', { name: 'Alle laden (3)' }).click()
+  await page.waitForFunction(() => window.__quellen.inDrive.filter((path) => path.endsWith('.cbz')).length === 3, null, { timeout: 15_000 }).catch(() => undefined)
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-quellen-ablage]').getByRole('button', { name: 'Ändern' }).click()
+  const dialog = page.locator('[data-quellen-ablage-fenster]')
+  await dialog.getByRole('button', { name: /Nur Google Drive/ }).click()
+  await page.waitForFunction(() => window.__quellen.settings.place === 'drive', null, { timeout: 3_000 }).catch(() => undefined)
+  await page.waitForTimeout(300)
+  const cbz = await page.evaluate(() => window.__quellen.kept.filter((k) => k.path.endsWith('.cbz')).map((k) => k.phone !== false))
+  if (version === undefined) {
+    check('„Nur Google Drive“ gewählt: auch die Kapitel von vorher gehen vom Handy (sie liegen in Drive)', cbz.length === 3 && cbz.every((phone) => !phone), JSON.stringify(cbz))
+    check('… und das Fenster sagt es', await dialog.getByText('3 Kapitel vom Handy entfernt — sie liegen in Drive.').isVisible().catch(() => false), (await dialog.innerText()).slice(-600))
+    check('… der Satz unter der Wahl nennt die Kapitel von vorher', await dialog.getByText(/auch für Kapitel, die schon auf dem Handy liegen/).isVisible())
+  } else {
+    check('App 1.2.16: die Kapitel von vorher bleiben, wie bisher', cbz.length === 3 && cbz.every(Boolean), JSON.stringify(cbz))
+    check('… und der Satz verspricht nichts, was sie nicht kann', (await dialog.getByText(/auch für Kapitel, die schon auf dem Handy liegen/).count()) === 0)
+  }
+  await context.close()
+}
+
+/* -- New chapters of kept titles, looked for by themselves --------------------------------------------- */
+const seedBook = () => {
+  if (sessionStorage.getItem('e2e:gemerkt')) return
+  sessionStorage.setItem('e2e:gemerkt', '1')
+  // Kept when the source had two chapters, last looked at long ago; the source has three now.
+  const book = { source: 'ext.de.beispiel.de', sourceName: 'Beispielquelle (DE)', lang: 'de', url: '/m/1', title: 'Sternenpfad', thumbnail: null, added: 1, chapters: 2, checked: 1 }
+  localStorage.setItem('sondra:lesen:quellen', JSON.stringify([book]))
+  localStorage.setItem('sondra:lesen:quellen@', String(Date.now()))
+}
+const bookNow = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:quellen') ?? '[]')[0] ?? null)
+for (const version of [undefined, '1.2.16']) {
+  const { context, page } = await setUp({ ready: true, version })
+  await context.addInitScript(seedBook)
+  await page.goto(BASE)
+  await page.locator('main').first().waitFor()
+  // A minute after the start, or on coming back to the app — the latter here.
+  await page.waitForTimeout(500)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('sondra:lesen:quellen') ?? '[]')[0]?.fresh ?? 0) > 0, null, { timeout: 15_000 }).catch(() => undefined)
+  const first = await bookNow(page)
+  const notices = await page.evaluate(() => window.__quellen.notices)
+  if (version === undefined) {
+    check('Von selbst gesucht: ein neues Kapitel gefunden', first?.fresh === 1 && first?.chapters === 2, JSON.stringify(first))
+    check('… und als Meldung auf dem Handy', notices.length === 1 && notices[0].title === 'Sternenpfad: ein neues Kapitel', JSON.stringify(notices))
+    // The manual check after it: still one new, not two (until 1.2.17 each round added it again).
+    await page.goto(`${BASE}#lesen`)
+    const panel = page.locator('[role="tabpanel"]')
+    await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+    const shelf = panel.locator('[data-quellen-gemerkt]')
+    await shelf.getByText('1 neu').waitFor({ timeout: 8_000 }).catch(() => undefined)
+    check('„Gemerkt“ zeigt „1 neu“', (await shelf.getByText('1 neu', { exact: true }).count()) === 1)
+    await shelf.getByRole('button', { name: 'Nach neuen Kapiteln suchen' }).click()
+    await shelf.getByText('Ein neues Kapitel.').waitFor({ timeout: 8_000 }).catch(() => undefined)
+    check('Noch einmal gesucht: weiter „1 neu“, nicht doppelt', (await bookNow(page))?.fresh === 1, JSON.stringify(await bookNow(page)))
+    await page.evaluate(() => (window.__quellen.extra = 2))
+    await shelf.getByRole('button', { name: 'Nach neuen Kapiteln suchen' }).click()
+    await shelf.getByText('3 neue Kapitel.').waitFor({ timeout: 8_000 }).catch(() => undefined)
+    check('Zwei weitere bei der Quelle: „3 neu“', (await bookNow(page))?.fresh === 3 && (await shelf.getByText('3 neu', { exact: true }).count()) === 1, JSON.stringify(await bookNow(page)))
+    check('Von Hand gesucht: keine zweite Meldung', (await page.evaluate(() => window.__quellen.notices.length)) === 1)
+    // Opened, the new ones are seen.
+    await shelf.locator('[data-book="Sternenpfad"]').click()
+    await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 8_000 })
+    check('Geöffnet: nichts mehr neu', (await bookNow(page))?.fresh === 0 && (await bookNow(page))?.chapters === 5, JSON.stringify(await bookNow(page)))
+  } else {
+    check('App 1.2.16: von selbst gesucht, „neu“ steht trotzdem da', first?.fresh === 1, JSON.stringify(first))
+    check('… gefragt nach einer Meldung, ohne Fehler, ohne Meldung', notices.length === 0 && (await page.evaluate(() => window.__quellen.asked.includes('notify-new'))))
+  }
   await context.close()
 }
 
