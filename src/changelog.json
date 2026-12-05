@@ -2,6 +2,16 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.16",
+      "date": "2026-12-05",
+      "items": [
+        "Quellen in der Android-App: Sie wählen, wohin geladene Kapitel gehen — „Nur Google Drive“ (neu der Standard), „Handy und Drive“ oder „Nur Handy“. Bei „Nur Drive“ wird ein Kapitel erst vom Handy entfernt, wenn es ganz in Drive liegt; „Lesen“ liest es dann von dort. Ohne Drive-Anmeldung bleibt alles auf dem Handy, und was Sie früher geladen haben, bleibt in jedem Fall liegen.",
+        "Mehrere Kapitel und Seiten gleichzeitig laden: bis zu vier Kapitel und acht Seiten je Kapitel, einstellbar unter „Speichern“.",
+        "Eine Speichergrenze für Kapitel auf dem Handy (1 bis 20 GB). Ist sie erreicht, hält das Laden an — Sondra löscht nichts von selbst; „Vom Handy entfernen, was in Drive liegt“ macht auf Wunsch Platz.",
+        "Im Leser wird gegen Ende eines Kapitels schon das nächste geladen, damit es sofort da ist, und ein neues Kapitel beginnt oben statt dort, wo das vorige endete."
+      ]
+    },
+    {
       "version": "1.2.15",
       "date": "2026-12-04",
       "items": [
