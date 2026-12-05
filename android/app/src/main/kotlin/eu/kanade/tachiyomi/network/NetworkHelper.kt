@@ -13,9 +13,13 @@ import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import kotlinx.coroutines.CoroutineScope
+import ch.lizge.sondra.quellen.QuellenSettings
 import okhttp3.Cache
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -37,6 +41,18 @@ class NetworkHelper(
                 maxSize = 5L * 1024 * 1024, // 5 MiB
             ),
         )
+        // Pages come through OkHttp's own queue (`Call.await` enqueues), which lets only five requests per host run
+        // at once: with two chapters of four pages that already held pages back, and with more they came nearly one
+        // by one, whatever „Seiten je Kapitel“ said (5.12.2026). Room for every chapter × every page the settings
+        // allow; a source's own rate limit (an interceptor of the extension) still holds. Extensions build on
+        // `client.newBuilder()`, which keeps this dispatcher and pool.
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequestsPerHost = QuellenSettings.MAX_CHAPTERS * QuellenSettings.MAX_PAGES
+                maxRequests = maxRequestsPerHost + 24
+            },
+        )
+        .connectionPool(ConnectionPool(QuellenSettings.MAX_CHAPTERS * QuellenSettings.MAX_PAGES, 5, TimeUnit.MINUTES))
         .addInterceptor(UncaughtExceptionInterceptor())
         .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
 

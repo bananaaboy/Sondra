@@ -85,6 +85,10 @@ export interface QChapter {
   kept: boolean
   /** Where it lies then (`downloads/…`, served under /__app/mihon/); missing from an app before 1.2.13. */
   path?: string | null
+  /** Where it would lie, kept or not (`downloads/<Quelle>/<Titel>/<Kapitel>.cbz`); from 1.2.19. */
+  file?: string | null
+  /** Drive holds it too, wherever else it lies (from 1.2.19). */
+  drive?: boolean
   /** On the phone, or only in „Sondra/Lesen“ in Drive (from 1.2.16; an older app means the phone). */
   where?: 'phone' | 'drive' | null
   /**
@@ -130,7 +134,7 @@ export interface QSettings {
   place: QPlace
   /** Chapters at once, 1–4. */
   chapters: number
-  /** Pages of each chapter at once, 1–8. */
+  /** Pages of each chapter at once, 1–10 (1–8 before 1.2.19). */
   pages: number
   /** What Sondra's chapters may take on the phone, in MB; 0 = no limit. */
   limitMb: number
@@ -147,6 +151,8 @@ export interface QSettings {
   removed?: number
   /** The app sends chapters asked for with `direct` straight to Drive under „Nur Drive“, nothing on the phone (1.2.18). */
   direct?: boolean
+  /** The app checks its list against the phone and Drive and deletes chapters (1.2.19). */
+  check?: boolean
 }
 
 export interface QStatus {
@@ -187,8 +193,9 @@ export const quellen = {
   uninstall: (pkg: string) => call<object>('uninstall', { pkg }),
   browse: (source: string, kind: 'popular' | 'latest', query: string, page: number) =>
     call<{ mangas: QManga[]; hasNext: boolean }>('browse', { source, kind, query, page }),
+  /** `dir` (from 1.2.19): the title's folder as the app's list names it, `downloads/<Quelle>/<Titel>`. */
   manga: (source: string, manga: QManga) =>
-    call<{ manga: QManga; chapters: QChapter[] }>('manga', { source, url: manga.url, title: manga.title, thumbnail: manga.thumbnail ?? '', memo: manga.memo ?? '' }),
+    call<{ manga: QManga; chapters: QChapter[]; dir?: string }>('manga', { source, url: manga.url, title: manga.title, thumbnail: manga.thumbnail ?? '', memo: manga.memo ?? '' }),
   /**
    * `direct` (1.2.18): under „Nur Google Drive“ the app sends the chapter straight to Drive and writes nothing on
    * the phone — the page hands it the Drive access for that (`driveToken`). An older app ignores the field.
@@ -221,6 +228,15 @@ export const quellen = {
   notifyNew: (title: string, text: string) => call<{ posted: boolean }>('notify-new', { title, text }).then((a) => a.posted),
   /** The page's Drive access for chapters sent straight to Drive; `linked: false` lets them fail at once (1.2.18). */
   driveToken: (access: { token?: string; expiresAt?: number; folder?: string; linked: boolean }) => call<object>('drive-token', access),
+  /**
+   * 1.2.19: the app's list against the phone for paths starting with `prefix` ("" = all) — gone files are no longer
+   * „on the phone“, finished files the list missed come in. `rejected` from an app before 1.2.19.
+   */
+  verify: (prefix = '') => call<{ fixed: number; added: number }>('verify', { prefix }),
+  /** 1.2.19: what „Sondra/Lesen“ in Drive holds below `prefix` (paths as the app lists them), for the app's list. */
+  driveState: (prefix: string, files: { path: string; size: number }[]) => call<{ changed: number }>('drive-state', { prefix, files }).then((a) => a.changed),
+  /** 1.2.19: chapters deleted from the phone and/or (trashed by the page before) from Drive. */
+  deleteKept: (paths: string[], where: { phone: boolean; drive: boolean }) => call<{ deleted: number; failed: string[] }>('delete', { paths, ...where }),
   onDriveWanted: (callback: () => void) => ANDROID_BRIDGE?.onQuellenDrive(callback) ?? (() => undefined),
   onJob: (callback: (job: QJob) => void) => ANDROID_BRIDGE?.onQuellenJob((job) => callback(job as QJob)) ?? (() => undefined),
 }

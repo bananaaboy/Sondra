@@ -555,12 +555,15 @@ export function createDriveClient({
      * with its path inside, „Heruntergeladen/Frieren S01E01.mp4“. Only what
      * Sondra put there — `drive.file` shows nothing else.
      */
-    async tree({ limit = 20_000, signal, onProgress, under }: { limit?: number; signal?: AbortSignal; onProgress?: (files: number) => void; under?: string[] } = {}) {
+    async tree({ limit = 20_000, signal, onProgress, under, make = true }: { limit?: number; signal?: AbortSignal; onProgress?: (files: number) => void; under?: string[]; make?: boolean } = {}) {
       const files: (DriveFile & { path: string })[] = []
       const dirs: string[] = ['']
       let truncated = false
-      // `under`: only one folder below „Sondra“ (its paths start there), made if missing.
-      const queue: { id: string; path: string }[] = [{ id: under?.length ? await folderAt(under) : await folder('root'), path: '' }]
+      // `under`: only one folder below „Sondra“ (its paths start there), made if missing — unless `make` is false
+      // (a check must not leave empty folders behind): then a missing folder is an empty tree.
+      const start = under?.length ? (make ? await folderAt(under) : await folderIfThere(under)) : await folder('root')
+      if (!start) return { files, dirs: dirs.sort(), truncated }
+      const queue: { id: string; path: string }[] = [{ id: start, path: '' }]
       while (queue.length > 0) {
         const { id, path } = queue.shift()!
         let pageToken = ''

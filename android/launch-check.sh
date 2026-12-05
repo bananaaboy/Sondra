@@ -118,6 +118,9 @@ grep -q "Quellen-Probe: geladen" <<< "$probe" || fail "Quellen: keine Erweiterun
 grep -q "Quellen-Probe: Entfernen gescheitert" <<< "$probe" && fail "Quellen: „Nur Drive“ liess das Kapitel auf dem Handy"
 # „Nur Drive“ with a page that hands over its Drive access: nothing in Download/Sondra/Lesen at all.
 grep -q "Quellen-Probe: Direkt nach Drive gescheitert" <<< "$probe" && fail "Quellen: direkt nach Drive ging nicht oder liess etwas auf dem Handy"
+# 1.2.19: the list against Download/Sondra/Lesen — taken in, deleted (gone from MediaStore), corrected, Drive.
+grep -q "Quellen-Probe: Liste gescheitert" <<< "$probe" && fail "Quellen: die Liste stimmt nach Prüfen oder Löschen nicht"
+grep -q "Quellen-Probe: Liste: \(aufgenommen\|nicht geprüft\)" <<< "$probe" || fail "Quellen: die Liste wurde nicht geprüft"
 if grep -q "Quellen-Probe: Netz" <<< "$probe"; then echo "::warning::Quellen: die Seite der Quelle antwortete nicht — geprüft ist das Laden, nicht der Download"; fi
 if [ -n "$shots" ]; then
   adb exec-out screencap -p > "$shots/quellen.png"

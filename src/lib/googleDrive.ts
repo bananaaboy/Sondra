@@ -1207,7 +1207,7 @@ export async function openDriveProject(file: DriveFile): Promise<number> {
 }
 
 /** Everything in Sondra's folder in Drive, its subfolders walked through. On the website a click may sign in first. */
-export async function readDriveTree(options: { signal?: AbortSignal; onProgress?: (files: number) => void; limit?: number; under?: string[] } = {}) {
+export async function readDriveTree(options: { signal?: AbortSignal; onProgress?: (files: number) => void; limit?: number; under?: string[]; make?: boolean } = {}) {
   await ready()
   return client.tree(options)
 }

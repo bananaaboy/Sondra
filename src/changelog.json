@@ -2,6 +2,16 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.19",
+      "date": "2026-12-05",
+      "items": [
+        "Geladene Kapitel löschen, einzeln oder viele auf einmal: Auf der Seite eines Titels öffnet der Stand eines Kapitels („✓ Auf dem Handy“, „✓ In Drive“, „✓ Handy und Drive“) ein Menü mit „Löschen …“; unter „Mehr“ → „Kapitel auswählen“ wählen Sie mehrere (auch mit Strg und Umschalt) und löschen, laden oder markieren sie zusammen. Sie entscheiden, ob vom Handy, aus Google Drive oder von beiden. In Drive geht es in den Papierkorb und lässt sich dort 30 Tage zurückholen. Was gelesen ist, bleibt gelesen.",
+        "„Bibliothek aktualisieren“ unter „Speichern“ prüft, ob stimmt, was Sondra über Ihre Kapitel weiss: Steht ein Kapitel „auf dem Handy“, obwohl die Datei weg ist, wird das berichtigt — und es lässt sich wieder laden. Was in Drive liegt, ohne dass Sondra es wusste, wird übernommen; was dort fehlt, nicht mehr als „in Drive“ gezeigt.",
+        "Ein einzelnes Kapitel lässt sich mit „In Drive nachsehen“ prüfen, und jeder Titel prüft sich beim Öffnen einmal selbst.",
+        "Schneller laden: bis zu zehn Seiten je Kapitel gleichzeitig (unter „Speichern“ → „Seiten je Kapitel“). Bisher liess die App je Server nur fünf Anfragen zugleich zu — wer mehrere Kapitel auf einmal lud, bekam die Seiten fast einzeln, egal was eingestellt war. Jetzt gilt, was Sie wählen: Kapitel mal Seiten."
+      ]
+    },
+    {
       "version": "1.2.18",
       "date": "2026-12-05",
       "items": [

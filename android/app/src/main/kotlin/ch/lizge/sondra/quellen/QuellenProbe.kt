@@ -52,9 +52,12 @@ class QuellenProbe : BroadcastReceiver() {
         }
     }
 
-    private fun say(text: String) = Log.i("SondraApp", "Quellen-Probe: $text")
+    private fun say(text: String) {
+        Log.i("SondraApp", "Quellen-Probe: $text")
+    }
 
     private suspend fun probe(address: String, pkg: String) {
+        listCheck()
         try {
             Quellen.awaitReady()
             val (store, list) = Quellen.inspect(address)
@@ -166,6 +169,61 @@ class QuellenProbe : BroadcastReceiver() {
         } finally {
             DriveDirect.stand = null
             DriveDirect.reset()
+        }
+    }
+
+    /**
+     * 1.2.19, without the network: the list against what really lies in Download/Sondra/Lesen. A file there the list
+     * does not know is taken in (`verify`); deleted, it is gone from MediaStore too; a file removed by hand leaves
+     * the list; what the page reports of Drive is taken in, and taken out again.
+     */
+    private fun listCheck() {
+        if (Build.VERSION.SDK_INT < 29) {
+            say("Liste: nicht geprüft (vor Android 10)")
+            return
+        }
+        val dir = "Sondra-Probe/Titel"
+        val name = "Kapitel 9.cbz"
+        val path = "downloads/$dir/$name"
+        val prefix = "downloads/Sondra-Probe/"
+        val resolver = Quellen.app.contentResolver
+        fun write(): android.net.Uri? {
+            val values = android.content.ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.comicbook+zip")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Sondra/Lesen/downloads/$dir/")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            resolver.openOutputStream(uri)?.use { it.write(ByteArray(1024) { 7 }) }
+            resolver.update(uri, android.content.ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            return uri
+        }
+        try {
+            write() ?: return say("Liste gescheitert (nicht geschrieben)")
+            val (_, added) = MihonFolder.verify(prefix)
+            val taken = MihonFolder.kept().find { it.path == path }
+            if (added != 1 || taken == null || !taken.phone) return say("Liste gescheitert (nicht aufgenommen: added=$added)")
+            val (deleted, failed) = MihonFolder.delete(listOf(path), phone = true, drive = false)
+            if (deleted != 1 || failed.isNotEmpty() || onPhone(dir, name) || MihonFolder.kept().any { it.path == path }) {
+                return say("Liste gescheitert (Löschen: $deleted, $failed, auf dem Handy=${onPhone(dir, name)})")
+            }
+            val again = write() ?: return say("Liste gescheitert (nicht geschrieben)")
+            MihonFolder.verify(prefix)
+            resolver.delete(again, null, null)
+            val (fixed, _) = MihonFolder.verify(prefix)
+            if (fixed != 1 || MihonFolder.kept().any { it.path == path }) return say("Liste gescheitert (von Hand gelöscht, aber noch auf der Liste: fixed=$fixed)")
+            val inDrive = MihonFolder.driveState(prefix, mapOf(path to 1024L))
+            val driveOnly = MihonFolder.kept().find { it.path == path }
+            val outOfDrive = MihonFolder.driveState(prefix, emptyMap())
+            if (inDrive != 1 || driveOnly == null || driveOnly.phone || !driveOnly.drive || outOfDrive != 1 || MihonFolder.kept().any { it.path == path }) {
+                return say("Liste gescheitert (Drive: $inDrive/$outOfDrive)")
+            }
+            say("Liste: aufgenommen, gelöscht, von Hand Gelöschtes berichtigt, Drive übernommen")
+        } catch (e: Throwable) {
+            say("Liste gescheitert (${e.rootMessage})")
+        } finally {
+            runCatching { MihonFolder.delete(listOf(path), phone = true, drive = true) }
         }
     }
 

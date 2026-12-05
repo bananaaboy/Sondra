@@ -20,8 +20,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { MoreMenu, MenuItem } from '../../MerkParts'
+import { useBulkPick } from '../../BulkEdit'
 import { MangaReader } from './MangaReader'
-import { driveLinked, useDrive } from '../../../lib/googleDrive'
+import { driveLinked, driveReadable, useDrive } from '../../../lib/googleDrive'
+import { checkChapter, checkKept, checkText, deleteChapters } from '../../../lib/quellenCheck'
 import { markChapters, type MangaRoot, type Series } from '../../../lib/manga'
 import { directToDrive, feedAppDrive, onSentToDrive, phoneToDriveOn, quellenSettings, sendPhoneChaptersToDrive, setPhoneToDrive, setQuellenSettings, settingsChanged } from '../../../lib/mihonDrive'
 import { lesenReady } from '../../../lib/sondraDb'
@@ -598,6 +600,8 @@ function Storage() {
   const [freeing, setFreeing] = useState<'ask' | 'busy' | null>(null)
   const [said, setSaid] = useState<string | null>(null)
   const [legacyOn, setLegacyOn] = useState(phoneToDriveOn)
+  const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState<string | null>(null)
 
   const load = useCallback(() => {
     settingsChanged()
@@ -631,6 +635,20 @@ function Storage() {
     setFreeing(null)
   }
 
+  // 1.2.19: what the list says against the phone and Drive — „steht auf dem Handy, obwohl dort nichts ist“.
+  const refresh = async () => {
+    setChecking(true)
+    setChecked(null)
+    setProblem(null)
+    try {
+      setChecked(checkText(await checkKept(null)))
+      load()
+    } catch (error) {
+      setProblem(isRejected(error) ? 'Die Bibliothek prüfen kann Sondra erst ab 1.2.19 — aktualisieren Sie die App (oben „Nach Updates suchen“).' : problemText(error))
+    }
+    setChecking(false)
+  }
+
   if (settings === undefined) return null
   if (settings === null) {
     // An app before 1.2.16: the old switch, nothing else.
@@ -659,10 +677,20 @@ function Storage() {
     <section className="flex flex-col gap-[10px]" aria-label="Speichern" data-quellen-ablage={settings.place}>
       <div className="flex flex-wrap items-baseline justify-between gap-[12px] border-b border-line pb-[10px]">
         <h3 className="text-subheading text-ink">Speichern</h3>
-        <button type="button" onClick={() => setOpen(true)} className="press text-small text-prose underline decoration-rule hover:text-ink">
-          Ändern
-        </button>
+        <span className="flex flex-wrap items-baseline gap-[16px]">
+          {settings.check ? <button type="button" disabled={checking} onClick={() => void refresh()} className="press text-small text-prose underline decoration-rule hover:text-ink disabled:no-underline" data-quellen-pruefen>
+            {checking ? 'Prüft Handy und Drive …' : 'Bibliothek aktualisieren'}
+          </button> : null}
+          <button type="button" onClick={() => setOpen(true)} className="press text-small text-prose underline decoration-rule hover:text-ink">
+            Ändern
+          </button>
+        </span>
       </div>
+      {checked ? (
+        <p className="max-w-[70ch] text-small text-prose" role="status" data-quellen-geprueft>
+          {checked}
+        </p>
+      ) : null}
       <p className="max-w-[70ch] text-small text-prose" data-quellen-ablage-zeile>
         <span className="font-medium text-ink">{PLACE_TEXT[settings.place]}</span> · {settings.chapters === 1 ? 'ein Kapitel' : `${settings.chapters} Kapitel`} gleichzeitig, je{' '}
         {settings.pages} Seiten · auf dem Handy <span className="value">{bytesText(settings.used)}</span>, {limitText}
@@ -731,7 +759,7 @@ function Storage() {
             </div>
             <div className="flex flex-wrap items-center gap-[6px]" role="group" aria-label="Seiten je Kapitel gleichzeitig">
               <span className="w-[9em] text-small text-prose">Seiten je Kapitel</span>
-              {[2, 4, 6, 8].map((n) => (
+              {[2, 4, 6, 8, 10].map((n) => (
                 <Pill key={n} on={settings.pages === n} onClick={() => void change({ pages: n })}>
                   {n}
                 </Pill>
@@ -1420,6 +1448,12 @@ function MangaPage({
   const [opening, setOpening] = useState(false)
   const [readSet, setReadSet] = useState<Set<string>>(new Set())
   const [longText, setLongText] = useState(false)
+  // 1.2.19: the title's folder as the app lists it; an older app does not say, and then nothing here can check or delete.
+  const [dir, setDir] = useState<string | null>(null)
+  const [checking, setChecking] = useState<string | null>(null)
+  const [checkNote, setCheckNote] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<QChapter[] | null>(null)
+  const autoChecked = useRef(false)
   const book = useBooks((state) => findBook(source.id, manga.url, state.books))
   const label = sourceLabel(source)
 
@@ -1429,6 +1463,7 @@ function MangaPage({
       const found = await quellen.manga(source.id, manga)
       setDetails(found.manga)
       setChapters(found.chapters)
+      setDir(found.dir ?? null)
       setReadSet(readChapters(found.manga.title, found.chapters))
       sawBook(source.id, manga.url, found.chapters.length, found.manga)
     } catch (error) {
@@ -1445,6 +1480,14 @@ function MangaPage({
     if (doneHere > 0) void load()
   }, [doneHere, load])
   useEffect(() => onSentToDrive(() => void load()), [load])
+  // Once per visit, quietly: does the list still say the truth about this title (phone, and Drive when signed in)?
+  useEffect(() => {
+    if (!dir || autoChecked.current) return
+    autoChecked.current = true
+    void checkKept(dir)
+      .then((result) => (result.phone + result.drive > 0 ? load() : undefined))
+      .catch(() => undefined)
+  }, [dir, load])
 
   // A chapter counts as kept once its job is done in this session too.
   const jobOf = (chapter: QChapter) => [...jobs].reverse().find((job) => job.source === source.id && job.url === chapter.url)
@@ -1505,6 +1548,37 @@ function MangaPage({
     else keepBook(source, label, details, chapters?.length)
   }
 
+  // What lies somewhere (phone or Drive) and can go; only with an app that names its paths (1.2.19).
+  const deletable = (chapter: QChapter) => Boolean(dir && chapter.kept && chapter.file)
+  const pick = useBulkPick(ordered.map((chapter) => chapter.url))
+  const chosen = ordered.filter((chapter) => pick.chosen.has(chapter.url))
+
+  const checkOne = async (chapter: QChapter) => {
+    if (!chapter.file) return
+    setChecking(chapter.url)
+    setCheckNote(null)
+    try {
+      const result = await checkChapter(chapter.file)
+      setCheckNote(`${chapter.name}: ${checkText(result)}`)
+      await load()
+    } catch (error) {
+      setProblem(problemText(error))
+    }
+    setChecking(null)
+  }
+  const checkAll = async () => {
+    if (!dir) return
+    setChecking('*')
+    setCheckNote(null)
+    try {
+      setCheckNote(checkText(await checkKept(dir)))
+      await load()
+    } catch (error) {
+      setProblem(problemText(error))
+    }
+    setChecking(null)
+  }
+
   const migrateFrom = (): MigrateFrom => ({
     title: details.title,
     book: book ?? undefined,
@@ -1562,6 +1636,9 @@ function MangaPage({
             {unreadMissing.length > 0 && unreadMissing.length !== missing.length ? <MenuItem onClick={() => void download(unreadMissing)}>Ungelesene laden ({unreadMissing.length})</MenuItem> : null}
             {chapters && chapters.length > 0 ? <MenuItem onClick={() => mark(chapters, true)}>Alle als gelesen markieren</MenuItem> : null}
             {chapters && readSet.size > 0 ? <MenuItem onClick={() => mark(chapters, false)}>Alle als ungelesen markieren</MenuItem> : null}
+            {chapters && chapters.length > 0 ? <MenuItem onClick={pick.start}>Kapitel auswählen</MenuItem> : null}
+            {dir && chapters?.some(deletable) ? <MenuItem onClick={() => setDeleting(chapters.filter(deletable))}>Geladene löschen … ({chapters.filter(deletable).length})</MenuItem> : null}
+            {dir ? <MenuItem onClick={() => void checkAll()}>Stand prüfen (Handy und Drive)</MenuItem> : null}
             {details.web ? (
               <MenuItem onClick={() => window.open(details.web ?? '', '_blank', 'noopener')}>Im Browser öffnen</MenuItem>
             ) : null}
@@ -1576,6 +1653,13 @@ function MangaPage({
             Erneut versuchen
           </button>
         </Notice>
+      ) : null}
+
+      {checking === '*' ? <p className="text-small text-muted" role="status">Prüft Handy und Drive …</p> : null}
+      {checkNote ? (
+        <p className="text-small text-prose" role="status" data-quellen-geprueft>
+          {checkNote}
+        </p>
       ) : null}
 
       {!chapters && !problem ? <p className="text-small text-muted">Kapitel werden geladen …</p> : null}
@@ -1596,15 +1680,32 @@ function MangaPage({
             </button>
           </div>
           {chapters.length === 0 ? <p className="text-body text-prose">Diese Quelle nennt keine Kapitel.</p> : null}
-          <ul className="m-0 flex max-w-none list-none flex-col p-0">
+          <ul className="m-0 flex max-w-none list-none flex-col p-0" {...pick.capture}>
             {ordered.map((chapter) => {
               const job = jobOf(chapter)
               const kept = isKept(chapter)
               const done = readSet.has(chapter.url)
+              const picked = pick.chosen.has(chapter.url)
               return (
-                <li key={chapter.url} className="cv-row flex max-w-none items-center gap-[8px] border-b border-line" data-chapter={chapter.name}>
+                <li
+                  key={chapter.url}
+                  className={`cv-row flex max-w-none items-center gap-[8px] border-b border-line ${picked ? 'bg-panel-soft' : ''}`}
+                  data-chapter={chapter.name}
+                  data-pick={chapter.url}
+                  data-chosen={picked ? '' : undefined}
+                >
                   <button type="button" disabled={opening} onClick={() => void read(chapter)} className="press flex min-w-0 flex-1 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft">
-                    <span className={`size-[8px] shrink-0 rounded-pill ${done ? 'bg-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
+                    {pick.active ? (
+                      <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ${picked ? 'bg-ink text-on-ink' : 'ring-1 ring-inset ring-rule'}`}>
+                        {picked ? (
+                          <svg viewBox="0 0 16 16" className="size-[12px]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3.5 8.5l3 3 6-7" />
+                          </svg>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span className={`size-[8px] shrink-0 rounded-pill ${done ? 'bg-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
+                    )}
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className={`truncate text-small ${done ? 'text-muted' : 'font-medium text-ink'}`}>{chapter.name}</span>
                       <span className="truncate text-micro text-muted">
@@ -1613,9 +1714,16 @@ function MangaPage({
                       {job?.state === 'failed' ? <span className="text-micro text-ink">! {job.error ? problemText(jobProblem(job)) : 'Nicht geladen'}</span> : null}
                     </span>
                   </button>
-                  {kept ? (
+                  {kept && deletable(chapter) && !pick.active ? (
+                    <span className="shrink-0" data-where={chapter.where ?? 'phone'} data-also-drive={chapter.drive && chapter.where !== 'drive' ? '' : undefined}>
+                      <MoreMenu label={checking === chapter.url ? 'Prüft …' : keptText(chapter)}>
+                        <MenuItem onClick={() => void checkOne(chapter)}>In Drive nachsehen</MenuItem>
+                        <MenuItem onClick={() => setDeleting([chapter])}>Löschen …</MenuItem>
+                      </MoreMenu>
+                    </span>
+                  ) : kept ? (
                     <span className="shrink-0 pr-[4px] text-small text-prose" data-where={chapter.where ?? (chapter.kept ? 'phone' : 'job')}>
-                      {chapter.where === 'drive' ? '✓ In Drive' : chapter.kept ? '✓ Auf dem Handy' : '✓ Geladen'}
+                      {chapter.kept ? keptText(chapter) : '✓ Geladen'}
                     </span>
                   ) : job?.state === 'running' ? (
                     <span className="shrink-0 pr-[4px] text-small text-ink">
@@ -1638,7 +1746,63 @@ function MangaPage({
               )
             })}
           </ul>
+          {pick.active ? (
+            <div
+              role="toolbar"
+              aria-label="Ausgewählte Kapitel"
+              data-bulk-dock
+              className="dock sticky bottom-[12px] z-20 flex flex-wrap items-center gap-[8px] rounded-card bg-raised p-[10px] text-small shadow-[var(--shadow-lift)] ring-1 ring-inset ring-rule"
+            >
+              <span className="value px-[4px] font-semibold text-ink" aria-live="polite">
+                {chosen.length === 0 ? 'Nichts ausgewählt' : `${chosen.length} ausgewählt`}
+              </span>
+              <Button size="sm" variant="ghost" onClick={chosen.length === ordered.length ? pick.none : pick.all}>
+                {chosen.length === ordered.length ? 'Keine' : 'Alle'}
+              </Button>
+              <span aria-hidden className="mx-[2px] hidden h-[22px] w-px bg-line sm:block" />
+              {(() => {
+                const toLoad = chosen.filter((chapter) => !isKept(chapter) && !waiting(chapter))
+                const toDelete = chosen.filter(deletable)
+                return (
+                  <>
+                    <Button size="sm" variant="quiet" disabled={sending || toLoad.length === 0} onClick={() => void download(toLoad).then(pick.stop)}>
+                      Laden{toLoad.length > 0 ? ` (${toLoad.length})` : ''}
+                    </Button>
+                    <Button size="sm" variant="quiet" disabled={chosen.length === 0} onClick={() => mark(chosen, true)}>
+                      Gelesen
+                    </Button>
+                    <Button size="sm" variant="quiet" disabled={chosen.length === 0} onClick={() => mark(chosen, false)}>
+                      Ungelesen
+                    </Button>
+                    {dir ? (
+                      <Button size="sm" variant="quiet" disabled={toDelete.length === 0} onClick={() => setDeleting(toDelete)} data-bulk-delete>
+                        Löschen …{toDelete.length > 0 ? ` (${toDelete.length})` : ''}
+                      </Button>
+                    ) : null}
+                  </>
+                )
+              })()}
+              <span className="ml-auto">
+                <Button size="sm" variant="quiet" onClick={pick.stop}>
+                  Fertig
+                </Button>
+              </span>
+            </div>
+          ) : null}
         </div>
+      ) : null}
+
+      {deleting ? (
+        <DeleteChapters
+          chapters={deleting}
+          onClose={() => setDeleting(null)}
+          onDone={(text) => {
+            setDeleting(null)
+            setCheckNote(text)
+            pick.stop()
+            void load()
+          }}
+        />
       ) : null}
 
       {reading ? (
@@ -1654,6 +1818,75 @@ function MangaPage({
         />
       ) : null}
     </section>
+  )
+}
+
+/** Where a kept chapter lies, in words. */
+function keptText(chapter: QChapter): string {
+  if (chapter.where === 'drive') return '✓ In Drive'
+  return chapter.drive ? '✓ Handy und Drive' : '✓ Auf dem Handy'
+}
+
+/**
+ * Deleting chapters (1.2.19): from the phone, from Drive („Sondra/Lesen“, into Drive's own bin), or both. What was
+ * read stays read — the state belongs to the title and the chapter's name, not to the file.
+ */
+function DeleteChapters({ chapters, onClose, onDone }: { chapters: QChapter[]; onClose: () => void; onDone: (text: string) => void }) {
+  const signedIn = useDrive(() => driveReadable())
+  const onPhone = chapters.filter((chapter) => chapter.where !== 'drive')
+  const inDrive = chapters.filter((chapter) => chapter.where === 'drive' || chapter.drive)
+  const [phone, setPhone] = useState(onPhone.length > 0)
+  const [drive, setDrive] = useState(inDrive.length > 0)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const count = (n: number) => (n === 1 ? 'ein Kapitel' : `${n} Kapitel`)
+  const one = chapters.length === 1 ? chapters[0].name : null
+
+  const go = async () => {
+    setBusy(true)
+    setProblem(null)
+    try {
+      const paths = chapters.map((chapter) => chapter.file).filter((file): file is string => Boolean(file))
+      const result = await deleteChapters(paths, { phone, drive: drive && signedIn })
+      const parts = [result.deleted === 1 ? 'Ein Kapitel gelöscht.' : `${result.deleted} Kapitel gelöscht.`]
+      if (result.phoneFailed > 0) parts.push(`${count(result.phoneFailed)} liess Android nicht vom Handy löschen.`)
+      if (result.driveFailed > 0) parts.push(`${count(result.driveFailed)} nahm Drive nicht in den Papierkorb.`)
+      onDone(parts.join(' '))
+    } catch (error) {
+      setProblem(isRejected(error) ? 'Löschen kann Sondra erst ab 1.2.19 — aktualisieren Sie die App.' : problemText(error))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onClose={busy ? () => undefined : onClose} title={one ? `„${one}“ löschen` : `${chapters.length} Kapitel löschen`} size="md">
+      <div className="flex flex-col gap-[18px]" data-quellen-loeschen>
+        <div className="flex flex-col gap-[10px]">
+          {onPhone.length > 0 ? (
+            <Toggle label={`Vom Handy (${count(onPhone.length)})`} hint="Aus „Download/Sondra/Lesen“." checked={phone} onChange={setPhone} disabled={busy} />
+          ) : null}
+          {inDrive.length > 0 ? (
+            <Toggle
+              label={`Aus Google Drive (${count(inDrive.length)})`}
+              hint={signedIn ? 'In den Papierkorb von Drive — 30 Tage lang wiederherstellbar.' : 'Drive ist nicht angemeldet (oben „Drive anmelden“) — dort bleibt es.'}
+              checked={drive && signedIn}
+              onChange={setDrive}
+              disabled={busy || !signedIn}
+            />
+          ) : null}
+        </div>
+        <p className="text-small text-prose">Gelesen bleibt gelesen. Wieder laden lässt sich ein Kapitel jederzeit aus der Quelle.</p>
+        {problem ? <Notice tone="warn">{problem}</Notice> : null}
+        <div className="flex flex-wrap justify-end gap-[8px]">
+          <Button size="sm" variant="quiet" disabled={busy} onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button size="sm" disabled={busy || !(phone && onPhone.length > 0) && !(drive && signedIn && inDrive.length > 0)} onClick={() => void go()} data-quellen-loeschen-ja>
+            {busy ? 'Löscht …' : 'Löschen'}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   )
 }
 

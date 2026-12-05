@@ -155,6 +155,8 @@ object QuellenBridge {
             val kept = MihonFolder.kept().filter { it.phone || it.drive }.associateBy { it.path }
             JSONObject()
                 .put("manga", details.toJson(source))
+                // 1.2.19: the title's folder as the list names it (`downloads/<Quelle>/<Titel>`), for checks and deleting.
+                .put("dir", "downloads/$dir")
                 .put("chapters", JSONArray(update.chapters.map { it.toJson(dir, kept) }))
         }
         "download" -> {
@@ -238,6 +240,20 @@ object QuellenBridge {
         // 5.12.2026: the page found new chapters of kept titles and says so on the phone.
         "notify-new" -> JSONObject().put("posted", QuellenService.newChapters(Quellen.app, m.getString("title"), m.optString("text")))
         "free-phone" -> MihonFolder.freePhone().let { (count, bytes) -> JSONObject().put("count", count).put("bytes", bytes) }
+        // 1.2.19: the list against the phone („Bibliothek aktualisieren“, a title on opening).
+        "verify" -> MihonFolder.verify(m.optString("prefix")).let { (fixed, added) -> JSONObject().put("fixed", fixed).put("added", added) }
+        // 1.2.19: what „Sondra/Lesen“ in Drive holds below a prefix, as the page read it.
+        "drive-state" -> {
+            val files = m.getJSONArray("files").let { array -> (0 until array.length()).associate { i -> array.getJSONObject(i).let { it.getString("path") to it.optLong("size") } } }
+            JSONObject().put("changed", MihonFolder.driveState(m.optString("prefix"), files))
+        }
+        // 1.2.19: chapters deleted from the phone and/or (already trashed by the page) from Drive.
+        "delete" -> {
+            val paths = m.getJSONArray("paths").let { array -> (0 until array.length()).map { array.getString(it) } }
+            MihonFolder.delete(paths, m.optBoolean("phone"), m.optBoolean("drive")).let { (deleted, failed) ->
+                JSONObject().put("deleted", deleted).put("failed", JSONArray(failed))
+            }
+        }
         else -> throw StoreProblem("rejected")
     }
 
@@ -257,6 +273,8 @@ object QuellenBridge {
             .put("stuck", MihonFolder.stuck())
             // 1.2.18: chapters asked for with `direct` go straight to Drive under „Nur Google Drive“.
             .put("direct", true)
+            // 1.2.19: the list can be checked against the phone and Drive (`verify`, `drive-state`) and chapters deleted.
+            .put("check", true)
     }
 
     /**
@@ -483,6 +501,10 @@ object QuellenBridge {
             .put("kept", entry != null)
             // Where „Lesen“ finds it (on the phone under /__app/mihon/, or in „Sondra/Lesen“ in Drive), so a kept chapter is read from there.
             .put("path", if (entry != null) "downloads/$file" else JSONObject.NULL)
+            // 1.2.19: where it would lie, kept or not (a chapter found only in Drive is matched by it).
+            .put("file", "downloads/$file")
+            // 1.2.19: Drive holds it too (under „Handy und Drive“ a chapter lies in both places).
+            .put("drive", entry?.drive == true)
             .put("where", when {
                 entry == null -> JSONObject.NULL
                 entry.phone -> "phone"

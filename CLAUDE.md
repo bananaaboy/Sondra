@@ -1365,6 +1365,35 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Drive lehnt ab; die alten Blöcke laufen als 1.2.17). Die Emulator-Probe (`QuellenProbe.directCheck`) lädt ein
   zweites Kapitel mit `direct` gegen einen Drive-Nachbau im Prozess (`DriveDirect.stand`) und fragt **MediaStore**,
   ob etwas in `Download/Sondra/Lesen` steht. Gegen das echte Google und auf einem Telefon ist es nicht gelaufen.
+  **Löschen und den Stand prüfen** (5.12.2026, 1.2.19, „Kapitel löschen, auch in Bulk … checken, ob die Status noch
+  stimmen, z. B. steht auf Handy, obwohl du nichts hast … Bibliothek aktualisieren, sowie einzelne Kapitel, wo einfach
+  Drive checkt“; `lib/quellenCheck.ts`, `MihonFolder.verify`/`driveState`/`delete`): **die Wahrheit des Handys kennt die
+  App** (`verify`: MediaStore ab Android 10 — nur Dateien dieser Installation —, davor der Ordner; was die Liste „auf dem
+  Handy“ nennt und nicht mehr da ist, ist es nicht mehr und fällt ohne Drive von der Liste; eine fertige Datei, die die
+  Liste nicht kennt, wird aufgenommen), **die von Drive die Seite**: sie liest „Sondra/Lesen“ (`readDriveTree` mit
+  `make: false` — Prüfen legt nie einen Ordner an; die alten `downloads/downloads/…` zählen mit, `mihonDrivePaths`)
+  und gibt der App die Liste (`drive-state`); eine abgeschnittene Liste wird nie benutzt (die App hielte das Fehlende
+  für weg). Unter „Nur Drive“ nimmt `drive-state` die Handy-Kopie dabei weg wie `in-drive`. **„Bibliothek
+  aktualisieren“** unter „Speichern“ prüft alles, **ein Titel prüft sich beim Öffnen einmal selbst**, und der Stand
+  eines Kapitels ist ein Menü („✓ Handy und Drive“ — die App nennt `drive` je Kapitel) mit **„In Drive nachsehen“**
+  (nur dieser Pfad) und **„Löschen …“**. **Löschen** (einzeln, „Geladene löschen …“ im Kopf, oder **„Kapitel
+  auswählen“** mit `useBulkPick` und einer eigenen Leiste: Laden, Gelesen/Ungelesen, Löschen): ein Fenster fragt „Vom
+  Handy“ und „Aus Google Drive“; **Drive zuerst**, in Drives Papierkorb (30 Tage), das Cover mit dem letzten Kapitel
+  des Titels dort; nur was Drive nahm (oder nie hatte), verliert die Marke „in Drive“. Dann die Handy-Kopien
+  (`removeLocal`, das Cover mit dem letzten Kapitel auf dem Handy). Ohne Drive-Anmeldung bleibt Drive, wie es ist,
+  und das Fenster sagt es. Gelesen bleibt gelesen (der Stand gehört Titel und Kapitelname). **Nur ab 1.2.19:** die
+  App nennt `dir` am Titel und `check` in den Einstellungen; eine ältere zeigt nichts davon (sie antwortete
+  `rejected`). Szenario „quellen“ (falscher Stand berichtigt, ohne Ordner anzulegen; ein Kapitel in Drive
+  nachgesehen; einzeln aus beiden gelöscht samt Cover; zwei gewählt und vom Handy gelöscht; App 1.2.18 ohne all das).
+  Die Emulator-Probe (`QuellenProbe.listCheck`) schreibt eine Datei über MediaStore, lässt `verify` sie aufnehmen,
+  löscht sie über `delete` (und fragt MediaStore, ob sie weg ist), löscht eine zweite von Hand und lässt `verify` die
+  Liste berichtigen, dann `drive-state` hin und zurück. Gegen das echte Google und auf einem Telefon ist es nicht
+  gelaufen. **Bis zehn Seiten je Kapitel** (1.2.19, „damit nicht alle Seiten einzeln geladen werden“): `pages` 1–10
+  (`QuellenSettings.MAX_PAGES`). Die Seiten gehen über OkHttps eigene Schlange (`Call.await` reiht ein), und die liess
+  ab Werk nur **fünf Anfragen je Host** zu — schon zwei Kapitel zu vier Seiten wurden gebremst, mehr kamen fast einzeln,
+  was auch eingestellt war. `NetworkHelper` gibt dem Client deshalb einen `Dispatcher` mit Kapitel × Seiten je Host
+  (40) und einen Verbindungsvorrat derselben Grösse; Erweiterungen bauen auf `client.newBuilder()` und erben beides,
+  ihre eigenen Ratenbegrenzungen gelten weiter. Eine App vor 1.2.19 kappt eine 10 auf 8.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

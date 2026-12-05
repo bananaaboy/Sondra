@@ -29,7 +29,8 @@ export function ProgressBar({ fraction, label, thick = false }: { fraction: numb
  * button — history, shuffle, statistics, sharing, the view and the order.
  * Closes on a click beside it and on Escape.
  */
-export function MoreMenu({ children, align = 'right', size = 'sm' }: { children: ReactNode; align?: 'left' | 'right'; size?: 'sm' | 'md' }) {
+/** `label` (1.2.19): what the button says, when it is not „Mehr“ — a chapter's „✓ In Drive“ that opens its actions. */
+export function MoreMenu({ children, align = 'right', size = 'sm', label }: { children: ReactNode; align?: 'left' | 'right'; size?: 'sm' | 'md'; label?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [spot, setSpot] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
   const [host, setHost] = useState<HTMLElement | null>(null)
@@ -101,7 +102,7 @@ export function MoreMenu({ children, align = 'right', size = 'sm' }: { children:
   return (
     <span ref={box} className="relative">
       <Button type="button" size={size} variant="quiet" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        Mehr
+        {label ?? 'Mehr'}
         <svg viewBox="0 0 16 16" aria-hidden className="size-[12px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 6l4 4 4-4" />
         </svg>

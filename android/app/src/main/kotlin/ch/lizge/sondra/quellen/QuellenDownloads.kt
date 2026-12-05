@@ -703,6 +703,164 @@ object MihonFolder {
         }
     }.getOrDefault(false)
 
+    /**
+     * „Bibliothek aktualisieren“ (1.2.19, „checken ob die Status noch stimmen … steht auf Handy obwohl du nichts hast“):
+     * the list against the phone, for paths starting with [prefix] ("" = all). A file the list names that is gone
+     * (deleted by hand, a cleaner app) is no longer „on the phone“ — and leaves the list when Drive does not hold it
+     * either, so the chapter can be loaded again. A finished file of this app under Download/Sondra/Lesen that the
+     * list does not name is taken in. Says how many entries changed and how many came in.
+     */
+    @Synchronized
+    fun verify(prefix: String): Pair<Int, Int> {
+        val list = read()
+        val found = onPhone(prefix)
+        var fixed = 0
+        val next = list.mapNotNull { entry ->
+            if (!entry.path.startsWith(prefix)) return@mapNotNull entry
+            val there = found[entry.path]
+            val here = if (entry.phone) readable(entry.uri) || there != null else there != null
+            when {
+                entry.phone && !here -> {
+                    fixed++
+                    if (entry.drive) entry.copy(phone = false, uri = "") else null
+                }
+                entry.phone && !readable(entry.uri) && there != null -> {
+                    // Same file, another address (moved by MediaStore): served from where it lies now.
+                    fixed++
+                    entry.copy(uri = there.first)
+                }
+                !entry.phone && there != null -> {
+                    fixed++
+                    entry.copy(phone = true, uri = there.first)
+                }
+                else -> entry
+            }
+        }
+        val listed = next.map { it.path }.toHashSet()
+        val keep = QuellenSettings.get().place != "drive"
+        val added = found.filterKeys { it !in listed }.map { (path, file) ->
+            QuellenDownloads.Kept(path, file.first, file.second, System.currentTimeMillis(), keepOnPhone = keep)
+        }
+        if (fixed > 0 || added.isNotEmpty()) listFile.writeText(StoreIndex.json.encodeToString(next + added))
+        return fixed to added.size
+    }
+
+    private fun readable(uri: String): Boolean = uri.isNotBlank() && runCatching {
+        Quellen.app.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
+    }.getOrDefault(false)
+
+    /**
+     * This app's finished files under Download/Sondra/Lesen whose list path starts with [prefix], by that path:
+     * address and size. MediaStore from Android 10 (only files this install wrote are visible), the folder before.
+     */
+    private fun onPhone(prefix: String): Map<String, Pair<String, Long>> {
+        val found = HashMap<String, Pair<String, Long>>()
+        val root = "${Environment.DIRECTORY_DOWNLOADS}/$MIHON/"
+        fun wanted(path: String) = path.startsWith(prefix) && (path.endsWith(".cbz") || path.endsWith("/cover.jpg"))
+        if (Build.VERSION.SDK_INT >= 29) {
+            runCatching {
+                Quellen.app.contentResolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE),
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
+                    arrayOf("${root}downloads/%"),
+                    null,
+                )?.use { rows ->
+                    while (rows.moveToNext()) {
+                        val path = rows.getString(1).removePrefix(root) + rows.getString(2)
+                        val size = rows.getLong(3)
+                        if (size <= 0 || !wanted(path)) continue
+                        found[path] = android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, rows.getLong(0)).toString() to size
+                    }
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val base = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), MIHON)
+            runCatching {
+                File(base, "downloads").walkTopDown().filter { it.isFile && it.length() > 0 }.forEach { file ->
+                    val path = file.relativeTo(base).invariantSeparatorsPath
+                    if (wanted(path)) found[path] = Uri.fromFile(file).toString() to file.length()
+                }
+            }
+        }
+        return found
+    }
+
+    /**
+     * What the page found in „Sondra/Lesen“ in Drive, for paths starting with [prefix] ("" = all, a chapter's own
+     * path = just that one): [files] by path and size. An entry Drive does not hold is no longer „in Drive“ (and
+     * leaves the list when it is not on the phone either); a file in Drive the list does not know is taken in as
+     * „only in Drive“. Says how many entries changed.
+     */
+    @Synchronized
+    fun driveState(prefix: String, files: Map<String, Long>): Int {
+        val list = read()
+        var changed = 0
+        val next = list.mapNotNull { entry ->
+            if (!entry.path.startsWith(prefix)) return@mapNotNull entry
+            val inDrive = entry.path in files
+            when {
+                entry.drive == inDrive -> entry
+                inDrive -> {
+                    changed++
+                    // As `inDrive`: written under „Nur Drive“ and Drive holds it whole — the phone copy goes.
+                    val leaves = entry.phone && !entry.keepOnPhone && files[entry.path] == entry.size && QuellenSettings.get().place == "drive"
+                    if (leaves && removeLocal(entry)) entry.copy(drive = true, phone = false, uri = "") else entry.copy(drive = true)
+                }
+                entry.phone -> {
+                    changed++
+                    entry.copy(drive = false)
+                }
+                else -> {
+                    changed++
+                    null
+                }
+            }
+        }
+        val listed = next.map { it.path }.toHashSet()
+        val added = files.filter { (path, _) -> path.startsWith(prefix) && path.startsWith("downloads/") && path !in listed && (path.endsWith(".cbz") || path.endsWith("/cover.jpg")) }
+            .map { (path, size) -> QuellenDownloads.Kept(path, "", size, System.currentTimeMillis(), phone = false, drive = true, keepOnPhone = false) }
+        if (changed > 0 || added.isNotEmpty()) listFile.writeText(StoreIndex.json.encodeToString(next + added))
+        return changed + added.size
+    }
+
+    /**
+     * „Löschen“ (1.2.19): the phone copy of each of [paths] when [phone], and — the page trashed them in Drive
+     * first — the mark „in Drive“ when [drive]. An entry neither on the phone nor in Drive leaves the list (the
+     * chapter shows „Laden“ again). A cover goes along when no chapter of its title is left on the phone.
+     * Says how many were deleted and which could not be (Android refused).
+     */
+    @Synchronized
+    fun delete(paths: List<String>, phone: Boolean, drive: Boolean): Pair<Int, List<String>> {
+        val wanted = paths.toHashSet()
+        val failed = ArrayList<String>()
+        var deleted = 0
+        var list = read().mapNotNull { entry ->
+            if (entry.path !in wanted) return@mapNotNull entry
+            var next = entry
+            if (phone && next.phone) {
+                if (removeLocal(next)) next = next.copy(phone = false, uri = "") else failed += entry.path
+            }
+            if (drive && next.drive) next = next.copy(drive = false)
+            if (next != entry) deleted++
+            if (!next.phone && !next.drive) null else next
+        }
+        if (phone) {
+            // A cover whose title has no chapter left on the phone: nothing to show it beside.
+            val dirs = paths.map { it.substringBeforeLast('/') }.toSet()
+            list = list.mapNotNull { entry ->
+                val dir = entry.path.substringBeforeLast('/')
+                if (!entry.path.endsWith("/cover.jpg") || dir !in dirs || !entry.phone) return@mapNotNull entry
+                if (list.any { it.phone && it.path.startsWith("$dir/") && it.path.endsWith(".cbz") }) return@mapNotNull entry
+                if (!removeLocal(entry)) return@mapNotNull entry
+                if (entry.drive) entry.copy(phone = false, uri = "") else null
+            }
+        }
+        listFile.writeText(StoreIndex.json.encodeToString(list))
+        return deleted to failed
+    }
+
     /** Chapters Drive holds that should have left the phone under „Nur Drive“ and could not (Android refused). */
     fun stuck(): Int = if (QuellenSettings.get().place != "drive") 0 else kept().count { it.phone && it.drive && !it.keepOnPhone && it.path.endsWith(".cbz") }
 

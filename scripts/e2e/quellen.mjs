@@ -9,7 +9,7 @@
 // The real extension on a real Android is android/launch-check.sh (QuellenProbe).
 import { deflateSync } from 'node:zlib'
 
-import { BASE, OUT, check, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
+import { BASE, OUT, check, create as driveCreate, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
 
 /* -- A real PNG and a real CBZ ---------------------------------------------------------------------- */
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -90,6 +90,11 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
   // From 1.2.18: under „Nur Drive“ a chapter asked for with `direct` goes straight to Drive with the page's access
   // (`drive-token`) — nothing on the phone. The stand-in uploads it itself, as the app does (`DriveDirect`).
   const is118 = is117 && version !== '1.2.17'
+  // From 1.2.19: the list is checked against the phone (`verify`) and Drive (`drive-state`), chapters can be deleted.
+  const is119 = is118 && version !== '1.2.18'
+  // Phone files that are gone without the list knowing (deleted by hand, a new install): as MediaStore would answer.
+  state.phoneGone = []
+  state.deleted = []
   state.access = null
   state.tokens = []
   state.wanted = 0
@@ -215,7 +220,8 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
     const freeable = state.kept.filter((k) => k.phone !== false && k.drive)
     const stuck = is117 ? { stuck: 0 } : {}
     const direct = is118 ? { direct: true } : {}
-    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length, ...stuck, ...direct }
+    const checks = is119 ? { check: true } : {}
+    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length, ...stuck, ...direct, ...checks }
   }
   if (ready) {
     state.stores = [{ indexUrl: 'https://store.example/index.min.json', name: 'Beispiel-Store', badge: '', signingKey: key, website: 'https://store.example' }]
@@ -226,6 +232,7 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
     if (!hasSettings && ['settings', 'set-settings', 'in-drive', 'free-phone'].includes(m.action)) return { ok: false, error: 'rejected' }
     if (!is117 && m.action === 'notify-new') return { ok: false, error: 'rejected' }
     if (!is118 && m.action === 'drive-token') return { ok: false, error: 'rejected' }
+    if (!is119 && ['verify', 'drive-state', 'delete'].includes(m.action)) return { ok: false, error: 'rejected' }
     // A phone that fails once in a while: the settings cannot be read (until 1.2.17 the page then took the old switch).
     if (settingsFail && m.action === 'settings') return { ok: false, error: 'failed', detail: 'busy' }
     if (version === '1.2.12' && ['pages', 'download-retry', 'download-clear'].includes(m.action)) return { ok: false, error: 'rejected' }
@@ -257,10 +264,13 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
       case 'browse':
         if (m.query) return { ok: true, mangas: m.source.startsWith('ext.en.example') ? [] : [manga(m.source, 1)], hasNext: false }
         return { ok: true, mangas: [1, 2, 3].map((n) => manga(m.source, n)), hasNext: false }
-      case 'manga':
+      case 'manga': {
+        const dir = `downloads/Beispielquelle (DE)/${manga(m.source, 1).title}`
         return {
           ok: true,
           manga: { ...manga(m.source, 1), author: 'A. Autorin', description: 'Eine Geschichte.', genre: 'Abenteuer' },
+          // 1.2.19: the title's folder, and per chapter where it would lie and whether Drive holds it.
+          ...(is119 ? { dir } : {}),
           chapters: chaptersOf(m.source).map(withMemo).map((c) => {
             const kept = state.kept.find((k) => (k.phone !== false || k.drive) && k.path.endsWith(`/${c.name}.cbz`))
             // 1.2.13 names where a kept chapter lies; 1.2.12 did not. 1.2.16 says whether on the phone or only in Drive.
@@ -269,9 +279,70 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
               kept: Boolean(kept),
               ...(kept && version !== '1.2.12' ? { path: kept.path } : {}),
               ...(kept && hasSettings ? { where: kept.phone !== false ? 'phone' : 'drive' } : {}),
+              ...(is119 ? { file: kept?.path ?? `${dir}/${c.name}.cbz`, drive: Boolean(kept?.drive) } : {}),
             }
           }),
         }
+      }
+      // As `MihonFolder.verify`: the list against what lies on the phone.
+      case 'verify': {
+        let fixed = 0
+        state.kept = state.kept.filter((k) => {
+          if (!k.path.startsWith(m.prefix) || k.phone === false || !state.phoneGone.includes(k.path)) return true
+          fixed += 1
+          if (!k.drive) return false
+          k.phone = false
+          return true
+        })
+        return { ok: true, fixed, added: 0 }
+      }
+      // As `MihonFolder.driveState`: what the page found in Drive under the prefix.
+      case 'drive-state': {
+        const held = new Map(m.files.map((f) => [f.path, f.size]))
+        let changed = 0
+        state.kept = state.kept.filter((k) => {
+          if (!k.path.startsWith(m.prefix)) return true
+          const there = held.has(k.path)
+          if (Boolean(k.drive) === there) return true
+          changed += 1
+          if (there) {
+            k.drive = true
+            return true
+          }
+          k.drive = false
+          return k.phone !== false
+        })
+        for (const [path, size] of held) {
+          if (state.kept.some((k) => k.path === path)) continue
+          state.kept.push({ path, size, at: Date.now(), phone: false, drive: true, keepOnPhone: false })
+          changed += 1
+        }
+        return { ok: true, changed }
+      }
+      // As `MihonFolder.delete`: phone copies away, Drive marks off, entries on neither dropped; the cover goes when
+      // no chapter of its title is left on the phone.
+      case 'delete': {
+        let deleted = 0
+        for (const k of state.kept) {
+          if (!m.paths.includes(k.path)) continue
+          if (m.phone && k.phone !== false) {
+            k.phone = false
+            state.deleted.push(k.path)
+            deleted += 1
+          }
+          if (m.drive && k.drive) k.drive = false
+        }
+        for (const k of state.kept) {
+          if (!k.path.endsWith('/cover.jpg') || k.phone === false) continue
+          const dir = k.path.slice(0, -'cover.jpg'.length)
+          if (!state.kept.some((c) => c.path.startsWith(dir) && c.path.endsWith('.cbz') && c.phone !== false)) {
+            k.phone = false
+            state.deleted.push(k.path)
+          }
+        }
+        state.kept = state.kept.filter((k) => k.phone !== false || k.drive)
+        return { ok: true, deleted, failed: [] }
+      }
       case 'pages':
         if (memoMissing({ url: m.chapter, memo: m.memo })) {
           state.refused.push(m.chapter)
@@ -317,6 +388,8 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
       case 'set-settings': {
         state.fresh = false
         for (const field of ['place', 'chapters', 'pages', 'limitMb']) if (m[field] !== undefined) state.settings[field] = m[field]
+        // As the app: pages per chapter up to 10 from 1.2.19, up to 8 before.
+        state.settings.pages = Math.min(state.settings.pages, is119 ? 10 : 8)
         // As the app from 1.2.17: „Nur Drive“ chosen holds for every chapter; what Drive holds leaves the phone now.
         let removed = 0
         if (is117 && m.place === 'drive') {
@@ -936,6 +1009,119 @@ for (const version of [undefined, '1.2.16']) {
     check('App 1.2.16: von selbst gesucht, „neu“ steht trotzdem da', first?.fresh === 1, JSON.stringify(first))
     check('… gefragt nach einer Meldung, ohne Fehler, ohne Meldung', notices.length === 0 && (await page.evaluate(() => window.__quellen.asked.includes('notify-new'))))
   }
+  await context.close()
+}
+
+/* -- 1.2.19: the list checked against phone and Drive, chapters deleted one by one and many at once ---------- */
+{
+  const { context, page } = await setUp({ ready: true, place: 'phone' })
+  await driveSignedIn(context)
+  // „Sondra/Lesen“ in Drive as the app would have filled it: Kapitel 2, Kapitel 3 and the cover.
+  const folder = (name, parent) => driveCreate({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parent] }).id
+  let at = folder('Sondra', 'root')
+  for (const name of ['Lesen', 'downloads', 'Beispielquelle (DE)', 'Sternenpfad']) at = folder(name, at)
+  const put = (name, bytes) => driveCreate({ name, mimeType: 'application/octet-stream', parents: [at] }, bytes)
+  const k2 = put('Kapitel 2.cbz', CBZ)
+  const k3 = put('Kapitel 3.cbz', CBZ)
+  const cover = put('cover.jpg', COVER)
+  const dir = 'downloads/Beispielquelle (DE)/Sternenpfad'
+  await page.goto(`${BASE}#lesen`)
+  // The list says: Kapitel 1 on the phone (it is gone), Kapitel 2 only in Drive (true), Kapitel 3 and the cover
+  // only on the phone (Drive holds them too).
+  await page.evaluate(
+    ({ dir, cbz, cover }) => {
+      const at = Date.now()
+      window.__quellen.kept = [
+        { path: `${dir}/Kapitel 1.cbz`, size: cbz, at, phone: true, drive: false, keepOnPhone: true },
+        { path: `${dir}/Kapitel 2.cbz`, size: cbz, at, phone: false, drive: true, keepOnPhone: false },
+        { path: `${dir}/Kapitel 3.cbz`, size: cbz, at, phone: true, drive: false, keepOnPhone: true },
+        { path: `${dir}/cover.jpg`, size: cover, at, phone: true, drive: false, keepOnPhone: true },
+      ]
+      window.__quellen.phoneGone = [`${dir}/Kapitel 1.cbz`]
+    },
+    { dir, cbz: CBZ.length, cover: COVER.length },
+  )
+  const panel = page.locator('[role="tabpanel"]')
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  await panel.locator('[data-quellen-pruefen]').click()
+  const said = panel.locator('[data-quellen-geprueft]')
+  await said.waitFor({ timeout: 10_000 }).catch(() => undefined)
+  const keptNow = () => page.evaluate(() => window.__quellen.kept.map((k) => `${k.path.split('/').pop()}:${k.phone !== false ? 'H' : ''}${k.drive ? 'D' : ''}`).sort().join(' '))
+  check('„Bibliothek aktualisieren“ berichtigt drei Einträge', (await said.textContent().catch(() => ''))?.includes('3 Einträge berichtigt.'), await said.textContent().catch(() => 'keine Zeile'))
+  check('… das verschwundene Kapitel 1 ist weg, Kapitel 3 und das Cover gelten als in Drive', (await keptNow()) === 'Kapitel 2.cbz:D Kapitel 3.cbz:HD cover.jpg:HD', await keptNow())
+  check('… und in Drive wurde dabei nichts angelegt', [...driveFiles.values()].filter((f) => f.mimeType === 'application/vnd.google-apps.folder').length === 5)
+
+  await panel.locator('[data-source-tile="Beispielquelle"]').click()
+  await panel.locator('[data-manga="Sternenpfad"]').click()
+  const row = (n) => panel.locator(`[data-chapter="Kapitel ${n}"]`)
+  await row(1).waitFor({ timeout: 8_000 })
+  await row(3).getByRole('button', { name: /Handy und Drive/ }).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Titelseite: Kapitel 1 wieder zum Laden, 2 „In Drive“, 3 „Handy und Drive“', (await row(1).getByRole('button', { name: 'Laden' }).count()) === 1 && (await row(2).getByRole('button', { name: /✓ In Drive/ }).count()) === 1 && (await row(3).getByRole('button', { name: /✓ Handy und Drive/ }).count()) === 1)
+
+  // Opening the title checks it once by itself (phone, then Drive): that check is let finish first.
+  await page.waitForFunction(() => window.__quellen.asked.filter((a) => a === 'drive-state').length >= 2, null, { timeout: 10_000 }).catch(() => undefined)
+  check('Die Titelseite prüft beim Öffnen von selbst (Handy und Drive)', (await page.evaluate(() => window.__quellen.asked.filter((a) => a === 'drive-state').length)) >= 2)
+  await page.waitForTimeout(300)
+  // Kapitel 2 left Drive meanwhile (in Drive itself): one chapter asked again.
+  driveFiles.get(k2.id).trashed = true
+  await row(2).getByRole('button', { name: /✓ In Drive/ }).click()
+  await page.getByRole('button', { name: 'In Drive nachsehen' }).click()
+  await row(2).getByRole('button', { name: 'Laden' }).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Ein Kapitel in Drive nachgesehen: Kapitel 2 ist nicht mehr dort und wieder zum Laden', (await row(2).getByRole('button', { name: 'Laden' }).count()) === 1 && (await said.textContent())?.includes('Kapitel 2: Ein Eintrag berichtigt.'), await said.textContent().catch(() => ''))
+
+  // One chapter deleted from both places: Drive's bin, the phone, and the cover with the last chapter.
+  await row(3).getByRole('button', { name: /✓ Handy und Drive/ }).click()
+  await page.getByRole('button', { name: 'Löschen …' }).click()
+  const dialog = page.locator('[data-quellen-loeschen]')
+  await dialog.waitFor({ timeout: 5_000 })
+  check('Der Dialog bietet Handy und Drive an', (await dialog.getByText('Vom Handy (ein Kapitel)').count()) === 1 && (await dialog.getByText('Aus Google Drive (ein Kapitel)').count()) === 1)
+  await dialog.locator('[data-quellen-loeschen-ja]').click()
+  await row(3).getByRole('button', { name: 'Laden' }).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Gelöscht: Kapitel 3 und das Cover in Drives Papierkorb', driveFiles.get(k3.id).trashed === true && driveFiles.get(cover.id).trashed === true)
+  const deleted = await page.evaluate(() => window.__quellen.deleted)
+  check('… vom Handy weg, das Cover mit dem letzten Kapitel, nichts mehr auf der Liste', deleted.includes(`${dir}/Kapitel 3.cbz`) && deleted.includes(`${dir}/cover.jpg`) && (await keptNow()) === '', `${deleted.join(', ')} | ${await keptNow()}`)
+
+  // Many at once: two loaded again, chosen, deleted from the phone.
+  await row(1).getByRole('button', { name: 'Laden' }).click()
+  await row(2).getByRole('button', { name: 'Laden' }).click()
+  await row(2).getByRole('button', { name: /Auf dem Handy/ }).waitFor({ timeout: 10_000 })
+  await row(1).getByRole('button', { name: /Auf dem Handy/ }).waitFor({ timeout: 10_000 })
+  await panel.locator('header').getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Kapitel auswählen' }).click()
+  await row(1).locator('button').first().click()
+  await row(2).locator('button').first().click()
+  const dock = panel.locator('[data-bulk-dock]')
+  check('Zwei gewählt, der Leser blieb zu', (await dock.getByText('2 ausgewählt').count()) === 1 && (await page.locator('img[data-shot]').count()) === 0)
+  await dock.locator('[data-bulk-delete]').click()
+  await dialog.waitFor({ timeout: 5_000 })
+  check('Der Dialog für zwei: nur das Handy, nichts in Drive', (await dialog.getByText('Vom Handy (2 Kapitel)').count()) === 1 && (await dialog.getByText(/Aus Google Drive/).count()) === 0)
+  await dialog.locator('[data-quellen-loeschen-ja]').click()
+  await row(2).getByRole('button', { name: 'Laden' }).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Beide gelöscht, die Auswahl ist zu', (await keptNow()) === '' && (await said.textContent())?.includes('2 Kapitel gelöscht.') && (await dock.count()) === 0, `${await keptNow()} | ${await said.textContent().catch(() => '')}`)
+
+  // 1.2.19: up to ten pages of a chapter at once.
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-quellen-ablage]').getByRole('button', { name: 'Ändern' }).click()
+  const pagesAtOnce = page.locator('[data-quellen-ablage-fenster]').getByRole('group', { name: 'Seiten je Kapitel gleichzeitig' })
+  await pagesAtOnce.getByRole('button', { name: '10', exact: true }).click()
+  await page.waitForFunction(() => window.__quellen.settings.pages === 10, null, { timeout: 5_000 }).catch(() => undefined)
+  await pagesAtOnce.locator('button[aria-pressed="true"]', { hasText: '10' }).waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('Bis zu zehn Seiten je Kapitel gleichzeitig', (await page.evaluate(() => window.__quellen.settings.pages)) === 10 && (await pagesAtOnce.getByRole('button', { name: '10', exact: true }).getAttribute('aria-pressed')) === 'true')
+  await context.close()
+}
+
+/* -- An app of 1.2.18: no checking, no deleting — nothing that would only answer „rejected“ ------------------ */
+{
+  const { context, page } = await setUp({ ready: true, place: 'phone', version: '1.2.18' })
+  const panel = await toTitle(page)
+  await panel.locator('[data-chapter="Kapitel 1"]').getByRole('button', { name: 'Laden' }).click()
+  await panel.locator('[data-chapter="Kapitel 1"]').getByText('✓ Auf dem Handy').waitFor({ timeout: 8_000 })
+  await panel.locator('header').getByRole('button', { name: 'Mehr', exact: true }).click()
+  check('App 1.2.18: kein „Löschen“, kein „Stand prüfen“, der Stand ist kein Menü', (await page.getByRole('button', { name: /Geladene löschen|Stand prüfen/ }).count()) === 0 && (await panel.getByRole('button', { name: /Auf dem Handy/ }).count()) === 0)
+  await page.keyboard.press('Escape')
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-quellen-ablage="phone"]').waitFor({ timeout: 8_000 })
+  check('… und kein „Bibliothek aktualisieren“', (await panel.locator('[data-quellen-pruefen]').count()) === 0 && !(await page.evaluate(() => window.__quellen.asked.some((a) => ['verify', 'drive-state', 'delete'].includes(a)))))
   await context.close()
 }
 
