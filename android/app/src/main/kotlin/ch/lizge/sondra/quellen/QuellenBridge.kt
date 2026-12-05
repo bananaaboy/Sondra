@@ -245,7 +245,8 @@ object QuellenBridge {
         // 1.2.19: what „Sondra/Lesen“ in Drive holds below a prefix, as the page read it.
         "drive-state" -> {
             val files = m.getJSONArray("files").let { array -> (0 until array.length()).associate { i -> array.getJSONObject(i).let { it.getString("path") to it.optLong("size") } } }
-            JSONObject().put("changed", MihonFolder.driveState(m.optString("prefix"), files))
+            // `asOf`: when the page began to read Drive (the same device's clock); without it, nothing is held back.
+            JSONObject().put("changed", MihonFolder.driveState(m.optString("prefix"), files, m.optLong("asOf", Long.MAX_VALUE)))
         }
         // 1.2.19: chapters deleted from the phone and/or (already trashed by the page) from Drive.
         "delete" -> {

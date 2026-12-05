@@ -234,7 +234,8 @@ export const quellen = {
    */
   verify: (prefix = '') => call<{ fixed: number; added: number }>('verify', { prefix }),
   /** 1.2.19: what „Sondra/Lesen“ in Drive holds below `prefix` (paths as the app lists them), for the app's list. */
-  driveState: (prefix: string, files: { path: string; size: number }[]) => call<{ changed: number }>('drive-state', { prefix, files }).then((a) => a.changed),
+  /** `asOf`: when Drive was read — what went to Drive after that keeps its mark (the listing may not show it yet). */
+  driveState: (prefix: string, files: { path: string; size: number }[], asOf: number) => call<{ changed: number }>('drive-state', { prefix, files, asOf }).then((a) => a.changed),
   /** 1.2.19: chapters deleted from the phone and/or (trashed by the page before) from Drive. */
   deleteKept: (paths: string[], where: { phone: boolean; drive: boolean }) => call<{ deleted: number; failed: string[] }>('delete', { paths, ...where }),
   onDriveWanted: (callback: () => void) => ANDROID_BRIDGE?.onQuellenDrive(callback) ?? (() => undefined),

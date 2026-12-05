@@ -298,12 +298,20 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
       }
       // As `MihonFolder.driveState`: what the page found in Drive under the prefix.
       case 'drive-state': {
+        // A test can let a chapter reach Drive after the page read Drive and before its answer arrives.
+        if (state.landDuringCheck) {
+          state.kept.push({ ...state.landDuringCheck, at: Date.now() })
+          state.lastInDrive = Date.now()
+          state.landDuringCheck = null
+        }
         const held = new Map(m.files.map((f) => [f.path, f.size]))
+        const late = (state.lastInDrive ?? 0) >= (m.asOf ?? Infinity)
         let changed = 0
         state.kept = state.kept.filter((k) => {
           if (!k.path.startsWith(m.prefix)) return true
           const there = held.has(k.path)
           if (Boolean(k.drive) === there) return true
+          if (!there && (late || k.at >= (m.asOf ?? Infinity))) return true
           changed += 1
           if (there) {
             k.drive = true
@@ -1098,6 +1106,13 @@ for (const version of [undefined, '1.2.16']) {
   await dialog.locator('[data-quellen-loeschen-ja]').click()
   await row(2).getByRole('button', { name: 'Laden' }).waitFor({ timeout: 8_000 }).catch(() => undefined)
   check('Beide gelöscht, die Auswahl ist zu', (await keptNow()) === '' && (await said.textContent())?.includes('2 Kapitel gelöscht.') && (await dock.count()) === 0, `${await keptNow()} | ${await said.textContent().catch(() => '')}`)
+
+  // A chapter that reaches Drive while Drive is read keeps its mark (the listing was already stale).
+  await page.evaluate((dir) => (window.__quellen.landDuringCheck = { path: `${dir}/Kapitel 1.cbz`, size: 1, phone: false, drive: true, keepOnPhone: false }), dir)
+  await panel.locator('header').getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Stand prüfen (Handy und Drive)' }).click()
+  await row(1).getByRole('button', { name: /✓ In Drive/ }).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Während der Prüfung in Drive angekommen: bleibt „In Drive“', (await row(1).getByRole('button', { name: /✓ In Drive/ }).count()) === 1 && (await keptNow()) === 'Kapitel 1.cbz:D', await keptNow())
 
   // 1.2.19: up to ten pages of a chapter at once.
   await panel.locator('[data-back]').click()

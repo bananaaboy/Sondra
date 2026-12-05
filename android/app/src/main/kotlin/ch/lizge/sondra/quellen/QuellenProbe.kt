@@ -213,9 +213,9 @@ class QuellenProbe : BroadcastReceiver() {
             resolver.delete(again, null, null)
             val (fixed, _) = MihonFolder.verify(prefix)
             if (fixed != 1 || MihonFolder.kept().any { it.path == path }) return say("Liste gescheitert (von Hand gelöscht, aber noch auf der Liste: fixed=$fixed)")
-            val inDrive = MihonFolder.driveState(prefix, mapOf(path to 1024L))
+            val inDrive = MihonFolder.driveState(prefix, mapOf(path to 1024L), System.currentTimeMillis())
             val driveOnly = MihonFolder.kept().find { it.path == path }
-            val outOfDrive = MihonFolder.driveState(prefix, emptyMap())
+            val outOfDrive = MihonFolder.driveState(prefix, emptyMap(), System.currentTimeMillis() + 1)
             if (inDrive != 1 || driveOnly == null || driveOnly.phone || !driveOnly.drive || outOfDrive != 1 || MihonFolder.kept().any { it.path == path }) {
                 return say("Liste gescheitert (Drive: $inDrive/$outOfDrive)")
             }

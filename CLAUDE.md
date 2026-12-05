@@ -1373,7 +1373,10 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Liste nicht kennt, wird aufgenommen), **die von Drive die Seite**: sie liest „Sondra/Lesen“ (`readDriveTree` mit
   `make: false` — Prüfen legt nie einen Ordner an; die alten `downloads/downloads/…` zählen mit, `mihonDrivePaths`)
   und gibt der App die Liste (`drive-state`); eine abgeschnittene Liste wird nie benutzt (die App hielte das Fehlende
-  für weg). Unter „Nur Drive“ nimmt `drive-state` die Handy-Kopie dabei weg wie `in-drive`. **„Bibliothek
+  für weg). **Was während des Lesens nach Drive kommt, behält seine Marke** (`asOf`, wann die Seite Drive zu lesen
+  begann: kam seither etwas nach Drive — `lastInDrive`, auch über `in-drive` — oder wurde der Eintrag seither
+  geschrieben, nimmt diese Runde keine Drive-Marke weg; sonst kippte ein laufendes „Alle laden“ beim Öffnen des
+  Titels zurück auf „Laden“). Unter „Nur Drive“ nimmt `drive-state` die Handy-Kopie dabei weg wie `in-drive`. **„Bibliothek
   aktualisieren“** unter „Speichern“ prüft alles, **ein Titel prüft sich beim Öffnen einmal selbst**, und der Stand
   eines Kapitels ist ein Menü („✓ Handy und Drive“ — die App nennt `drive` je Kapitel) mit **„In Drive nachsehen“**
   (nur dieser Pfad) und **„Löschen …“**. **Löschen** (einzeln, „Geladene löschen …“ im Kopf, oder **„Kapitel
@@ -1393,7 +1396,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   ab Werk nur **fünf Anfragen je Host** zu — schon zwei Kapitel zu vier Seiten wurden gebremst, mehr kamen fast einzeln,
   was auch eingestellt war. `NetworkHelper` gibt dem Client deshalb einen `Dispatcher` mit Kapitel × Seiten je Host
   (40) und einen Verbindungsvorrat derselben Grösse; Erweiterungen bauen auf `client.newBuilder()` und erben beides,
-  ihre eigenen Ratenbegrenzungen gelten weiter. Eine App vor 1.2.19 kappt eine 10 auf 8.
+  ihre eigenen Ratenbegrenzungen gelten weiter. Die Pille „10“ steht nur, wo die App `check` nennt (vor 1.2.19 kappt
+  sie auf 8). Gemessen ist der Gewinn nicht — kein Telefon, keine Zeiten.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

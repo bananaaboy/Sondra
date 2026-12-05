@@ -66,10 +66,12 @@ export async function checkKept(dir: string | null, { only, drive = true }: { on
   let changed = 0
   let driveChecked = false
   if (drive && driveReadable()) {
+    // A chapter that reaches Drive while it is read may be missing from the listing; the app keeps its mark.
+    const asOf = Date.now()
     const listed = dir ? await titleInDrive(dir) : await allInDrive()
     if (!listed.truncated) {
       const files = firstPerPath(listed.files).filter((file) => file.path.startsWith(prefix))
-      changed = await quellen.driveState(prefix, files)
+      changed = await quellen.driveState(prefix, files, asOf)
       driveChecked = true
     }
   }

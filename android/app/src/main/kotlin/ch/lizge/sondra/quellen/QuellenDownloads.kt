@@ -792,16 +792,22 @@ object MihonFolder {
      * path = just that one): [files] by path and size. An entry Drive does not hold is no longer „in Drive“ (and
      * leaves the list when it is not on the phone either); a file in Drive the list does not know is taken in as
      * „only in Drive“. Says how many entries changed.
+     *
+     * [asOf] is when the page began to read Drive: a chapter that reached Drive (or the list) after that may be
+     * missing from a listing already stale — so if anything went to Drive since, no mark „in Drive“ is taken away
+     * in this round, and an entry written since is left as it is.
      */
     @Synchronized
-    fun driveState(prefix: String, files: Map<String, Long>): Int {
+    fun driveState(prefix: String, files: Map<String, Long>, asOf: Long): Int {
         val list = read()
         var changed = 0
+        val late = lastInDrive >= asOf
         val next = list.mapNotNull { entry ->
             if (!entry.path.startsWith(prefix)) return@mapNotNull entry
             val inDrive = entry.path in files
             when {
                 entry.drive == inDrive -> entry
+                !inDrive && (late || entry.at >= asOf) -> entry
                 inDrive -> {
                     changed++
                     // As `inDrive`: written under „Nur Drive“ and Drive holds it whole — the phone copy goes.

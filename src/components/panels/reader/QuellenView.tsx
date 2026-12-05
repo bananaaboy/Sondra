@@ -759,7 +759,7 @@ function Storage() {
             </div>
             <div className="flex flex-wrap items-center gap-[6px]" role="group" aria-label="Seiten je Kapitel gleichzeitig">
               <span className="w-[9em] text-small text-prose">Seiten je Kapitel</span>
-              {[2, 4, 6, 8, 10].map((n) => (
+              {(settings.check ? [2, 4, 6, 8, 10] : [2, 4, 6, 8]).map((n) => (
                 <Pill key={n} on={settings.pages === n} onClick={() => void change({ pages: n })}>
                   {n}
                 </Pill>
