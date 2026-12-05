@@ -1299,12 +1299,15 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `limitMb` (0 = keine). **Nur Drive** schreibt das Kapitel zuerst aufs Handy (die App kann Drive nicht
   selbst erreichen), die Seite schickt es nach `Sondra/Lesen`, prüft die Grösse in Drives Antwort und sagt
   dann `in-drive`; **erst dann** entfernt die App die Kopie — und nur bei Kapiteln, die unter „Nur Drive“
-  geschrieben wurden (`Kept.keepOnPhone`, für alles von vorher `true`: nichts Altes verschwindet). Ein
+  geschrieben wurden (`Kept.keepOnPhone`, für alles von vorher `true`: nichts Altes verschwindet) und wenn
+  jetzt noch „Nur Drive“ gilt (wer vor dem Senden zu „Handy und Drive“ wechselt, behält sie). Ein
   Kapitel nur in Drive bleibt auf der Liste (`phone: false, drive: true`): es wird nicht neu geladen, die
   Titelseite sagt „✓ In Drive“, `/__app/mihon/` bedient es nicht, und `phoneRoot` liest es aus Drive. Ohne
   Drive bleibt alles auf dem Handy (die Zeile sagt es); gesendet wird, solange Sondra läuft. **Die Grenze**
-  wird vor dem Holen und vor dem Schreiben geprüft (`waitForRoom`): wartet noch etwas auf Drive, wartet das
-  Kapitel bis zehn Minuten („Wartet auf Drive“), sonst scheitert es mit `limit`. Sondra löscht dafür nichts
+  wird vor dem Holen und vor dem Schreiben geprüft (`waitForRoom`, das Schreiben prüft unter dem Schloss `room`
+  noch einmal, sonst schrieben zwei Arbeiter beide in denselben Platz): wartet noch etwas auf Drive, wartet das
+  Kapitel („Wartet auf Drive“) — aber nur, solange Drive etwas annimmt; zwei Minuten ohne `in-drive` (Drive
+  nicht verbunden, Seite zu) und es scheitert mit `limit`. Sondra löscht dafür nichts
   von selbst; „Vom Handy entfernen, was in Drive liegt“ (`free-phone`) fragt zweimal. Eine App bis 1.2.15
   antwortet `rejected`: dort bleibt der alte Schalter („ab Sondra 1.2.16“); beim ersten Start von 1.2.16
   wird ein früheres „nicht nach Drive“ zu „Nur Handy“. Szenario „quellen“ (Drive-Nachbau: nur nach ganzem

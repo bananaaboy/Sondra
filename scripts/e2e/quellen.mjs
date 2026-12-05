@@ -241,7 +241,8 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
         if (entry.size !== m.size) return { ok: false, error: 'size' }
         state.inDrive.push(m.path)
         entry.drive = true
-        const removed = entry.phone !== false && entry.keepOnPhone === false
+        // As the app: only written under „Nur Drive“ and still „Nur Drive“ now.
+        const removed = entry.phone !== false && entry.keepOnPhone === false && state.settings.place === 'drive'
         if (removed) entry.phone = false
         return { ok: true, removed }
       }
@@ -603,7 +604,8 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
 /* -- A Drive upload that fails: nothing leaves the phone ---------------------------------------------------- */
 {
   const { context, page } = await setUp({ ready: true })
-  await driveSignedIn(context, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"message":"kaputt"}}' }))
+  let uploads = false
+  await driveSignedIn(context, (route) => (uploads ? fakeDrive(route) : route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"message":"kaputt"}}' })))
   const panel = await toTitle(page)
   await panel.getByRole('button', { name: 'Alle laden (3)' }).click()
   await page.locator('[data-jobs-summary]').waitFor({ timeout: 10_000 })
@@ -613,6 +615,21 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
     await page.evaluate(() => window.__quellen.inDrive.length === 0 && window.__quellen.kept.every((k) => k.phone === true)),
   )
   check('… und steht als „✓ Auf dem Handy“', (await panel.getByText('✓ Auf dem Handy').count()) === 3)
+
+  // Geladen unter „Nur Drive“, dann „Handy und Drive“ gewählt, bevor Drive sie hat: sie bleiben auf dem Handy.
+  uploads = true
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-quellen-ablage]').getByRole('button', { name: 'Ändern' }).click()
+  await page.locator('[data-quellen-ablage-fenster]').getByRole('button', { name: /Handy und Drive/ }).click()
+  await page.waitForFunction(() => window.__quellen.inDrive.filter((path) => path.endsWith('.cbz')).length === 3, null, { timeout: 15_000 }).catch(() => undefined)
+  check(
+    'Nach dem Wechsel zu „Handy und Drive“: in Drive und trotzdem auf dem Handy',
+    await page.evaluate(() => {
+      const cbz = window.__quellen.kept.filter((k) => k.path.endsWith('.cbz'))
+      return cbz.length === 3 && cbz.every((k) => k.drive === true && k.phone === true)
+    }),
+    JSON.stringify(await page.evaluate(() => window.__quellen.kept.map((k) => [k.path.split('/').pop(), k.phone, k.drive]))),
+  )
   await context.close()
 }
 

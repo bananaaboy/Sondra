@@ -241,15 +241,22 @@ object QuellenDownloads {
             val size = files.sumOf { it.length() } + info.length + 200L * (files.size + 1)
             // Asked at writing time: a chapter queued under „Handy“ and written after a switch to „Nur Drive“ is a Drive chapter.
             val keepOnPhone = QuellenSettings.get().place != "drive"
-            waitForRoom(job, QuellenSettings.get(), size)
-            synchronized(room) {
-                try {
-                    MihonFolder.write(dir, name, "application/vnd.comicbook+zip", keepOnPhone) { out -> zip(files, info, out) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    throw SavingProblem(e)
+            // The check and the write under one lock: two workers that both saw room would otherwise both write.
+            // Waiting happens outside it; inside, a room that went meanwhile sends the worker back to wait.
+            while (true) {
+                waitForRoom(job, QuellenSettings.get(), size)
+                val written = synchronized(room) {
+                    if (!roomFor(size)) return@synchronized false
+                    try {
+                        MihonFolder.write(dir, name, "application/vnd.comicbook+zip", keepOnPhone) { out -> zip(files, info, out) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        throw SavingProblem(e)
+                    }
+                    true
                 }
+                if (written) break
             }
             if (!job.thumbnail.isNullOrBlank() && !MihonFolder.exists("$dir/cover.jpg")) {
                 // Only a picture: a cover that does not come leaves the chapter as it is.
@@ -292,10 +299,20 @@ object QuellenDownloads {
      * Whether [size] more bytes fit under the limit. Chapters waiting to go to Drive under „Nur Drive“ leave the
      * phone once the page has sent them, so while there are such, it waits (up to ten minutes) instead of failing.
      */
+    private fun roomFor(size: Long): Boolean {
+        val limitMb = QuellenSettings.get().limitMb
+        return limitMb <= 0 || MihonFolder.used() + size <= limitMb * 1024 * 1024
+    }
+
+    /**
+     * Until the chapter fits under the limit. Chapters still waiting for Drive make room once the page sends them,
+     * so it waits — but only while Drive takes something now and then: with Drive not linked or the page closed,
+     * nothing would ever leave, and after two minutes without a chapter going to Drive it fails with `limit`.
+     */
     private suspend fun waitForRoom(job: Job, settings: QuellenSettings, size: Long) {
         if (settings.limitMb <= 0) return
         val limit = settings.limitMb * 1024 * 1024
-        val until = System.currentTimeMillis() + 10 * 60 * 1000
+        val start = System.currentTimeMillis()
         while (true) {
             val used = MihonFolder.used()
             if (used + size <= limit) {
@@ -305,7 +322,8 @@ object QuellenDownloads {
                 }
                 return
             }
-            if (MihonFolder.leaving() == 0 || System.currentTimeMillis() > until) throw RoomProblem(used, limit)
+            val quiet = System.currentTimeMillis() - maxOf(start, MihonFolder.lastInDrive)
+            if (MihonFolder.leaving() == 0 || quiet > 2 * 60 * 1000) throw RoomProblem(used, limit)
             if (job.detail != "drive") {
                 job.detail = "drive"
                 changed(job)
@@ -534,7 +552,10 @@ object MihonFolder {
     fun used(): Long = kept().filter { it.phone }.sumOf { it.size }
 
     /** Chapters on the phone that leave it once they reached Drive (written under „Nur Drive“, not sent yet). */
-    fun leaving(): Int = if (QuellenSettings.get().place == "phone") 0 else kept().count { it.phone && !it.drive && !it.keepOnPhone }
+    fun leaving(): Int = if (QuellenSettings.get().place != "drive") 0 else kept().count { it.phone && !it.drive && !it.keepOnPhone }
+
+    /** When the page last reported a chapter in Drive (a wait for room only lasts while that keeps happening). */
+    @Volatile var lastInDrive = 0L
 
     /**
      * The page sent [path] to Drive, and Drive holds it with [size] bytes: marked, and — written under „Nur Drive“ —
@@ -545,8 +566,11 @@ object MihonFolder {
         val list = read()
         val entry = list.find { it.path == path } ?: return false
         if (entry.size != size) throw StoreProblem("size")
+        lastInDrive = System.currentTimeMillis()
         var next = entry.copy(drive = true)
-        if (entry.phone && !entry.keepOnPhone && removeLocal(entry)) next = next.copy(phone = false, uri = "")
+        // Written under „Nur Drive“ and still „Nur Drive“ now: a switch to „Handy und Drive“ before the upload keeps it.
+        val leaves = !entry.keepOnPhone && QuellenSettings.get().place == "drive"
+        if (entry.phone && leaves && removeLocal(entry)) next = next.copy(phone = false, uri = "")
         listFile.writeText(StoreIndex.json.encodeToString(list.map { if (it.path == path) next else it }))
         return !next.phone
     }
