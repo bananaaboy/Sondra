@@ -23,7 +23,7 @@ import { MoreMenu, MenuItem } from '../../MerkParts'
 import { MangaReader } from './MangaReader'
 import { driveLinked, useDrive } from '../../../lib/googleDrive'
 import { markChapters, type MangaRoot, type Series } from '../../../lib/manga'
-import { onSentToDrive, phoneToDriveOn, quellenSettings, sendPhoneChaptersToDrive, setPhoneToDrive, setQuellenSettings, settingsChanged } from '../../../lib/mihonDrive'
+import { directToDrive, feedAppDrive, onSentToDrive, phoneToDriveOn, quellenSettings, sendPhoneChaptersToDrive, setPhoneToDrive, setQuellenSettings, settingsChanged } from '../../../lib/mihonDrive'
 import { lesenReady } from '../../../lib/sondraDb'
 import { Button, Dialog, Notice, TextInput, Toggle } from '../../ui/primitives'
 import {
@@ -653,6 +653,8 @@ function Storage() {
 
   const limitText = settings.limitMb > 0 ? `Grenze ${bytesText(settings.limitMb * 1024 ** 2)}` : 'keine Grenze'
   const waitsForDrive = settings.place !== 'phone' && !linked
+  // 1.2.18: under „Nur Google Drive“ a chapter goes straight to Drive and never lies on the phone.
+  const direct = Boolean(settings.direct) && settings.place === 'drive'
   return (
     <section className="flex flex-col gap-[10px]" aria-label="Speichern" data-quellen-ablage={settings.place}>
       <div className="flex flex-wrap items-baseline justify-between gap-[12px] border-b border-line pb-[10px]">
@@ -672,7 +674,11 @@ function Storage() {
         </p>
       ) : null}
       {waitsForDrive ? (
-        <p className="max-w-[70ch] text-small text-prose">Drive ist nicht verbunden (oben „Drive anmelden“) — bis dahin bleiben geladene Kapitel auf dem Handy.</p>
+        <p className="max-w-[70ch] text-small text-prose" data-quellen-ohne-drive>
+          {direct
+            ? 'Drive ist nicht verbunden (oben „Drive anmelden“) — unter „Nur Google Drive“ lädt Sondra bis dahin nichts, denn auf dem Handy soll nichts liegen.'
+            : 'Drive ist nicht verbunden (oben „Drive anmelden“) — bis dahin bleiben geladene Kapitel auf dem Handy.'}
+        </p>
       ) : null}
       {problem ? <Notice tone="warn">{problem}</Notice> : null}
 
@@ -689,7 +695,9 @@ function Storage() {
               ))}
             </div>
             <p className="text-small text-prose">
-              {settings.place === 'drive'
+              {direct
+                ? `Ein Kapitel geht direkt nach „Sondra/Lesen“ in Drive — auf dem Handy liegt nichts davon, auch nicht kurz in „Download“. Gelesen wird es aus Drive.${settings.stuck !== undefined ? ' Wählen Sie es hier, gehen auch Kapitel, die schon auf dem Handy liegen, nach Drive und dann vom Handy.' : ''}`
+                : settings.place === 'drive'
                 ? `Ein Kapitel kommt zuerst auf das Handy und geht von dort nach „Sondra/Lesen“ in Drive. Erst wenn Drive es ganz hat, wird es vom Handy entfernt. Gelesen wird es dann aus Drive.${settings.stuck !== undefined ? ' Das gilt auch für Kapitel, die schon auf dem Handy liegen.' : ''}`
                 : settings.place === 'both'
                   ? 'Jedes Kapitel bleibt auf dem Handy und liegt zusätzlich in „Sondra/Lesen“ in Drive.'
@@ -697,7 +705,13 @@ function Storage() {
             </p>
             {settings.place !== 'phone' ? (
               <>
-                {!linked ? <p className="text-small text-prose">Drive ist noch nicht verbunden (oben „Drive anmelden“) — bis dahin bleiben die Kapitel auf dem Handy.</p> : null}
+                {!linked ? (
+                  <p className="text-small text-prose">
+                    {direct
+                      ? 'Drive ist noch nicht verbunden (oben „Drive anmelden“) — bis dahin lädt Sondra unter „Nur Google Drive“ nichts.'
+                      : 'Drive ist noch nicht verbunden (oben „Drive anmelden“) — bis dahin bleiben die Kapitel auf dem Handy.'}
+                  </p>
+                ) : null}
                 <p className="rounded-card bg-panel-cool px-[14px] py-[10px] text-small text-ink">
                   Was Sie in Drive speichern, verlässt dieses Gerät. Gesendet wird, solange Sondra läuft; dort liest „Lesen“ es auch auf der Website und in der Windows-App.
                 </p>
@@ -738,7 +752,8 @@ function Storage() {
             <p className="text-small text-prose">
               Belegt: <span className="value text-ink">{bytesText(settings.used)}</span>
               {settings.limitMb > 0 ? <> von <span className="value text-ink">{bytesText(settings.limitMb * 1024 ** 2)}</span></> : null}. Ist die Grenze erreicht, hält das Laden an
-              {settings.place === 'drive' ? ' (oder wartet, bis Drive Platz macht)' : ''}. Sondra löscht dafür nichts von selbst.
+              {direct ? '' : settings.place === 'drive' ? ' (oder wartet, bis Drive Platz macht)' : ''}. Sondra löscht dafür nichts von selbst.
+              {direct ? ' Unter „Nur Google Drive“ zählt ein neues Kapitel nicht — es liegt nie auf dem Handy.' : ''}
             </p>
             {settings.freeableCount > 0 ? (
               freeing === null ? (
@@ -1450,7 +1465,10 @@ function MangaPage({
     setProblem(null)
     try {
       // Oldest first, so the queue reads in order.
-      await quellen.download(source.id, details, [...list].sort((a, b) => a.number - b.number))
+      // `direct`: under „Nur Google Drive“ the app sends it straight to Drive, nothing on the phone (1.2.18).
+      const direct = await directToDrive()
+      await quellen.download(source.id, details, [...list].sort((a, b) => a.number - b.number), direct)
+      if (direct) void feedAppDrive()
     } catch (error) {
       setProblem(problemText(error))
     } finally {
@@ -1601,7 +1619,13 @@ function MangaPage({
                     </span>
                   ) : job?.state === 'running' ? (
                     <span className="shrink-0 pr-[4px] text-small text-ink">
-                      {job.detail === 'drive' ? 'Wartet auf Drive' : <span className="font-mono">{job.pages ? `${job.page}/${job.pages}` : '…'}</span>}
+                      {job.detail === 'drive' || job.detail === 'drive-wait' ? (
+                        'Wartet auf Drive'
+                      ) : job.detail === 'drive-up' ? (
+                        'Nach Drive …'
+                      ) : (
+                        <span className="font-mono">{job.pages ? `${job.page}/${job.pages}` : '…'}</span>
+                      )}
                     </span>
                   ) : job?.state === 'queued' ? (
                     <span className="shrink-0 pr-[4px] text-small text-muted">Wartet</span>
@@ -1680,7 +1704,7 @@ function JobsBar({ jobs, onLibrary, onCleared }: { jobs: QJob[]; onLibrary: () =
               </p>
               <p className="truncate text-small text-prose">
                 {running ? `${running.title} · ${running.chapter}` : 'Wartet …'}
-                {running?.detail === 'drive' ? ' · wartet auf Drive' : running?.pages ? <span className="font-mono"> {` ${running.page}/${running.pages}`}</span> : null}
+                {running?.detail === 'drive' || running?.detail === 'drive-wait' ? ' · wartet auf Drive' : running?.detail === 'drive-up' ? ' · nach Drive' : running?.pages ? <span className="font-mono"> {` ${running.page}/${running.pages}`}</span> : null}
                 {runningAll.length > 1 ? ` und ${runningAll.length - 1} weitere` : ''}
               </p>
             </>

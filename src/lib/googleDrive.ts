@@ -1232,6 +1232,18 @@ export async function putIntoSondra(path: string[], name: string, data: Blob, mi
   return { skipped, size: file.size }
 }
 
+/**
+ * For the Android app's own uploads (1.2.18, `drive-token`): the hour's token, when it runs out, and the id of a
+ * folder below „Sondra“ (made where missing). Only when Drive can be used without a click — never opens a sign-in.
+ */
+export async function driveAccessFor(path: string[]): Promise<{ token: string; expiresAt: number; folder: string }> {
+  if (!driveReadable()) throw new DriveError('expired')
+  const token = await accessToken(false)
+  const folder = await client.folderAt(path)
+  const expiresAt = webToken?.token === token ? webToken.expiresAt : Date.now() + 50 * 60_000
+  return { token, expiresAt, folder }
+}
+
 /** Whether Drive can be read right now, without a click to sign in. */
 export const driveReadable = (): boolean => driveLinked() && canRun()
 

@@ -3,12 +3,25 @@ package ch.lizge.sondra.quellen
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 /**
  * A check on a real Android, for android/launch-check.sh: adds a store, installs
@@ -71,6 +84,7 @@ class QuellenProbe : BroadcastReceiver() {
                     if (job.state == "done") {
                         removedCheck()
                         say("Kapitel gespeichert: ${job.where} (${job.pages} Seiten)")
+                        directCheck(http, manga, update.chapters)
                         break
                     }
                     if (job.state == "failed") {
@@ -104,6 +118,139 @@ class QuellenProbe : BroadcastReceiver() {
         val removed = runCatching { MihonFolder.inDrive(entry.path, entry.size) }.getOrDefault(false)
         val stillThere = runCatching { Quellen.app.contentResolver.openFileDescriptor(android.net.Uri.parse(entry.uri), "r")?.use { true } ?: false }.getOrDefault(false)
         say(if (removed && !stillThere) "Nur Drive: vom Handy entfernt" else "Entfernen gescheitert (entfernt=$removed, noch da=$stillThere)")
+    }
+
+    /**
+     * 1.2.18: a chapter asked for with `direct` under „Nur Drive“ goes straight to Drive — here a stand-in that
+     * answers in Google's place — and nothing of it may appear in Download/Sondra/Lesen (asked of MediaStore, not
+     * only of the list) or stay in the app's cache.
+     */
+    private suspend fun directCheck(source: HttpSource, manga: SManga, chapters: List<SChapter>) {
+        if (QuellenSettings.get().place != "drive") {
+            say("Direkt nach Drive: nicht geprüft (Ablage ${QuellenSettings.get().place})")
+            return
+        }
+        val chapter = chapters.getOrNull(chapters.size - 2)
+        if (chapter == null) {
+            say("Direkt nach Drive: nicht geprüft (nur ein Kapitel)")
+            return
+        }
+        val fake = FakeDrive()
+        DriveDirect.stand = fake
+        DriveDirect.offer("probe", System.currentTimeMillis() + 3_600_000, FakeDrive.ROOT, true)
+        try {
+            QuellenDownloads.enqueue(source, manga.url, manga.title, manga.thumbnail_url, listOf(chapter), direct = true)
+            val job = QuellenDownloads.jobs().last()
+            withTimeout(180_000) {
+                while (job.state == "queued" || job.state == "running") delay(1000)
+            }
+            if (job.state != "done") {
+                say(if (job.error == "network") "Netz: Kapitel nicht geladen (${job.detail})" else "Direkt nach Drive gescheitert (${job.error}: ${job.detail})")
+                return
+            }
+            val dir = "${QuellenDownloads.sourceDirName(source)}/${QuellenDownloads.buildValidFilename(manga.title)}"
+            val name = QuellenDownloads.chapterFileName(chapter) + ".cbz"
+            val entry = MihonFolder.kept().find { it.path == "downloads/$dir/$name" }
+            val sent = fake.sizeOf(name, listOf(QuellenDownloads.sourceDirName(source), QuellenDownloads.buildValidFilename(manga.title)))
+            val onPhone = onPhone(dir, name)
+            val cacheLeft = File(Quellen.app.cacheDir, "quellen-drive").listFiles()?.size ?: 0
+            val fine = entry != null && !entry.phone && entry.drive && sent != null && sent == entry.size && !onPhone && cacheLeft == 0
+            say(
+                if (fine) "Direkt nach Drive: $sent Bytes in Drive, nichts auf dem Handy"
+                else "Direkt nach Drive gescheitert (Liste=${entry?.let { "phone=${it.phone} drive=${it.drive} ${it.size}" }}, Drive=$sent, auf dem Handy=$onPhone, Cache=$cacheLeft)",
+            )
+        } finally {
+            DriveDirect.stand = null
+            DriveDirect.reset()
+        }
+    }
+
+    /** Whether Download/Sondra/Lesen holds the file — asked of MediaStore (Android 10+) or the file system. */
+    private fun onPhone(dir: String, name: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            return Quellen.app.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                arrayOf("${Environment.DIRECTORY_DOWNLOADS}/Sondra/Lesen/downloads/$dir/", name),
+                null,
+            )?.use { it.count > 0 } ?: false
+        }
+        @Suppress("DEPRECATION")
+        return File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Sondra/Lesen/downloads/$dir/$name").exists()
+    }
+
+    /** Google Drive as far as [DriveDirect] uses it: folders by name and parent, a resumable upload in pieces. */
+    private class FakeDrive : Interceptor {
+        private class Item(val id: String, val name: String, val parent: String, val folder: Boolean, var size: Long = 0)
+        private class Session(val name: String, val parent: String, val total: Long, val bytes: java.io.ByteArrayOutputStream = java.io.ByteArrayOutputStream())
+
+        private val items = mutableListOf<Item>()
+        private val sessions = HashMap<String, Session>()
+        private var next = 0
+
+        @Synchronized
+        fun sizeOf(name: String, path: List<String>): Long? {
+            var parent = ROOT
+            for (part in path) parent = items.find { it.folder && it.name == part && it.parent == parent }?.id ?: return null
+            return items.find { !it.folder && it.name == name && it.parent == parent }?.size
+        }
+
+        @Synchronized
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            val url = request.url
+            val path = url.encodedPath
+            val session = url.queryParameter("upload_id")
+            if (session == null && request.header("Authorization") != "Bearer probe") return answer(request, 401, "{}")
+            return when {
+                request.method == "GET" && path == "/drive/v3/files" -> {
+                    val q = url.queryParameter("q").orEmpty()
+                    val name = Regex("""name = '((?:[^'\\]|\\.)*)'""").find(q)?.groupValues?.get(1)?.replace("""\'""", "'")?.replace("""\\""", """\""")
+                    val parent = Regex("'([^']+)' in parents").find(q)?.groupValues?.get(1)
+                    val folderOnly = q.contains("mimeType = '$FOLDER'")
+                    val found = items.filter { it.name == name && it.parent == parent && (!folderOnly || it.folder) }
+                    answer(request, 200, JSONObject().put("files", JSONArray(found.map { JSONObject().put("id", it.id).put("name", it.name).put("size", it.size.toString()) })).toString())
+                }
+                request.method == "POST" && path == "/drive/v3/files" -> {
+                    val meta = JSONObject(text(request))
+                    val item = Item("f${++next}", meta.getString("name"), meta.getJSONArray("parents").getString(0), meta.optString("mimeType") == FOLDER)
+                    items += item
+                    answer(request, 200, JSONObject().put("id", item.id).toString())
+                }
+                request.method == "POST" && path == "/upload/drive/v3/files" -> {
+                    val meta = JSONObject(text(request))
+                    val id = "s${++next}"
+                    sessions[id] = Session(meta.getString("name"), meta.getJSONArray("parents").getString(0), request.header("X-Upload-Content-Length")!!.toLong())
+                    answer(request, 200, "{}", "Location" to "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=$id")
+                }
+                request.method == "PUT" && session != null -> {
+                    val open = sessions[session] ?: return answer(request, 404, "{}")
+                    val body = okio.Buffer().also { request.body?.writeTo(it) }.readByteArray()
+                    open.bytes.write(body)
+                    val have = open.bytes.size().toLong()
+                    if (have < open.total) return answer(request, 308, "", "Range" to "bytes=0-${have - 1}")
+                    val item = Item("f${++next}", open.name, open.parent, false, have)
+                    items += item
+                    sessions.remove(session)
+                    answer(request, 200, JSONObject().put("id", item.id).put("name", item.name).put("size", have.toString()).toString())
+                }
+                else -> answer(request, 400, "{}")
+            }
+        }
+
+        private fun text(request: okhttp3.Request) = okio.Buffer().also { request.body?.writeTo(it) }.readUtf8()
+
+        private fun answer(request: okhttp3.Request, code: Int, body: String, vararg headers: Pair<String, String>): Response =
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("probe")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
+                .build()
+
+        companion object {
+            const val ROOT = "probe-root"
+            const val FOLDER = "application/vnd.google-apps.folder"
+        }
     }
 
     private companion object {

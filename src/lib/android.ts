@@ -48,6 +48,7 @@ const signInListeners = new Set<(closed: boolean) => void>()
 const updateListeners = new Set<(state: UpdateState) => void>()
 const ytdlpListeners = new Set<(event: YtdlpEvent) => void>()
 const quellenListeners = new Set<(job: unknown) => void>()
+const quellenDriveListeners = new Set<() => void>()
 let ids = 0
 
 if (port) {
@@ -72,6 +73,11 @@ if (port) {
     }
     if (message.event === 'quellen-job') {
       for (const listener of quellenListeners) listener((message as { job?: unknown }).job)
+      return
+    }
+    // 1.2.18: a chapter on its way to Drive wants the page's Drive access (`drive-token`).
+    if (message.event === 'quellen-drive') {
+      for (const listener of quellenDriveListeners) listener()
       return
     }
     if (message.event === 'update' && message.state) {
@@ -189,6 +195,8 @@ export interface AndroidBridge {
   /** „Quellen“ (`lib/quellen.ts`); an app before 1.2.12 answers `{ ok: false, error: 'rejected' }`. */
   quellen: (action: string, fields?: Record<string, unknown>) => Promise<Record<string, unknown>>
   onQuellenJob: (callback: (job: unknown) => void) => () => void
+  /** The app asks for a Drive token or folder (1.2.18); an older app never does. */
+  onQuellenDrive: (callback: () => void) => () => void
 }
 
 /** The app's side of the page, or null on the website and in the Windows app. */
@@ -204,6 +212,10 @@ export const ANDROID_BRIDGE: AndroidBridge | null = port
       onQuellenJob: (callback) => {
         quellenListeners.add(callback)
         return () => quellenListeners.delete(callback)
+      },
+      onQuellenDrive: (callback) => {
+        quellenDriveListeners.add(callback)
+        return () => quellenDriveListeners.delete(callback)
       },
       takeOpenedFiles: () => ask<OpenedFile[]>('opened'),
       onOpenedFiles: (callback) => {

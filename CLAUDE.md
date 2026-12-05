@@ -1339,6 +1339,32 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   eine Runde zugleich (`useBookCheck` zeigt sie unter „Gemerkt“, wer sie auch begann). Szenario „quellen“
   (Auto-Runde, Meldung, nicht doppelt, 1.2.16 ohne Meldung, „Nur Handy“ mit Fehler, „Nur Drive“ später gewählt).
   Meldung, Kanal und das echte Löschen sind auf keinem Telefon gelaufen, nur gebaut und durch Lint.
+  **Direkt nach Drive, nie aufs Handy** (5.12.2026, 1.2.18, „Gibt es keinen Weg, es so zu machen, dass nie eine
+  Datei auf dem Handy kommt“; `DriveDirect.kt`, `feedAppDrive`/`watchAppDrive` in `lib/mihonDrive.ts`): unter
+  „Nur Google Drive“ lädt **die App selbst** hoch. Die Seite fragt mit `direct: true` (`directToDrive`: nur wenn
+  die App `direct` in ihren Einstellungen nennt und Drive eingerichtet ist); die App packt das CBZ im eigenen
+  Cache (`cacheDir/quellen-drive`, beim Start geleert), schickt es resumabel nach
+  `Sondra/Lesen/downloads/<Quelle>/<Titel>` und löscht die Cache-Kopie; die Liste nennt es `phone: false, drive:
+  true` (`rememberInDrive`). **Nichts davon steht je in `Download/Sondra/Lesen`**, und die Speichergrenze zählt es
+  nicht. Ob direkt, entscheidet der **Auftrag** (`Job.direct`), nicht ob gerade ein Token da ist — sonst landete ein
+  Kapitel aus dem Augenblick vor dem ersten Token auf dem Handy; beim Packen wird die Ablage noch einmal gelesen
+  (wer inzwischen „Handy“ wählte, bekommt es aufs Handy). **Der Zugang ist der der Seite** (`drive-token`: Token,
+  Ablauf, die Kennung von `Sondra/Lesen/downloads` aus `driveAccessFor` — die Seite kennt „Sondra“, zwei Suchen
+  danach könnten zwei anlegen): beim Start, bei An-/Abmelden und Kontowechsel, auf Nachfrage der App
+  (`quellen-drive`) und alle 40 Min. **Läuft die Stunde ab, erneuert die App selbst:** das Cookie `sondra_drive` der
+  dauerhaften Anmeldung liegt im WebView (`CookieManager`, Pfad `/api/google-token`), die App schickt es mit
+  `{action:'refresh'}` an die Funktion der Website (ohne `Origin`, also gleiche Seite) — so geht eine Schlange mit
+  dem Handy in der Tasche weiter. Das Token nur im Speicher, nie auf der Platte, im Protokoll oder in `detail`;
+  gesendet nur an Googles Drive-Adressen und die eigene Funktion. Ordner werden unter einem Schloss gesucht/angelegt
+  (zwei Kapitel eines Titels legten sonst zwei „<Titel>“ an); gleicher Name und gleiche Grösse wird nicht noch einmal
+  geschickt. **Ohne Drive kein Ausweichen aufs Handy:** abgemeldet (`linked: false`) scheitert das Kapitel sofort
+  (`drive-signin`), ohne Token wartet es („Wartet auf Google Drive“, `drive-wait`, auch in der Meldung) bis 30 Min.,
+  lehnt Drive ab (`drive`, mit Grund). Unter „Speichern“ sagt die Zeile es. „Handy und Drive“ und „Nur Handy“
+  bleiben, wie sie waren; eine App bis 1.2.17 kennt `direct` nicht und geht den alten Weg. Szenario „quellen“
+  (Nachbau lädt selbst in den Drive-Nachbau: ganz, ein Ordner je Titel, nie auf dem Handy, Nachfrage, abgemeldet,
+  Drive lehnt ab; die alten Blöcke laufen als 1.2.17). Die Emulator-Probe (`QuellenProbe.directCheck`) lädt ein
+  zweites Kapitel mit `direct` gegen einen Drive-Nachbau im Prozess (`DriveDirect.stand`) und fragt **MediaStore**,
+  ob etwas in `Download/Sondra/Lesen` steht. Gegen das echte Google und auf einem Telefon ist es nicht gelaufen.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

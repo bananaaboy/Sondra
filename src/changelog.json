@@ -2,6 +2,14 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.18",
+      "date": "2026-12-05",
+      "items": [
+        "„Nur Google Drive“ heisst jetzt wirklich: nichts auf dem Handy. Die Android-App lädt ein Kapitel direkt nach „Sondra/Lesen“ in Drive; es erscheint nie in „Download“, auch nicht kurz. Sie braucht dafür nur Ihre Drive-Anmeldung und läuft auch weiter, wenn das Handy in der Tasche liegt.",
+        "Ist Drive nicht angemeldet oder nimmt nichts an, wartet das Kapitel bzw. sagt, warum es nicht ging — es landet dann nicht stattdessen auf dem Handy. Wer Kapitel auf dem Handy will, wählt „Handy und Drive“ oder „Nur Handy“."
+      ]
+    },
+    {
       "version": "1.2.17",
       "date": "2026-12-05",
       "items": [

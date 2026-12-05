@@ -80,13 +80,20 @@ const COVER = png(200, 300, [30, 110, 90])
 const KEY = '9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2'
 
 /* -- The stand-in for the app ----------------------------------------------------------------------- */
-function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwitch, settingsFail }) {
+function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, place, legacySwitch, settingsFail }) {
   const send = (data) => setTimeout(() => window.SondraNative.onmessage?.({ data: JSON.stringify(data) }), 5)
   const state = { stores: [], installed: [], kept: [], jobs: [], asked: [], failedOnce: ready === true, refused: [], fresh: true, inDrive: [] }
   // From 1.2.16 the app keeps where chapters go, how many at once and the limit; 1.2.15 and before do not.
   const hasSettings = !['1.2.12', '1.2.15'].includes(version)
   // From 1.2.17: „Nur Drive“ picked on purpose takes older chapters along, and new chapters come as a notice.
   const is117 = hasSettings && version !== '1.2.16'
+  // From 1.2.18: under „Nur Drive“ a chapter asked for with `direct` goes straight to Drive with the page's access
+  // (`drive-token`) — nothing on the phone. The stand-in uploads it itself, as the app does (`DriveDirect`).
+  const is118 = is117 && version !== '1.2.17'
+  state.access = null
+  state.tokens = []
+  state.wanted = 0
+  state.everPhone = false
   state.notices = []
   state.extra = 0
   state.settings = { place: place ?? 'drive', chapters: 2, pages: 4, limitMb: 0 }
@@ -115,9 +122,72 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
   const memoMissing = (chapter) => memoed && chapter.memo !== JSON.stringify({ id: chapter.url })
   const manga = (source, n) =>
     isMq(source) ? { url: `/mq/${n}`, title: n === 1 ? 'Sternenpfad' : `Manga ${n}`, thumbnail: `https://img.example/mq${n}.png` } : { url: `/m/${n}`, title: n === 1 ? 'Sternenpfad' : `Titel ${n}`, thumbnail: `https://img.example/${n}.png` }
+  const bytesOf = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+  const FOLDER = 'application/vnd.google-apps.folder'
+  let folderTurn = Promise.resolve()
+  // As `DriveDirect`: wait for the page's access (asking it once), the folders below `Sondra/Lesen/downloads`
+  // found or made one lookup at a time, a resumable upload, the list naming the chapter as in Drive only.
+  const toDrive = async (job, dir) => {
+    for (let i = 0; i < 40 && state.access?.linked !== false && !(state.access?.token && state.access?.folder); i += 1) {
+      if (i === 0) {
+        state.wanted += 1
+        send({ event: 'quellen-drive' })
+        send({ event: 'quellen-job', job: { ...job, state: 'running', detail: 'drive-wait' } })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    const fail = (error, detail = null) => {
+      Object.assign(job, { state: 'failed', error, detail })
+      send({ event: 'quellen-job', job: { ...job } })
+    }
+    if (state.access?.linked === false) return fail('drive-signin')
+    if (!state.access?.token || !state.access?.folder) return fail('drive-wait')
+    const auth = { Authorization: `Bearer ${state.access.token}` }
+    try {
+      let parent = state.access.folder
+      let release
+      const turn = folderTurn
+      folderTurn = new Promise((resolve) => (release = resolve))
+      await turn
+      try {
+        for (const part of dir.split('/')) {
+          const q = `name = '${part.replace(/'/g, "\\'")}' and mimeType = '${FOLDER}' and '${parent}' in parents and trashed = false`
+          const found = await (await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,size)`, { headers: auth })).json()
+          parent =
+            found.files?.[0]?.id ??
+            (await (await fetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: part, mimeType: FOLDER, parents: [parent] }) })).json()).id
+        }
+      } finally {
+        release()
+      }
+      const upload = async (name, bytes, mime) => {
+        const opened = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size', {
+          method: 'POST',
+          headers: { ...auth, 'Content-Type': 'application/json', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(bytes.length) },
+          body: JSON.stringify({ name, mimeType: mime, parents: [parent] }),
+        })
+        if (!opened.ok) throw new Error(`Drive HTTP ${opened.status}`)
+        const done = await fetch(opened.headers.get('Location'), { method: 'PUT', headers: { 'Content-Range': `bytes 0-${bytes.length - 1}/${bytes.length}` }, body: bytes })
+        if (!done.ok) throw new Error(`Drive HTTP ${done.status}`)
+        return Number((await done.json()).size)
+      }
+      send({ event: 'quellen-job', job: { ...job, state: 'running', detail: 'drive-up', page: 4, pages: 4 } })
+      const held = await upload(`${job.chapter}.cbz`, bytesOf(cbz), 'application/vnd.comicbook+zip')
+      if (held !== cbzSize) throw new Error(`In Drive kam ${held} von ${cbzSize} Bytes an`)
+      state.kept.push({ path: `downloads/${dir}/${job.chapter}.cbz`, size: held, at: Date.now(), phone: false, drive: true, keepOnPhone: false })
+      if (!state.kept.some((k) => k.path === `downloads/${dir}/cover.jpg`)) {
+        state.kept.push({ path: `downloads/${dir}/cover.jpg`, size: await upload('cover.jpg', bytesOf(cover), 'image/jpeg'), at: Date.now(), phone: false, drive: true, keepOnPhone: false })
+      }
+    } catch (error) {
+      return fail('drive', String(error.message ?? error))
+    }
+    Object.assign(job, { state: 'done', page: 4, pages: 4, error: null, detail: null, where: `Drive: Sondra/Lesen/downloads/${dir}/${job.chapter}.cbz` })
+    send({ event: 'quellen-job', job: { ...job } })
+  }
   const finishLater = (job, at, dir) => {
     setTimeout(() => send({ event: 'quellen-job', job: { ...job, state: 'running', page: 2, pages: 4 } }), at)
     setTimeout(() => {
+      if (is118 && job.direct && state.settings.place === 'drive') return void toDrive(job, dir)
       // As a phone that lost its connection once: the third chapter fails the first time.
       if (job.chapter === 'Kapitel 3' && !state.failedOnce) {
         state.failedOnce = true
@@ -133,6 +203,7 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
       }
       // As the real app lists them (`MihonFolder`): `downloads/<Quelle>/<Titel>/<Kapitel>.cbz`.
       const flags = hasSettings ? { phone: true, drive: false, keepOnPhone: state.settings.place !== 'drive' } : {}
+      state.everPhone = true
       state.kept.push({ path: `downloads/${dir}/${job.chapter}.cbz`, size: cbzSize, at: Date.now(), ...flags })
       if (!state.kept.some((k) => k.path === `downloads/${dir}/cover.jpg`)) state.kept.push({ path: `downloads/${dir}/cover.jpg`, size: coverSize, at: Date.now(), ...flags })
       Object.assign(job, { state: 'done', page: 4, pages: 4, error: null, where: `Sondra/Lesen/downloads/${dir}/${job.chapter}.cbz` })
@@ -143,7 +214,8 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
   const settingsJson = () => {
     const freeable = state.kept.filter((k) => k.phone !== false && k.drive)
     const stuck = is117 ? { stuck: 0 } : {}
-    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length, ...stuck }
+    const direct = is118 ? { direct: true } : {}
+    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length, ...stuck, ...direct }
   }
   if (ready) {
     state.stores = [{ indexUrl: 'https://store.example/index.min.json', name: 'Beispiel-Store', badge: '', signingKey: key, website: 'https://store.example' }]
@@ -153,6 +225,7 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
     state.asked.push(m.action)
     if (!hasSettings && ['settings', 'set-settings', 'in-drive', 'free-phone'].includes(m.action)) return { ok: false, error: 'rejected' }
     if (!is117 && m.action === 'notify-new') return { ok: false, error: 'rejected' }
+    if (!is118 && m.action === 'drive-token') return { ok: false, error: 'rejected' }
     // A phone that fails once in a while: the settings cannot be read (until 1.2.17 the page then took the old switch).
     if (settingsFail && m.action === 'settings') return { ok: false, error: 'failed', detail: 'busy' }
     if (version === '1.2.12' && ['pages', 'download-retry', 'download-clear'].includes(m.action)) return { ok: false, error: 'rejected' }
@@ -208,6 +281,8 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
       case 'download': {
         m.chapters.forEach((c, i) => {
           const job = { id: `j${state.jobs.length + 1}`, source: m.source, title: m.title, chapter: c.name, url: c.url, state: 'queued', page: 0, pages: 0, error: null, where: null }
+          // Kept on the job (not sent to the page), as the app keeps it for a retry.
+          Object.defineProperty(job, 'direct', { value: Boolean(m.direct), enumerable: false })
           state.jobs.push(job)
           // As the app: each chapter is announced when it joins the queue.
           send({ event: 'quellen-job', job: { ...job } })
@@ -255,6 +330,10 @@ function bridge({ key, cbzSize, coverSize, old, version, ready, place, legacySwi
         }
         return { ...settingsJson(), ...(is117 ? { removed } : {}) }
       }
+      case 'drive-token':
+        state.access = { token: m.token || null, folder: m.folder || null, linked: m.linked !== false, expiresAt: m.expiresAt ?? 0 }
+        state.tokens.push({ token: m.token || null, folder: m.folder || null, linked: m.linked !== false })
+        return { ok: true }
       case 'notify-new':
         state.notices.push({ title: m.title, text: m.text })
         return { ok: true, posted: true }
@@ -296,7 +375,7 @@ const ONLINE_PAGE = png(320, 480, [200, 120, 60])
 const setUp = async (options) => {
   // A Swiss German browser: the sources start in German and English.
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', locale: 'de-CH' })
-  await context.addInitScript(bridge, { key: KEY, cbzSize: CBZ.length, coverSize: COVER.length, ...options })
+  await context.addInitScript(bridge, { key: KEY, cbzSize: CBZ.length, coverSize: COVER.length, cbz: CBZ.toString('base64'), cover: COVER.toString('base64'), ...options })
   const ranges = []
   const online = []
   const misses = []
@@ -337,7 +416,7 @@ const setUp = async (options) => {
 
 /* -- The app, from nothing to a chapter read ------------------------------------------------------- */
 {
-  const { context, page, ranges, online, misses } = await setUp({ old: false })
+  const { context, page, ranges, online, misses } = await setUp({ old: false, version: '1.2.17' })
   await page.goto(`${BASE}#lesen`)
   const panel = page.locator('[role="tabpanel"]')
   const switcher = panel.locator('[data-lesen-switch]')
@@ -485,6 +564,8 @@ const setUp = async (options) => {
   await jobs.getByRole('button', { name: 'Erneut versuchen' }).click()
   await page.waitForFunction(() => document.querySelector('[data-jobs-summary]')?.textContent?.includes('3 Kapitel geladen'), null, { timeout: 8_000 }).catch(() => undefined)
   check('„Erneut versuchen“ lädt das gescheiterte Kapitel', (await jobs.locator('[data-jobs-summary]').innerText()).includes('3 Kapitel geladen'))
+  // The bar says it a moment before the list of the title has read the app's list again.
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-where]')].filter((el) => el.textContent?.includes('✓ Auf dem Handy')).length === 3, null, { timeout: 5_000 }).catch(() => undefined)
   check('Fertig: alle drei Kapitel stehen als „Auf dem Handy“', (await panel.getByText('✓ Auf dem Handy').count()) === 3)
   check('Die Kapitel gingen der Reihe nach an die App', (await page.evaluate(() => window.__quellen.jobs.map((j) => j.chapter).join(','))) === 'Kapitel 1,Kapitel 2,Kapitel 3')
   check(
@@ -568,7 +649,7 @@ const toTitle = async (page) => {
 }
 const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.endsWith('.cbz') && !file.trashed)
 {
-  const { context, page, served } = await setUp({ ready: true })
+  const { context, page, served } = await setUp({ ready: true, version: '1.2.17' })
   await driveSignedIn(context)
   const panel = await toTitle(page)
   await panel.getByRole('button', { name: 'Alle laden (3)' }).click()
@@ -636,7 +717,7 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
 
 /* -- A Drive upload that fails: nothing leaves the phone ---------------------------------------------------- */
 {
-  const { context, page } = await setUp({ ready: true })
+  const { context, page } = await setUp({ ready: true, version: '1.2.17' })
   let uploads = false
   await driveSignedIn(context, (route) => (uploads ? fakeDrive(route) : route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"message":"kaputt"}}' })))
   const panel = await toTitle(page)
@@ -663,6 +744,90 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
     }),
     JSON.stringify(await page.evaluate(() => window.__quellen.kept.map((k) => [k.path.split('/').pop(), k.phone, k.drive]))),
   )
+  await context.close()
+}
+
+/* -- 1.2.18: „Nur Google Drive“ — straight to Drive, nothing ever on the phone -------------------------------- */
+{
+  const { context, page, served } = await setUp({ ready: true })
+  await driveSignedIn(context)
+  const panel = await toTitle(page)
+  await page.waitForFunction(() => window.__quellen.tokens.some((t) => t.token && t.folder), null, { timeout: 10_000 }).catch(() => undefined)
+  const first = await page.evaluate(() => window.__quellen.tokens[0] ?? null)
+  check('Beim Start bekommt die App den Drive-Zugang der Seite und den Ordner „Sondra/Lesen/downloads“', first?.token === 'tok' && driveFiles.get(first?.folder)?.name === 'downloads', JSON.stringify(first))
+  // The app lost it (a restart) and asks: the page answers.
+  const before = await page.evaluate(() => {
+    window.__quellen.access = null
+    window.SondraNative.onmessage({ data: JSON.stringify({ event: 'quellen-drive' }) })
+    return window.__quellen.tokens.length
+  })
+  await page.waitForFunction((n) => window.__quellen.tokens.length > n && window.__quellen.access?.token, before, { timeout: 5_000 }).catch(() => undefined)
+  check('Fragt die App nach dem Zugang, antwortet die Seite', await page.evaluate((n) => window.__quellen.tokens.length > n && window.__quellen.access?.token === 'tok', before))
+  await panel.getByRole('button', { name: 'Alle laden (3)' }).click()
+  await page.waitForFunction(() => window.__quellen.kept.filter((k) => k.path.endsWith('.cbz')).length === 3, null, { timeout: 15_000 }).catch(() => undefined)
+  const inDrive = cbzInDrive()
+  check('Direkt nach Drive: alle drei Kapitel liegen ganz in Drive', inDrive.length === 3 && inDrive.every((file) => file.bytes.length === CBZ.length), inDrive.map((f) => `${f.name}:${f.bytes.length}`).join(' '))
+  const parents = (file) => {
+    const names = []
+    for (let id = file.parents?.[0]; id && driveFiles.get(id); id = driveFiles.get(id).parents?.[0]) names.unshift(driveFiles.get(id).name)
+    return names.join('/')
+  }
+  const titleFolders = [...driveFiles.values()].filter((f) => f.name === 'Sternenpfad').length
+  check('… unter „Sondra/Lesen/downloads/<Quelle>/<Titel>“, ein Ordner je Titel', parents(inDrive[0] ?? {}) === 'Sondra/Lesen/downloads/Beispielquelle (DE)/Sternenpfad' && titleFolders === 1, `${parents(inDrive[0] ?? {})} · ${titleFolders}`)
+  check(
+    '… und nichts davon lag je auf dem Handy',
+    await page.evaluate(() => !window.__quellen.everPhone && window.__quellen.kept.every((k) => k.phone === false && k.drive === true) && !window.__quellen.asked.includes('in-drive')),
+  )
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-source-tile="Beispielquelle"]').click()
+  await panel.locator('[data-manga="Sternenpfad"]').click()
+  await panel.locator('[data-chapter="Kapitel 2"]').getByText('✓ In Drive').waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Die Titelseite sagt „✓ In Drive“', (await panel.getByText('✓ In Drive').count()) === 3)
+  await panel.locator('[data-chapter="Kapitel 2"] button').first().click()
+  await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
+  check('… und liest es aus Drive', (await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 300))) && !served.some((p) => p.endsWith('.cbz')))
+  await page.keyboard.press('Escape')
+  await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-quellen-ablage]').getByRole('button', { name: 'Ändern' }).click()
+  const dialog = page.locator('[data-quellen-ablage-fenster]')
+  check('Das Fenster sagt: auf dem Handy liegt nichts davon', await dialog.getByText(/auf dem Handy liegt nichts davon/).isVisible())
+  await page.screenshot({ path: `${OUT}quellen-direkt.png` })
+  await context.close()
+}
+
+/* -- 1.2.18 without Drive, and with a Drive that refuses: the chapter fails, nothing on the phone ----------------- */
+{
+  const { context, page } = await setUp({ ready: true })
+  const panel = await toTitle(page)
+  await panel.locator('[data-chapter="Kapitel 1"]').getByRole('button', { name: 'Laden' }).click()
+  const said = await panel
+    .locator('[data-chapter="Kapitel 1"]')
+    .getByText(/Google Drive ist nicht angemeldet/)
+    .waitFor({ timeout: 8_000 })
+    .then(() => true)
+    .catch(() => false)
+  check('Ohne Drive-Anmeldung: das Kapitel sagt, dass Drive fehlt', said)
+  check('… und nichts liegt auf dem Handy', await page.evaluate(() => window.__quellen.kept.length === 0 && !window.__quellen.everPhone))
+  await panel.locator('[data-back]').click()
+  const line = panel.locator('[data-quellen-ohne-drive]')
+  await line.waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('Die Zeile unter „Speichern“ sagt, dass ohne Drive nichts lädt', /lädt Sondra bis dahin nichts/.test(await line.innerText().catch(() => '')), await line.innerText().catch(() => 'keine Zeile'))
+  await context.close()
+}
+{
+  const { context, page } = await setUp({ ready: true })
+  await driveSignedIn(context, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"message":"kaputt"}}' }))
+  const panel = await toTitle(page)
+  await panel.locator('[data-chapter="Kapitel 1"]').getByRole('button', { name: 'Laden' }).click()
+  const said = await panel
+    .locator('[data-chapter="Kapitel 1"]')
+    .getByText(/Drive nahm das Kapitel nicht an/)
+    .waitFor({ timeout: 8_000 })
+    .then(() => true)
+    .catch(() => false)
+  check('Nimmt Drive nichts an: das Kapitel sagt es', said)
+  check('… und auch dann liegt nichts auf dem Handy', await page.evaluate(() => window.__quellen.kept.length === 0 && !window.__quellen.everPhone))
   await context.close()
 }
 
@@ -716,7 +881,7 @@ for (const version of [undefined, '1.2.16']) {
   if (version === undefined) {
     check('„Nur Google Drive“ gewählt: auch die Kapitel von vorher gehen vom Handy (sie liegen in Drive)', cbz.length === 3 && cbz.every((phone) => !phone), JSON.stringify(cbz))
     check('… und das Fenster sagt es', await dialog.getByText('3 Kapitel vom Handy entfernt — sie liegen in Drive.').isVisible().catch(() => false), (await dialog.innerText()).slice(-600))
-    check('… der Satz unter der Wahl nennt die Kapitel von vorher', await dialog.getByText(/auch für Kapitel, die schon auf dem Handy liegen/).isVisible())
+    check('… der Satz unter der Wahl nennt die Kapitel von vorher', await dialog.getByText(/auch (für )?Kapitel, die schon auf dem Handy liegen/).isVisible())
   } else {
     check('App 1.2.16: die Kapitel von vorher bleiben, wie bisher', cbz.length === 3 && cbz.every(Boolean), JSON.stringify(cbz))
     check('… und der Satz verspricht nichts, was sie nicht kann', (await dialog.getByText(/auch für Kapitel, die schon auf dem Handy liegen/).count()) === 0)

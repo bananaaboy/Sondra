@@ -61,6 +61,12 @@ object QuellenDownloads {
         val mangaTitle: String,
         val thumbnail: String?,
         val chapter: SChapter,
+        /**
+         * Asked for by a page that hands the app its Drive access (1.2.18): under „Nur Google Drive“ the chapter goes
+         * straight to Drive and never into Download/Sondra/Lesen ([DriveDirect]). Without it (an older page, the
+         * probe's first step) the chapter is written on the phone and the page sends it, as before.
+         */
+        val direct: Boolean = false,
     ) {
         @Volatile var state = "queued"
         @Volatile var page = 0
@@ -110,7 +116,7 @@ object QuellenDownloads {
     }
 
     @Synchronized
-    fun enqueue(source: HttpSource, mangaUrl: String, title: String, thumbnail: String?, chapters: List<SChapter>): Int {
+    fun enqueue(source: HttpSource, mangaUrl: String, title: String, thumbnail: String?, chapters: List<SChapter>, direct: Boolean = false): Int {
         var added = 0
         for (chapter in chapters) {
             if (jobs.any { it.sourceId == source.id && it.chapter.url == chapter.url && it.state in setOf("queued", "running") }) continue
@@ -122,6 +128,7 @@ object QuellenDownloads {
                 mangaTitle = title,
                 thumbnail = thumbnail,
                 chapter = chapter,
+                direct = direct,
             )
             jobs.add(job)
             changed(job)
@@ -217,8 +224,9 @@ object QuellenDownloads {
                 return
             }
             val settings = QuellenSettings.get()
-            // Full already: no page is fetched for a chapter that could not be kept.
-            waitForRoom(job, settings, 0)
+            // Straight to Drive: nothing of it is written on the phone, so the limit does not apply — but no page is
+            // fetched before Drive can take it. Otherwise, full already: no page for a chapter that could not be kept.
+            if (toDrive(job)) DriveDirect.ready(waitingFor(job)) else waitForRoom(job, settings, 0)
             val pages = source.getPageList(job.chapter)
             if (pages.isEmpty()) throw StoreProblem("no-pages")
             job.pages = pages.size
@@ -238,6 +246,14 @@ object QuellenDownloads {
                 }.awaitAll()
             }
             val info = comicInfo(job, source)
+            // Asked again now: a switch away from „Nur Google Drive“ while the pages came down writes on the phone.
+            if (toDrive(job)) {
+                sendToDrive(job, source, dir, name, files, info)
+                job.state = "done"
+                job.where = "Drive: $ROOT/$dir/$name"
+                Log.i(TAG, "Kapitel in Drive: ${job.where}")
+                return
+            }
             val size = files.sumOf { it.length() } + info.length + 200L * (files.size + 1)
             // Asked at writing time: a chapter queued under „Handy“ and written after a switch to „Nur Drive“ is a Drive chapter.
             val keepOnPhone = QuellenSettings.get().place != "drive"
@@ -281,6 +297,7 @@ object QuellenDownloads {
                 is StoreProblem -> e.message
                 is RoomProblem -> "limit"
                 is SavingProblem -> "storage"
+                is DriveProblem -> "drive"
                 is java.io.IOException, is eu.kanade.tachiyomi.network.HttpException -> "network"
                 else -> "source"
             }
@@ -292,6 +309,56 @@ object QuellenDownloads {
         } finally {
             cache.deleteRecursively()
             changed(job)
+        }
+    }
+
+    /** A direct chapter, and „Nur Google Drive“ chosen now. */
+    private fun toDrive(job: Job) = job.direct && QuellenSettings.get().place == "drive"
+
+    /** While Drive cannot take anything (no token, no folder), the job says „drive-wait“; the page and notice show it. */
+    private fun waitingFor(job: Job): (Boolean) -> Unit = { waiting ->
+        job.detail = if (waiting) "drive-wait" else null
+        changed(job)
+    }
+
+    /**
+     * The chapter packed in the app's cache (never Download/Sondra/Lesen), sent to `Sondra/Lesen/downloads/<dir>`
+     * and the cache copy gone; the list then names it as in Drive only, like a chapter that left the phone. The
+     * cover beside it goes the same way, once.
+     */
+    private suspend fun sendToDrive(job: Job, source: HttpSource, dir: String, name: String, files: List<File>, info: String) {
+        val parts = dir.split('/')
+        val packed = DriveDirect.cacheFile("${job.id}.cbz")
+        try {
+            try {
+                packed.outputStream().use { zip(files, info, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                throw SavingProblem(e)
+            }
+            job.detail = "drive-up"
+            changed(job)
+            val held = DriveDirect.put(parts, name, packed, "application/vnd.comicbook+zip", waitingFor(job))
+            if (held != packed.length()) throw DriveProblem("In Drive kam ${held} von ${packed.length()} Bytes an")
+            MihonFolder.rememberInDrive("downloads/$dir/$name", held)
+        } finally {
+            packed.delete()
+        }
+        job.detail = null
+        if (job.thumbnail.isNullOrBlank() || MihonFolder.exists("$dir/cover.jpg")) return
+        // Only a picture: a cover that does not come leaves the chapter as it is.
+        val cover = DriveDirect.cacheFile("${job.id}-cover.jpg")
+        try {
+            val bytes = source.client.newCall(GET(job.thumbnail, source.headers)).awaitSuccess().use { it.body.bytes() }
+            cover.writeBytes(bytes)
+            val held = DriveDirect.put(parts, "cover.jpg", cover, "image/jpeg") {}
+            if (held == cover.length()) MihonFolder.rememberInDrive("downloads/$dir/cover.jpg", held)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        } finally {
+            cover.delete()
         }
     }
 
@@ -532,6 +599,12 @@ object MihonFolder {
     private fun remember(entry: QuellenDownloads.Kept) {
         val list = read().filterNot { it.path == entry.path } + entry
         listFile.writeText(StoreIndex.json.encodeToString(list))
+    }
+
+    /** Sent straight to Drive (1.2.18): on the list as in Drive only — never on the phone, not loaded again. */
+    fun rememberInDrive(path: String, size: Long) {
+        lastInDrive = System.currentTimeMillis()
+        remember(QuellenDownloads.Kept(path, "", size, System.currentTimeMillis(), phone = false, drive = true, keepOnPhone = false))
     }
 
     @Synchronized

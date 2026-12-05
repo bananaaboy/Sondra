@@ -50,6 +50,9 @@ object QuellenBridge {
     fun start(context: android.content.Context, events: Events) {
         Quellen.init(context)
         QuellenDownloads.onChange = { job -> events.tell(JSONObject().put("event", "quellen-job").put("job", job.toJson())) }
+        // 1.2.18: a chapter on its way to Drive wants a token or the folder; the page answers with `drive-token`.
+        DriveDirect.askPage = { events.tell(JSONObject().put("event", "quellen-drive")) }
+        DriveDirect.sweep()
     }
 
     @JvmStatic
@@ -175,6 +178,7 @@ object QuellenBridge {
                 m.getString("title"),
                 m.optString("thumbnail").ifBlank { null },
                 chapters,
+                direct = m.optBoolean("direct"),
             )
             JSONObject().put("added", added)
         }
@@ -220,6 +224,16 @@ object QuellenBridge {
             val removed = if (toDrive) MihonFolder.releaseToDrive() else 0
             settingsJson().put("removed", removed)
         }
+        // 1.2.18: the page's Drive access for chapters sent straight to Drive (memory only, see DriveDirect).
+        "drive-token" -> {
+            DriveDirect.offer(
+                m.optString("token").ifBlank { null },
+                m.optLong("expiresAt"),
+                m.optString("folder").ifBlank { null },
+                m.optBoolean("linked", true),
+            )
+            JSONObject()
+        }
         "in-drive" -> JSONObject().put("removed", MihonFolder.inDrive(m.getString("path"), m.getLong("size")))
         // 5.12.2026: the page found new chapters of kept titles and says so on the phone.
         "notify-new" -> JSONObject().put("posted", QuellenService.newChapters(Quellen.app, m.getString("title"), m.optString("text")))
@@ -241,6 +255,8 @@ object QuellenBridge {
             .put("freeable", kept.filter { it.phone && it.drive }.sumOf { it.size })
             .put("freeableCount", kept.count { it.phone && it.drive })
             .put("stuck", MihonFolder.stuck())
+            // 1.2.18: chapters asked for with `direct` go straight to Drive under „Nur Google Drive“.
+            .put("direct", true)
     }
 
     /**

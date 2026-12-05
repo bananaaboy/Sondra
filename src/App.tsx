@@ -38,8 +38,15 @@ export default function App() {
     if (!ANDROID_BRIDGE) return
     let stop: (() => void) | undefined
     let gone = false
-    void import('./lib/quellenWatch').then(({ watchBooks }) => {
-      if (!gone) stop = watchBooks()
+    void Promise.all([import('./lib/quellenWatch'), import('./lib/mihonDrive')]).then(([{ watchBooks }, { watchAppDrive }]) => {
+      if (gone) return
+      // New chapters of kept titles (1.2.17), and the Drive access for chapters sent straight to Drive (1.2.18).
+      const books = watchBooks()
+      const drive = watchAppDrive()
+      stop = () => {
+        books()
+        drive()
+      }
     })
     return () => {
       gone = true

@@ -103,11 +103,12 @@ adb shell am broadcast -n "$pkg/.quellen.QuellenProbe" \
   --es store "https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json" \
   --es pkg "eu.kanade.tachiyomi.extension.all.mangadex" > /dev/null
 probe=""
-for _ in $(seq 1 360); do
+for _ in $(seq 1 480); do
   log="$(adb logcat -d)"
   grep -q "Process: $pkg, PID" <<< "$log" && fail "Quellen: Sondra ist abgestürzt"
   probe="$(grep -o "SondraApp: Quellen-Probe: .*" <<< "$log" || true)"
-  grep -q "Quellen-Probe: \(Kapitel gespeichert\|Netz\|FEHLER\)" <<< "$probe" && break
+  # The second chapter goes straight to a stand-in Drive (1.2.18); its line ends the probe.
+  grep -q "Quellen-Probe: \(Direkt nach Drive\|Netz\|FEHLER\)" <<< "$probe" && break
   sleep 1
 done
 echo "$probe"
@@ -115,6 +116,8 @@ grep -q "Quellen-Probe: FEHLER" <<< "$probe" && fail "Quellen: die Erweiterung l
 grep -q "Quellen-Probe: geladen" <<< "$probe" || fail "Quellen: keine Erweiterung geladen"
 # „Nur Drive“: once Drive holds a chapter, its phone copy has to be gone (not only marked so).
 grep -q "Quellen-Probe: Entfernen gescheitert" <<< "$probe" && fail "Quellen: „Nur Drive“ liess das Kapitel auf dem Handy"
+# „Nur Drive“ with a page that hands over its Drive access: nothing in Download/Sondra/Lesen at all.
+grep -q "Quellen-Probe: Direkt nach Drive gescheitert" <<< "$probe" && fail "Quellen: direkt nach Drive ging nicht oder liess etwas auf dem Handy"
 if grep -q "Quellen-Probe: Netz" <<< "$probe"; then echo "::warning::Quellen: die Seite der Quelle antwortete nicht — geprüft ist das Laden, nicht der Download"; fi
 if [ -n "$shots" ]; then
   adb exec-out screencap -p > "$shots/quellen.png"

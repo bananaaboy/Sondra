@@ -164,8 +164,12 @@ class QuellenService : Service() {
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(if (waiting == 1) "Lädt ein Kapitel" else "Lädt $waiting Kapitel")
                 .setContentText(
-                    first?.let { "${it.mangaTitle} · ${it.chapter.name}" + if (running.size > 1) " und ${running.size - 1} weitere" else "" }
-                        ?: "Wartet …",
+                    when {
+                        first == null -> "Wartet …"
+                        // 1.2.18: straight to Drive, and Drive cannot take it yet (signed out, page asleep).
+                        running.all { it.detail == "drive-wait" } -> "Wartet auf Google Drive"
+                        else -> "${first.mangaTitle} · ${first.chapter.name}" + if (running.size > 1) " und ${running.size - 1} weitere" else ""
+                    },
                 )
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)

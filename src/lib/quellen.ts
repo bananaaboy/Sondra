@@ -145,6 +145,8 @@ export interface QSettings {
   stuck?: number
   /** Phone copies removed by this very change („Nur Drive“ picked, 1.2.17). */
   removed?: number
+  /** The app sends chapters asked for with `direct` straight to Drive under „Nur Drive“, nothing on the phone (1.2.18). */
+  direct?: boolean
 }
 
 export interface QStatus {
@@ -187,8 +189,13 @@ export const quellen = {
     call<{ mangas: QManga[]; hasNext: boolean }>('browse', { source, kind, query, page }),
   manga: (source: string, manga: QManga) =>
     call<{ manga: QManga; chapters: QChapter[] }>('manga', { source, url: manga.url, title: manga.title, thumbnail: manga.thumbnail ?? '', memo: manga.memo ?? '' }),
-  download: (source: string, manga: QManga, chapters: QChapter[]) =>
+  /**
+   * `direct` (1.2.18): under „Nur Google Drive“ the app sends the chapter straight to Drive and writes nothing on
+   * the phone — the page hands it the Drive access for that (`driveToken`). An older app ignores the field.
+   */
+  download: (source: string, manga: QManga, chapters: QChapter[], direct = false) =>
     call<{ added: number }>('download', {
+      direct,
       source,
       url: manga.url,
       title: manga.title,
@@ -212,6 +219,9 @@ export const quellen = {
   freePhone: () => call<{ count: number; bytes: number }>('free-phone'),
   /** A notice on the phone about new chapters of kept titles; an app before 1.2.17 answers `rejected`. */
   notifyNew: (title: string, text: string) => call<{ posted: boolean }>('notify-new', { title, text }).then((a) => a.posted),
+  /** The page's Drive access for chapters sent straight to Drive; `linked: false` lets them fail at once (1.2.18). */
+  driveToken: (access: { token?: string; expiresAt?: number; folder?: string; linked: boolean }) => call<object>('drive-token', access),
+  onDriveWanted: (callback: () => void) => ANDROID_BRIDGE?.onQuellenDrive(callback) ?? (() => undefined),
   onJob: (callback: (job: QJob) => void) => ANDROID_BRIDGE?.onQuellenJob((job) => callback(job as QJob)) ?? (() => undefined),
 }
 
@@ -307,6 +317,12 @@ export function problemText(error: unknown): string {
     }
     case 'size':
       return 'In Drive kam die Datei nicht ganz an; Sondra schickt sie noch einmal.'
+    case 'drive-signin':
+      return 'Google Drive ist nicht angemeldet. Melden Sie sich oben bei Drive an — oder wählen Sie unter „Speichern“ eine Ablage auf dem Handy.'
+    case 'drive-wait':
+      return 'Drive nahm das Kapitel nicht an: Sondra bekam lange keinen Zugang (oben „Drive anmelden“). Versuchen Sie es erneut.'
+    case 'drive':
+      return `Drive nahm das Kapitel nicht an${detail ? ` (${detail})` : ''}. Auf dem Handy liegt nichts davon; versuchen Sie es erneut.`
     case 'storage':
       return `Sondra konnte das Kapitel nicht in „Download/Sondra/Lesen“ speichern${detail ? ` (${detail})` : ''}.`
     case 'permission':

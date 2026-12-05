@@ -10,7 +10,7 @@
 
 import { blobSource } from './zipRead'
 import type { MangaRoot } from './manga'
-import { driveReadable, putIntoSondra, readDriveFile, readDriveRange, readDriveTree, relocateInDrive } from './googleDrive'
+import { driveAccessFor, driveLinked, driveReadable, putIntoSondra, readDriveFile, readDriveRange, readDriveTree, relocateInDrive, useDrive } from './googleDrive'
 import { mihonDrivePaths } from './mihonPaths'
 import { keptPath, quellen, QuellenError, type QSettings } from './quellen'
 
@@ -187,6 +187,63 @@ async function sendRound(onProgress?: (done: number, total: number) => void): Pr
     onProgress?.(done, files.length)
   }
   return { sent: done, failed }
+}
+
+/**
+ * Whether chapters should be asked for with `direct` (1.2.18): the app can send them straight to Drive, and Drive is
+ * set up here. Under „Nur Google Drive“ they then never touch the phone's Downloads; under the other places the app
+ * ignores it.
+ */
+export async function directToDrive(): Promise<boolean> {
+  if (!useDrive.getState().configured) return false
+  const settings = await quellenSettings().catch(() => null)
+  return Boolean(settings?.direct)
+}
+
+let feeding: Promise<void> | null = null
+
+/** The app gets this page's Drive access (token, its end, `Sondra/Lesen/downloads`) — or hears that Drive is signed out. */
+export function feedAppDrive(): Promise<void> {
+  feeding ??= (async () => {
+    if (!(await directToDrive())) return
+    if (!driveLinked()) {
+      await quellen.driveToken({ linked: false })
+      return
+    }
+    // Linked, but no token without a click (an hour-long sign-in ran out): the app renews it itself if it can,
+    // and otherwise waits, saying „Wartet auf Google Drive“.
+    if (!driveReadable()) {
+      await quellen.driveToken({ linked: true })
+      return
+    }
+    await fromOldFolder()
+    const access = await driveAccessFor([...MIHON_IN_DRIVE, 'downloads'])
+    await quellen.driveToken({ ...access, linked: true })
+  })()
+    .catch(() => undefined)
+    .finally(() => {
+      feeding = null
+    })
+  return feeding
+}
+
+/**
+ * Started once in the Android app (1.2.18): the Drive access goes to the app when Sondra starts, when Drive is
+ * signed in or out or the account changes, when the app asks (`quellen-drive`), and every 40 minutes while the page
+ * runs. The app renews the token itself with the lasting sign-in, so a queue goes on with the page asleep.
+ */
+export function watchAppDrive(): () => void {
+  void feedAppDrive()
+  const off = quellen.onDriveWanted(() => void feedAppDrive())
+  const unsubscribe = useDrive.subscribe((now, before) => {
+    if (now.connected !== before.connected || driveLinked(now) !== driveLinked(before) || now.settings.email !== before.settings.email) void feedAppDrive()
+  })
+  const every = window.setInterval(() => void feedAppDrive(), 40 * 60_000)
+  return () => {
+    off()
+    unsubscribe()
+    window.clearInterval(every)
+  }
 }
 
 /** „Sondra/Lesen“ in Drive as a library: names first, bytes when a chapter is opened (a CBZ with Range). */
