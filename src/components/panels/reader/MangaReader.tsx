@@ -170,6 +170,18 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const update = (next: Partial<ReaderSettings>) => setSeriesReader(series.title, next)
 
   /* -- The chapter ------------------------------------------------------------------- */
+  /**
+   * The next chapter, opened ahead near the end of this one, its first pages already fetched (5.12.2026: „gegen
+   * Ende soll das nächste Chapter geladen werden“) — going on is then at once, also from a source online.
+   */
+  const ahead = useRef<{ id: string; opened: Promise<PageSet>; blobs: Map<number, Promise<Blob>> } | null>(null)
+  const dropAhead = useCallback(() => {
+    const was = ahead.current
+    ahead.current = null
+    void was?.opened.then((set) => set.dispose?.()).catch(() => undefined)
+  }, [])
+  useEffect(() => dropAhead, [dropAhead])
+
   useEffect(() => {
     let live = true
     shownChapter.current = null
@@ -177,7 +189,22 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     setProblem(null)
     setSlots([])
     loading.current = new Set()
-    void openChapter(root, chapter).then(
+    const pre = ahead.current?.id === chapter.id ? ahead.current : null
+    if (pre) ahead.current = null
+    else dropAhead()
+    const opening: Promise<PageSet> = pre
+      ? pre.opened.then((set) => ({
+          count: set.count,
+          load: (index: number) => {
+            const early = pre.blobs.get(index)
+            if (!early) return set.load(index)
+            pre.blobs.delete(index)
+            return early.catch(() => set.load(index))
+          },
+          dispose: () => set.dispose?.(),
+        }))
+      : openChapter(root, chapter)
+    void opening.then(
       (opened) => {
         if (!live) return
         if (opened.count === 0) {
@@ -197,7 +224,32 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     return () => {
       live = false
     }
-  }, [root, chapter, series.title])
+  }, [root, chapter, series.title, dropAhead])
+
+  // Three pages before the end, the next chapter is opened and its first pages fetched.
+  const nextChapter = chapters[chapterIndex + 1]
+  useEffect(() => {
+    if (!pages || !nextChapter || page < pages.count - 3) return
+    if (ahead.current?.id === nextChapter.id) return
+    dropAhead()
+    const blobs = new Map<number, Promise<Blob>>()
+    const opened = openChapter(root, nextChapter)
+    const entry = { id: nextChapter.id, opened, blobs }
+    ahead.current = entry
+    opened.then(
+      (set) => {
+        if (ahead.current !== entry) return
+        for (let index = 0; index < Math.min(3, set.count); index++) {
+          const blob = set.load(index)
+          blob.catch(() => undefined)
+          blobs.set(index, blob)
+        }
+      },
+      () => {
+        if (ahead.current === entry) ahead.current = null
+      },
+    )
+  }, [pages, page, nextChapter, root, dropAhead])
 
   // A format that holds a document open (a PDF) lets it go with the chapter.
   useEffect(() => () => pages?.dispose?.(), [pages])
@@ -343,7 +395,11 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const goChapter = useCallback(
     (step: -1 | 1) => {
       const next = chapterIndex + step
-      if (next >= 0 && next < chapters.length) setChapterIndex(next)
+      if (next < 0 || next >= chapters.length) return
+      // The next chapter starts at its top (5.12.2026: „nach oben schicken statt unten bleiben“).
+      scroller.current?.scrollTo({ top: 0 })
+      setPage(0)
+      setChapterIndex(next)
     },
     [chapterIndex, chapters.length],
   )
@@ -433,7 +489,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const body = !pages ? (
     <div className="grid flex-1 place-items-center p-[24px] text-center text-body text-stage-ink">{problem ?? 'Das Kapitel wird geöffnet …'}</div>
   ) : settings.mode === 'strip' ? (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-auto" style={{ touchAction: 'pan-x pan-y pinch-zoom' }} onClick={() => setChrome((c) => !c)}>
+    <div key={chapter.id} ref={scroller} className="min-h-0 flex-1 overflow-auto" style={{ touchAction: 'pan-x pan-y pinch-zoom' }} onClick={() => setChrome((c) => !c)}>
       <div className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})` }}>
         {slots.map((slot, index) => (
           <div key={index} data-page={index} style={{ aspectRatio: slot.ratio ?? 0.7 }} className="w-full bg-stage">
@@ -443,7 +499,14 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         <div className="flex flex-col items-center gap-[12px] px-[16px] pb-[170px] pt-[40px] text-center text-stage-ink">
           <p className="m-0 text-body">Ende von {chapterLabel(chapter, chapterIndex).label}.</p>
           {chapterIndex + 1 < chapters.length ? (
-            <Button onClick={() => goChapter(1)}>Nächstes Kapitel: {chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label}</Button>
+            <Button
+              onClick={(event) => {
+                // Not also a tap on the strip, which hides the bars.
+                event.stopPropagation()
+                goChapter(1)
+              }}
+            >
+              Nächstes Kapitel: {chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label}</Button>
           ) : (
             <p className="m-0 text-small text-stage-ink/70">Das war das letzte Kapitel.</p>
           )}

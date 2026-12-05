@@ -217,6 +217,7 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   check('Der Zähler beginnt bei 1/3', (await dialog(page).getByText('1/3').count()) === 1)
   await page.screenshot({ path: `${OUT}lesen-streifen.png` })
 
+
   /* -- Single page, keys ----------------------------------------------------------------------------------------- */
   await dialog(page).getByRole('button', { name: 'Seite', exact: true }).click()
   await page.waitForTimeout(400)
@@ -270,8 +271,21 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await loaded(page).first().waitFor({ timeout: 15_000 })
   await page.waitForTimeout(600)
   check('CBZ: die vier Seiten kommen aus dem Archiv', (await dialog(page).getByText(/\d\/4/).count()) === 1)
-  await dialog(page).getByRole('button', { name: 'Nächstes Kapitel', exact: true }).click()
-  await page.waitForTimeout(600)
+  // At the end of the strip, „Nächstes Kapitel“ starts the next one at its top — not where this one ended.
+  if ((await dialog(page).getByRole('button', { name: 'Streifen' }).getAttribute('aria-pressed')) !== 'true') await dialog(page).getByRole('button', { name: 'Streifen' }).click()
+  await page.waitForTimeout(400)
+  await page.keyboard.press('End')
+  await page.waitForTimeout(800)
+  const strip = () => dialog(page).locator('div.overflow-auto').first()
+  check('Streifen: am Ende steht man unten', (await strip().evaluate((node) => node.scrollTop)) > 200)
+  await dialog(page).getByRole('button', { name: /^Nächstes Kapitel: Kapitel 2/ }).click()
+  await loaded(page).first().waitFor({ timeout: 10_000 })
+  await page.waitForTimeout(500)
+  check(
+    'Streifen: „Nächstes Kapitel“ beginnt oben im neuen Kapitel, die Leiste bleibt',
+    (await strip().evaluate((node) => node.scrollTop)) === 0 && (await dialog(page).getByText(/\d\/2/).count()) === 1,
+    String(await strip().evaluate((node) => node.scrollTop)),
+  )
   check('Nächstes Kapitel: zwei Seiten', (await dialog(page).getByText(/Kapitel 2/).count()) >= 1 && (await dialog(page).getByText(/\d\/2/).count()) === 1)
   await page.keyboard.press('Escape')
   await context.close()
