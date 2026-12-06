@@ -429,6 +429,9 @@ async function signInApp(): Promise<void> {
 /** Connects (a click: the popup has to open within it). */
 export async function connectRead(): Promise<boolean> {
   if (!useDriveRead.getState().configured) return false
+  // Only from a click, like the file access (`connectDrive`): never a window that opens and closes by itself.
+  const activation = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation
+  if (!IN_APP && activation && !activation.isActive) return false
   set({ signingIn: true, problem: null })
   try {
     await (IN_APP ? signInApp() : signInWeb())

@@ -1557,6 +1557,51 @@ async function saveKeepsHeader(page, label) {
   }
 }
 
+/* -- 1.3.0: the hour of Drive's sign-in runs out while reading: Google's window never opens by itself ----------------------- */
+// „während dem Lesen taucht öfters das Anmelde-Teil von Google auf für ein paar Sekunden und schliesst sich wieder“: a
+// chapter from „Sondra/Lesen“ in Drive reads its pages one by one, and up to 1.2.23 a page wanted after the hour asked
+// Google again — in a popup (on Android a browser tab) that Google, still signed in, closed by itself at once.
+{
+  const sondraDir = [...driveFiles.values()].find((file) => file.name === 'Sondra' && file.mimeType === FOLDER)
+  let at = [...driveFiles.values()].find((file) => file.name === 'Lesen' && file.mimeType === FOLDER && file.parents?.includes(sondraDir.id))?.id
+  for (const name of ['downloads', 'Asura', 'Drachenweg']) at = driveCreate({ name, mimeType: FOLDER, parents: [at] }).id
+  driveCreate({ name: 'Chapter 1.cbz', mimeType: 'application/octet-stream', parents: [at] }, zip(pages(8, 300, 900)))
+
+  const { context, page } = await open({ width: 1280, height: 900 })
+  await context.route('https://www.googleapis.com/**', fakeDrive)
+  await context.addInitScript(() => {
+    if (!sessionStorage.getItem('e2e:prepared')) {
+      sessionStorage.setItem('e2e:prepared', '1')
+      localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com', merkliste: false, lesen: false }))
+      // Twelve seconds left of the hour (Sondra counts it a minute early): enough to open the library, not to read.
+      localStorage.setItem('sondra:drive:token', JSON.stringify({ token: 'tok', expiresAt: Date.now() + 72_000 }))
+      localStorage.setItem('sondra:lesen:quelle', 'mihon')
+    }
+    window.__opened = []
+    const real = window.open.bind(window)
+    window.open = (...args) => {
+      window.__opened.push(String(args[0] ?? ''))
+      return real(...args)
+    }
+  })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: /Drachenweg/ }).first().click({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).waitFor({ timeout: 10_000 })
+  // The hour runs out.
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('sondra:drive:token') ?? 'null')?.expiresAt - 60_000 < Date.now(), null, { timeout: 20_000, polling: 500 })
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
+  for (let turn = 0; turn < 6; turn += 1) {
+    await page.keyboard.press('PageDown')
+    await page.waitForTimeout(300)
+  }
+  await page.waitForTimeout(2000)
+  const opened = await page.evaluate(() => window.__opened)
+  check('Die Stunde der Drive-Anmeldung läuft beim Lesen aus „Sondra/Lesen“ ab: kein Google-Fenster öffnet sich von selbst', opened.filter((url) => /google|accounts/.test(url)).length === 0, opened.join(' | ') || 'keins')
+  await page.keyboard.press('Escape')
+  await context.close()
+}
+
 /* -- A full browser storage, Drive and the Merkliste: what was set is still there after a restart -------------------------- */
 // The way it failed in 1.2.8: at the start, before „Lesen“ had read its own copies back, the round with Drive and the
 // database of the device ran on the browser's (full, so empty) storage — older values came back with a fresh stamp.

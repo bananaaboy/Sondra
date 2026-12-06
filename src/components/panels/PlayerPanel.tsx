@@ -2823,7 +2823,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 wake()
               }}
               onDoubleClick={(event) => {
-                if (event.target === videoRef.current && isVideo) toggleFullscreen()
+                if (event.target === videoRef.current && isVideo && !zoomer.justMoved()) toggleFullscreen()
               }}
             >
               <video
