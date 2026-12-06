@@ -30,12 +30,13 @@ import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
-import { requestMigrate } from '../../lib/quellenLibrary'
+import { requestBook, requestMigrate, usePendingAddress, type QBook } from '../../lib/quellenLibrary'
 import { mihonDriveRoot, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
 import { connectDrive, driveReadable, useDrive } from '../../lib/googleDrive'
 
 /** „Quellen“ only exists in the Android app; elsewhere its code is never fetched. */
 const QuellenView = lazy(() => import('./reader/QuellenView').then((m) => ({ default: m.QuellenView })))
+const KeptBooks = lazy(() => import('./reader/KeptBooks').then((m) => ({ default: m.KeptBooks })))
 
 /**
  * What was read stays read for the session (3.12.2026: „Lesen soll geladen
@@ -56,7 +57,12 @@ let keptPart: 'library' | 'quellen' = 'library'
  * Elsewhere it is the library alone.
  */
 export function LesenPanel() {
-  const [part, setPart] = useState<'library' | 'quellen'>(() => (QUELLEN_HERE ? keptPart : 'library'))
+  const [part, setPart] = useState<'library' | 'quellen'>(() => (QUELLEN_HERE ? (usePendingAddress.getState().url ? 'quellen' : keptPart) : 'library'))
+  // A link shared with Sondra (1.2.20) is opened by „Quellen“, whichever half was open.
+  const pendingAddress = usePendingAddress((state) => state.url)
+  useEffect(() => {
+    if (pendingAddress && QUELLEN_HERE) setPart('quellen')
+  }, [pendingAddress])
   /** Counts up each time „Quellen“ asks the library to show what is on the phone. */
   const [phoneAsk, setPhoneAsk] = useState(0)
   useEffect(() => {
@@ -88,6 +94,11 @@ export function LesenPanel() {
       {part === 'library' ? (
         <LesenLibrary
           phoneAsk={phoneAsk}
+          onBook={(book) => {
+            // A kept title from „Quellen“: its page there, read from the source.
+            requestBook(book)
+            setPart('quellen')
+          }}
           onMigrate={(series, stands) => {
             // „Migrieren …“ on a series: Quellen opens with a search for it, and what was read goes along by number.
             requestMigrate({
@@ -106,7 +117,16 @@ export function LesenPanel() {
   )
 }
 
-function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrate?: (series: Series, stands: Record<string, ReadStand>) => void }) {
+function LesenLibrary({
+  phoneAsk = 0,
+  onMigrate,
+  onBook,
+}: {
+  phoneAsk?: number
+  onMigrate?: (series: Series, stands: Record<string, ReadStand>) => void
+  /** Android app (1.2.20): titles kept in „Quellen“ stand in the library too; a tap opens them there. */
+  onBook?: (book: QBook) => void
+}) {
   const [root, setRoot] = useState<MangaRoot | null>(() => kept.root)
   /** Where the library was read from: this device or Drive. */
   const [source, setSource] = useState<'device' | 'drive' | 'phone' | 'mihon'>(() => kept.source)
@@ -795,6 +815,12 @@ function LesenLibrary({ phoneAsk = 0, onMigrate }: { phoneAsk?: number; onMigrat
               ) : null}
               {root.truncated ? <p className="m-0 text-small text-muted">Der Ordner ist sehr gross, es sind nicht alle Dateien erfasst.</p> : null}
             </>
+          ) : null}
+
+          {onBook && !busy ? (
+            <Suspense fallback={null}>
+              <KeptBooks exclude={new Set((library?.series ?? []).map((series) => seriesKey(series.title)))} query={query} onOpen={onBook} />
+            </Suspense>
           ) : null}
         </>
       )}

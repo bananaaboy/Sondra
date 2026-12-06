@@ -52,7 +52,8 @@ class NetworkHelper(
                 maxRequests = maxRequestsPerHost + 24
             },
         )
-        .connectionPool(ConnectionPool(QuellenSettings.MAX_CHAPTERS * QuellenSettings.MAX_PAGES, 5, TimeUnit.MINUTES))
+        // Idle connections kept for reuse, not a cap on open ones: half of the most that may run is plenty.
+        .connectionPool(ConnectionPool(QuellenSettings.MAX_CHAPTERS * QuellenSettings.MAX_PAGES / 2, 5, TimeUnit.MINUTES))
         .addInterceptor(UncaughtExceptionInterceptor())
         .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
 

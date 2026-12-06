@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom'
 
 import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
-import { displayName, readerFor, setSeriesReader, useSeriesPrefs } from '../../../lib/mangaSeries'
+import { displayName, KIND_LABEL, readerFor, setSeriesPrefs, setSeriesReader, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { reportFinished } from '../../../lib/comick'
 import { ReadError, readProblem } from '../../../lib/driveRead'
 import { ArchiveError, archiveProblem } from '../../../lib/comicFormats'
@@ -168,6 +168,10 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   }, [page])
 
   const update = (next: Partial<ReaderSettings>) => setSeriesReader(series.title, next)
+  /** Whether this series reads its own way, not as its kind (or the default) says; then it can go back. */
+  const ownWay = Object.keys(prefs?.reader ?? {}).length > 0
+  const backToDefault = () => setSeriesPrefs(series.title, { reader: {} })
+  const defaultName = prefs?.kind ? `wie ${KIND_LABEL[prefs.kind]}` : 'Vorgabe'
 
   /* -- The chapter ------------------------------------------------------------------- */
   /**
@@ -828,6 +832,11 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       {chrome && !cropping && wide ? (
         <div className="pointer-events-none absolute inset-y-0 right-[max(10px,env(safe-area-inset-right))] z-20 flex items-center">
           <div role="toolbar" aria-label="Wie gelesen wird" aria-orientation="vertical" className="pointer-events-auto rise flex flex-col items-center gap-[2px] rounded-card bg-canvas/95 p-[5px] text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule backdrop-blur-[8px]">
+            {/* Each series keeps its own way of reading (6.12.2026); the rail says so, short, the full sentence for screen readers and the pointer. */}
+            <p className="m-0 w-[64px] px-[2px] pb-[4px] pt-[2px] text-center text-micro leading-tight text-prose" title={`Gilt nur für „${name}“ — andere Serien bleiben, wie sie sind.`}>
+              <span aria-hidden>Nur diese Serie</span>
+              <span className="sr-only">Gilt nur für „{name}“</span>
+            </p>
             <div className="flex flex-col gap-[2px]" role="group" aria-label="Ansicht">
               {modes}
             </div>
@@ -838,6 +847,15 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
             </div>
             <span aria-hidden className="my-[4px] h-px w-[40px] bg-rule" />
             {zoomControls}
+            {ownWay ? (
+              <>
+                <span aria-hidden className="my-[4px] h-px w-[40px] bg-rule" />
+                <button type="button" onClick={backToDefault} title={`Diese Serie wieder ${prefs?.kind ? `wie jedes ${KIND_LABEL[prefs.kind]}` : 'wie vorgegeben'} lesen`} className="press w-[64px] rounded-nav py-[6px] text-micro font-semibold text-ink hover:bg-panel-soft">
+                  {prefs?.kind ? KIND_LABEL[prefs.kind] : 'Vorgabe'}
+                  <span className="sr-only"> — auf die Vorgabe zurücksetzen</span>
+                </button>
+              </>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -884,6 +902,17 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
                 Fertig
               </Button>
             </div>
+            <p className="m-0 text-small text-prose">
+              Gilt nur für „{name}“ — andere Serien bleiben, wie sie sind.
+              {ownWay ? (
+                <>
+                  {' '}
+                  <button type="button" onClick={backToDefault} className="press font-semibold text-ink underline decoration-rule underline-offset-[3px]">
+                    Zurück zu „{defaultName}“
+                  </button>
+                </>
+              ) : null}
+            </p>
             <SheetRow title="Ansicht">{modes}</SheetRow>
             <SheetRow title={settings.mode === 'strip' ? 'Breite' : 'Richtung'}>
               {arrangement}

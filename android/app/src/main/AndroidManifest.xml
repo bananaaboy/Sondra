@@ -103,6 +103,16 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
 
+            <!--
+              A link shared from the browser (1.2.20): a title page of a site whose extension is installed opens in
+              „Quellen“ to read, without downloading. Labelled so the share sheet says what it does.
+            -->
+            <intent-filter android:label="@string/shareRead">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
             <!-- „Öffnen mit“ for a film or a song. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

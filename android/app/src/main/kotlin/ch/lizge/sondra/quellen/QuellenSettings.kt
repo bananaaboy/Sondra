@@ -25,6 +25,7 @@ data class QuellenSettings(
 ) {
     fun clamped() = QuellenSettings(
         place = if (place in PLACES) place else "drive",
+        // 1.2.20: up to eight chapters at once (was four); pages wait in the cache as files, so memory stays small.
         chapters = chapters.coerceIn(1, MAX_CHAPTERS),
         // 1.2.19: up to ten pages of a chapter at once (was eight).
         pages = pages.coerceIn(1, MAX_PAGES),
@@ -33,7 +34,7 @@ data class QuellenSettings(
 
     companion object {
         val PLACES = setOf("drive", "phone", "both")
-        const val MAX_CHAPTERS = 4
+        const val MAX_CHAPTERS = 8
         const val MAX_PAGES = 10
         private val file by lazy { File(Quellen.app.filesDir, "quellen/einstellungen.json").apply { parentFile?.mkdirs() } }
         @Volatile private var cached: QuellenSettings? = null

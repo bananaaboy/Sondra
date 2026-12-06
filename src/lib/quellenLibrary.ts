@@ -475,5 +475,40 @@ export function takeMigrate(): MigrateRequest | null {
   return request
 }
 
+/* -- A title from its web address (1.2.20) ------------------------------------------------------------------ */
+
+/** Whether text is one web address — then the search field opens it instead of searching for it. */
+export function webAddress(text: string): string | null {
+  const found = /https?:\/\/[^\s<>"']+/i.exec(text.trim())
+  if (!found) return null
+  try {
+    const url = new URL(found[0].replace(/[).,;!?]+$/, ''))
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * An address to open in „Quellen“, from a link shared with Sondra or typed elsewhere: „Lesen“ switches to
+ * „Quellen“ and that opens it (a store, not a module variable — „Lesen“ may already be open).
+ */
+export const usePendingAddress = create<{ url: string | null }>(() => ({ url: null }))
+export const requestAddress = (url: string) => usePendingAddress.setState({ url })
+export function takeAddress(): string | null {
+  const url = usePendingAddress.getState().url
+  if (url) usePendingAddress.setState({ url: null })
+  return url
+}
+
+/** A kept title tapped in the library of „Lesen“ (1.2.20): „Quellen“ opens its page. */
+export const usePendingBook = create<{ book: QBook | null }>(() => ({ book: null }))
+export const requestBook = (book: QBook) => usePendingBook.setState({ book })
+export function takeBook(): QBook | null {
+  const book = usePendingBook.getState().book
+  if (book) usePendingBook.setState({ book: null })
+  return book
+}
+
 /** An error as the app says it, for a row. */
 export const isRejected = (error: unknown) => error instanceof QuellenError && error.code === 'rejected'

@@ -153,6 +153,10 @@ export interface QSettings {
   direct?: boolean
   /** The app checks its list against the phone and Drive and deletes chapters (1.2.19). */
   check?: boolean
+  /** 1.2.20: how many chapters at once the app takes (before: four). */
+  maxChapters?: number
+  /** 1.2.20: the app opens a title from a web address (`open-url`). */
+  openUrl?: boolean
 }
 
 export interface QStatus {
@@ -196,6 +200,12 @@ export const quellen = {
   /** `dir` (from 1.2.19): the title's folder as the app's list names it, `downloads/<Quelle>/<Titel>`. */
   manga: (source: string, manga: QManga) =>
     call<{ manga: QManga; chapters: QChapter[]; dir?: string }>('manga', { source, url: manga.url, title: manga.title, thumbnail: manga.thumbnail ?? '', memo: manga.memo ?? '' }),
+  /**
+   * 1.2.20: a title from its web address — the installed source whose site it is on (the given languages first)
+   * finds it; `chapter` is the chapter the address names, if it named one. An older app answers `rejected`.
+   */
+  openUrl: (url: string, langs: string[]) =>
+    call<{ source: string; manga: QManga; chapters: QChapter[]; dir?: string; chapter: string | null; how: 'path' | 'search' }>('open-url', { url, langs }),
   /**
    * `direct` (1.2.18): under „Nur Google Drive“ the app sends the chapter straight to Drive and writes nothing on
    * the phone — the page hands it the Drive access for that (`driveToken`). An older app ignores the field.
@@ -346,6 +356,12 @@ export function problemText(error: unknown): string {
       return 'Ohne Erlaubnis für den Speicher kann Sondra nichts nach „Download“ schreiben.'
     case 'network':
       return `Die Seite antwortete nicht${detail ? ` (${detail})` : ''}.`
+    case 'not-an-address':
+      return 'Das ist keine Adresse einer Seite (sie beginnt mit https://).'
+    case 'url-no-source':
+      return 'Für diese Seite ist keine Erweiterung installiert. Installieren Sie unter „Erweiterungen“ die der Seite — dann geht die Adresse.'
+    case 'url-not-found':
+      return 'Die Erweiterung dieser Seite fand unter der Adresse keinen Titel. Öffnen Sie die Seite des Titels selbst (nicht die Startseite) und kopieren Sie deren Adresse — oder suchen Sie den Titel oben.'
     case 'no-app':
       return 'Quellen gibt es nur in der Android-App.'
     default:

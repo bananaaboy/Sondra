@@ -92,6 +92,10 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
   const is118 = is117 && version !== '1.2.17'
   // From 1.2.19: the list is checked against the phone (`verify`) and Drive (`drive-state`), chapters can be deleted.
   const is119 = is118 && version !== '1.2.18'
+  // From 1.2.20: up to eight chapters at once, and a title opened from its web address (`open-url`).
+  const is120 = is119 && version !== '1.2.19'
+  // A link shared with Sondra from the browser waits here until the page takes it (`opened`, as `Bridge.received`).
+  state.shared = []
   // Phone files that are gone without the list knowing (deleted by hand, a new install): as MediaStore would answer.
   state.phoneGone = []
   state.deleted = []
@@ -221,7 +225,8 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
     const stuck = is117 ? { stuck: 0 } : {}
     const direct = is118 ? { direct: true } : {}
     const checks = is119 ? { check: true } : {}
-    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length, ...stuck, ...direct, ...checks }
+    const newer = is120 ? { maxChapters: 8, openUrl: true } : {}
+    return { ok: true, ...state.settings, fresh: state.fresh, used: used(), freeable: freeable.reduce((sum, k) => sum + k.size, 0), freeableCount: freeable.length, ...stuck, ...direct, ...checks, ...newer }
   }
   if (ready) {
     state.stores = [{ indexUrl: 'https://store.example/index.min.json', name: 'Beispiel-Store', badge: '', signingKey: key, website: 'https://store.example' }]
@@ -233,6 +238,7 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
     if (!is117 && m.action === 'notify-new') return { ok: false, error: 'rejected' }
     if (!is118 && m.action === 'drive-token') return { ok: false, error: 'rejected' }
     if (!is119 && ['verify', 'drive-state', 'delete'].includes(m.action)) return { ok: false, error: 'rejected' }
+    if (!is120 && m.action === 'open-url') return { ok: false, error: 'rejected' }
     // A phone that fails once in a while: the settings cannot be read (until 1.2.17 the page then took the old switch).
     if (settingsFail && m.action === 'settings') return { ok: false, error: 'failed', detail: 'busy' }
     if (version === '1.2.12' && ['pages', 'download-retry', 'download-clear'].includes(m.action)) return { ok: false, error: 'rejected' }
@@ -264,6 +270,24 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
       case 'browse':
         if (m.query) return { ok: true, mangas: m.source.startsWith('ext.en.example') ? [] : [manga(m.source, 1)], hasNext: false }
         return { ok: true, mangas: [1, 2, 3].map((n) => manga(m.source, n)), hasNext: false }
+      // As `QuellenBridge.openUrl`: the installed source of that site (here Beispielquelle at beispiel.example) finds
+      // the title from the address's path; a chapter's address names the chapter too.
+      case 'open-url': {
+        state.opened = (state.opened ?? []).concat(m.url)
+        let url
+        try {
+          url = new URL(m.url)
+        } catch {
+          return { ok: false, error: 'not-an-address' }
+        }
+        const host = url.hostname.replace(/^(www|m)\./, '')
+        const source = state.installed.flatMap((ext) => ext.sources).find((item) => item.id.startsWith('ext.de.beispiel'))
+        if (host !== 'beispiel.example' || !source) return { ok: false, error: 'url-no-source' }
+        const found = /^\/m\/(\d+)(?:\/kapitel-(\d+))?\/?$/.exec(url.pathname)
+        if (!found || found[1] !== '1') return { ok: false, error: 'url-not-found' }
+        const answer = handle({ action: 'manga', source: source.id, url: '/m/1' })
+        return { ...answer, source: source.id, chapter: found[2] ? `/c/${found[2]}` : null, how: 'path' }
+      }
       case 'manga': {
         const dir = `downloads/Beispielquelle (DE)/${manga(m.source, 1).title}`
         return {
@@ -398,6 +422,8 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
         for (const field of ['place', 'chapters', 'pages', 'limitMb']) if (m[field] !== undefined) state.settings[field] = m[field]
         // As the app: pages per chapter up to 10 from 1.2.19, up to 8 before.
         state.settings.pages = Math.min(state.settings.pages, is119 ? 10 : 8)
+        // … and chapters up to 8 from 1.2.20, up to 4 before.
+        state.settings.chapters = Math.min(state.settings.chapters, is120 ? 8 : 4)
         // As the app from 1.2.17: „Nur Drive“ chosen holds for every chapter; what Drive holds leaves the phone now.
         let removed = 0
         if (is117 && m.place === 'drive') {
@@ -444,7 +470,7 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
       const m = JSON.parse(raw)
       const reply = (answer) => send({ id: m.id, answer })
       if (m.type === 'quellen') reply(old ? { ok: false, error: 'rejected' } : handle(m))
-      else if (m.type === 'opened') reply([])
+      else if (m.type === 'opened') reply(state.shared.splice(0))
       else reply({ ok: false, error: 'rejected' })
     },
   }
@@ -780,7 +806,7 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
   await dialog.waitFor({ timeout: 5_000 })
   check('Im Fenster: der Satz „verlässt dieses Gerät“', await dialog.getByText(/verlässt dieses Gerät/).isVisible())
   await page.screenshot({ path: `${OUT}quellen-speichern.png` })
-  await dialog.getByRole('group', { name: 'Kapitel gleichzeitig' }).getByRole('button', { name: '3' }).click()
+  await dialog.getByRole('group', { name: 'Kapitel gleichzeitig', exact: true }).getByRole('button', { name: '3' }).click()
   await dialog.getByRole('group', { name: 'Speichergrenze' }).getByRole('button', { name: '2 GB' }).click()
   await dialog.getByRole('button', { name: /Handy und Drive/ }).click()
   await page.waitForFunction(() => window.__quellen.settings.place === 'both', null, { timeout: 3_000 }).catch(() => undefined)
@@ -1125,6 +1151,88 @@ for (const version of [undefined, '1.2.16']) {
   await context.close()
 }
 
+/* -- 1.2.20: a web address opens the title to read online; kept titles stand in the library; eight chapters ---- */
+{
+  const { context, page, online } = await setUp({ ready: true })
+  await page.goto(`${BASE}#lesen`)
+  const panel = page.locator('[role="tabpanel"]')
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  const field = panel.getByRole('searchbox', { name: /In allen Quellen suchen/ })
+  await field.waitFor({ timeout: 8_000 })
+  // A chapter's address: the app finds the title from the path and the page reads that chapter at once, online.
+  await field.fill('https://www.beispiel.example/m/1/kapitel-2')
+  await field.press('Enter')
+  await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 320), null, { timeout: 10_000 }).catch(() => undefined)
+  const asked = await page.evaluate(() => window.__quellen.asked)
+  check('Eine eingefügte Adresse öffnet das Kapitel direkt aus der Quelle', asked.includes('open-url') && (await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 320))))
+  const shownChapter = await page.locator('select[aria-label="Zu Kapitel springen"]').evaluate((select) => select.selectedOptions[0]?.textContent ?? '').catch(() => '')
+  check('… genau das Kapitel der Adresse, ohne Download', shownChapter.includes('Kapitel 2') && online.some((url) => decodeURIComponent(url).includes('c=/c/2&i=0')) && !asked.includes('download'), shownChapter)
+  await page.keyboard.press('Escape')
+  await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 5_000 })
+  check('… und danach steht die Titelseite da', (await panel.locator('[data-chapter]').count()) === 3)
+  await panel.locator('[data-keep]').click()
+  await panel.locator('[data-back]').click()
+
+  // A site without an installed extension: said, with the search as the way on.
+  await field.waitFor({ timeout: 5_000 })
+  await field.fill('https://unbekannt.example/titel/abc')
+  await field.press('Enter')
+  const address = panel.locator('[data-quellen-adresse]')
+  await address.getByText(/keine Erweiterung/).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Eine Seite ohne Erweiterung: die Seite sagt es', await address.getByText(/keine Erweiterung/).isVisible())
+  check('… und bietet die Suche an', (await address.getByRole('button', { name: /in allen Quellen suchen/ }).count()) === 1)
+
+  // The kept title stands in the library on the phone, and a tap opens it in „Quellen“.
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Bibliothek' }).click()
+  const kept = panel.locator('[data-lesen-gemerkt] [data-book="Sternenpfad"]')
+  await kept.waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('Gemerkte Titel stehen in der Bibliothek der App', await kept.isVisible())
+  await page.screenshot({ path: `${OUT}quellen-bibliothek-gemerkt.png` })
+  await kept.click()
+  await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('… ein Tipp öffnet den Titel in „Quellen“', (await panel.locator('[data-chapter]').count()) === 3 && !(await page.evaluate(() => window.__quellen.asked.includes('download'))))
+
+  // A link shared from the browser („In Sondra lesen“) opens the title.
+  await page.goto(`${BASE}#start`)
+  await page.evaluate(() => {
+    window.__quellen.asked.length = 0
+    window.__quellen.shared.push({ link: 'https://beispiel.example/m/1' })
+    window.SondraNative.onmessage({ data: JSON.stringify({ event: 'opened' }) })
+  })
+  await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 10_000 }).catch(() => undefined)
+  check('Ein geteilter Link öffnet „Lesen“ → „Quellen“ mit dem Titel', page.url().endsWith('#lesen') && (await panel.locator('[data-chapter]').count()) === 3 && (await page.evaluate(() => window.__quellen.asked.includes('open-url'))), page.url())
+
+  // Up to eight chapters at once.
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-quellen-ablage]').getByRole('button', { name: 'Ändern' }).click()
+  const chaptersAtOnce = page.locator('[data-quellen-ablage-fenster]').getByRole('group', { name: 'Kapitel gleichzeitig', exact: true })
+  await chaptersAtOnce.getByRole('button', { name: '8', exact: true }).click()
+  await chaptersAtOnce.locator('button[aria-pressed="true"]', { hasText: '8' }).waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('Bis zu acht Kapitel gleichzeitig', (await page.evaluate(() => window.__quellen.settings.chapters)) === 8)
+  await context.close()
+}
+
+/* -- An app of 1.2.19: no addresses, at most four chapters --------------------------------------------- */
+{
+  const { context, page } = await setUp({ ready: true, version: '1.2.19' })
+  await page.goto(`${BASE}#lesen`)
+  const panel = page.locator('[role="tabpanel"]')
+  await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  const field = panel.getByRole('searchbox', { name: /In allen Quellen suchen/ })
+  await field.waitFor({ timeout: 8_000 })
+  await field.fill('https://beispiel.example/m/1')
+  await field.press('Enter')
+  await panel.locator('[data-quellen-adresse]').getByText(/erst ab 1\.2\.20/).waitFor({ timeout: 8_000 }).catch(() => undefined)
+  check('App 1.2.19: eine Adresse sagt „erst ab 1.2.20“', await panel.locator('[data-quellen-adresse]').getByText(/erst ab 1\.2\.20/).isVisible())
+  await panel.locator('[data-back]').click()
+  await panel.locator('[data-quellen-ablage]').getByRole('button', { name: 'Ändern' }).click()
+  const chaptersAtOnce = page.locator('[data-quellen-ablage-fenster]').getByRole('group', { name: 'Kapitel gleichzeitig', exact: true })
+  await chaptersAtOnce.waitFor({ timeout: 5_000 })
+  check('… und höchstens vier Kapitel gleichzeitig', (await chaptersAtOnce.getByRole('button', { name: '8', exact: true }).count()) === 0 && (await chaptersAtOnce.getByRole('button', { name: '4', exact: true }).count()) === 1)
+  await context.close()
+}
+
 /* -- An app of 1.2.18: no checking, no deleting — nothing that would only answer „rejected“ ------------------ */
 {
   const { context, page } = await setUp({ ready: true, place: 'phone', version: '1.2.18' })
@@ -1211,9 +1319,12 @@ for (const version of [undefined, '1.2.16']) {
   page.on('pageerror', (e) => {
     if (!harmless(e)) errors.push(String(e))
   })
+  // A kept title arrives with „Lesen“ (Drive), but the website cannot read from a source: the library shows only what lies there.
+  await context.addInitScript(() => localStorage.setItem('sondra:lesen:quellen', JSON.stringify([{ source: 'ext.de.beispiel.de', sourceName: 'Beispielquelle (DE)', lang: 'de', url: '/m/1', title: 'Sternenpfad', thumbnail: null, added: 1, chapters: 2, checked: 1 }])))
   await page.goto(`${BASE}#lesen`)
   await page.locator('[role="tabpanel"]').getByRole('heading', { name: 'Lesen' }).waitFor({ timeout: 15_000 })
   check('Auf der Website: kein Umschalter, keine Quellen', (await page.locator('[data-lesen-switch]').count()) === 0)
+  check('… und gemerkte Titel stehen nicht in der Bibliothek', (await page.locator('[data-lesen-gemerkt]').count()) === 0)
   await context.close()
 }
 

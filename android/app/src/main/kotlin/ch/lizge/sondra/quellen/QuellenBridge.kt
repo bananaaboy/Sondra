@@ -144,21 +144,10 @@ object QuellenBridge {
                 memo = memoOf(m.optString("memo"))
             }
             val update = withTimeout(90_000) { source.getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = true) }
-            val details = update.manga.apply {
-                // A source may return details without the address or title it was asked for.
-                if (title.isBlank()) title = manga.title
-                url = manga.url
-                if (thumbnail_url.isNullOrBlank()) thumbnail_url = manga.thumbnail_url
-                if (memo.isEmpty()) memo = manga.memo
-            }
-            val dir = QuellenDownloads.sourceDirName(source) + "/" + QuellenDownloads.buildValidFilename(details.title)
-            val kept = MihonFolder.kept().filter { it.phone || it.drive }.associateBy { it.path }
-            JSONObject()
-                .put("manga", details.toJson(source))
-                // 1.2.19: the title's folder as the list names it (`downloads/<Quelle>/<Titel>`), for checks and deleting.
-                .put("dir", "downloads/$dir")
-                .put("chapters", JSONArray(update.chapters.map { it.toJson(dir, kept) }))
+            mangaAnswer(source, manga, update.manga, update.chapters)
         }
+        // 1.2.20: a title from its web address („Adresse einfügen“, a link shared with Sondra), to read without downloading.
+        "open-url" -> openUrl(m.getString("url"), m.optJSONArray("langs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList())
         "download" -> {
             val source = Quellen.source(m.getString("source").toLong()) as? HttpSource ?: throw StoreProblem("no-source")
             val chapters = m.getJSONArray("chapters").let { array ->
@@ -276,6 +265,9 @@ object QuellenBridge {
             .put("direct", true)
             // 1.2.19: the list can be checked against the phone and Drive (`verify`, `drive-state`) and chapters deleted.
             .put("check", true)
+            // 1.2.20: the most chapters at once this app takes (an older one keeps four), and titles open from an address.
+            .put("maxChapters", QuellenSettings.MAX_CHAPTERS)
+            .put("openUrl", true)
     }
 
     /**
@@ -436,6 +428,119 @@ object QuellenBridge {
     }
 
     private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+    /** What „manga“ and „open-url“ answer: the details, the title's folder as the list names it, and its chapters. */
+    private fun mangaAnswer(source: CatalogueSource, asked: SManga, found: SManga, chapters: List<SChapter>): JSONObject {
+        val details = found.apply {
+            // A source may return details without the address or title it was asked for.
+            if (title.isBlank()) title = asked.title
+            url = asked.url
+            if (thumbnail_url.isNullOrBlank()) thumbnail_url = asked.thumbnail_url
+            if (memo.isEmpty()) memo = asked.memo
+        }
+        val dir = QuellenDownloads.sourceDirName(source) + "/" + QuellenDownloads.buildValidFilename(details.title)
+        val kept = MihonFolder.kept().filter { it.phone || it.drive }.associateBy { it.path }
+        return JSONObject()
+            .put("manga", details.toJson(source))
+            // 1.2.19: the title's folder as the list names it (`downloads/<Quelle>/<Titel>`), for checks and deleting.
+            .put("dir", "downloads/$dir")
+            .put("chapters", JSONArray(chapters.map { it.toJson(dir, kept) }))
+    }
+
+    /** „www.example.org“ and „m.example.org“ are the site „example.org“. */
+    private fun bareHost(host: String): String = host.lowercase().removePrefix("www.").removePrefix("m.")
+
+    private fun hostOf(address: String): String? = runCatching { java.net.URI(address.trim()).host }.getOrNull()?.let(::bareHost)
+
+    /** The address without scheme and host, as sources keep a title's `url` (`setUrlWithoutDomain`). */
+    private fun pathOf(uri: java.net.URI): String = buildString {
+        append(uri.rawPath?.ifEmpty { "/" } ?: "/")
+        uri.rawQuery?.let { append('?').append(it) }
+    }
+
+    /** Two addresses for the same page: without scheme, `www.`, a trailing slash and the fragment. */
+    private fun sameAddress(a: String, b: String): Boolean {
+        fun clean(text: String) = runCatching { java.net.URI(text.trim()) }.getOrNull()?.let { uri ->
+            (uri.host?.let(::bareHost) ?: "") + pathOf(uri).trimEnd('/')
+        }
+        return clean(a)?.let { it == clean(b) } ?: false
+    }
+
+    /**
+     * A title from a web address (1.2.20). The source is the installed one whose site the address is on (the
+     * user's languages first, several sources often share a site); the title is found as Mihon's deep links do:
+     * first the address as the title's own path (most sites keep it so), then — for a chapter's address — the
+     * path a level or two up, last a search with the address and then with the words of its last part. A title
+     * counts only with a name and chapters. Nothing is downloaded.
+     */
+    private suspend fun openUrl(address: String, langs: List<String>): JSONObject {
+        val uri = runCatching { java.net.URI(address.trim()) }.getOrNull()
+        if (uri == null || uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) throw StoreProblem("not-an-address")
+        val host = bareHost(uri.host)
+        val rank = { lang: String ->
+            val at = langs.indexOfFirst { it.equals(lang, true) || it.substringBefore('-').equals(lang.substringBefore('-'), true) }
+            when {
+                at >= 0 -> at
+                lang == "all" || lang == "multi" -> langs.size
+                else -> langs.size + 1
+            }
+        }
+        val sources = Quellen.installed().flatMap { it.sources }
+            .filterIsInstance<HttpSource>()
+            .filter { runCatching { hostOf(it.baseUrl) }.getOrNull() == host }
+            .sortedBy { rank(it.lang) }
+        if (sources.isEmpty()) throw StoreProblem("url-no-source")
+        val path = pathOf(uri)
+        val segments = path.substringBefore('?').trim('/').split('/').filter { it.isNotEmpty() }
+        // The path itself, then one and two levels up (a chapter's address under its title's), never the bare site.
+        val paths = listOf(path) + (1..2).mapNotNull { up -> if (segments.size - up >= 1) "/" + segments.dropLast(up).joinToString("/") + "/" else null }
+        val words = (segments.lastOrNull { seg -> seg.any { it.isLetter() } && !seg.matches(Regex("(?i)(ch|chapter|kapitel|ep|episode)[-_]?\\d.*")) } ?: "")
+            .replace(Regex("[-_+]+"), " ").replace(Regex("\\.[a-z]{2,5}$"), "").trim()
+        var lastProblem: Throwable? = null
+        val deadline = System.currentTimeMillis() + 120_000
+        suspend fun tryTitle(source: HttpSource, url: String, title: String = ""): JSONObject? {
+            if (System.currentTimeMillis() > deadline) return null
+            val asked = SManga.create().apply { this.url = url; this.title = title }
+            return try {
+                val update = withTimeout(30_000) { source.getMangaUpdate(asked, emptyList(), fetchDetails = true, fetchChapters = true) }
+                if (update.manga.title.isBlank() && title.isBlank()) return null
+                if (update.chapters.isEmpty()) return null
+                val chapter = update.chapters.firstOrNull { c ->
+                    c.url == path || c.url.trimEnd('/') == path.trimEnd('/') || runCatching { sameAddress(source.getChapterUrl(c), address) }.getOrDefault(false)
+                }
+                mangaAnswer(source, asked, update.manga, update.chapters)
+                    .put("source", source.id.toString())
+                    .put("chapter", chapter?.url ?: JSONObject.NULL)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                lastProblem = e
+                null
+            }
+        }
+        for (source in sources.take(4)) {
+            for (candidate in paths) tryTitle(source, candidate)?.let { return it.put("how", "path") }
+            // A search: some sources take the address itself (as their deep links do), the others the title's words.
+            for (query in listOf(address.trim(), words).filter { it.isNotBlank() }.distinct()) {
+                if (System.currentTimeMillis() > deadline) break
+                val hits = try {
+                    withTimeout(30_000) { source.getSearchManga(1, query, source.getFilterList()) }.mangas
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    lastProblem = e
+                    continue
+                }
+                val hit = hits.firstOrNull { h -> runCatching { sameAddress(source.getMangaUrl(h), address) }.getOrDefault(false) }
+                    ?: hits.firstOrNull { h -> h.url.isNotBlank() && path.trimEnd('/').startsWith(h.url.trimEnd('/')) && h.url.trim('/').isNotEmpty() }
+                    ?: hits.singleOrNull().takeIf { query == address.trim() }
+                    ?: hits.firstOrNull { h -> words.isNotBlank() && h.title.equals(words, ignoreCase = true) }
+                if (hit != null) tryTitle(source, hit.url, hit.title)?.let { return it.put("how", "search") }
+            }
+        }
+        if (lastProblem is IOException) throw lastProblem as IOException
+        throw StoreProblem("url-not-found")
+    }
 
     /* -- To JSON ---------------------------------------------------------------------------------------- */
 

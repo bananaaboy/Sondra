@@ -2,6 +2,17 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.20",
+      "date": "2026-12-06",
+      "items": [
+        "Eine Adresse genügt: Fügen Sie in der Android-App unter „Lesen“ → „Quellen“ die Adresse eines Titels oder Kapitels ins Suchfeld ein — Sondra findet ihn über die installierte Erweiterung dieser Seite und öffnet ihn zum Lesen, direkt aus der Quelle, ohne etwas zu laden. Die Adresse eines Kapitels öffnet genau dieses Kapitel.",
+        "Aus dem Browser teilen: „Teilen“ → „In Sondra lesen“ schickt die Seite, die Sie gerade ansehen, an Sondra, und der Titel öffnet sich.",
+        "Bis zu acht Kapitel gleichzeitig laden (unter „Speichern“ → „Kapitel gleichzeitig“, bisher vier).",
+        "Gemerkte Titel stehen in der Android-App jetzt auch in der Bibliothek von „Lesen“, unter „Gemerkt aus „Quellen““ — gelesen wird direkt aus der Quelle, auf dem Handy liegt davon nichts. Auf der Website und in der Windows-App zeigt die Bibliothek weiter nur, was geladen ist.",
+        "Was Sie im Leser umstellen (Ansicht, Richtung, Breite, Einpassen), gilt für die Serie, die Sie gerade lesen, nicht für alle — der Leser sagt das jetzt („Nur diese Serie“), und ein Klick setzt die Serie auf die Vorgabe zurück."
+      ]
+    },
+    {
       "version": "1.2.19",
       "date": "2026-12-05",
       "items": [

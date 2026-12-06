@@ -406,6 +406,21 @@ final class Bridge {
                 }
             }
         }
+        if (uris.isEmpty() && Intent.ACTION_SEND.equals(action) && "text/plain".equals(intent.getType())) {
+            // A link shared from the browser (1.2.20): the page opens it in „Quellen“. Only the first web address counts.
+            CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            java.util.regex.Matcher found = text == null ? null : java.util.regex.Pattern.compile("https?://[^\\s<>\"']+").matcher(text);
+            intent.setAction(Intent.ACTION_MAIN);
+            if (found == null || !found.find()) return;
+            try {
+                waiting.add(new JSONObject().put("link", found.group()));
+            } catch (JSONException e) {
+                return;
+            }
+            Log.i(MainActivity.TAG, "Link geteilt");
+            tell("opened");
+            return;
+        }
         if (uris.isEmpty()) return;
         // Taken now, so a second share does not repeat the first one.
         intent.setAction(Intent.ACTION_MAIN);

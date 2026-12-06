@@ -114,8 +114,16 @@ export function useGlobalIngest(): { dragging: boolean } {
     if (!bridge) return
     const take = async () => {
       const opened = await bridge.takeOpenedFiles().catch(() => [])
+      // A link shared from the browser (1.2.20): „Lesen“ → „Quellen“ opens the title it names, to read without downloading.
+      const link = opened.find((entry) => entry.link)?.link
+      if (link) {
+        const { requestAddress } = await import('../lib/quellenLibrary')
+        requestAddress(link)
+        if (window.location.hash !== '#lesen') window.location.hash = '#lesen'
+      }
       const files: File[] = []
       for (const entry of opened) {
+        if (entry.link) continue
         try {
           const response = await fetch(entry.url, { cache: 'no-store' })
           if (!response.ok) continue

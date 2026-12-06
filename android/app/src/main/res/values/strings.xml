@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="appName">Sondra</string>
+    <string name="shareRead">In Sondra lesen</string>
     <string name="hostName">sondra.lizge.ch</string>
     <!-- Starts on the start page, as the website does (28.10.2026: „öffnet immer
          Merkliste zuerst statt Startseite“). The Merkliste is one shortcut away. -->

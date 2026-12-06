@@ -1398,6 +1398,36 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   (40) und einen Verbindungsvorrat derselben Grösse; Erweiterungen bauen auf `client.newBuilder()` und erben beides,
   ihre eigenen Ratenbegrenzungen gelten weiter. Die Pille „10“ steht nur, wo die App `check` nennt (vor 1.2.19 kappt
   sie auf 8). Gemessen ist der Gewinn nicht — kein Telefon, keine Zeiten.
+  **Eine Adresse öffnet den Titel** (6.12.2026, 1.2.20, „auf mobile direkt von der Adresse ohne laden lesen“;
+  `openUrl` in `QuellenBridge.kt`, `AddressPage` in `QuellenView.tsx`): eine http(s)-Adresse im Suchfeld von
+  „Quellen“ (`webAddress`, `searchOrOpen`) geht nicht in die Suche, sondern an `open-url`. Die App nimmt die
+  installierten Quellen, deren `baseUrl` dieselbe Seite nennt (ohne `www.`/`m.`; nach der Wahl der Sprachen, dann
+  `all`/`multi`, höchstens vier), und versucht bei jeder zuerst den Pfad selbst und zwei Elternpfade als Titel
+  (`getMangaUpdate`, 30 s, nur mit Namen und Kapiteln; ein Kapitel, dessen `url` oder `getChapterUrl` die Adresse
+  ist, wird mitgenannt), dann die Suche der Quelle mit der Adresse und mit den Wörtern des Pfads — genommen wird nur
+  ein Treffer mit derselben Adresse, einem Pfad darunter, dem einzigen Treffer der Adresssuche oder genau dem Namen,
+  nie ein Näherungstreffer. Höchstens 120 s. Keine Quelle für die Seite: `url-no-source` („keine Erweiterung“, mit
+  „In allen Quellen suchen“ und „Zu den Erweiterungen“); nichts gefunden: `url-not-found`. Die Antwort trägt Titel
+  und Kapitel wie `manga`, die Seite öffnet sie ohne zweite Anfrage (`preloaded`) und ein genanntes Kapitel sofort im
+  Leser, online (`openChapter`). **Teilen aus dem Browser** („In Sondra lesen“, eigener `SEND`-Filter für
+  `text/plain` im Manifest): `Bridge.received` nimmt die erste http(s)-Adresse aus dem Text und reicht sie als
+  `{link}` über `opened`; `useGlobalIngest` setzt `requestAddress` und `#lesen`, „Lesen“ öffnet „Quellen“ mit ihr.
+  Eine App bis 1.2.19 antwortet `rejected`, die Seite sagt „erst ab 1.2.20“; ab 1.2.20 nennt die App `openUrl` in
+  den Einstellungen. **Bis acht Kapitel zugleich** (`MAX_CHAPTERS` 8, Pillen 1, 2, 3, 4, 6, 8 nur, wo die App
+  `maxChapters` nennt): die Seiten warten als Dateien im Cache, nicht im Speicher; OkHttp darf je Host
+  Kapitel × Seiten (80), der Vorrat hält bis zur Hälfte davon untätige Verbindungen. **Gemerktes steht in der
+  Bibliothek — nur in der App** („die wo gemerkt sind sollen auf Handy immer in Bibliothek da sein und auf Desktop
+  halt nur die wo geladen sind“; `reader/KeptBooks.tsx`): unter der Bibliothek „Gemerkt aus „Quellen““, was nicht
+  schon als Serie dort steht (`seriesKey`), mit Cover (eigenes, sonst das der Quelle), „n gelesen“ und „neu“; ein
+  Tipp öffnet den Titel in „Quellen“ (`requestBook`). Die Liste reist mit „Lesen“ auch zur Website und zur
+  Windows-App, steht dort aber nicht: lesen liesse sie sich da nicht. **Der Leser sagt, dass er je Serie
+  einstellt** („Nur diese Serie“ in der Schiene, „Gilt nur für …“ im Blatt, Rücksetzen auf die Vorgabe der Art);
+  Zoom wird nicht gemerkt. Szenarien „quellen“ (Adresse eines Kapitels liest genau dieses online, Seite ohne
+  Erweiterung, Gemerktes in der Bibliothek, geteilter Link, acht Kapitel; App 1.2.19 ohne all das; Website ohne
+  Gemerktes) und „lesen“ (Einstellung bleibt bei der Serie, auch nach dem Neuladen, eine andere Serie unberührt).
+  **Nur gegen den Nachbau geprüft:** ob echte Erweiterungen eine Adresse über den Pfad oder die Suche finden, hängt
+  von jeder einzelnen ab; Teilen und acht Kapitel sind auf keinem Telefon gelaufen, und der Kotlin-Teil liess sich
+  hier nicht bauen (das Gradle-Plugin war nicht erreichbar) — das tut der Workflow „Android“.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

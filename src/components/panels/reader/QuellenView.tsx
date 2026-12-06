@@ -69,8 +69,13 @@ import {
   searchableSources,
   searchAll,
   setLanguages,
+  takeAddress,
+  takeBook,
   takeMigrate,
   useBooks,
+  usePendingAddress,
+  usePendingBook,
+  webAddress,
   useLanguages,
   type MigrateFrom,
   type QBook,
@@ -81,10 +86,18 @@ import {
 type Screen =
   | { at: 'home' }
   | { at: 'source'; group: SourceGroup; source: QSource }
-  | { at: 'manga'; source: QSource; manga: QManga; note?: string }
+  | { at: 'manga'; source: QSource; manga: QManga; note?: string; preloaded?: Preloaded; chapter?: string | null }
+  | { at: 'address'; url: string }
   | { at: 'search'; query: string; from?: MigrateFrom }
 
 const ADULT_KEY = 'sondra:quellen:erwachsene'
+
+/** A title already asked for (from an address): the page shows it at once instead of asking the source again. */
+interface Preloaded {
+  manga: QManga
+  chapters: QChapter[]
+  dir?: string
+}
 /** The part shown, for the session: coming back from a title lands where one was. */
 let keptTab: 'quellen' | 'erweiterungen' = 'quellen'
 
@@ -96,8 +109,24 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
   const [problem, setProblem] = useState<string | null>(null)
   const [screen, setScreen] = useState<Screen>(() => {
     const asked = takeMigrate()
-    return asked ? { at: 'search', query: asked.title, from: { title: asked.title, readNumbers: asked.readNumbers } } : { at: 'home' }
+    if (asked) return { at: 'search', query: asked.title, from: { title: asked.title, readNumbers: asked.readNumbers } }
+    const address = takeAddress()
+    return address ? { at: 'address', url: address } : { at: 'home' }
   })
+  const pendingBook = usePendingBook((state) => state.book)
+  // An address shared with Sondra while this view is open (1.2.20).
+  const pendingAddress = usePendingAddress((state) => state.url)
+  useEffect(() => {
+    if (!pendingAddress) return
+    const url = takeAddress()
+    if (url) setScreen({ at: 'address', url })
+  }, [pendingAddress])
+  /** What the search field gets: a web address opens the title it names, anything else is searched for. */
+  const searchOrOpen = (text: string, search: (query: string) => void) => {
+    const url = webAddress(text)
+    if (url) setScreen({ at: 'address', url })
+    else search(text)
+  }
   const [jobs, setJobs] = useState<QJob[]>([])
 
   const refresh = useCallback(async () => {
@@ -130,6 +159,14 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
       })
     })
   }, [refresh])
+
+  // A kept title tapped in the library (1.2.20): opened once the installed sources are known.
+  useEffect(() => {
+    if (!status || !pendingBook) return
+    const book = takeBook()
+    const source = book ? status.installed.flatMap((ext) => ext.sources).find((item) => item.id === book.source) : undefined
+    if (book && source) setScreen({ at: 'manga', source, manga: { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo } })
+  }, [status, pendingBook])
 
   // Each screen starts at its top.
   useEffect(() => {
@@ -164,7 +201,7 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
         <Home
           status={status}
           onChanged={refresh}
-          onSearch={(query) => setScreen({ at: 'search', query })}
+          onSearch={(query) => searchOrOpen(query, (q) => setScreen({ at: 'search', query: q }))}
           onSource={(group) => setScreen({ at: 'source', group, source: group.sources[0] })}
           onBook={openBook}
           sourceOf={sourceOf}
@@ -183,15 +220,26 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
           installed={status.installed}
           query={screen.query}
           from={screen.from}
-          onQuery={(query) => setScreen({ ...screen, query })}
+          onQuery={(query) => searchOrOpen(query, (q) => setScreen({ ...screen, query: q }))}
           onBack={() => setScreen({ at: 'home' })}
           onOpen={(source, manga, note) => setScreen({ at: 'manga', source, manga, note })}
+        />
+      ) : screen.at === 'address' ? (
+        <AddressPage
+          key={screen.url}
+          url={screen.url}
+          sourceOf={sourceOf}
+          onBack={() => setScreen({ at: 'home' })}
+          onSearch={(query) => setScreen({ at: 'search', query })}
+          onOpen={(source, preloaded, chapter) => setScreen({ at: 'manga', source, manga: preloaded.manga, preloaded, chapter })}
         />
       ) : (
         <MangaPage
           key={`${screen.source.id}:${screen.manga.url}`}
           source={screen.source}
           manga={screen.manga}
+          preloaded={screen.preloaded}
+          openChapter={screen.chapter ?? undefined}
           note={screen.note}
           jobs={jobs}
           onBack={() => setScreen({ at: 'home' })}
@@ -248,8 +296,8 @@ function SearchField({ initial = '', onSearch, autoFocus = false }: { initial?: 
         type="search"
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
-        placeholder="Titel in allen Quellen suchen"
-        aria-label="In allen Quellen suchen"
+        placeholder="Titel suchen oder Adresse einfügen"
+        aria-label="In allen Quellen suchen oder eine Adresse öffnen"
         className="min-w-0 flex-1"
         autoFocus={autoFocus}
         enterKeyHint="search"
@@ -751,7 +799,7 @@ function Storage() {
             <legend className="mb-[8px] text-body font-semibold text-ink">Gleichzeitig laden</legend>
             <div className="flex flex-wrap items-center gap-[6px]" role="group" aria-label="Kapitel gleichzeitig">
               <span className="w-[9em] text-small text-prose">Kapitel</span>
-              {[1, 2, 3, 4].map((n) => (
+              {((settings.maxChapters ?? 4) >= 8 ? [1, 2, 3, 4, 6, 8] : [1, 2, 3, 4]).map((n) => (
                 <Pill key={n} on={settings.chapters === n} onClick={() => void change({ chapters: n })}>
                   {n}
                 </Pill>
@@ -1424,9 +1472,103 @@ function MigrateDialog({
 
 /* -- One title ------------------------------------------------------------------------------------------- */
 
+/**
+ * A title from its web address (1.2.20, „auf mobile direkt von der Adresse ohne Laden lesen“): the app finds the
+ * installed source of that site and the title in it; the title page opens with its chapters to read online, the
+ * chapter itself in the reader when the address named one. Nothing is downloaded.
+ */
+function AddressPage({
+  url,
+  sourceOf,
+  onBack,
+  onSearch,
+  onOpen,
+}: {
+  url: string
+  sourceOf: (id: string) => QSource | undefined
+  onBack: () => void
+  onSearch: (query: string) => void
+  onOpen: (source: QSource, preloaded: Preloaded, chapter: string | null) => void
+}) {
+  const [problem, setProblem] = useState<string | null>(null)
+  const [noSource, setNoSource] = useState(false)
+  const langs = useLanguages((state) => state.langs)
+  const host = (() => {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '')
+    } catch {
+      return url
+    }
+  })()
+  // The words of the address's last part, for a search when the address itself leads nowhere.
+  const words = (() => {
+    try {
+      const parts = new URL(url).pathname.split('/').filter((part) => /\p{L}/u.test(part) && !/^(ch|chapter|kapitel|ep|episode)[-_]?\d/i.test(part))
+      return decodeURIComponent(parts[parts.length - 1] ?? '')
+        .replace(/[-_+]+/g, ' ')
+        .replace(/\.[a-z]{2,5}$/i, '')
+        .trim()
+    } catch {
+      return ''
+    }
+  })()
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    quellen
+      .openUrl(url, langs)
+      .then((found) => {
+        const source = sourceOf(found.source)
+        if (!source) throw new QuellenError('no-source')
+        onOpen(source, { manga: found.manga, chapters: found.chapters, dir: found.dir }, found.chapter)
+      })
+      .catch((error) => {
+        setNoSource(error instanceof QuellenError && error.code === 'url-no-source')
+        setProblem(isRejected(error) ? 'Eine Adresse öffnen kann Sondra erst ab 1.2.20. Aktualisieren Sie die App (oben „Nach Updates suchen“) — oder suchen Sie den Titel.' : problemText(error))
+      })
+    // Once per address (the page has a key for it).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return (
+    <section className="flex flex-col gap-[20px]" aria-label="Adresse öffnen" data-quellen-adresse>
+      <BackLink label="Quellen" onClick={onBack} />
+      <div className="flex flex-col gap-[6px]">
+        <h2 className="display-md">Adresse öffnen</h2>
+        <p className="m-0 break-all font-mono text-small text-prose">{url}</p>
+      </div>
+      {problem ? (
+        <>
+          <Notice tone="warn">{problem}</Notice>
+          <div className="flex flex-wrap gap-[8px]">
+            {words ? (
+              <Button size="sm" onClick={() => onSearch(words)}>
+                „{words}“ in allen Quellen suchen
+              </Button>
+            ) : null}
+            {noSource ? (
+              <Button size="sm" variant="quiet" onClick={onBack}>
+                Zu den Erweiterungen
+              </Button>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <p role="status" className="m-0 flex items-center gap-[8px] text-body text-prose">
+          <span aria-hidden className="size-[6px] animate-pulse rounded-pill bg-ink" />
+          Sucht den Titel auf <span className="font-mono text-ink">{host}</span> …
+        </p>
+      )}
+    </section>
+  )
+}
+
 function MangaPage({
   source,
   manga,
+  preloaded,
+  openChapter,
   note,
   jobs,
   onBack,
@@ -1434,13 +1576,16 @@ function MangaPage({
 }: {
   source: QSource
   manga: QManga
+  preloaded?: Preloaded
+  /** A chapter to open in the reader at once (the address named it). */
+  openChapter?: string
   note?: string
   jobs: QJob[]
   onBack: () => void
   onMigrate: (from: MigrateFrom) => void
 }) {
-  const [details, setDetails] = useState<QManga>(manga)
-  const [chapters, setChapters] = useState<QChapter[] | null>(null)
+  const [details, setDetails] = useState<QManga>(preloaded?.manga ?? manga)
+  const [chapters, setChapters] = useState<QChapter[] | null>(preloaded?.chapters ?? null)
   const [problem, setProblem] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [newestFirst, setNewestFirst] = useState(true)
@@ -1449,7 +1594,7 @@ function MangaPage({
   const [readSet, setReadSet] = useState<Set<string>>(new Set())
   const [longText, setLongText] = useState(false)
   // 1.2.19: the title's folder as the app lists it; an older app does not say, and then nothing here can check or delete.
-  const [dir, setDir] = useState<string | null>(null)
+  const [dir, setDir] = useState<string | null>(preloaded?.dir ?? null)
   const [checking, setChecking] = useState<string | null>(null)
   const [checkNote, setCheckNote] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<QChapter[] | null>(null)
@@ -1471,9 +1616,17 @@ function MangaPage({
     }
   }, [source.id, manga])
 
+  // Asked already (from an address): shown as it came, and what is read marked; asked again only when something changes.
+  const fromAddress = useRef(Boolean(preloaded))
   useEffect(() => {
+    if (fromAddress.current && preloaded) {
+      fromAddress.current = false
+      setReadSet(readChapters(preloaded.manga.title, preloaded.chapters))
+      sawBook(source.id, manga.url, preloaded.chapters.length, preloaded.manga)
+      return
+    }
     void load()
-  }, [load])
+  }, [load, preloaded, source.id, manga.url])
   // A chapter that came down (or went to Drive) is asked again: the page then says where it lies.
   const doneHere = jobs.filter((job) => job.source === source.id && job.title === (details.title || manga.title) && job.state === 'done').length
   useEffect(() => {
@@ -1537,6 +1690,18 @@ function MangaPage({
       setOpening(false)
     }
   }
+
+  // The address named a chapter: it opens in the reader at once, from the source, nothing downloaded (1.2.20).
+  const openedChapter = useRef(false)
+  useEffect(() => {
+    if (!openChapter || openedChapter.current || !chapters) return
+    const chapter = chapters.find((item) => item.url === openChapter)
+    if (!chapter) return
+    openedChapter.current = true
+    void read(chapter)
+    // `read` is this render's; once is all this does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openChapter, chapters])
 
   const mark = (list: QChapter[], value: boolean) => {
     markChapters({ title: details.title }, list.map((chapter) => ({ title: chapter.name })), value)

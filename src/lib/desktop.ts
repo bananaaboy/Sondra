@@ -103,6 +103,8 @@ export interface OpenedFile {
   name: string
   size: number | null
   url: string
+  /** Android app, 1.2.20: a web address shared with Sondra (then no file: name, size and url are missing). */
+  link?: string
 }
 
 /** A screen or window the app can record (desktop/electron.mjs). */
