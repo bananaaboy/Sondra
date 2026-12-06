@@ -105,7 +105,7 @@ export function isAniworldSeasonUrl(rawUrl) {
     const u = new URL(rawUrl)
     if (!ANIWORLD_HOSTS.test(u.hostname)) return false
     const isEpisode = /\/episode-\d+/i.test(u.pathname) || /\/film-\d+/i.test(u.pathname)
-    const isSeasonOrSeries = /\/(?:anime|serie)\/stream\/[^/]+(?:\/(?:staffel-\d+|filme))?\/?$/i.test(u.pathname)
+    const isSeasonOrSeries = /^\/(?:anime|serie)(?:\/stream)?\/(?!stream(?:\/|$))[^/]+(?:\/(?:staffel-\d+|filme))?\/?$/i.test(u.pathname)
     return !isEpisode && isSeasonOrSeries
   } catch {
     return false
@@ -366,6 +366,18 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
   const method = (options.method || 'GET').toUpperCase()
 
   return new Promise((resolve, reject) => {
+    let settled = false
+    const doneResolve = (value) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    const doneReject = (err) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    }
+
     const authorities = isHttps ? trustedAuthorities() : null
     const req = transport.request(parsed, {
       method,
@@ -379,6 +391,7 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
       timeout: options.timeout ?? 25_000,
       signal: options.signal,
     }, (res) => {
+      res.once('end', () => req.setTimeout(0))
       const isRedirect = [301, 302, 303, 307, 308].includes(res.statusCode)
       if (options.redirect !== 'manual' && isRedirect && res.headers.location && redirectCount < 10) {
         res.resume()
@@ -386,7 +399,7 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
         const nextMethod = (res.statusCode === 303 || ((res.statusCode === 301 || res.statusCode === 302) && method === 'POST')) ? 'GET' : method
         const nextOptions = { ...options, method: nextMethod }
         if (nextMethod === 'GET') delete nextOptions.body
-        return resolve(boundedFetch(nextUrl, nextOptions, redirectCount + 1))
+        return doneResolve(boundedFetch(nextUrl, nextOptions, redirectCount + 1))
       }
 
       if (options.redirect === 'manual' && isRedirect) {
@@ -441,18 +454,23 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
           return joined.buffer.slice(joined.byteOffset, joined.byteOffset + joined.byteLength)
         },
       }
-      resolve(response)
+      doneResolve(response)
     })
 
     req.on('timeout', () => {
+      if (settled) {
+        req.destroy()
+        return
+      }
       req.destroy(new Error(`Timeout after ${options.timeout ?? 25_000}ms`))
     })
     req.on('error', (err) => {
+      if (settled) return
       if (autoAddr && !explicitAddr && !options._noAutoBind && !options.signal?.aborted) {
-        resolve(boundedFetch(url, { ...options, _noAutoBind: true }, redirectCount))
+        doneResolve(boundedFetch(url, { ...options, _noAutoBind: true }, redirectCount))
         return
       }
-      reject(err)
+      doneReject(err)
     })
     if (options.body) req.write(options.body)
     req.end()
@@ -637,11 +655,87 @@ export async function extractVoe(url, options = {}) {
 /* FileMoon Extractor                                                         */
 /* -------------------------------------------------------------------------- */
 
+function tryDecryptFilemoonAesGcm(key, iv, ciphertext, tag) {
+  if (!key || key.length !== 32 || !iv || !ciphertext || !tag || tag.length !== 16) return null
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', key, iv)
+    decipher.setAuthTag(tag)
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()])
+    return JSON.parse(decrypted.toString('utf-8'))
+  } catch {
+    return null
+  }
+}
+
+function decryptFilemoonPlayback(pb) {
+  if (!pb || typeof pb !== 'object') return null
+  const payloads = []
+  if (pb.iv && pb.payload) payloads.push({ iv: pb.iv, payload: pb.payload })
+  if (pb.iv2 && pb.payload2) payloads.push({ iv: pb.iv2, payload: pb.payload2 })
+  if (payloads.length === 0) return null
+
+  const rawParts = []
+  if (Array.isArray(pb.key_parts)) rawParts.push(...pb.key_parts)
+  if (Array.isArray(pb.decrypt_keys)) {
+    rawParts.push(...pb.decrypt_keys)
+  } else if (pb.decrypt_keys && typeof pb.decrypt_keys === 'object') {
+    if (pb.decrypt_keys.edge_1) rawParts.push(pb.decrypt_keys.edge_1)
+    if (pb.decrypt_keys.edge_2) rawParts.push(pb.decrypt_keys.edge_2)
+  }
+  const keyParts = rawParts
+    .filter((p) => typeof p === 'string' && p.length > 0)
+    .map((p) => Buffer.from(p, 'base64url'))
+  if (keyParts.length === 0) return null
+
+  // Candidate 32-byte keys: classic direct concat first, then modern Byse/FileMoon
+  // payloads (v11/v18+) which embed two 16-byte key halves among 24-byte decoys.
+  const candidates = []
+  const direct = Buffer.concat(keyParts)
+  if (direct.length === 32) candidates.push(direct)
+  for (const part of keyParts) {
+    if (part.length === 32) candidates.push(part)
+  }
+  const parts16 = keyParts.filter((b) => b.length === 16).slice(0, 20)
+  for (let i = 0; i < parts16.length; i += 1) {
+    for (let j = i + 1; j < parts16.length; j += 1) {
+      candidates.push(Buffer.concat([parts16[i], parts16[j]]))
+    }
+  }
+  for (let i = 0; i < parts16.length; i += 1) {
+    for (let j = i + 1; j < parts16.length; j += 1) {
+      candidates.push(Buffer.concat([parts16[j], parts16[i]]))
+    }
+  }
+  if (candidates.length === 0 && keyParts.length <= 16) {
+    for (let i = 0; i < keyParts.length; i += 1) {
+      for (let j = 0; j < keyParts.length; j += 1) {
+        if (i !== j && keyParts[i].length + keyParts[j].length === 32) {
+          candidates.push(Buffer.concat([keyParts[i], keyParts[j]]))
+        }
+      }
+    }
+  }
+
+  for (const entry of payloads) {
+    const iv = Buffer.from(entry.iv, 'base64url')
+    const payload = Buffer.from(entry.payload, 'base64url')
+    if (payload.length < 16) continue
+    const tag = payload.subarray(payload.length - 16)
+    const ciphertext = payload.subarray(0, payload.length - 16)
+    for (const key of candidates) {
+      const parsed = tryDecryptFilemoonAesGcm(key, iv, ciphertext, tag)
+      if (parsed && (Array.isArray(parsed.sources) || parsed.url || parsed.file)) return parsed
+    }
+  }
+  return null
+}
+
 export async function extractFilemoon(url, options = {}) {
   try {
     let currentUrl = url
     let res = await fetchHtml(currentUrl, options)
     if (!res.ok) return null
+    if (res.url) currentUrl = res.url
     let html = await res.text()
 
     // 1. Follow iframe if player is nested
@@ -655,7 +749,7 @@ export async function extractFilemoon(url, options = {}) {
         })
         if (iframeRes.ok) {
           html = await iframeRes.text()
-          currentUrl = iframeUrl
+          currentUrl = iframeRes.url || iframeUrl
         }
       } catch {
         /* continue with parent HTML */
@@ -682,31 +776,19 @@ export async function extractFilemoon(url, options = {}) {
         })
         if (apiRes.ok) {
           const data = await apiRes.json()
-          const pb = data?.playback
-          if (pb?.key_parts && pb?.iv && pb?.payload) {
-            const key = Buffer.concat(pb.key_parts.map((p) => Buffer.from(p, 'base64url')))
-            const iv = Buffer.from(pb.iv, 'base64url')
-            const payload = Buffer.from(pb.payload, 'base64url')
-            if (payload.length >= 16 && key.length === 32) {
-              const tag = payload.subarray(payload.length - 16)
-              const ciphertext = payload.subarray(0, payload.length - 16)
-
-              const decipher = createDecipheriv('aes-256-gcm', key, iv)
-              decipher.setAuthTag(tag)
-              const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()])
-              const parsedPb = JSON.parse(decrypted.toString('utf-8'))
-              const hls = parsedPb.sources?.find((s) => s.mime_type?.includes('mpegurl') || s.url?.includes('.m3u8')) ||
-                parsedPb.sources?.[0]
-              const rawStreamUrl = hls?.url || hls?.file
-              if (rawStreamUrl) {
-                const streamUrl = new URL(rawStreamUrl, currentUrl).href
-                return {
-                  title: data.title || 'FileMoon Video',
-                  url: streamUrl,
-                  isHls: true,
-                  referer: currentUrl,
-                  hoster: 'Filemoon',
-                }
+          const parsedPb = decryptFilemoonPlayback(data?.playback)
+          if (parsedPb) {
+            const hls = parsedPb.sources?.find((s) => s.mime_type?.includes('mpegurl') || s.url?.includes('.m3u8') || s.file?.includes('.m3u8')) ||
+              parsedPb.sources?.[0]
+            const rawStreamUrl = hls?.url || hls?.file || parsedPb.url || parsedPb.file
+            if (rawStreamUrl) {
+              const streamUrl = new URL(rawStreamUrl, currentUrl).href
+              return {
+                title: data.title || 'FileMoon Video',
+                url: streamUrl,
+                isHls: true,
+                referer: currentUrl,
+                hoster: 'Filemoon',
               }
             }
           }
@@ -954,8 +1036,259 @@ const LANGUAGE_LABELS = {
   3: 'Deutsch Sub',
 }
 
+function decodeHtmlEntities(str) {
+  if (!str) return ''
+  return String(str)
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function stripTags(html) {
+  return decodeHtmlEntities(String(html || '').replace(/<[^>]+>/g, ' '))
+}
+
+function escapeRegex(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function parseAniworldPath(pathname) {
+  const m = String(pathname || '').match(/^\/(anime|serie)(?:\/(stream))?\/(?!stream(?:\/|$))([^/?#]+)(?:\/(.*))?$/i)
+  if (!m) return null
+  const type = m[1].toLowerCase()
+  const hasStreamPrefix = Boolean(m[2])
+  const slug = m[3]
+  return {
+    type,
+    hasStreamPrefix,
+    slug,
+    basePath: `/${type}${hasStreamPrefix ? '/stream' : ''}/${slug}`,
+    canonicalBasePath: `/${type}/${slug}`,
+    rest: m[4] || '',
+  }
+}
+
+function extractCookieHeader(res) {
+  try {
+    const list =
+      typeof res?.headers?.getSetCookie === 'function'
+        ? res.headers.getSetCookie()
+        : [res?.headers?.get('set-cookie')].filter(Boolean)
+    return list
+      .map((c) => String(c || '').split(';')[0].trim())
+      .filter((p) => p.includes('='))
+      .join('; ')
+  } catch {
+    return ''
+  }
+}
+
+function mergeCookieHeaders(existing, extra) {
+  const parts = [existing, extra].filter((s) => typeof s === 'string' && s.trim().length > 0)
+  if (parts.length === 0) return ''
+  const map = new Map()
+  for (const part of parts) {
+    for (const pair of part.split(';')) {
+      const trimmed = pair.trim()
+      const eq = trimmed.indexOf('=')
+      if (eq > 0) map.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim())
+    }
+  }
+  return [...map.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+}
+
+function extractAniworldSeriesTitle(html) {
+  const legacySeries =
+    html.match(/<div\b[^>]*class=['"][^'"]*series-title[^'"]*['"][^>]*>[\s\S]*?<h1[^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
+    html.match(/<h1\b[^>]*\bitemprop=['"]name['"][^>]*>[\s\S]*?<span>([^<]+)<\/span>/i)
+  if (legacySeries?.[1]) return decodeHtmlEntities(legacySeries[1])
+
+  const heroTitle = html.match(/<h1\b[^>]*class=['"][^'"]*series-hero__title[^'"]*['"][^>]*>([\s\S]*?)<\/h1>/i)
+  if (heroTitle?.[1]) {
+    const cleaned = stripTags(heroTitle[1])
+    if (cleaned) return cleaned
+  }
+
+  const infoCardTitle = html.match(
+    /<h2\b[^>]*class=['"][^'"]*series-info-card__title[^'"]*['"][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i,
+  )
+  if (infoCardTitle?.[1]) {
+    const cleaned = stripTags(infoCardTitle[1])
+    if (cleaned) return cleaned
+  }
+
+  const episodeContext = html.match(
+    /<span\b[^>]*class=['"][^'"]*episode-title__context[^'"]*['"][^>]*>([\s\S]*?)<\/span>/i,
+  )
+  if (episodeContext?.[1]) {
+    const firstPart = stripTags(episodeContext[1]).split('·')[0].trim()
+    if (firstPart) return firstPart
+  }
+
+  const stoH1 = html.match(/<h1\b[^>]*class=['"][^'"]*\bh2\b[^'"]*['"][^>]*>([\s\S]*?)<\/h1>/i)
+  if (stoH1?.[1]) {
+    const cleaned = stripTags(stoH1[1])
+    if (cleaned) return cleaned
+  }
+
+  const ogTitle = html.match(/<meta\b[^>]*property=['"]og:title['"][^>]*content=['"]([^'"]+)['"]/i)
+  if (ogTitle?.[1]) {
+    const cleaned = decodeHtmlEntities(ogTitle[1])
+      .replace(/\s+(?:S\d+E\d+|Staffel\s+\d+)(?:\s*\|\s*(?:AniWorld|SerienStream|S\.to).*)?$/i, '')
+      .replace(/\s*\|\s*(?:AniWorld|SerienStream|S\.to).*$/i, '')
+      .trim()
+    if (cleaned) return cleaned
+  }
+
+  return 'Anime'
+}
+
+function extractAniworldEpisodeTitle(html) {
+  const legacyGerman = html.match(/<span\b[^>]*class=['"][^'"]*episodeGermanTitle[^'"]*['"][^>]*>([^<]+)<\/span>/i)
+  if (legacyGerman?.[1]) return decodeHtmlEntities(legacyGerman[1])
+
+  const legacyEnglish = html.match(/<small\b[^>]*class=['"][^'"]*episodeEnglishTitle[^'"]*['"][^>]*>([^<]+)<\/small>/i)
+  if (legacyEnglish?.[1]) return decodeHtmlEntities(legacyEnglish[1])
+
+  const newMain = html.match(/<span\b[^>]*class=['"][^'"]*episode-title__main[^'"]*['"][^>]*>([\s\S]*?)<\/span>/i)
+  if (newMain?.[1]) {
+    const cleaned = stripTags(newMain[1])
+    if (cleaned) return cleaned
+  }
+
+  const stoSub = html.match(/<h2\b[^>]*class=['"][^'"]*\bh4\b[^'"]*['"][^>]*>([\s\S]*?)<\/h2>/i)
+  if (stoSub?.[1]) {
+    const cleaned = stripTags(stoSub[1]).replace(/^S\d+E\d+\s*:\s*/i, '').trim()
+    if (cleaned) return cleaned
+  }
+
+  return ''
+}
+
+function isVerificationGateHtml(html) {
+  if (!html) return false
+  return /cf-turnstile|challenges\.cloudflare\.com|player-prepare-form|frameBridge|data-altcha|ddos-guard/i.test(html)
+}
+
+function resolveLangKeyFromAttrs(langIdRaw, trackKeyRaw, langLabelRaw) {
+  const trackKey = String(trackKeyRaw || '').toLowerCase().trim()
+  if (trackKey === 'de') return 1
+  if (trackKey === 'ja+de' || trackKey === 'de+sub') return 3
+  if (trackKey === 'ja+en' || trackKey === 'en+sub') return 2
+
+  if (langIdRaw && /^\d+$/.test(String(langIdRaw).trim())) {
+    return Number(langIdRaw)
+  }
+
+  const label = String(langLabelRaw || '').toLowerCase()
+  if (/deutsch.*untertitel|ger[-_ ]?sub/i.test(label)) return 3
+  if (/deutsch|german/i.test(label)) return 1
+  if (/englisch|english/i.test(label)) return 2
+  return 1
+}
+
+function extractAniworldHosters(html, baseOrigin) {
+  const hosterEntries = []
+  const seenTargets = new Set()
+
+  const addEntry = ({ langKey, langLabel, hosterName, rawTarget, linkId }) => {
+    if (!rawTarget) return
+    const cleanTarget = decodeHtmlEntities(rawTarget)
+    let redirectUrl
+    try {
+      redirectUrl = new URL(cleanTarget, baseOrigin).href
+    } catch {
+      return
+    }
+    const dedupeKey = linkId ? `id:${linkId}` : `url:${redirectUrl}`
+    if (seenTargets.has(dedupeKey)) return
+    seenTargets.add(dedupeKey)
+    hosterEntries.push({
+      langKey,
+      langLabel: LANGUAGE_LABELS[langKey] || (langLabel ? decodeHtmlEntities(langLabel) : 'Sprache'),
+      hosterName: (hosterName ? decodeHtmlEntities(hosterName) : '') || 'Provider',
+      redirectUrl,
+    })
+  }
+
+  // 1. Modern AniWorld & SerienStream (Laravel) buttons:
+  //    <button ... data-link-id="..." data-play-url="/r?t=..." data-provider-name="VOE"
+  //            data-language-label="Deutsch · Synchron" data-track-key="de" data-language-id="1">
+  const playTagMatches = html.matchAll(
+    /<(?:button|a|li|div)\b[^>]*\bdata-play-url=['"]([^'"]+)['"][^>]*>/gi,
+  )
+  for (const match of playTagMatches) {
+    const tag = match[0]
+    const rawTarget = match[1]
+    const linkId = tag.match(/\bdata-link-id=['"]([^'"]+)['"]/i)?.[1] || ''
+    const providerAttr = tag.match(/\bdata-provider-name=['"]([^'"]+)['"]/i)?.[1] || ''
+    const langIdRaw = tag.match(/\bdata-language-id=['"](\d+)['"]/i)?.[1] || ''
+    const trackKeyRaw = tag.match(/\bdata-track-key=['"]([^'"]+)['"]/i)?.[1] || ''
+    const langLabelRaw = tag.match(/\bdata-language-label=['"]([^'"]+)['"]/i)?.[1] || ''
+    const langKey = resolveLangKeyFromAttrs(langIdRaw, trackKeyRaw, langLabelRaw)
+    addEntry({
+      langKey,
+      langLabel: langLabelRaw,
+      hosterName: providerAttr || 'Provider',
+      rawTarget,
+      linkId,
+    })
+  }
+
+  // 2. Legacy AniWorld markup: <li class="... episodeLink..." data-lang-key="X" data-link-target="/redirect/Y">
+  if (hosterEntries.length === 0) {
+    const liMatches = html.matchAll(/<li\b[^>]*class=['"][^'"]*episodeLink[^'"]*['"][^>]*>([\s\S]*?)<\/li>/gi)
+    for (const match of liMatches) {
+      const liInner = match[1]
+      const wholeLi = match[0]
+
+      const langMatch = wholeLi.match(/data-lang-key=['"](\d+)['"]/)
+      const linkId = wholeLi.match(/data-link-id=['"]([^'"]+)['"]/)?.[1] || ''
+      const targetMatch =
+        wholeLi.match(/data-link-target=['"]([^'"]+)['"]/) ||
+        wholeLi.match(/href=['"]([^'"]*\/redirect\/\d+)['"]/)
+      const hosterNameMatch =
+        liInner.match(/<h4[^>]*>([^<]+)<\/h4>/i) ||
+        wholeLi.match(/title=['"](?:Hoster\s+)?([A-Za-z0-9_-]+)['"]/i)
+
+      if (targetMatch && hosterNameMatch) {
+        const langKey = langMatch ? Number(langMatch[1]) : 1
+        addEntry({
+          langKey,
+          langLabel: LANGUAGE_LABELS[langKey] || 'Sprache',
+          hosterName: hosterNameMatch[1].trim(),
+          rawTarget: targetMatch[1],
+          linkId,
+        })
+      }
+    }
+  }
+
+  // 3. Fallback: scan directly for legacy /redirect/ links
+  if (hosterEntries.length === 0) {
+    const redirectMatches = html.matchAll(/href=['"](\/redirect\/\d+)['"][^>]*>[\s\S]*?<h4[^>]*>([^<]+)<\/h4>/gi)
+    for (const m of redirectMatches) {
+      addEntry({
+        langKey: 1,
+        langLabel: 'Standard',
+        hosterName: m[2].trim(),
+        rawTarget: m[1],
+      })
+    }
+  }
+
+  return hosterEntries
+}
+
 /**
- * Resolves an aniworld.to / s.to /redirect/{id} link to its hoster destination.
+ * Resolves an aniworld.to / s.to /r?t=... or /redirect/{id} link to its hoster destination.
  */
 async function resolveAniworldRedirect(redirectUrl, referer, options = {}) {
   try {
@@ -966,14 +1299,33 @@ async function resolveAniworldRedirect(redirectUrl, referer, options = {}) {
     })
     const loc = res.headers.get('location')
     if (loc) {
-      return new URL(loc, redirectUrl).href
+      const resolved = new URL(loc, redirectUrl).href
+      // Reject redirects back to the portal's own login/verify pages
+      try {
+        const dest = new URL(resolved)
+        const src = new URL(redirectUrl)
+        if (dest.hostname === src.hostname && /^\/(?:login|register|verify|captcha)/i.test(dest.pathname)) {
+          return null
+        }
+      } catch {}
+      return resolved
     }
-    // If followed or 200 returned
+    if (res.status === 410 || res.status === 403 || res.status === 429) {
+      return null
+    }
+    // If followed by fetch mock to another origin
     if (res.url && res.url !== redirectUrl) {
-      return res.url
+      try {
+        if (new URL(res.url).hostname !== new URL(redirectUrl).hostname) {
+          return res.url
+        }
+      } catch {
+        return res.url
+      }
     }
     if (res.ok) {
       const text = await res.text()
+      if (isVerificationGateHtml(text)) return null
       const metaMatch = text.match(/<meta[^>]+http-equiv=['"]refresh['"][^>]+content=['"]\d+;\s*url=['"]?([^'">]+)/i)
       if (metaMatch) return new URL(metaMatch[1], redirectUrl).href
       const jsMatch = text.match(/(?:window\.)?location(?:\.href|\.replace)?\s*(?:=\s*|\()\s*['"]([^'"]+)['"]/i)
@@ -993,79 +1345,102 @@ async function resolveAniworldRedirect(redirectUrl, referer, options = {}) {
  */
 export async function extractAniworldSeason(url, options = {}) {
   try {
-    const res = await fetchHtml(url, options)
+    let res = await fetchHtml(url, options)
+    // Legacy /filme URLs on the new AniWorld site moved to /staffel-0
+    if (!res.ok && /\/filme\/?$/i.test(url)) {
+      const parsedIn = new URL(url)
+      const parsedPath = parseAniworldPath(parsedIn.pathname)
+      if (parsedPath) {
+        const retryRes = await fetchHtml(`${parsedIn.origin}${parsedPath.canonicalBasePath}/staffel-0`, options)
+        if (retryRes.ok) res = retryRes
+      }
+    }
     if (!res.ok) return null
     const html = await res.text()
 
-    const pageUrl = new URL(url)
+    const pageUrl = new URL(res.url || url)
     const baseOrigin = pageUrl.origin
-    const isFilmPage = /\/filme(?:\/|$)/i.test(pageUrl.pathname)
+    const pathInfo = parseAniworldPath(pageUrl.pathname)
+    const isFilmPage = /\/filme(?:\/|$)/i.test(pageUrl.pathname) || /\/staffel-0(?:\/|$)/i.test(pageUrl.pathname)
 
-    const seriesTitleMatch =
-      html.match(/<div class="series-title"[^>]*>[\s\S]*?<h1[^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
-      html.match(/<h1\b[^>]*\bitemprop=['"]name['"][^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
-      html.match(/<meta property="og:title" content="([^"]+)"/i)
-    const seriesTitle = (seriesTitleMatch ? seriesTitleMatch[1] : 'Anime')
-      .replace(/&#039;/g, "'")
-      .replace(/&amp;/g, '&')
-      .trim()
+    const seriesTitle = extractAniworldSeriesTitle(html)
 
-    const seasonMatch = pageUrl.pathname.match(/staffel-(\d+)/i)
-    const seasonNum = seasonMatch ? Number(seasonMatch[1]) : isFilmPage ? 0 : 1
+    const seasonMatch = pageUrl.pathname.match(/\/staffel-(\d+)/i)
+    const seasonNum = isFilmPage ? 0 : seasonMatch ? Number(seasonMatch[1]) : 1
 
     const episodes = []
-    const trMatches = html.matchAll(/<tr[^>]*data-episode-id=[\s\S]*?<\/tr>/gi)
+    const seenEpUrls = new Set()
+
+    const trMatches = [
+      ...html.matchAll(/<tr\b[^>]*(?:data-episode-id=|class=['"][^'"]*episode-row[^'"]*['"])[\s\S]*?<\/tr>/gi),
+    ]
 
     for (const trMatch of trMatches) {
       const tr = trMatch[0]
       const linkMatch =
-        tr.match(/href=['"](\/(?:anime|serie)\/stream\/[^/]+\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+))['"]/i) ||
-        tr.match(/href=['"](\/(?:anime|serie)\/stream\/[^/]+\/[^'"]+)['"]/i)
+        tr.match(/href=['"](\/(?:anime|serie)(?:\/stream)?\/[^/'"\s]+\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+))['"]/i) ||
+        tr.match(/window\.location(?:\.href)?\s*=\s*['"](\/(?:anime|serie)(?:\/stream)?\/[^/'"\s]+\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+))['"]/i) ||
+        tr.match(/href=['"](\/(?:anime|serie)(?:\/stream)?\/[^/'"\s]+\/[^'"]+)['"]/i)
       if (!linkMatch) continue
 
-      const epUrl = `${baseOrigin}${linkMatch[1]}`
+      const epPath = linkMatch[1]
+      const epUrl = `${baseOrigin}${epPath}`
+      if (seenEpUrls.has(epUrl)) continue
+      seenEpUrls.add(epUrl)
+
       const epNumMatch =
         tr.match(/itemprop=['"]episodeNumber['"]\s+content=['"](\d+)['"]/i) ||
-        linkMatch[1].match(/(?:episode|film)-(\d+)/i)
+        tr.match(/<th\b[^>]*class=['"][^'"]*episode-number-cell[^'"]*['"][^>]*>\s*(\d+)\s*<\/th>/i) ||
+        epPath.match(/(?:episode|film)-(\d+)/i)
       const epNum = epNumMatch ? Number(epNumMatch[1]) : episodes.length + 1
 
-      const deTitleMatch = tr.match(/<strong>([^<]+)<\/strong>/i)
-      const subTitleMatch = tr.match(/<span>([^<]+)<\/span>/i)
-      const germanTitle = deTitleMatch ? deTitleMatch[1].replace(/&#039;/g, "'").replace(/&amp;/g, '&').trim() : ''
-      const secondTitle = subTitleMatch ? subTitleMatch[1].replace(/&#039;/g, "'").replace(/&amp;/g, '&').trim() : ''
-      const epName = germanTitle || secondTitle
+      const newGerMatch = tr.match(/<strong\b[^>]*class=['"][^'"]*episode-title-ger[^'"]*['"][^>]*>([\s\S]*?)<\/strong>/i)
+      const newEngMatch = tr.match(/<span\b[^>]*class=['"][^'"]*episode-title-eng[^'"]*['"][^>]*>([\s\S]*?)<\/span>/i)
+      let epName = ''
+      if (newGerMatch || newEngMatch) {
+        epName = stripTags(newGerMatch?.[1] || '') || stripTags(newEngMatch?.[1] || '')
+      } else {
+        const deTitleMatch = tr.match(/<strong>([^<]+)<\/strong>/i)
+        const subTitleMatch = tr.match(/<span>([^<]+)<\/span>/i)
+        epName = decodeHtmlEntities(deTitleMatch?.[1] || '') || decodeHtmlEntities(subTitleMatch?.[1] || '')
+      }
 
-      const numTag = isFilmPage
+      const rowSeasonMatch = epPath.match(/\/staffel-(\d+)/i)
+      const rowIsFilm = /\/filme\//i.test(epPath) || (rowSeasonMatch ? Number(rowSeasonMatch[1]) === 0 : isFilmPage)
+      const rowSeasonNum = rowIsFilm ? 0 : rowSeasonMatch ? Number(rowSeasonMatch[1]) : seasonNum
+      const numTag = rowIsFilm
         ? `Film ${epNum}`
-        : `S${String(seasonNum).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`
+        : `S${String(rowSeasonNum).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`
       const fullTitle = `${seriesTitle} - ${numTag}${epName ? ` - ${epName}` : ''}`
 
       episodes.push({
         episodeNumber: epNum,
-        seasonNumber: seasonNum,
+        seasonNumber: rowSeasonNum,
         title: fullTitle,
         url: epUrl,
       })
     }
 
     if (episodes.length === 0) {
-      const epLinks = [
-        ...new Set([
-          ...html.matchAll(
-            /href=['"](\/(?:anime|serie)\/stream\/[^/]+\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+))['"]/gi,
-          ),
-        ].map((m) => m[1])),
-      ]
+      const slugFilter = pathInfo ? escapeRegex(pathInfo.slug) : '[^/\'"\\s]+'
+      const epPattern = new RegExp(
+        `(?:href=|window\\.location(?:\\.href)?\\s*=\\s*)['"](\\/(?:anime|serie)(?:\\/stream)?\\/${slugFilter}\\/(?:staffel-\\d+\\/episode-\\d+|filme\\/film-\\d+))['"]`,
+        'gi',
+      )
+      const epLinks = [...new Set([...html.matchAll(epPattern)].map((m) => m[1]))]
       for (let i = 0; i < epLinks.length; i++) {
         const epPath = epLinks[i]
         const epNumMatch = epPath.match(/(?:episode|film)-(\d+)/i)
         const epNum = epNumMatch ? Number(epNumMatch[1]) : i + 1
-        const numTag = isFilmPage
+        const rowSeasonMatch = epPath.match(/\/staffel-(\d+)/i)
+        const rowIsFilm = /\/filme\//i.test(epPath) || (rowSeasonMatch ? Number(rowSeasonMatch[1]) === 0 : isFilmPage)
+        const rowSeasonNum = rowIsFilm ? 0 : rowSeasonMatch ? Number(rowSeasonMatch[1]) : seasonNum
+        const numTag = rowIsFilm
           ? `Film ${epNum}`
-          : `S${String(seasonNum).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`
+          : `S${String(rowSeasonNum).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`
         episodes.push({
           episodeNumber: epNum,
-          seasonNumber: seasonNum,
+          seasonNumber: rowSeasonNum,
           title: `${seriesTitle} - ${numTag}`,
           url: `${baseOrigin}${epPath}`,
         })
@@ -1095,31 +1470,41 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
   try {
     const parsed = new URL(rawUrl)
     if (!ANIWORLD_HOSTS.test(parsed.hostname)) return null
-    const slugMatch = parsed.pathname.match(/\/(?:anime|serie)\/stream\/([^/?#]+)/i)
-    if (!slugMatch) return null
-    const slug = slugMatch[1]
-    // Into a pattern below; a dot or bracket in a slug must stay itself.
-    const slugPattern = slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const baseType = parsed.pathname.includes('/serie/') ? 'serie' : 'anime'
-    const baseUrl = `${parsed.origin}/${baseType}/stream/${slug}`
+    const pathInfo = parseAniworldPath(parsed.pathname)
+    if (!pathInfo) return null
+    const baseUrl = `${parsed.origin}${pathInfo.basePath}`
 
     const res = await fetchHtml(baseUrl, options)
     if (!res.ok) return null
     const html = await res.text()
 
-    const titleMatch =
-      html.match(/<div class="series-title"[^>]*>[\s\S]*?<h1[^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
-      html.match(/<h1\b[^>]*\bitemprop=['"]name['"][^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
-      html.match(/<meta property="og:title" content="([^"]+)"/i)
-    const seriesTitle = (titleMatch ? titleMatch[1] : 'Anime')
-      .replace(/&#039;/g, "'")
-      .replace(/&amp;/g, '&')
-      .trim()
+    // Follow any redirect (e.g. /anime/stream/<slug> -> /anime/<slug>) so
+    // subsequent season requests and link regexes use the live canonical path.
+    let effectiveBaseUrl = baseUrl
+    let effectiveSlug = pathInfo.slug
+    if (res.url) {
+      try {
+        const finalParsed = new URL(res.url)
+        const finalInfo = parseAniworldPath(finalParsed.pathname)
+        if (finalInfo) {
+          effectiveBaseUrl = `${finalParsed.origin}${finalInfo.basePath}`
+          effectiveSlug = finalInfo.slug
+        }
+      } catch {}
+    }
+
+    // Into a pattern below; a dot or bracket in a slug must stay itself.
+    const slugChoices = [...new Set([effectiveSlug, pathInfo.slug])].map(escapeRegex)
+    const slugPattern = slugChoices.length > 1 ? `(?:${slugChoices.join('|')})` : slugChoices[0]
+
+    const seriesTitle = extractAniworldSeriesTitle(html)
 
     // Seasons are the links to this series' own season pages. Any staffel
     // link or data-season-id counted too, and a sidebar with another series'
     // „Staffel 21“ — or a database id — became this one's newest season.
-    const seasonMatches = [...html.matchAll(new RegExp(`/(?:anime|serie)/stream/${slugPattern}/staffel-(\\d+)`, 'gi'))]
+    const seasonMatches = [
+      ...html.matchAll(new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/staffel-(\\d+)`, 'gi')),
+    ]
     const seasonNums = seasonMatches
       .map((m) => Number(m[1]))
       .filter((n) => Number.isFinite(n) && n > 0)
@@ -1128,14 +1513,14 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
     let seasonHtml = html
     if (maxSeason > 1) {
       try {
-        const seasonRes = await fetchHtml(`${baseUrl}/staffel-${maxSeason}`, options)
+        const seasonRes = await fetchHtml(`${effectiveBaseUrl}/staffel-${maxSeason}`, options)
         if (seasonRes.ok) seasonHtml = await seasonRes.text()
       } catch {}
     }
 
     const epMatches = [
       ...seasonHtml.matchAll(
-        new RegExp(`/(?:anime|serie)/stream/${slugPattern}/staffel-${maxSeason}/episode-(\\d+)`, 'gi'),
+        new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/staffel-${maxSeason}/episode-(\\d+)`, 'gi'),
       ),
       ...seasonHtml.matchAll(/itemprop=['"]episodeNumber['"]\s+content=['"](\d+)['"]/gi),
     ]
@@ -1144,14 +1529,17 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
       .filter((n) => Number.isFinite(n) && n > 0)
     const maxEpisode = epNums.length > 0 ? Math.max(...epNums) : 1
 
-    const coverMatch =
-      html.match(/<div class=['"][^'"]*seriesCoverBox[^'"]*['"][^>]*>[\s\S]*?<img[^>]+(?:data-src|src)=['"]([^'"]+)['"]/i) ||
-      html.match(/<img[^>]+itemprop=['"]image['"][^>]+(?:data-src|src)=['"]([^'"]+)['"]/i) ||
-      html.match(/<meta property=['"]og:image['"] content=['"]([^'"]+)['"]/i)
+    const coverCandidates = [
+      html.match(/<div\b[^>]*class=['"][^'"]*series-hero__poster[^'"]*['"][^>]*>[\s\S]*?<img[^>]+data-src=['"]([^'"]+)['"]/i)?.[1],
+      html.match(/<div\b[^>]*class=['"][^'"]*seriesCoverBox[^'"]*['"][^>]*>[\s\S]*?<img[^>]+(?:data-src|src)=['"]([^'"]+)['"]/i)?.[1],
+      html.match(/<img[^>]+data-src=['"]([^'"]*\/media\/images\/channel\/[^'"]+)['"]/i)?.[1],
+      html.match(/<img[^>]+itemprop=['"]image['"][^>]+(?:data-src|src)=['"]([^'"]+)['"]/i)?.[1],
+      html.match(/<meta\b[^>]*property=['"]og:image['"][^>]*content=['"]([^'"]+)['"]/i)?.[1],
+    ].filter((u) => u && !/^data:/i.test(u.trim()))
     let coverUrl = null
-    if (coverMatch && coverMatch[1]) {
+    if (coverCandidates.length > 0) {
       try {
-        coverUrl = new URL(coverMatch[1], baseUrl).href
+        coverUrl = new URL(decodeHtmlEntities(coverCandidates[0]), effectiveBaseUrl).href
       } catch {
         coverUrl = null
       }
@@ -1159,16 +1547,14 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
 
     const descMatch =
       html.match(/data-full-description=['"]([^'"]+)['"]/i) ||
-      html.match(/<p class=['"][^'"]*seri_des[^'"]*['"][^>]*>([^<]+)<\/p>/i)
-    const description = descMatch
-      ? descMatch[1]
-          .replace(/&#039;/g, "'")
-          .replace(/&quot;/g, '"')
-          .replace(/&amp;/g, '&')
-          .trim()
-      : null
+      html.match(/<span\b[^>]*\bdata-desc-body\b[^>]*>([\s\S]*?)<\/span>/i) ||
+      html.match(/<span\b[^>]*class=['"][^'"]*description-text[^'"]*['"][^>]*>([\s\S]*?)<\/span>/i) ||
+      html.match(/<p\b[^>]*class=['"][^'"]*seri_des[^'"]*['"][^>]*>([\s\S]*?)<\/p>/i)
+    const description = descMatch ? stripTags(descMatch[1]) || null : null
 
-    const hasMovies = new RegExp(`/(?:anime|serie)/stream/${slugPattern}/filme\\b`, 'i').test(html)
+    const hasStaffel0 = new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/staffel-0(?:\\b|['"/])`, 'i').test(html)
+    const hasLegacyFilme = new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/filme(?:\\b|['"/])`, 'i').test(html)
+    const hasMovies = hasStaffel0 || hasLegacyFilme
 
     let seasons = undefined
     if (options.fullMetadata) {
@@ -1177,13 +1563,13 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
         const matches = isFilm
           ? [
               ...pageHtml.matchAll(
-                new RegExp(`/(?:anime|serie)/stream/${slugPattern}/filme/film-(\\d+)`, 'gi'),
+                new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/(?:filme/film|staffel-0/episode)-(\\d+)`, 'gi'),
               ),
               ...pageHtml.matchAll(/itemprop=['"]episodeNumber['"]\s+content=['"](\d+)['"]/gi),
             ]
           : [
               ...pageHtml.matchAll(
-                new RegExp(`/(?:anime|serie)/stream/${slugPattern}/staffel-${sNum}/episode-(\\d+)`, 'gi'),
+                new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/staffel-${sNum}/episode-(\\d+)`, 'gi'),
               ),
               ...pageHtml.matchAll(/itemprop=['"]episodeNumber['"]\s+content=['"](\d+)['"]/gi),
             ]
@@ -1200,7 +1586,7 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
             return { number: maxSeason, episodes: maxEpisode }
           }
           try {
-            const sRes = await fetchHtml(`${baseUrl}/staffel-${sNum}`, options)
+            const sRes = await fetchHtml(`${effectiveBaseUrl}/staffel-${sNum}`, options)
             if (sRes.ok) {
               const sHtml = await sRes.text()
               return { number: sNum, episodes: countForHtml(sHtml, sNum, false) }
@@ -1211,7 +1597,11 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
       )
       if (hasMovies) {
         try {
-          const fRes = await fetchHtml(`${baseUrl}/filme`, options)
+          const primaryMoviesUrl = hasStaffel0 ? `${effectiveBaseUrl}/staffel-0` : `${effectiveBaseUrl}/filme`
+          let fRes = await fetchHtml(primaryMoviesUrl, options)
+          if (!fRes.ok && !hasStaffel0) {
+            fRes = await fetchHtml(`${effectiveBaseUrl}/staffel-0`, options)
+          }
           if (fRes.ok) {
             const fHtml = await fRes.text()
             seasonEntries.push({ number: 0, episodes: countForHtml(fHtml, 0, true) })
@@ -1286,87 +1676,59 @@ export async function extractAniworld(url, options = {}) {
     return extractAniworldSeason(url, options)
   }
   try {
-    const res = await fetchHtml(url, options)
+    let res = await fetchHtml(url, options)
+    // Legacy /filme/film-N URLs 404 on the new AniWorld site; movies moved to /staffel-0/episode-N
+    if (!res.ok) {
+      const filmNumMatch = url.match(/\/filme\/film-(\d+)/i)
+      if (filmNumMatch) {
+        const parsedIn = new URL(url)
+        const pathInfo = parseAniworldPath(parsedIn.pathname)
+        if (pathInfo) {
+          const retryRes = await fetchHtml(
+            `${parsedIn.origin}${pathInfo.canonicalBasePath}/staffel-0/episode-${filmNumMatch[1]}`,
+            options,
+          )
+          if (retryRes.ok) res = retryRes
+        }
+      }
+    }
     if (!res.ok) return null
+    const pageCookies = extractCookieHeader(res)
     const html = await res.text()
 
-    const pageUrl = new URL(url)
+    const pageUrl = new URL(res.url || url)
     const baseOrigin = pageUrl.origin
 
     // 1. Extract titles & metadata
-    const seriesTitleMatch =
-      html.match(/<div class="series-title"[^>]*>[\s\S]*?<h1[^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
-      html.match(/<h1\b[^>]*\bitemprop=['"]name['"][^>]*>[\s\S]*?<span>([^<]+)<\/span>/i) ||
-      html.match(/<meta property="og:title" content="([^"]+)"/i)
-    const seriesTitle = seriesTitleMatch ? seriesTitleMatch[1].trim() : 'Anime'
+    const seriesTitle = extractAniworldSeriesTitle(html)
+    const episodeTitle = extractAniworldEpisodeTitle(html)
 
-    const episodeGermanMatch = html.match(/<span class="episodeGermanTitle"[^>]*>([^<]+)<\/span>/i)
-    const episodeEnglishMatch = html.match(/<small class="episodeEnglishTitle"[^>]*>([^<]+)<\/small>/i)
-    const episodeGerman = episodeGermanMatch ? episodeGermanMatch[1].trim() : ''
-    const episodeEnglish = episodeEnglishMatch ? episodeEnglishMatch[1].trim() : ''
+    const seasonMatch = pageUrl.pathname.match(/\/staffel-(\d+)/i)
+    const epMatch = pageUrl.pathname.match(/\/episode-(\d+)/i)
+    const filmMatch = pageUrl.pathname.match(/\/filme(?:\/film-(\d+))?/i)
 
-    const seasonMatch = pageUrl.pathname.match(/staffel-(\d+)/i)
-    const epMatch = pageUrl.pathname.match(/episode-(\d+)/i)
-    const filmMatch = pageUrl.pathname.match(/filme(?:\/film-(\d+))?/i)
-
-    const seasonNum = seasonMatch ? Number(seasonMatch[1]) : filmMatch ? 0 : 1
+    const isFilm = Boolean(filmMatch) || (seasonMatch ? Number(seasonMatch[1]) === 0 : false)
+    const seasonNum = isFilm ? 0 : seasonMatch ? Number(seasonMatch[1]) : 1
     const epNum = epMatch ? Number(epMatch[1]) : filmMatch ? Number(filmMatch[1] || 1) : 1
 
-    const numTag = filmMatch ? `Film ${epNum}` : `S${String(seasonNum).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`
-    const compoundTitle = `${seriesTitle} - ${numTag}${episodeGerman ? ` - ${episodeGerman}` : episodeEnglish ? ` - ${episodeEnglish}` : ''}`
+    const numTag = isFilm ? `Film ${epNum}` : `S${String(seasonNum).padStart(2, '0')}E${String(epNum).padStart(2, '0')}`
+    const compoundTitle = `${seriesTitle} - ${numTag}${episodeTitle ? ` - ${episodeTitle}` : ''}`
 
-    // 2. Extract hoster elements
-    // AniWorld has <li ... data-lang-key="X" ... data-link-target="/redirect/Y">
-    const hosterEntries = []
-    const liMatches = html.matchAll(/<li\b[^>]*class=['"][^'"]*episodeLink[^'"]*['"][^>]*>([\s\S]*?)<\/li>/gi)
-
-    for (const match of liMatches) {
-      const liInner = match[1]
-      const wholeLi = match[0]
-
-      const langMatch = wholeLi.match(/data-lang-key=['"](\d+)['"]/)
-      const targetMatch =
-        wholeLi.match(/data-link-target=['"]([^'"]+)['"]/) ||
-        wholeLi.match(/href=['"]([^'"]*\/redirect\/\d+)['"]/)
-      const hosterNameMatch =
-        liInner.match(/<h4[^>]*>([^<]+)<\/h4>/i) ||
-        wholeLi.match(/title=['"](?:Hoster\s+)?([A-Za-z0-9_-]+)['"]/i)
-
-      if (targetMatch && hosterNameMatch) {
-        const langKey = langMatch ? Number(langMatch[1]) : 1
-        const rawTarget = targetMatch[1]
-        const redirectUrl = rawTarget.startsWith('http') ? rawTarget : `${baseOrigin}${rawTarget}`
-        const hosterName = hosterNameMatch[1].trim()
-        hosterEntries.push({
-          langKey,
-          langLabel: LANGUAGE_LABELS[langKey] || 'Sprache',
-          hosterName,
-          redirectUrl,
-        })
-      }
-    }
-
-    // Fallback: If no li.episodeLink, scan directly for /redirect/ links
-    if (hosterEntries.length === 0) {
-      const redirectMatches = html.matchAll(/href=['"](\/redirect\/\d+)['"][^>]*>[\s\S]*?<h4[^>]*>([^<]+)<\/h4>/gi)
-      for (const m of redirectMatches) {
-        hosterEntries.push({
-          langKey: 1,
-          langLabel: 'Standard',
-          hosterName: m[2].trim(),
-          redirectUrl: `${baseOrigin}${m[1]}`,
-        })
-      }
-    }
+    // 2. Extract hoster elements (modern data-play-url="/r?t=..." buttons and legacy episodeLink items)
+    const hosterEntries = extractAniworldHosters(html, baseOrigin)
 
     if (hosterEntries.length === 0) {
       // If it's a season or series page with episode links, return episode discovery
       const episodeLinkMatches = [
-        ...html.matchAll(/href=['"](\/(?:anime|serie)\/stream\/[^/]+\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+))['"]/gi),
+        ...html.matchAll(
+          /(?:href=|window\.location(?:\.href)?\s*=\s*)['"](\/(?:anime|serie)(?:\/stream)?\/[^/'"\s]+\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+))['"]/gi,
+        ),
       ]
       if (episodeLinkMatches.length > 0) {
         const firstEp = `${baseOrigin}${episodeLinkMatches[0][1]}`
-        return extractAniworld(firstEp, options)
+        if (firstEp !== pageUrl.href) {
+          return extractAniworld(firstEp, options)
+        }
       }
       return null
     }
@@ -1399,23 +1761,30 @@ export async function extractAniworld(url, options = {}) {
 
     const sortedEntries = [...hosterEntries].sort((a, b) => scoreEntry(b) - scoreEntry(a))
 
+    // Forward session cookies from the episode page to /r?t=... redirects
+    const mergedCookie = mergeCookieHeaders(options.headers?.Cookie || options.headers?.cookie, pageCookies)
+    const redirectOptions = mergedCookie
+      ? { ...options, headers: { ...options.headers, Cookie: mergedCookie } }
+      : options
+
     // 4. Resolve the best available providers (collect up to 3 mirrors/languages)
     const resolvedStreams = []
     const seenCombos = new Set()
     for (const entry of sortedEntries) {
-      const comboKey = `${entry.hosterName.toLowerCase()}-${entry.langKey}`
-      if (seenCombos.has(comboKey)) continue
-
-      const embedUrl = await resolveAniworldRedirect(entry.redirectUrl, url, options)
+      const embedUrl = await resolveAniworldRedirect(entry.redirectUrl, pageUrl.href, redirectOptions)
       if (!embedUrl) continue
 
       const direct = await extractDirectHoster(embedUrl, options)
       if (direct && direct.url) {
+        const providerName =
+          entry.hosterName.toLowerCase() === 'provider' && direct.hoster ? direct.hoster : entry.hosterName
+        const comboKey = `${providerName.toLowerCase()}-${entry.langKey}`
+        if (seenCombos.has(comboKey)) continue
         seenCombos.add(comboKey)
         resolvedStreams.push({
           id: comboKey,
-          label: `${entry.hosterName} · ${entry.langLabel}`,
-          provider: entry.hosterName,
+          label: `${providerName} · ${entry.langLabel}`,
+          provider: providerName,
           language: entry.langLabel,
           langKey: entry.langKey,
           url: direct.url,
@@ -1462,37 +1831,44 @@ export async function extractAniworld(url, options = {}) {
 /* -------------------------------------------------------------------------- */
 
 export async function extractDirectHoster(rawUrl, options = {}) {
-  // Check specific distinct hosters first to avoid false positives
+  // Check specific distinct hosters first to avoid false positives and wasted fallback fetches
   if (isFilemoonUrl(rawUrl)) {
-    const res = await extractFilemoon(rawUrl, options)
-    if (res) return res
+    return await extractFilemoon(rawUrl, options)
   }
   if (isStreamtapeUrl(rawUrl)) {
-    const res = await extractStreamtape(rawUrl, options)
-    if (res) return res
+    return await extractStreamtape(rawUrl, options)
   }
   if (isVidmolyUrl(rawUrl)) {
-    const res = await extractVidmoly(rawUrl, options)
-    if (res) return res
+    return await extractVidmoly(rawUrl, options)
   }
   if (isVidozaUrl(rawUrl)) {
-    const res = await extractVidoza(rawUrl, options)
-    if (res) return res
+    return await extractVidoza(rawUrl, options)
   }
   if (isDoodstreamUrl(rawUrl)) {
-    const res = await extractDoodstream(rawUrl, options)
-    if (res) return res
-  }
-  if (isVoeUrl(rawUrl)) {
-    const res = await extractVoe(rawUrl, options)
-    if (res) return res
+    return await extractDoodstream(rawUrl, options)
   }
 
-  // Generic fallback: test VOE decoding (many unbranded clones), FileMoon, and Streamtape
-  try {
-    const voeAttempt = await extractVoe(rawUrl, options)
-    if (voeAttempt) return voeAttempt
-  } catch {}
+  let triedVoe = false
+  if (isVoeUrl(rawUrl)) {
+    triedVoe = true
+    const res = await extractVoe(rawUrl, options)
+    if (res) return res
+    // If it's a known VOE domain (not just a generic /e/ path), do not probe other hosters
+    try {
+      const u = new URL(rawUrl)
+      if (VOE_HOSTS.test(u.hostname) || u.hostname.includes('voe') || u.pathname.includes('/voe/')) {
+        return null
+      }
+    } catch {}
+  }
+
+  // Generic fallback for unbranded clones: test VOE decoding, FileMoon, and Streamtape
+  if (!triedVoe) {
+    try {
+      const voeAttempt = await extractVoe(rawUrl, options)
+      if (voeAttempt) return voeAttempt
+    } catch {}
+  }
   try {
     const fmAttempt = await extractFilemoon(rawUrl, options)
     if (fmAttempt) return fmAttempt

@@ -51,13 +51,21 @@ function check(label, actual, expected) {
 /* -------------------------------------------------------------------------- */
 
 check('URL: AniWorld Episode', isAniworldUrl('https://aniworld.to/anime/stream/one-piece/staffel-1/episode-1'), true)
+check('URL: AniWorld Episode (neu ohne /stream/)', isAniworldUrl('https://aniworld.to/anime/one-piece/staffel-1/episode-1'), true)
 check('URL: AniWorld Film', isAniworldUrl('https://aniworld.to/anime/stream/one-piece/filme/film-1'), true)
 check('URL: s.to Episode', isAniworldUrl('https://s.to/serie/stream/breaking-bad/staffel-1/episode-1'), true)
 check('URL: serienstream.to', isAniworldUrl('https://serienstream.to/serie/stream/dr-house/staffel-2/episode-4'), true)
 check('URL: fremde Seite nicht AniWorld', isAniworldUrl('https://youtube.com/watch?v=123'), false)
 check('URL: AniWorld Staffel', isAniworldSeasonUrl('https://aniworld.to/anime/stream/one-piece/staffel-1'), true)
 check('URL: AniWorld Serie Root', isAniworldSeasonUrl('https://aniworld.to/anime/stream/one-piece'), true)
+check('URL: AniWorld Staffel (neu)', isAniworldSeasonUrl('https://aniworld.to/anime/one-piece/staffel-1'), true)
+check('URL: AniWorld Filme Staffel 0 (neu)', isAniworldSeasonUrl('https://aniworld.to/anime/one-piece/staffel-0'), true)
+check('URL: AniWorld Serie Root (neu)', isAniworldSeasonUrl('https://aniworld.to/anime/one-piece'), true)
+check('URL: AniWorld /anime/stream ohne Slug keine Staffel', isAniworldSeasonUrl('https://aniworld.to/anime/stream'), false)
 check('URL: AniWorld Episode keine Staffel', isAniworldSeasonUrl('https://aniworld.to/anime/stream/one-piece/staffel-1/episode-1'), false)
+check('URL: AniWorld Episode (neu) keine Staffel', isAniworldSeasonUrl('https://aniworld.to/anime/one-piece/staffel-1/episode-1'), false)
+check('URL: AniWorld Film Staffel 0 keine Staffel', isAniworldSeasonUrl('https://aniworld.to/anime/one-piece/staffel-0/episode-1'), false)
+check('URL: s.to Staffel (neu)', isAniworldSeasonUrl('https://s.to/serie/breaking-bad/staffel-1'), true)
 
 check('URL: VOE sx', isVoeUrl('https://voe.sx/e/2ldxarskbpp2'), true)
 check('URL: VOE Clone jamesbornmain', isVoeUrl('https://jamesbornmain.com/e/2ldxarskbpp2'), true)
@@ -163,6 +171,33 @@ const server = http.createServer((req, res) => {
         title: 'Attack on Titan S01E01',
         playback: {
           key_parts: [filemoonKey1.toString('base64url'), filemoonKey2.toString('base64url')],
+          iv: filemoonIv.toString('base64url'),
+          payload: filemoonPayload.toString('base64url'),
+        },
+      }),
+    )
+  }
+  if (p === '/filemoon/e/fm_v18') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    return res.end(`<!DOCTYPE html><html><head><title>Byse Frontend</title></head><body><div id="root"></div></body></html>`)
+  }
+  if (p === '/filemoon/api/videos/fm_v18') {
+    const decoyParts = Array.from({ length: 28 }, () => crypto.randomBytes(24).toString('base64url'))
+    const keyParts = [
+      ...decoyParts.slice(0, 7),
+      filemoonKey1.toString('base64url'),
+      ...decoyParts.slice(7, 21),
+      filemoonKey2.toString('base64url'),
+      ...decoyParts.slice(21),
+    ]
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    return res.end(
+      JSON.stringify({
+        title: 'Solo Leveling S01E01',
+        playback: {
+          algorithm: 'AES-256-GCM',
+          version: '18',
+          key_parts: keyParts,
           iv: filemoonIv.toString('base64url'),
           payload: filemoonPayload.toString('base64url'),
         },
@@ -297,6 +332,129 @@ const server = http.createServer((req, res) => {
   if (p === '/redirect/102') {
     res.writeHead(302, { Location: `${serverBase}/filemoon/e/fm123` })
     return res.end()
+  }
+
+  // 10. Modern 2026 AniWorld Episode Mock (Laravel: /anime/<slug>, data-play-url="/r?t=...", cookies, gate)
+  if (p === '/anime/solo-leveling/staffel-1/episode-1') {
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Set-Cookie': ['aniworld_session=mock_sess_1; Path=/', 'XSRF-TOKEN=mock_xsrf; Path=/'],
+    })
+    return res.end(`
+      <!DOCTYPE html><html><head><title>Solo Leveling S01E01 | AniWorld</title></head><body>
+        <h1 class="episode-title">
+          <span class="episode-title__context">Solo Leveling · Staffel 1 · Episode 1</span>
+          <span class="episode-title__main">Ich bin es bereits gewohnt</span>
+        </h1>
+        <h2 class="series-info-card__title"><a href="/anime/solo-leveling">Solo Leveling</a></h2>
+        <button type="button" class="link-box hb-host-item"
+          data-link-id="9001" data-play-url="/r?t=gated_voe"
+          data-provider-name="VOE" data-language-label="Deutsch · Untertitel"
+          data-track-key="ja+de" data-language-id="3"></button>
+        <button type="button" class="link-box hb-host-item"
+          data-link-id="9002" data-play-url="/r?t=fm_v18_sub"
+          data-provider-name="Filemoon" data-language-label="Deutsch · Untertitel"
+          data-track-key="ja+de" data-language-id="3"></button>
+        <button type="button" class="link-box hb-host-item"
+          data-link-id="9003" data-play-url="/r?t=vm_dub"
+          data-provider-name="Vidmoly" data-language-label="Deutsch · Synchron"
+          data-track-key="de" data-language-id="1"></button>
+        <button type="button" class="link-box hb-host-item"
+          data-link-id="9004" data-play-url="/r?t=voe_eng"
+          data-provider-name="VOE" data-language-label="Englisch · Untertitel"
+          data-track-key="ja+en" data-language-id="2"></button>
+      </body></html>
+    `)
+  }
+
+  // Modern 2026 AniWorld Movie Episode Mock (staffel-0/episode-1)
+  if (p === '/anime/solo-leveling/staffel-0/episode-1') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    return res.end(`
+      <!DOCTYPE html><html><head><title>Solo Leveling S00E01 | AniWorld</title></head><body>
+        <h1 class="episode-title">
+          <span class="episode-title__context">Solo Leveling · Staffel 0 · Episode 1</span>
+          <span class="episode-title__main">ReAwakening</span>
+        </h1>
+        <h2 class="series-info-card__title"><a href="/anime/solo-leveling">Solo Leveling</a></h2>
+        <button type="button" class="link-box hb-host-item"
+          data-link-id="9101" data-play-url="/r?t=fm_v18_sub"
+          data-provider-name="Filemoon" data-language-label="Deutsch · Untertitel"
+          data-track-key="ja+de" data-language-id="3"></button>
+      </body></html>
+    `)
+  }
+
+  // Modern 2026 AniWorld Season Mock (episode-row onclick, empty German title fallback to English)
+  if (p === '/anime/solo-leveling/staffel-2') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    return res.end(`
+      <!DOCTYPE html><html><head><title>Solo Leveling Staffel 2 | AniWorld</title></head><body>
+        <h1 class="series-hero__title fw-bold">Solo Leveling</h1>
+        <table><tbody>
+          <tr class="episode-row " onclick="window.location='/anime/solo-leveling/staffel-2/episode-1'">
+            <th scope="row" class="episode-number-cell">1</th>
+            <td class="episode-title-cell">
+              <strong class="d-block episode-title-ger" title="Du bist kein E-Rang, oder?">Du bist kein E-Rang, oder?</strong>
+              <span class="episode-title-eng">You Aren&#039;t E-Rank, Are You?</span>
+            </td>
+            <td class="episode-language-cell"><span class="lang-chip__txt">DUB</span></td>
+          </tr>
+          <tr class="episode-row " onclick="window.location='/anime/solo-leveling/staffel-2/episode-2'">
+            <th scope="row" class="episode-number-cell">2</th>
+            <td class="episode-title-cell">
+              <strong class="d-block episode-title-ger" title=""></strong>
+              <span class="episode-title-eng">I Suppose You Aren&#039;t Aware</span>
+            </td>
+            <td class="episode-language-cell"><span class="lang-chip__txt">SUB</span></td>
+          </tr>
+        </tbody></table>
+      </body></html>
+    `)
+  }
+
+  // Modern 2026 AniWorld Movies List Mock (staffel-0)
+  if (p === '/anime/solo-leveling/staffel-0') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    return res.end(`
+      <!DOCTYPE html><html><head><title>Solo Leveling Staffel 0 | AniWorld</title></head><body>
+        <h1 class="series-hero__title fw-bold">Solo Leveling</h1>
+        <table><tbody>
+          <tr class="episode-row " onclick="window.location='/anime/solo-leveling/staffel-0/episode-1'">
+            <th scope="row" class="episode-number-cell">1</th>
+            <td class="episode-title-cell">
+              <strong class="d-block episode-title-ger">ReAwakening</strong>
+              <span class="episode-title-eng">ReAwakening</span>
+            </td>
+          </tr>
+        </tbody></table>
+      </body></html>
+    `)
+  }
+
+  // Modern /r?t=... redirect handler (also checks cookie forwarding & Turnstile gate skipping)
+  if (p === '/r') {
+    const token = url.searchParams.get('t')
+    if (token === 'gated_voe') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      return res.end(`<!DOCTYPE html><html><body><form id="player-prepare-form"><div class="cf-turnstile"></div></form><script>window.location='/should-not-follow'</script></body></html>`)
+    }
+    if (token === 'fm_v18_sub') {
+      res.writeHead(302, { Location: `${serverBase}/filemoon/e/fm_v18` })
+      return res.end()
+    }
+    if (token === 'vm_dub') {
+      if (!String(req.headers.cookie || '').includes('aniworld_session=mock_sess_1')) {
+        res.writeHead(403)
+        return res.end('Missing session cookie')
+      }
+      res.writeHead(302, { Location: `${serverBase}/vidmoly/embed-vm123.html` })
+      return res.end()
+    }
+    if (token === 'voe_eng') {
+      res.writeHead(302, { Location: `${serverBase}/voe/e/sample` })
+      return res.end()
+    }
   }
 
   res.writeHead(404)
@@ -467,6 +625,102 @@ check('Podcast: Episode 1 URL', parsedRss?.items?.[0]?.url, 'https://storage.exa
     )
     check('AniWorld online: fremde Seite nicht geprüft', await checkAniworldOnlineUpdates('https://example.com/anime/stream/frieren'), null)
     check('AniWorld online: Seite nicht erreichbar', await checkAniworldOnlineUpdates('https://aniworld.to/anime/stream/gibt-es-nicht'), null)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+}
+
+// FileMoon v18+ with decoy 24-byte key_parts
+{
+  const fmV18 = await extractFilemoon(`${serverBase}/filemoon/e/fm_v18`)
+  check('FileMoon v18: Extraktion trotz Decoy-key_parts', Boolean(fmV18), true)
+  check('FileMoon v18: Stream-URL stimmt', fmV18?.url, 'https://cdn.filemoon.example/hls/stream.m3u8')
+  check('FileMoon v18: Titel korrekt', fmV18?.title, 'Solo Leveling S01E01')
+}
+
+// Modern 2026 AniWorld Episode (/anime/<slug>, data-play-url="/r?t=...", cookies, gate skip)
+{
+  const modernEp = await extractAniworld(`${serverBase}/anime/solo-leveling/staffel-1/episode-1`)
+  check('AniWorld 2026: Episode aufgelöst', Boolean(modernEp), true)
+  check('AniWorld 2026: Titel zusammengesetzt', modernEp?.title, 'Solo Leveling - S01E01 - Ich bin es bereits gewohnt')
+  check('AniWorld 2026: Gesperrten VOE übersprungen, Filemoon v18 gewählt', modernEp?.hoster, 'Filemoon')
+  check('AniWorld 2026: Stream-URL stimmt', modernEp?.url, 'https://cdn.filemoon.example/hls/stream.m3u8')
+  check('AniWorld 2026: alle 4 Hoster-Buttons erfasst', modernEp?.allEntries?.length, 4)
+  check('AniWorld 2026: 3 Spiegel inkl. Cookie-geschütztem Vidmoly aufgelöst', modernEp?.streams?.length, 3)
+
+  const modernDub = await extractAniworld(`${serverBase}/anime/solo-leveling/staffel-1/episode-1`, { language: 'ger_dub' })
+  check('AniWorld 2026: Ger-Dub nimmt Vidmoly mit Session-Cookie', `${modernDub?.langKey} ${modernDub?.hoster}`, '1 Vidmoly')
+
+  const modernLangs = await extractAniworld(`${serverBase}/anime/solo-leveling/staffel-1/episode-1`, { languagesOnly: true })
+  check(
+    'AniWorld 2026: languagesOnly erkennt alle 3 Sprachen',
+    modernLangs?.availableLanguages?.map((l) => l.code).join(','),
+    'ger_sub,ger_dub,eng_sub',
+  )
+
+  const modernFilmEp = await extractAniworld(`${serverBase}/anime/solo-leveling/staffel-0/episode-1`)
+  check('AniWorld 2026: Film über staffel-0/episode-1', modernFilmEp?.title, 'Solo Leveling - Film 1 - ReAwakening')
+  check('AniWorld 2026: Film season === 0', modernFilmEp?.season, 0)
+
+  const legacyFilmFallback = await extractAniworld(`${serverBase}/anime/stream/solo-leveling/filme/film-1`)
+  check('AniWorld 2026: Altes /filme/film-1 fällt auf staffel-0/episode-1 zurück', legacyFilmFallback?.title, 'Solo Leveling - Film 1 - ReAwakening')
+
+  const modernSeason = await extractAniworldSeason(`${serverBase}/anime/solo-leveling/staffel-2`)
+  check('AniWorld 2026 Staffel: Extraktion erfolgreich', Boolean(modernSeason), true)
+  check('AniWorld 2026 Staffel: Episodenanzahl', modernSeason?.items?.length, 2)
+  check('AniWorld 2026 Staffel: Episode 1 deutscher Titel', modernSeason?.items?.[0]?.title, 'Solo Leveling - S02E01 - Du bist kein E-Rang, oder?')
+  check(
+    'AniWorld 2026 Staffel: Episode 2 fällt bei leerem DE-Titel auf EN zurück',
+    modernSeason?.items?.[1]?.title,
+    "Solo Leveling - S02E02 - I Suppose You Aren't Aware",
+  )
+
+  const modernMovies = await extractAniworldSeason(`${serverBase}/anime/solo-leveling/staffel-0`)
+  check('AniWorld 2026 Filme (staffel-0): Titel', modernMovies?.title, 'Solo Leveling - Filme')
+  check('AniWorld 2026 Filme (staffel-0): Film 1', modernMovies?.items?.[0]?.title, 'Solo Leveling - Film 1 - ReAwakening')
+}
+
+// Modern 2026 AniWorld Online Updates & fullMetadata (no /stream/, staffel-0, series-hero__poster, data-desc-body)
+{
+  const pages = {
+    'https://aniworld.to/anime/solo-leveling': `
+      <div class="series-hero">
+        <div class="series-hero__poster">
+          <img data-src="/media/images/channel/desktop/solo-leveling-abc?format=jpg" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///w==" alt="Solo Leveling">
+        </div>
+        <h1 class="series-hero__title fw-bold">Solo Leveling</h1>
+        <p class="series-desc"><span data-desc-body>Jinwoo &amp; Co werden stärker.</span></p>
+      </div>
+      <a href="/anime/solo-leveling/staffel-0" data-season-pill="0">Filme</a>
+      <a href="/anime/solo-leveling/staffel-1" data-season-pill="1">1</a>
+      <a href="/anime/solo-leveling/staffel-2" data-season-pill="2">2</a>
+      <tr class="episode-row" onclick="window.location='/anime/solo-leveling/staffel-1/episode-12'"></tr>
+      <aside><a href="/anime/one-piece/staffel-23/episode-25">One Piece</a></aside>`,
+    'https://aniworld.to/anime/solo-leveling/staffel-2': `
+      <tr class="episode-row" onclick="window.location='/anime/solo-leveling/staffel-2/episode-1'"></tr>
+      <tr class="episode-row" onclick="window.location='/anime/solo-leveling/staffel-2/episode-13'"></tr>`,
+    'https://aniworld.to/anime/solo-leveling/staffel-0': `
+      <tr class="episode-row" onclick="window.location='/anime/solo-leveling/staffel-0/episode-1'"></tr>
+      <tr class="episode-row" onclick="window.location='/anime/solo-leveling/staffel-0/episode-2'"></tr>`,
+  }
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const body = pages[String(url)]
+    return new Response(body ?? 'nicht da', { status: body ? 200 : 404, headers: { 'Content-Type': 'text/html' } })
+  }
+  try {
+    const meta = await checkAniworldOnlineUpdates('https://aniworld.to/anime/solo-leveling/staffel-1/episode-1', { fullMetadata: true })
+    check('AniWorld 2026 online: Titel', meta?.seriesTitle, 'Solo Leveling')
+    check('AniWorld 2026 online: neueste Staffel', meta?.maxSeason, 2)
+    check('AniWorld 2026 online: neueste Folge', meta?.maxEpisode, 13)
+    check('AniWorld 2026 online: Cover (data-src statt data:gif)', meta?.coverUrl, 'https://aniworld.to/media/images/channel/desktop/solo-leveling-abc?format=jpg')
+    check('AniWorld 2026 online: Beschreibung', meta?.description, 'Jinwoo & Co werden stärker.')
+    check('AniWorld 2026 online: Filme erkannt (staffel-0)', meta?.hasMovies, true)
+    check(
+      'AniWorld 2026 online: alle Staffeln & Filme gezählt',
+      meta?.seasons?.map((s) => `${s.number}:${s.episodes}`).join(','),
+      '1:12,2:13,0:2',
+    )
   } finally {
     globalThis.fetch = realFetch
   }
