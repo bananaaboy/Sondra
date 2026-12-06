@@ -205,6 +205,12 @@
 
 :root {
   color-scheme: light;
+  /* What must stay clear at each side of the window (1.2.22): the browser's safe area, or — in the Android app — the
+     camera cutout, the rounded corners and the gesture edges the app measured (`--app-edge-*`, lib/android.ts). */
+  --edge-top: max(env(safe-area-inset-top, 0px), var(--app-edge-top, 0px));
+  --edge-right: max(env(safe-area-inset-right, 0px), var(--app-edge-right, 0px));
+  --edge-bottom: max(env(safe-area-inset-bottom, 0px), var(--app-edge-bottom, 0px));
+  --edge-left: max(env(safe-area-inset-left, 0px), var(--app-edge-left, 0px));
 }
 
 :root[data-theme='light'] {

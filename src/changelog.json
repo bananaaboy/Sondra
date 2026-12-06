@@ -2,6 +2,18 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.22",
+      "date": "2026-12-06",
+      "items": [
+        "Die Seitenleiste im Leser geht wieder: Ziehen Sie mit dem Finger oder der Maus über das Seitenband, die Seite unter dem Finger steht daneben, und die Leiste bleibt dabei stehen. Auch die Pfeiltasten, Bild auf/ab, Pos1 und Ende bewegen sie.",
+        "Die Seitenleiste darf auch an der Seite stehen: In den Leseeinstellungen wählen Sie „Unten“, „Links“ oder „Rechts“ — eine Wahl für dieses Gerät, für alle Serien.",
+        "„Vollbild beim Öffnen“: Wer will, liest jedes Kapitel gleich im Vollbild. Die Einstellung steht in den Leseeinstellungen und gilt für dieses Gerät.",
+        "Die PIN-Sperre ist neu gestaltet: Punkte und ein rundes Tastenfeld wie am Handy, Sondra öffnet bei der letzten Ziffer ohne weiteren Knopf. Ein langes Passwort geht weiter.",
+        "Mit dem Fingerabdruck entsperren: In der Android-App unter „PIN-Schutz …“ einschalten — dann fragt Sondra beim Start nach dem Finger, der PIN bleibt als Weg daneben. Kommt auf dem Handy ein neuer Fingerabdruck dazu, gilt wieder nur der PIN. Im Browser geht es über einen Passkey des Geräts, wo der Browser das kann.",
+        "Sondra erkennt in der Android-App die Ränder Ihres Handys — Kamera-Aussparung, runde Ecken, die Gestenleiste — und hält Leser, Player, Leisten und die Sperre davon frei."
+      ]
+    },
+    {
       "version": "1.2.21",
       "date": "2026-12-06",
       "items": [

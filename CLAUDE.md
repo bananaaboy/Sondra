@@ -1454,6 +1454,29 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   schon immer ins nächste Kapitel. Szenarien „lesen“ (weitergescrollt: Kapitel 2 ist gewählt, `scrollTop` nicht
   0, Kapitel 1 gelesen, ohne Knopf) und „quellen“ (`immersive` an und aus, Leiste geht beim Lesen). **Auf keinem
   Telefon gelaufen**; ob ein Wisch mit Schwung über die Naht ruckelt, ist nicht gemessen.
+  **Der Schieber und seine Lage** (6.12.2026, 1.2.22: „die Slider-Bar geht nicht … optional auf der Seite statt unten“;
+  `reader/PageSlider.tsx`, `lib/readerDevice.ts`): das Seitenband ist selbst der Schieber (`role="slider"`,
+  `data-page-slider`) — vorher lag ein unsichtbares `<input type=range>` darüber, und in der App sass das Band in der
+  Gestenleiste, `readingMoved` blendete die Leiste mitten im Ziehen aus, und im Streifen setzte das Scrollen den Daumen
+  zurück. Jetzt fängt er Finger und Maus (`setPointerCapture`), der Daumen folgt, eine Marke sagt „2 / 24“, und der
+  Leser hört auf ihn (`onSteer`: solange gezogen wird und 900 ms danach blendet nichts aus). Pfeile, Bild auf/ab (±10),
+  Pos1/Ende. **Wo er steht, gehört dem Gerät, nicht der Serie** (`sondra:leser:geraet`, ausserhalb von
+  `sondra:lesen:*`: reist nicht mit Drive, liegt nicht unter dem PIN): „Unten“, „Links“, „Rechts“ — seitlich als
+  stehende Leiste (`data-side-band`) mit Kapitelpfeilen, die Schiene der Einstellungen weicht auf die andere Seite —
+  und **„Vollbild beim Öffnen“** (Element-Vollbild beim Einhängen des Lesers; der Browser kann es ablehnen, dann
+  bleibt es still). In der Schiene unter „Auf diesem Gerät, für alle Serien“, am Handy im Blatt. Szenarien „lesen“
+  (Klicken, Ziehen mit Marke, Tasten, rechts stehend, senkrecht gezogen, Vollbild beim Wiederöffnen, gemerkt) und
+  „quellen“ (in der App bleibt die Leiste beim Ziehen stehen).
+  **Die Ränder des Handys** (1.2.22: „es soll dein Handy erkennen und alle Elemente anpassen, dass nichts blocked
+  wird“; `noteEdges`/`edges()` in `MainActivity`, `insets` in `Bridge.java`, `applyEdges` in `lib/android.ts`): die
+  App misst je Seite Aussparung (`displayCutout`), Gestenbereich (`systemGestures`, oben `tappableElement`) und ein
+  Drittel des Eckradius (`RoundedCorner`, ab Android 12), zieht ab, was der Rahmen der App schon freihält, und
+  schickt es in CSS-Pixeln (Ereignis `insets`, auch auf Nachfrage). Die Seite setzt `--app-edge-*`; `theme.css` macht
+  daraus `--edge-*` = das Grössere von `env(safe-area-inset-*)` und dem Wert der App. **Alles, was am Rand klebt,
+  nimmt `var(--edge-*)`, nie `env(safe-area-inset-*)` allein** — Leser (Kapseln, Band, Schiene, Blatt), Player im
+  Vollbild, die kleine Leiste des Players, Erinnerungen, Sperre, Blätter in Ordner, Galerie, Quellen, Herunterladen.
+  Kein `viewport-fit=cover`. Eine App bis 1.2.21 antwortet `rejected`, dann bleibt es bei `env()`. Szenario „quellen“
+  (die nachgebaute App meldet Ränder, nichts liegt darin). **Auf keinem Telefon gelaufen.**
 - **PIN-Schutz** (6.12.2026, 1.2.21: „einen PIN-Schutz einrichten, damit die Daten für Merkliste, Lesen und so
   geladen werden dürfen … lokales Passwort … nicht einfach so lesbar und umgehbar … serverless“; `lib/vault.ts`,
   `components/LockScreen.tsx`, `components/PinDialog.tsx`, `main.tsx`): **verschlüsselt, nicht nur gefragt.** Ein
@@ -1486,6 +1509,23 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Siegel, Entfernen), Szenario „sperre“ (roh gelesen: nichts lesbar in `localStorage` und beiden IndexedDB-Kopien;
   nach dem Neuladen nur die Sperre ohne Titel in der Seite; falscher PIN, richtiger PIN, Entfernen, Vergessen).
   Nicht auf einem Telefon und nicht in der Windows-App gelaufen.
+  **Wie eine Handy-Sperre** (6.12.2026, 1.2.22: „besser designed, so wie bei Anytype PIN lock … zusätzlich
+  Fingerabdruck“; `components/PinPad.tsx`): Punkte und ein rundes Tastenfeld (unten links der Finger, unten rechts
+  löschen; Ziffern und Rücktaste auch von der Tastatur), bei bekannter Länge öffnet die letzte Ziffer ohne Knopf — die
+  Länge steht deshalb in `sondra:sperre` (`length`, ein PIN aus 1.2.21 lernt sie beim ersten Entsperren). Festlegen
+  ebenso: einmal, dann wiederholen; „Stattdessen ein Passwort“ behält das Feld. **Fingerabdruck in der App**
+  (`Fingerprint.java`, Brücke `fingerprint`: `state`, `enroll`, `open`, `forget`): ein AES-GCM-Schlüssel im
+  Android-Keystore (`sondra-sperre`, nur mit starker Biometrie, jede Nutzung einzeln bestätigt, ungültig sobald ein
+  Finger dazukommt) wickelt den Datenschlüssel ein; das Eingewickelte steht in `sondra:sperre` (`bio`), der Schlüssel
+  verlässt den Keystore nie. Ab Android 11 (`BiometricPrompt` mit CryptoObject); darunter kein Schalter. Die Sperre
+  fragt in der App beim Erscheinen selbst; Abbrechen führt zum PIN, ohne Fehlermeldung. Ein neuer Finger auf dem
+  Handy (`invalidated`) löscht die Kopie, die Sperre sagt es. PIN entfernen oder vergessen vergisst auch den
+  Keystore-Schlüssel. **Im Browser** ein Passkey des Geräts mit der Erweiterung PRF (HKDF daraus wickelt den
+  Schlüssel ein); nur wo der Browser PRF liefert, sonst sagt der Schalter es, und nie auf `127.0.0.1` (die
+  Windows-App hat deshalb keinen). Szenario „sperre“ (Tastenfeld, Tastatur, falscher PIN ohne Knopf, Passwort mit
+  Feld; eine nachgebaute App: Finger einrichten, abbrechen, beim Start öffnen, neuer Finger, Vergessen beim
+  Entfernen). **Der echte Keystore, der Fingerabdruck und Passkeys mit PRF sind auf keinem Gerät gelaufen** — der
+  Java-Teil ist gebaut und durch Lint (Workflow „Android“).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

@@ -144,7 +144,7 @@ function Viewer({
       }}
       className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink outline-none"
     >
-      <div className="flex flex-wrap items-center gap-[8px] border-b border-white/10 px-[max(12px,env(safe-area-inset-left))] pb-[8px] pt-[max(8px,env(safe-area-inset-top))] text-small">
+      <div className="flex flex-wrap items-center gap-[8px] border-b border-white/10 px-[max(12px,var(--edge-left))] pb-[8px] pt-[max(8px,var(--edge-top))] text-small">
         <button type="button" onClick={onClose} className={btn}>
           <Icon>
             <path d="M4 4l8 8M12 4l-8 8" />
@@ -237,7 +237,7 @@ function Viewer({
         ) : null}
       </div>
       {said ? (
-        <p role="status" className="m-0 px-[max(12px,env(safe-area-inset-left))] pt-[8px] text-small">
+        <p role="status" className="m-0 px-[max(12px,var(--edge-left))] pt-[8px] text-small">
           {said}
         </p>
       ) : null}
@@ -279,7 +279,7 @@ function Viewer({
           </Icon>
         </button>
       </div>
-      <p className="m-0 flex max-w-none flex-wrap gap-x-[14px] border-t border-white/10 px-[max(12px,env(safe-area-inset-left))] pb-[max(8px,env(safe-area-inset-bottom))] pt-[8px] text-small opacity-80">
+      <p className="m-0 flex max-w-none flex-wrap gap-x-[14px] border-t border-white/10 px-[max(12px,var(--edge-left))] pb-[max(8px,var(--edge-bottom))] pt-[8px] text-small opacity-80">
         {item.createdAt ? <span>{TIME.format(item.createdAt)}</span> : null}
         {item.from ? <span>aus {item.from}</span> : null}
         <span className="max-sm:hidden">← → blättern · Z vergrössern · Esc schliesst</span>

@@ -2663,7 +2663,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
   // corner — it floats over the sheet, so it carries the one shadow.
   const miniBar =
     hidden && current ? (
-      <div className="dock fixed inset-x-[12px] bottom-[12px] z-50 flex items-center gap-[12px] rounded-card bg-stage p-[10px] text-stage-ink ring-1 ring-inset ring-stage-line elevate-lift sm:left-auto sm:right-[24px] sm:w-[400px]">
+      <div className="dock fixed bottom-[max(12px,var(--edge-bottom))] left-[max(12px,var(--edge-left))] right-[max(12px,var(--edge-right))] z-50 flex items-center gap-[12px] rounded-card bg-stage p-[10px] text-stage-ink ring-1 ring-inset ring-stage-line elevate-lift sm:left-auto sm:right-[24px] sm:w-[400px]">
         <button
           type="button"
           onClick={toggle}
@@ -3113,6 +3113,8 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-[16px] bg-gradient-to-b from-black/70 to-transparent px-[24px] pb-[40px] pt-[18px] transition-opacity duration-[var(--dur-base)] ${
                   controlsShown ? 'opacity-100' : 'opacity-0'
                 }`}
+                // Covering the screen, the title keeps off the phone's cutout and rounded corners (`--edge-*`).
+                style={{ paddingLeft: 'max(24px, var(--edge-left))', paddingRight: 'max(24px, var(--edge-right))', paddingTop: 'max(18px, var(--edge-top))' }}
               >
                 <p className="truncate text-subheading font-semibold">{title}</p>
                 {fill && !fullscreen ? (
@@ -3255,7 +3257,11 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 // (`> *`) catch taps while they are up, and nothing at all while they are put away.
                 controlsShown ? 'pointer-events-none opacity-100 [&>*]:pointer-events-auto' : 'pointer-events-none opacity-0'
               }`}
-              style={{ background: 'linear-gradient(to top, rgb(0 0 0 / 0.78), rgb(0 0 0 / 0.38) 55%, transparent)' }}
+              // Covering the screen, the controls keep off the cutout, the corners and the gesture bar (`--edge-*`).
+              style={{
+                background: 'linear-gradient(to top, rgb(0 0 0 / 0.78), rgb(0 0 0 / 0.38) 55%, transparent)',
+                ...(immersive ? { paddingLeft: 'max(10px, var(--edge-left))', paddingRight: 'max(10px, var(--edge-right))', paddingBottom: 'max(6px, var(--edge-bottom))' } : {}),
+              }}
             >
               <SeekBar
                 time={time}

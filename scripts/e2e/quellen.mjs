@@ -473,6 +473,8 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
       if (m.type === 'quellen') reply(old ? { ok: false, error: 'rejected' } : handle(m))
       else if (m.type === 'opened') reply(state.shared.splice(0))
       else if (m.type === 'immersive') (state.immersive.push(Boolean(m.on)), reply({ ok: true }))
+      // 1.2.22: the phone's edges — a cutout at the top, rounded corners, gesture strips at the sides and the foot.
+      else if (m.type === 'insets') reply({ top: 34, right: 22, bottom: 30, left: 22 })
       else reply({ ok: false, error: 'rejected' })
     },
   }
@@ -1172,6 +1174,26 @@ for (const version of [undefined, '1.2.16']) {
   // 1.2.21: reading in the app hides everything — the system bars as the reader opens, its own bar once reading moves.
   check('Der Leser bittet die App, die Systemleisten auszublenden', (await page.evaluate(() => window.__quellen.immersive)).join() === 'true', JSON.stringify(await page.evaluate(() => window.__quellen.immersive)))
   const closeButton = page.getByRole('dialog').getByRole('button', { name: 'Schliessen' })
+  // 1.2.22: the edges the app reports stay clear — the bar under the cutout, the slider above the Home gesture.
+  await page.waitForTimeout(700)
+  const closeBox = await closeButton.boundingBox()
+  const appSlider = page.getByRole('dialog').getByRole('slider', { name: 'Seite wählen' })
+  const appSliderBox = await appSlider.boundingBox()
+  const viewport = page.viewportSize()
+  check(
+    'Die Ränder des Handys bleiben frei: oben unter der Kamera, unten über der Gestenleiste, seitlich weg vom Zurück-Wischen',
+    closeBox !== null && closeBox.y >= 34 && closeBox.x >= 22 && appSliderBox !== null && appSliderBox.y + appSliderBox.height <= viewport.height - 30 && appSliderBox.x >= 22,
+    JSON.stringify({ closeBox, appSliderBox }),
+  )
+  // Held and drawn to the middle: the page follows, and the bar does not go away under the finger.
+  await page.mouse.move(appSliderBox.x + 3, appSliderBox.y + appSliderBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(appSliderBox.x + appSliderBox.width / 2, appSliderBox.y + appSliderBox.height / 2, { steps: 8 })
+  await page.waitForTimeout(400)
+  await page.mouse.up()
+  await page.waitForTimeout(1300)
+  check('In der App: der Schieber nimmt die Seite mit, und die Leiste bleibt dabei stehen', (await appSlider.getAttribute('aria-valuenow').catch(() => null)) === '2' && (await closeButton.isVisible()), await appSlider.getAttribute('aria-valuenow').catch(() => 'weg'))
+  await appSlider.blur()
   const barBefore = await closeButton.isVisible()
   await page.keyboard.press('PageDown')
   await page.waitForTimeout(900)

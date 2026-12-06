@@ -21,6 +21,7 @@
  */
 
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js'
+import { ANDROID_BRIDGE } from './android'
 
 const META = 'sondra:sperre'
 const FAILS = 'sondra:sperre:fehl'
@@ -41,7 +42,18 @@ export interface VaultMeta {
   idle: number
   /** Digits only: the phone then offers its number pad. */
   digits?: boolean
+  /** How many digits (1.2.22): the lock screen shows as many dots and opens by itself at the last one. */
+  length?: number
+  /** The data key wrapped a second time, for a fingerprint (1.2.22). */
+  bio?: BioRecord
 }
+
+/**
+ * A fingerprint opens the data key, it does not walk past it: the key is wrapped once more, by something only the
+ * finger unlocks — in the Android app a Keystore key bound to strong biometrics (`Fingerprint.java`), in a browser a
+ * platform passkey's PRF output (WebAuthn). Without that device and that finger the copy is noise, like the PIN's.
+ */
+export type BioRecord = { kind: 'android'; wrapped: string } | { kind: 'webauthn'; id: string; salt: string; wrapped: string }
 
 /* -- Which keys -------------------------------------------------------------------------------------------- */
 
@@ -231,7 +243,8 @@ async function wrap(pin: string, key: Uint8Array, idle: number): Promise<VaultMe
   const both = new Uint8Array(12 + wrapped.length)
   both.set(iv)
   both.set(wrapped, 12)
-  return { v: 1, rounds: ROUNDS, salt: b64(salt), wrapped: b64(both), idle, digits: /^\d+$/.test(pin) }
+  const digits = /^\d+$/.test(pin)
+  return { v: 1, rounds: ROUNDS, salt: b64(salt), wrapped: b64(both), idle, digits, ...(digits ? { length: pin.length } : {}) }
 }
 async function unwrap(pin: string, meta: VaultMeta): Promise<Uint8Array | null> {
   try {
@@ -278,13 +291,15 @@ export async function unlock(pin: string): Promise<boolean> {
   if (!key) return false
   dataKey = key
   plainCache.clear()
+  // A PIN set with 1.2.21 kept no length: learnt now, so the dots are right next time.
+  if (meta.digits && !meta.length && /^\d+$/.test(pin)) writeMeta({ ...meta, length: pin.length })
   return true
 }
 
 /** The settings of the PIN, when one is set. */
-export function vaultSettings(): { idle: number; digits: boolean } | null {
+export function vaultSettings(): { idle: number; digits: boolean; length: number | null; bio: BioRecord['kind'] | null } | null {
   const meta = readMeta()
-  return meta ? { idle: meta.idle, digits: meta.digits === true } : null
+  return meta ? { idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null } : null
 }
 
 let idleWatch = false
@@ -349,10 +364,12 @@ function rewriteLocal(from: Uint8Array | null): void {
 export async function setPin(pin: string, idle = 0): Promise<void> {
   if (vaultSet() && !dataKey) throw new Error('locked')
   const key = dataKey ?? random(32)
-  const meta = await wrap(pin, key, readMeta()?.idle ?? idle)
+  const before = readMeta()
+  const meta = await wrap(pin, key, before?.idle ?? idle)
   const fresh = !dataKey
   dataKey = key
-  writeMeta(meta)
+  // A new PIN wraps the same data key: the fingerprint's copy stays good.
+  writeMeta(before?.bio ? { ...meta, bio: before.bio } : meta)
   if (fresh) {
     rewriteLocal(null)
     await resealCopies()
@@ -376,6 +393,7 @@ export async function removePin(pin: string): Promise<boolean> {
   } finally {
     openingKey = null
   }
+  await forgetFingerprint()
   writeMeta(null)
   return true
 }
@@ -403,10 +421,141 @@ export async function forgetAll(): Promise<void> {
     })
   }
   for (const job of forgetters) await job().catch(() => undefined)
+  await forgetFingerprint()
   writeMeta(null)
   raw.remove.call(localStorage, FAILS)
   dataKey = null
   plainCache.clear()
+}
+
+/* -- The fingerprint (1.2.22) ------------------------------------------------------------------------------- */
+
+/** A host a passkey can belong to: not an address (the Windows app runs on 127.0.0.1, where WebAuthn refuses). */
+const passkeyHost = () => typeof location !== 'undefined' && location.protocol === 'https:' && !/^[\d.]+$|^\[|^localhost$/.test(location.hostname)
+
+/** What this device offers: the app's Keystore, a browser's platform passkey (PRF is learnt when it is set up), or nothing. */
+export async function fingerprintOffered(): Promise<BioRecord['kind'] | null> {
+  if (ANDROID_BRIDGE) {
+    const answer = await ANDROID_BRIDGE.fingerprint('state').catch(() => null)
+    return answer?.ok && answer.state === 'ok' ? 'android' : null
+  }
+  if (!passkeyHost() || typeof PublicKeyCredential === 'undefined') return null
+  try {
+    return (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()) ? 'webauthn' : null
+  } catch {
+    return null
+  }
+}
+
+/** Why the app could not, as the app says it (`Fingerprint.java`). */
+export type FingerprintProblem = 'cancelled' | 'invalidated' | 'locked' | 'none' | 'no-prf' | 'unavailable' | 'failed'
+const problemOf = (code?: string): FingerprintProblem =>
+  code === 'cancelled' || code === 'invalidated' || code === 'locked' || code === 'none' ? code : code === 'old' || code === 'no-hardware' || code === 'rejected' ? 'unavailable' : 'failed'
+
+interface PrfResults {
+  prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } }
+}
+async function passkeyPrf(id: Uint8Array, salt: Uint8Array): Promise<Uint8Array | null> {
+  const credential = (await navigator.credentials.get({
+    publicKey: {
+      challenge: random(32) as BufferSource,
+      allowCredentials: [{ type: 'public-key', id: id as BufferSource }],
+      userVerification: 'required',
+      timeout: 60_000,
+      extensions: { prf: { eval: { first: salt as BufferSource } } } as AuthenticationExtensionsClientInputs,
+    },
+  })) as PublicKeyCredential | null
+  const first = (credential?.getClientExtensionResults() as PrfResults | undefined)?.prf?.results?.first
+  return first ? new Uint8Array(first) : null
+}
+async function prfKey(output: Uint8Array): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey('raw', output as BufferSource, 'HKDF', false, ['deriveKey'])
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('Sondra Sperre 1') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+}
+
+/** Sets the fingerprint up for the open vault: the data key wrapped by the device. */
+export async function enrollFingerprint(): Promise<{ ok: true } | { ok: false; problem: FingerprintProblem }> {
+  const meta = readMeta()
+  if (!meta || !dataKey) return { ok: false, problem: 'failed' }
+  if (ANDROID_BRIDGE) {
+    const answer = await ANDROID_BRIDGE.fingerprint('enroll', { key: b64(dataKey) }).catch(() => null)
+    if (!answer?.ok || !answer.value) return { ok: false, problem: problemOf(answer?.error) }
+    writeMeta({ ...meta, bio: { kind: 'android', wrapped: answer.value } })
+    return { ok: true }
+  }
+  if (!passkeyHost() || typeof PublicKeyCredential === 'undefined') return { ok: false, problem: 'unavailable' }
+  try {
+    const salt = random(32)
+    const created = (await navigator.credentials.create({
+      publicKey: {
+        rp: { name: 'Sondra' },
+        user: { id: random(16) as BufferSource, name: 'Sondra-Sperre', displayName: 'Sondra · PIN' },
+        challenge: random(32) as BufferSource,
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+        timeout: 60_000,
+        extensions: { prf: { eval: { first: salt as BufferSource } } } as AuthenticationExtensionsClientInputs,
+      },
+    })) as PublicKeyCredential | null
+    if (!created) return { ok: false, problem: 'cancelled' }
+    const id = new Uint8Array(created.rawId)
+    const results = created.getClientExtensionResults() as PrfResults
+    if (!results.prf?.enabled && !results.prf?.results?.first) return { ok: false, problem: 'no-prf' }
+    const first = results.prf?.results?.first ? new Uint8Array(results.prf.results.first) : await passkeyPrf(id, salt)
+    if (!first) return { ok: false, problem: 'no-prf' }
+    const iv = random(12)
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, await prfKey(first), dataKey as BufferSource))
+    const both = new Uint8Array(12 + sealed.length)
+    both.set(iv)
+    both.set(sealed, 12)
+    writeMeta({ ...meta, bio: { kind: 'webauthn', id: b64(id), salt: b64(salt), wrapped: b64(both) } })
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, problem: error instanceof DOMException && error.name === 'NotAllowedError' ? 'cancelled' : 'failed' }
+  }
+}
+
+/** Opens the vault with the finger. On a copy the device no longer can open (a new finger enrolled), it is dropped. */
+export async function unlockWithFingerprint(): Promise<{ ok: true } | { ok: false; problem: FingerprintProblem }> {
+  const meta = readMeta()
+  const bio = meta?.bio
+  if (!meta || !bio) return { ok: false, problem: 'unavailable' }
+  let key: Uint8Array | null = null
+  if (bio.kind === 'android') {
+    if (!ANDROID_BRIDGE) return { ok: false, problem: 'unavailable' }
+    const answer = await ANDROID_BRIDGE.fingerprint('open', { wrapped: bio.wrapped }).catch(() => null)
+    if (!answer?.ok || !answer.value) {
+      const problem = problemOf(answer?.error)
+      if (problem === 'invalidated') writeMeta({ ...meta, bio: undefined })
+      return { ok: false, problem }
+    }
+    key = unb64(answer.value)
+  } else {
+    if (ANDROID_BRIDGE || !passkeyHost()) return { ok: false, problem: 'unavailable' }
+    try {
+      const output = await passkeyPrf(unb64(bio.id), unb64(bio.salt))
+      if (!output) return { ok: false, problem: 'no-prf' }
+      const both = unb64(bio.wrapped)
+      key = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: both.subarray(0, 12) as BufferSource }, await prfKey(output), both.subarray(12) as BufferSource))
+    } catch (error) {
+      return { ok: false, problem: error instanceof DOMException && error.name === 'NotAllowedError' ? 'cancelled' : 'failed' }
+    }
+  }
+  if (!key || key.length !== 32) return { ok: false, problem: 'failed' }
+  dataKey = key
+  plainCache.clear()
+  noteFail(true)
+  return { ok: true }
+}
+
+/** The fingerprint's copy away (and, in the app, the Keystore key with it): only the PIN opens then. */
+export async function forgetFingerprint(): Promise<void> {
+  const meta = readMeta()
+  if (meta?.bio) writeMeta({ ...meta, bio: undefined })
+  if (ANDROID_BRIDGE) await ANDROID_BRIDGE.fingerprint('forget').catch(() => null)
 }
 
 /** For the tests only: the data key as the page holds it. */

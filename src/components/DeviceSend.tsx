@@ -238,7 +238,7 @@ export function DeviceInbox() {
   // One stack at the bottom corner; the card for a note sits on top, since a
   // line someone sent is read in a glance and then gone.
   return (
-    <div className="pointer-events-none fixed inset-x-[12px] bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-50 flex max-h-[80dvh] flex-col gap-[10px] sm:bottom-[84px] sm:left-auto sm:right-[24px] sm:w-[400px]">
+    <div className="pointer-events-none fixed inset-x-[12px] bottom-[calc(84px+var(--edge-bottom))] z-50 flex max-h-[80dvh] flex-col gap-[10px] sm:bottom-[84px] sm:left-auto sm:right-[24px] sm:w-[400px]">
       {notes.length ? (
         <div
           role="region"

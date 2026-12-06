@@ -11,7 +11,7 @@ export function ReminderLines() {
   const lines = useReminderLines((state) => state.lines)
   if (lines.length === 0) return null
   return (
-    <div role="status" aria-live="polite" className="fixed bottom-[16px] left-[16px] z-40 flex w-[min(360px,calc(100vw-32px))] flex-col gap-[8px]">
+    <div role="status" aria-live="polite" className="fixed bottom-[max(16px,var(--edge-bottom))] left-[max(16px,var(--edge-left))] z-40 flex w-[min(360px,calc(100vw-32px))] flex-col gap-[8px]">
       {lines.map((line) => (
         <div key={line.key} className="dock flex items-center gap-[12px] rounded-card bg-raised p-[12px] shadow-lg ring-1 ring-inset ring-rule">
           <span className="flex min-w-0 flex-1 flex-col">

@@ -2090,7 +2090,7 @@ function JobsBar({ jobs, onLibrary, onCleared }: { jobs: QJob[]; onLibrary: () =
   return (
     <div
       role="status"
-      className="dock fixed inset-x-[12px] bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-[560px] flex-col gap-[8px] rounded-card bg-raised px-[16px] py-[12px] shadow-[var(--shadow-lift)] ring-1 ring-rule"
+      className="dock fixed inset-x-[12px] bottom-[max(12px,var(--edge-bottom))] z-30 mx-auto flex max-w-[560px] flex-col gap-[8px] rounded-card bg-raised px-[16px] py-[12px] shadow-[var(--shadow-lift)] ring-1 ring-rule"
       data-quellen-jobs
     >
       <div className="flex items-center gap-[12px]">

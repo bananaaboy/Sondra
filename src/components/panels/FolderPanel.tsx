@@ -811,7 +811,7 @@ function FolderSheet({ title, onClose, children }: { title: string; onClose: () 
             </svg>
           </button>
         </div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-[18px] py-[16px] pb-[calc(18px+env(safe-area-inset-bottom,0px))]">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-[18px] py-[16px] pb-[calc(18px+var(--edge-bottom))]">{children}</div>
       </div>
     </div>,
     document.body,

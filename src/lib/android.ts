@@ -80,6 +80,11 @@ if (port) {
       for (const listener of quellenDriveListeners) listener()
       return
     }
+    // 1.2.22: where the page must leave room (cutout, rounded corners, gesture edges), in CSS pixels.
+    if (message.event === 'insets') {
+      applyEdges(message as unknown as Edges)
+      return
+    }
     if (message.event === 'update' && message.state) {
       for (const listener of updateListeners) listener(message.state)
       return
@@ -88,6 +93,23 @@ if (port) {
     if (!done) return
     waiting.delete(message.id!)
     done(message.answer)
+  }
+}
+
+/** What the page keeps clear at each side, as the app measured it (`MainActivity.noteEdges`). */
+interface Edges {
+  top?: number
+  right?: number
+  bottom?: number
+  left?: number
+}
+
+/** The edges as CSS variables (`--app-edge-*`), read by `--edge-*` in theme.css. */
+function applyEdges(edges: Edges) {
+  if (typeof document === 'undefined') return
+  for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+    const value = Number(edges[side])
+    document.documentElement.style.setProperty(`--app-edge-${side}`, `${Number.isFinite(value) && value > 0 ? Math.min(value, 120) : 0}px`)
   }
 }
 
@@ -179,6 +201,8 @@ export interface AndroidBridge {
   setOrientation: (orientation: 'portrait' | 'landscape' | 'unspecified') => Promise<boolean>
   /** The reader is open: the system bars go (1.2.21); an older app answers `rejected`, which is ignored. */
   setImmersive: (on: boolean) => Promise<boolean>
+  /** 1.2.22: the phone's fingerprint, for the PIN (`lib/vault.ts`). An app before 1.2.22 answers `rejected`. */
+  fingerprint: (action: 'state' | 'enroll' | 'open' | 'forget', fields?: { key?: string; wrapped?: string }) => Promise<{ ok: boolean; state?: string; value?: string; error?: string }>
   /**
    * yt-dlp on the phone. `null` from an app too old to have it (before 1.1.20),
    * which then downloads the website's way.
@@ -299,6 +323,7 @@ export const ANDROID_BRIDGE: AndroidBridge | null = port
       setPowerSaveBlocker: (active) => ask<{ ok: boolean }>('power-save-blocker', { active }).then((r) => r.ok),
       setOrientation: (orientation) => ask<{ ok: boolean }>('fullscreen-orientation', { orientation }).then((r) => r.ok),
       setImmersive: (on) => ask<{ ok: boolean }>('immersive', { on }).then((r) => r.ok),
+      fingerprint: (action, fields = {}) => ask<{ ok: boolean; state?: string; value?: string; error?: string }>('fingerprint', { action, ...fields }),
       async ytdlpInfo(url) {
         const answer = await ask<Answer>('ytdlp-info', { url })
         // An app before yt-dlp answers every unknown message „rejected“.
@@ -350,3 +375,6 @@ function followTheme(): void {
 }
 
 followTheme()
+
+// The edges as they are now; later changes (reading, full screen, turning the phone) come as `insets` events.
+if (port) void ask<Edges>('insets').then(applyEdges, () => undefined)

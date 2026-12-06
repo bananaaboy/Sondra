@@ -463,7 +463,7 @@ export function SettingsMenu({
           </button>
         ) : null}
 
-        <div className="min-h-0 overflow-y-auto overscroll-contain py-[4px] pb-[calc(12px+env(safe-area-inset-bottom,0px))]">
+        <div className="min-h-0 overflow-y-auto overscroll-contain py-[4px] pb-[calc(12px+var(--edge-bottom))]">
         {page === 'main' ? (
           <>
             <MainRow label="Qualität" value={qualityValue} onClick={() => open('quality')} hidden={kind !== 'video'} />
