@@ -245,17 +245,23 @@ function Slots({
             <span
               key={index}
               aria-hidden
-              className={`shape-morph relative grid place-items-center ${done ? 'bg-panel-mid' : wrong ? 'bg-panel-strong' : 'bg-panel-soft'}`}
+              className={`shape-morph relative grid place-items-center ${wrong ? 'bg-rule' : caret && index === filled ? 'bg-ink' : 'bg-line'}`}
               style={{ width: tile, height: tile + 8, clipPath: shapePath('squircle') }}
             >
+              {/* The edge is the line around it (APCA ≥ 15 against the page in both themes; a tint alone measured 0 in the
+                  dark one), the next slot's edge is ink. */}
+              <span
+                className={`shape-morph absolute inset-[1.5px] ${done ? 'bg-panel-mid' : wrong ? 'bg-panel-strong' : 'bg-panel-soft'}`}
+                style={{ clipPath: shapePath('squircle') }}
+              />
               {done ? (
                 <span
                   key={`f${index}`}
-                  className={`shape-morph block bg-ink ${opening ? 'pin-open' : 'pin-in'}`}
+                  className={`shape-morph relative block bg-ink ${opening ? 'pin-open' : 'pin-in'}`}
                   style={{ width: tile * 0.46, height: tile * 0.46, clipPath: shapePath(filledShape(index)), '--delay': `${index * 45}ms` } as CSSProperties}
                 />
               ) : caret && index === filled ? (
-                <span className="pin-caret block h-[40%] w-[2px] rounded-pill bg-ink" />
+                <span className="pin-caret relative block h-[40%] w-[2px] rounded-pill bg-ink" />
               ) : null}
             </span>
           )

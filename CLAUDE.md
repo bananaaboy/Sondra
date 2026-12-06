@@ -1547,7 +1547,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   **Am Schreibtisch eigen, mit Formen** (6.12.2026, 1.3.0: „das PIN-Teil nicht wie auf dem Handy auf Desktop … nicht so
   basic … Formen wie Squircles … animiert, so dass es satisfying ist“; `lib/shapes.ts`, `PinPad`, `LockScreen`):
   `usePinDesk` = `(pointer: fine) and (min-width: 640px)` — die Hand entscheidet, nicht die Breite allein. Am
-  Schreibtisch ein grosses Squircle-Feld je Ziffer mit Schreibmarke (`data-pin-desk`, `data-pin-slots`), darunter zwei
+  Schreibtisch ein grosses Squircle-Feld je Ziffer mit Schreibmarke (`data-pin-desk`, `data-pin-slots`; Rand in `line`, Lc ≥ 15 gegen
+  die Seite in beiden Themen — die Tönung allein mass im dunklen 0 —, das nächste Feld mit Rand in Tinte), darunter zwei
   Reihen Tasten (1–5 und löschen, 6–0 und Finger), die beim Tippen auf der Tastatur mitdrücken; die Sperre ist
   zweigeteilt: links ein Bild aus drei Formen, das mit jeder Ziffer wechselt und sich dreht (`LockArt`), Wortmarke und
   ein Satz, was verschlüsselt ist; rechts die Felder. Am Handy das Tastenfeld mit Squircle-Tasten, die beim Drücken ihre
