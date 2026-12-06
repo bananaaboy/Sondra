@@ -5,6 +5,7 @@
  * too: digits, Backspace, Enter.
  */
 import { useEffect, useRef } from 'react'
+import { haptic } from '../lib/haptics'
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
 
@@ -43,10 +44,15 @@ export function PinPad({
     const current = valueRef.current
     if (current.length >= (length ?? max)) return
     const next = current + digit
+    haptic('tap')
     onChange(next)
     if (length !== null && next.length === length) window.setTimeout(() => onSubmit(next), 120)
   }
-  const back = () => !disabled && onChange(valueRef.current.slice(0, -1))
+  const back = () => {
+    if (disabled || !valueRef.current) return
+    haptic('tick')
+    onChange(valueRef.current.slice(0, -1))
+  }
   const done = () => !disabled && valueRef.current.length >= min && onSubmit(valueRef.current)
 
   // The keyboard as well — only while nothing else that takes text has the focus.
@@ -91,7 +97,7 @@ export function PinPad({
             Weiter
           </button>
         ) : fingerprint ? (
-          <button type="button" disabled={disabled || fingerprint.busy} onClick={fingerprint.onPress} aria-label="Mit Fingerabdruck entsperren" title="Mit Fingerabdruck entsperren" className={`${key} hover:bg-panel-soft`}>
+          <button type="button" disabled={disabled || fingerprint.busy} onClick={() => (haptic('tap'), fingerprint.onPress())} aria-label="Mit Fingerabdruck entsperren" title="Mit Fingerabdruck entsperren" className={`${key} hover:bg-panel-soft`}>
             <FingerprintIcon />
           </button>
         ) : (

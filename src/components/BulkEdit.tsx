@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNo
 
 import { clickSelect } from '../lib/folder'
 import { Button, Select, TextInput } from './ui/primitives'
+import { haptic } from '../lib/haptics'
 
 export interface BulkPick {
   chosen: Set<string>
@@ -101,6 +102,7 @@ export function useBulkPick(order: string[]): BulkPick {
       event.stopPropagation()
       const next = clickSelect(chosenRef.current, orderRef.current, anchor.current, id, { toggle: keyed ? event.ctrlKey || event.metaKey : true, range: event.shiftKey })
       anchor.current = next.anchor
+      if (!keyed) haptic('tick')
       setChosen(next.selected)
     },
   }

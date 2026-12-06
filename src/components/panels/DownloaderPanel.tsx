@@ -29,6 +29,7 @@ import {
   setDownloadChimeEnabled,
   updateDownloadProgressState,
 } from '../../lib/backgroundDownload'
+import { haptic } from '../../lib/haptics'
 import { useIngestFiles } from '../../hooks/useIngest'
 import { opusArgs } from '../../lib/convert'
 import {
@@ -2185,6 +2186,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         recordDownload(url, result.title, result.author ?? '', directDisk.ext, directDisk.bytesWritten)
         noteLanguage(url, result)
         playCompletionChime()
+        haptic('success')
         sendAppNotification({
           title: 'Download abgeschlossen',
           body: `${directDisk.name} (${formatBytes(directDisk.bytesWritten)}) wurde gespeichert.`,
@@ -2214,6 +2216,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       recordDownload(url, result.title, result.author ?? '', done.ext, done.bytes.byteLength)
       noteLanguage(url, result)
       playCompletionChime()
+      haptic('success')
       sendAppNotification({
         title: 'Download abgeschlossen',
         body: `${done.name} (${formatBytes(done.bytes.byteLength)}) wurde geladen.`,
@@ -2379,6 +2382,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         const doneCount = batchEntriesRef.current.filter((e) => e.status === 'done').length
         if (doneCount > 0) {
           playCompletionChime()
+          haptic('success')
           sendAppNotification({
             title: 'Batch-Download abgeschlossen',
             body: `${doneCount} ${doneCount === 1 ? 'Folge wurde' : 'Folgen wurden'} erfolgreich heruntergeladen.`,

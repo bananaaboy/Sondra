@@ -82,6 +82,7 @@ import { ANDROID_BRIDGE } from '../../lib/android'
 import { APP_BRIDGE, updateDiscordPresence } from '../../lib/desktop'
 import { matchEpisode, matchHint } from '../../lib/episodeMatch'
 import { INTROS_KEPT, OPENING_MAX, OPENING_MIN, merkItems, updateMerkItem, useMerkliste } from '../../lib/merkliste'
+import { haptic } from '../../lib/haptics'
 import { decodeHead, findIntro, keepIntro, keptIntro, learnIntro, printTag, type FoundIntro } from '../../lib/introDetect'
 import { EqualizerDrawer } from '../player/EqualizerDrawer'
 import { SettingsMenu, type Quality, type QualityState, type TrackState } from '../player/SettingsMenu'
@@ -2769,9 +2770,11 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   tapHideTimer.current = null
                   if (relX < 0.35) {
                     skip(-settings.skip)
+                    haptic('tap')
                     pulse('back')
                   } else if (relX > 0.65) {
                     skip(settings.skip)
+                    haptic('tap')
                     pulse('forward')
                   } else {
                     toggle()

@@ -11,6 +11,7 @@
 import { PinDialog } from '../PinDialog'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
+import { haptic } from '../../lib/haptics'
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../lib/manga'
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
@@ -433,6 +434,7 @@ function LesenLibrary({
   const chaptersRead = all.reduce((sum, series) => sum + (series.chapters.length - unreadCount(series, stands)), 0)
   const unreadTotal = all.reduce((sum, series) => sum + unreadCount(series, stands), 0)
   const markNext = (series: Series, chapter: Chapter) => {
+    haptic('tick')
     markChapters(series, [chapter], true)
     setStands(readStands())
   }

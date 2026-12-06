@@ -2,6 +2,15 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.23",
+      "date": "2026-12-06",
+      "items": [
+        "Einstellungen an einem Ort: Das Zahnrad oben rechts (und „Einstellungen“ in der Fusszeile) öffnet ein Fenster mit Erscheinungsbild, Vibration, Google Drive, PIN-Schutz, der Seitenleiste und dem Vollbild des Lesers, „Beim Minimieren pausieren“, dem Klang nach einem Download, der Sitzung und den Meldungen aufs Handy. Alles steht weiter auch dort, wo es wirkt.",
+        "Vibration auf dem Handy: Ein kurzes Antippen bei jeder Taste des PIN-Felds, ein deutliches Zeichen bei einem falschen PIN und beim Entsperren, bei Schaltern, beim Ziehen über die Seiten im Leser, beim langen Drücken im Ordner, bei +1 in Merkliste und „Lesen“, beim Doppeltippen im Player und wenn ein Download fertig ist. In der Android-App spürt man die Rückmeldung des Handys selbst; abschalten lässt sie sich in den Einstellungen.",
+        "Den PIN-Schutz gibt es jetzt auch direkt in den Einstellungen, nicht nur unter „Mehr“ in Merkliste und „Lesen“."
+      ]
+    },
+    {
       "version": "1.2.22",
       "date": "2026-12-06",
       "items": [

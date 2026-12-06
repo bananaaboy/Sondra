@@ -1526,6 +1526,30 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Feld; eine nachgebaute App: Finger einrichten, abbrechen, beim Start öffnen, neuer Finger, Vergessen beim
   Entfernen). **Der echte Keystore, der Fingerabdruck und Passkeys mit PRF sind auf keinem Gerät gelaufen** — der
   Java-Teil ist gebaut und durch Lint (Workflow „Android“).
+- **Einstellungen** (6.12.2026, 1.2.23: „Einstellungen, wo nicht Tab sind … Google Drive, PIN und so weiter“;
+  `components/Settings.tsx`): ein Fenster, **kein Reiter** — das Zahnrad rechts in der Kopfzeile
+  (`SettingsButton`, `data-settings-button`, hält das Fenster), „Einstellungen“ in der Fusszeile und `openSettings()`
+  (Ereignis `sondra:einstellungen`). Teile, getrennt mit Linie und Luft: Darstellung und Gefühl (Erscheinungsbild als
+  Pillen, Vibration), Google Drive (Stand, Anmelden/Trennen, die drei Schalter, „Ordner, Projekte und Übertragungen …“
+  öffnet das Drive-Fenster; der Satz auf `panel-cool`), PIN-Schutz (`PinSettings` — derselbe Inhalt wie `PinDialog`,
+  der ihn nur umrahmt; weggelegt fällt er auf den ersten Schritt zurück, sonst hörte ein halbes Tastenfeld weiter auf
+  Ziffern), Lesen auf diesem Gerät (Seitenleiste, Vollbild beim Öffnen), Abspielen und Herunterladen (Beim Minimieren
+  pausieren, Klang nach dem Download, Sitzung behalten, Meldungen aufs Handy), Über Sondra. **Neu als Einstellung ist
+  nur die Vibration;** alles andere schreibt dieselben Schlüssel wie bisher und steht weiter dort, wo es wirkt.
+  **Vibration** (`lib/haptics.ts`, `haptic(kind)`: `tap`, `tick`, `toggle-on`/`-off`, `long`, `success`, `error`):
+  Taste des PIN-Felds (`tap`), löschen (`tick`), falscher PIN und zwei ungleiche Eingaben (`error`), Entsperren und
+  Festlegen (`success`), jeder `Toggle` und jede Pille der Einstellungen, jede Seite, die der Finger auf dem
+  Seitenschieber überstreicht (nicht das Aufsetzen), langes Drücken im Ordner (`long`), Antippen beim Auswählen mit dem
+  Finger (Ordner, `BulkEdit`), +1 in Merkliste (die letzte Folge `success`) und „Lesen“, Doppeltipp im Player, ein
+  fertiger Download. In der App geht es über die Brücke (`haptic`, ohne Antwort, `sendToApp`) an
+  `View.performHapticFeedback` — die Rückmeldung des Systems, die der Einstellung „Berührungsrückmeldung“ des Handys
+  folgt (`SEGMENT_TICK`, `TOGGLE_ON/OFF` ab Android 14, `CONFIRM`/`REJECT` ab 11, darunter `CLOCK_TICK`,
+  `VIRTUAL_KEY`, `LONG_PRESS`); im Browser `navigator.vibrate`, nur mit Finger (`pointer: coarse`) — Computer und
+  iPhone haben keine, das Fenster sagt es statt eines toten Schalters. Zwei Stösse in 25 ms sind einer.
+  `sondra:vibration` (`off`), Vorgabe an; der Schalter bestätigt das Einschalten mit einem Antippen. Eine App bis
+  1.2.22 antwortet `rejected` und bleibt still. Szenario „einstellungen“ (Zahnrad, Fusszeile, Thema, Leser,
+  PIN festlegen und entfernen, halbe Eingabe verworfen; eine nachgebaute App zählt die Stösse und schweigt, wenn
+  Vibration aus ist). **Auf keinem Telefon gespürt** — der Java-Teil ist gebaut und durch Lint.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

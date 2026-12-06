@@ -6,6 +6,7 @@
  * reader is told when steering begins and ends. Lying (bottom) or standing (at a side); keys as a slider has them.
  */
 import { useRef, useState } from 'react'
+import { haptic } from '../../../lib/haptics'
 
 export function PageSlider({
   count,
@@ -47,6 +48,8 @@ export function PageSlider({
   }
   const pick = (index: number) => {
     if (last.current === index) return
+    // A tick for each page the finger passes (not for the press itself, which lands where it lands).
+    if (last.current !== null) haptic('tick')
     last.current = index
     setHeld(index)
     onPick(index)

@@ -162,6 +162,11 @@ final class Bridge {
                 activity.setPageDark(message.optBoolean("dark"));
                 break;
 
+            // --- A short buzz where a finger did something that counts (1.2.23); no answer ---
+            case "haptic":
+                activity.haptic(message.optString("kind"));
+                break;
+
             // --- „Quellen“: extensions written for Mihon, chapters into Download/Sondra/Lesen ---
             case "quellen":
                 if ("download".equals(message.optString("action"))) {

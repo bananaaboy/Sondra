@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { forgetAll, unlock, unlockWithFingerprint, vaultSettings, waitBeforeTry, type FingerprintProblem } from '../lib/vault'
+import { haptic } from '../lib/haptics'
 import { FingerprintIcon, PinPad } from './PinPad'
 import { Button } from './ui/primitives'
 
@@ -49,7 +50,8 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
     setBusy(true)
     setProblem(null)
     const ok = await unlock(value)
-    if (ok) return onOpen()
+    if (ok) return haptic('success'), onOpen()
+    haptic('error')
     setBusy(false)
     setPin('')
     setWrong(true)
@@ -64,7 +66,8 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
     setProblem(null)
     const result = await unlockWithFingerprint()
     setFingerBusy(false)
-    if (result.ok) return onOpen()
+    if (result.ok) return haptic('success'), onOpen()
+    if (result.problem !== 'cancelled') haptic('error')
     if (result.problem === 'invalidated') setBio(null)
     if (result.problem !== 'cancelled') setProblem(PROBLEM[result.problem] ?? PROBLEM.failed!)
   }, [fingerBusy, onOpen])

@@ -21,6 +21,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -355,6 +356,42 @@ public class MainActivity extends ComponentActivity {
     }
 
     /** The page says which theme it shows; bars and background follow. */
+    /**
+     * The page's buzz (1.2.23, `lib/haptics.ts`): the system's own haptic feedback on the WebView, so it has the
+     * strength the phone is set to and stays silent when the phone's touch feedback is off. Newer kinds where the
+     * phone knows them, an older near one where it does not.
+     */
+    void haptic(String kind) {
+        if (webView == null) return;
+        int effect;
+        switch (kind) {
+            case "tick":
+                effect = Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.SEGMENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
+                break;
+            case "toggle-on":
+                effect = Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.TOGGLE_ON : HapticFeedbackConstants.VIRTUAL_KEY;
+                break;
+            case "toggle-off":
+                effect = Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.TOGGLE_OFF : HapticFeedbackConstants.CLOCK_TICK;
+                break;
+            case "long":
+                effect = HapticFeedbackConstants.LONG_PRESS;
+                break;
+            case "success":
+                effect = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
+                break;
+            case "error":
+                effect = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
+                break;
+            case "tap":
+                effect = HapticFeedbackConstants.KEYBOARD_TAP;
+                break;
+            default:
+                return;
+        }
+        webView.performHapticFeedback(effect);
+    }
+
     void setPageDark(boolean dark) {
         if (dark == pageDark) return;
         pageDark = dark;

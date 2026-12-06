@@ -22,6 +22,7 @@ import { GetAppButton, openGetAppDialog } from './GetApp'
 import { openWhatsNew } from './WhatsNew'
 import { DriveButton } from './GoogleDrive'
 import { PanelTabs } from './PanelTabs'
+import { openSettings, SettingsButton } from './Settings'
 import { ThemeToggle } from './ThemeToggle'
 import { Button } from './ui/primitives'
 
@@ -155,6 +156,7 @@ export function Header({
           <GetAppButton />
           <AppUpdateButton />
           <ThemeToggle choice={themeChoice} onChange={onThemeChange} />
+          <SettingsButton themeChoice={themeChoice} onThemeChange={onThemeChange} />
         </div>
       </div>
       {/* On every page, the start included: on a phone it was hidden there
@@ -229,6 +231,9 @@ export function Footer() {
             Sondra für Windows und Android
           </button>
         )}
+        <button type="button" className={footerLink} onClick={openSettings}>
+          Einstellungen
+        </button>
         <button type="button" className={footerLink} onClick={openWhatsNew}>
           Was ist neu in {APP_VERSION}
         </button>

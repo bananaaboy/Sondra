@@ -23,6 +23,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import { haptic } from '../../lib/haptics'
 
 type Tone = 'cream' | 'keylime' | 'mint' | 'sage' | 'slate'
 
@@ -294,7 +295,10 @@ export function Toggle({
       role="switch"
       aria-checked={checked}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
+      onClick={() => {
+        haptic(checked ? 'toggle-off' : 'toggle-on')
+        onChange(!checked)
+      }}
       className="press group flex w-full items-start gap-[12px] text-left disabled:opacity-40"
     >
       <span

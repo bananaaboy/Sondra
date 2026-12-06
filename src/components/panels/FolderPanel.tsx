@@ -73,6 +73,7 @@ import { createZip, uniqueEntryNames } from '../../lib/zip'
 import { useIngestFiles } from '../../hooks/useIngest'
 import { KIND_LABEL, useSession } from '../../state/store'
 import { Button, Dialog, Notice } from '../ui/primitives'
+import { haptic } from '../../lib/haptics'
 
 type View = 'kacheln' | 'liste'
 interface Preferences {
@@ -350,11 +351,7 @@ function FileItem({
     mine.timer = window.setTimeout(() => {
       mine.timer = null
       mine.long = true
-      try {
-        navigator.vibrate?.(12)
-      } catch {
-        /* a convenience */
-      }
+      haptic('long')
       onLongPress()
     }, LONG_PRESS_MS)
     press.current = mine
@@ -1551,7 +1548,7 @@ export function FolderPanel() {
           const next = clickSelect(selected, order, anchor, file.path, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey })
           select(next.selected, next.anchor)
         }}
-        onToggle={pick}
+        onToggle={() => (haptic('tick'), pick())}
         onLongPress={pick}
         onOpen={(event?: ReactMouseEvent) => {
           if (settled(event)) void open(file)

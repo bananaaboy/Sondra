@@ -113,6 +113,11 @@ function applyEdges(edges: Edges) {
   }
 }
 
+/** A message the app needs no answer to (`theme`, `haptic`): sent and forgotten. Nothing outside the app. */
+export function sendToApp(message: Record<string, unknown>): void {
+  port?.postMessage(JSON.stringify(message))
+}
+
 function ask<T>(type: string, fields: Record<string, unknown> = {}): Promise<T> {
   if (!port) return Promise.reject(new Error('Keine Android-App'))
   const id = `m${(ids += 1)}`

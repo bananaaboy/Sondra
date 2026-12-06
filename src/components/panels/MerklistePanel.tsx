@@ -40,6 +40,7 @@ import {
   useDrive,
 } from '../../lib/googleDrive'
 import { DriveIcon, merkSyncProblemText } from '../GoogleDrive'
+import { haptic } from '../../lib/haptics'
 import { getLanguageOrder, LANG_LABELS, upgradeWhere } from '../../lib/languages'
 import {
   advance,
@@ -237,6 +238,8 @@ const textAreaClass =
  */
 function markSeen(item: SavedLinkItem) {
   const next = advance(item)
+  // The last episode is a small event of its own; every other +1 a tick.
+  haptic(next.status === 'done' && item.status !== 'done' ? 'success' : 'tick')
   const url = item.url.trim() ? buildUrlWithEpisode(item.url, next.season, next.episode) : item.url
   updateMerkItem(item.id, { ...next, url, lastOpenedAt: Date.now() })
 }
