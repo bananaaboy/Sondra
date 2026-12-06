@@ -790,12 +790,12 @@ export function parseLinkEpisodeInfo(rawUrl: string): LinkEpisodeInfo {
     const path = parsed.pathname
 
     if (ANIWORLD_HOSTS.test(parsed.hostname)) {
-      const slugMatch = path.match(/\/(?:anime|serie)\/stream\/([^/?#]+)/i)
+      const slugMatch = path.match(/^\/(?:anime|serie)(?:\/stream)?\/(?!stream(?:\/|$))([^/?#]+)/i)
       const seriesSlug = slugMatch ? slugMatch[1] : null
-      const isFilme = /\/filme(?:\/|$)/i.test(path)
+      const isFilme = /\/filme(?:\/|$)/i.test(path) || /\/staffel-0(?:\/|$)/i.test(path)
       const staffelMatch = path.match(/\/staffel-(\d+)/i)
       const episodeMatch = path.match(/\/(?:episode|film)-(\d+)/i)
-      const season = isFilme ? 0 : staffelMatch ? Math.max(1, Number(staffelMatch[1])) : 1
+      const season = isFilme ? 0 : staffelMatch ? Math.max(0, Number(staffelMatch[1])) : 1
       const episode = episodeMatch ? Math.max(1, Number(episodeMatch[1])) : null
       return { season, episode, isEpisodicUrl: true, seriesSlug }
     }
@@ -873,11 +873,16 @@ export function buildUrlWithEpisode(rawUrl: string, season: number, episode: num
     const cleanEpisode = episode !== null && Number.isFinite(episode) && episode >= 1 ? Math.floor(episode) : null
 
     if (ANIWORLD_HOSTS.test(parsed.hostname)) {
-      const baseMatch = parsed.pathname.match(/^(\/(?:anime|serie)\/stream\/[^/?#]+)/i)
+      const baseMatch = parsed.pathname.match(/^(\/(?:anime|serie)(?:\/stream)?\/(?!stream(?:\/|$))[^/?#]+)/i)
       if (baseMatch) {
         const basePath = baseMatch[1].replace(/\/$/, '')
+        const isLegacyStream = /\/(?:anime|serie)\/stream\//i.test(basePath)
         if (cleanSeason === 0) {
-          parsed.pathname = cleanEpisode ? `${basePath}/filme/film-${cleanEpisode}` : `${basePath}/filme`
+          if (isLegacyStream) {
+            parsed.pathname = cleanEpisode ? `${basePath}/filme/film-${cleanEpisode}` : `${basePath}/filme`
+          } else {
+            parsed.pathname = cleanEpisode ? `${basePath}/staffel-0/episode-${cleanEpisode}` : `${basePath}/staffel-0`
+          }
         } else {
           parsed.pathname = cleanEpisode
             ? `${basePath}/staffel-${cleanSeason}/episode-${cleanEpisode}`
@@ -954,7 +959,7 @@ export function deriveLinkTitle(rawUrl: string): string {
     const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`)
     const host = parsed.hostname.replace(/^www\./i, '')
     if (ANIWORLD_HOSTS.test(host)) {
-      const slugMatch = parsed.pathname.match(/\/(?:anime|serie)\/stream\/([^/?#]+)/i)
+      const slugMatch = parsed.pathname.match(/^\/(?:anime|serie)(?:\/stream)?\/(?!stream(?:\/|$))([^/?#]+)/i)
       if (slugMatch) {
         return decodeURIComponent(slugMatch[1])
           .replace(/[-_]+/g, ' ')

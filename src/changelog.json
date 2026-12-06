@@ -15,6 +15,7 @@
       "version": "1.2.20",
       "date": "2026-12-06",
       "items": [
+        "AniWorld und SerienStream laden wieder: angepasst an die neue Seite (neue Adressen, Episodenlisten, Hoster-Links und Filemoon), auch für die Merkliste und die Online-Prüfung.",
         "Eine Adresse genügt: Fügen Sie in der Android-App unter „Lesen“ → „Quellen“ die Adresse eines Titels oder Kapitels ins Suchfeld ein — Sondra findet ihn über die installierte Erweiterung dieser Seite und öffnet ihn zum Lesen, direkt aus der Quelle, ohne etwas zu laden. Die Adresse eines Kapitels öffnet genau dieses Kapitel.",
         "Aus dem Browser teilen: „Teilen“ → „In Sondra lesen“ schickt die Seite, die Sie gerade ansehen, an Sondra, und der Titel öffnet sich.",
         "Bis zu acht Kapitel gleichzeitig laden (unter „Speichern“ → „Kapitel gleichzeitig“, bisher vier).",
