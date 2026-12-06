@@ -361,7 +361,7 @@ public class MainActivity extends ComponentActivity {
     /** The page reads (the reader is open): no status bar, no navigation bar, a swipe shows them for a moment. */
     private boolean immersive;
 
-    void setImmersive(boolean on) {
+    void setReading(boolean on) {
         runOnUiThread(() -> {
             immersive = on;
             applyImmersive();
