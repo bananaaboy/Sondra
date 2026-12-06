@@ -8,7 +8,7 @@
  * Where one stopped is kept per chapter and found again on the next opening.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
@@ -21,6 +21,8 @@ import { addImage, SCREENSHOTS } from '../../../lib/gallery'
 import { lesenDriveReady, saveResultToDrive } from '../../../lib/googleDrive'
 import { shotOfPages, shotOfRegion, type ShotRect } from '../../../lib/readerShot'
 import { zipProblem } from '../../../lib/zipRead'
+import { ANDROID_BRIDGE } from '../../../lib/android'
+import { IN_ANDROID_APP } from '../../../lib/desktop'
 import { Button } from '../../ui/primitives'
 
 interface Slot {
@@ -30,6 +32,19 @@ interface Slot {
   failed?: boolean
   /** Why, where it is worth saying (Drive's sign-in ended). */
   reason?: string
+}
+
+/**
+ * A chapter of the strip that is not the one being read: the one read before (above, its pictures let go but its
+ * height kept, so nothing moves) or the next one, already hanging below (1.2.21: „am Ende einfach weiterscrollen, als
+ * ob das nächste Kapitel drangehängt wär“).
+ */
+interface Segment {
+  chapter: Chapter
+  index: number
+  slots: Slot[]
+  /** Only the one below reads its pages; the ones above are done. */
+  set?: PageSet
 }
 
 const MODES: { id: ReadMode; label: string; title: string }[] = [
@@ -72,7 +87,11 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const shownChapter = useRef<string | null>(null)
   const readAtOpen = useRef<string | null>(null)
   // The bar is there from the start, on a phone too; a tap in the middle of a page hides it, and brings it back.
+  // In the Android app it goes by itself once reading moves (1.2.21: „beim Lesen alles ausgeblendet“).
   const [chrome, setChrome] = useState(true)
+  const readingMoved = useCallback(() => {
+    if (IN_ANDROID_APP && !sheetOpen.current && !croppingRef.current) setChrome(false)
+  }, [])
   /** On a phone the settings are a sheet from below (as in Mihon); on a wide screen they stand open in the bottom bar. */
   const wide = useWide()
   const [sheet, setSheet] = useState(false)
@@ -92,11 +111,45 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const [shotNote, setShotNote] = useState<{ text: string; failed?: boolean } | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  const loading = useRef(new Set<number>())
+  const loading = useRef(new Set<string>())
   const slotsRef = useRef<Slot[]>([])
   slotsRef.current = slots
   const pageRef = useRef(0)
   pageRef.current = page
+
+  /* -- The strip as one road: chapters read before above, the next one below ------------------------------- */
+  const [above, setAbove] = useState<Segment[]>([])
+  const [below, setBelow] = useState<Segment | null>(null)
+  const aboveRef = useRef<Segment[]>([])
+  aboveRef.current = above
+  const belowRef = useRef<Segment | null>(null)
+  belowRef.current = below
+  /** A chapter taken over from below as it is (its pages already there): nothing reopens, nothing scrolls. */
+  const handoff = useRef<string | null>(null)
+  const takeBelowRef = useRef<() => void>(() => undefined)
+  /** When a finger or the wheel last moved the strip. */
+  const touched = useRef(0)
+  const chapterIdRef = useRef(chapter.id)
+  chapterIdRef.current = chapter.id
+  const dropTrail = useCallback(() => {
+    for (const seg of aboveRef.current) for (const slot of seg.slots) if (slot.url) URL.revokeObjectURL(slot.url)
+    const was = belowRef.current
+    if (was) {
+      for (const slot of was.slots) if (slot.url) URL.revokeObjectURL(slot.url)
+      void Promise.resolve(was.set?.dispose?.()).catch(() => undefined)
+    }
+    aboveRef.current = []
+    belowRef.current = null
+    setAbove([])
+    setBelow(null)
+  }, [])
+  useEffect(() => dropTrail, [dropTrail])
+  // In the Android app the system bars go while the reader is open; an older app does not know it, which is fine.
+  useEffect(() => {
+    if (!ANDROID_BRIDGE?.setImmersive) return undefined
+    void ANDROID_BRIDGE.setImmersive(true).catch(() => undefined)
+    return () => void ANDROID_BRIDGE?.setImmersive(false).catch(() => undefined)
+  }, [])
 
   /* -- Zoom: the wheel, +/−, a double click, two fingers ----------------------------------------------- */
   const [zoom, setZoomState] = useState(1)
@@ -157,6 +210,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const zoomBy = (factor: number) => setZoom(zoomRef.current * factor)
   // A new chapter or another way of reading starts unzoomed; a turned page starts at its middle.
   useEffect(() => {
+    if (handoff.current === chapter.id) return
     zoomRef.current = 1
     setZoomState(1)
     panRef.current = { x: 0, y: 0 }
@@ -187,7 +241,9 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   useEffect(() => dropAhead, [dropAhead])
 
   useEffect(() => {
+    if (handoff.current === chapter.id) return undefined
     let live = true
+    dropTrail()
     shownChapter.current = null
     setPages(null)
     setProblem(null)
@@ -228,12 +284,12 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     return () => {
       live = false
     }
-  }, [root, chapter, series.title, dropAhead])
+  }, [root, chapter, series.title, dropAhead, dropTrail])
 
   // Three pages before the end, the next chapter is opened and its first pages fetched.
   const nextChapter = chapters[chapterIndex + 1]
   useEffect(() => {
-    if (!pages || !nextChapter || page < pages.count - 3) return
+    if (!pages || !nextChapter || page < pages.count - 3 || settings.mode === 'strip') return
     if (ahead.current?.id === nextChapter.id) return
     dropAhead()
     const blobs = new Map<number, Promise<Blob>>()
@@ -253,7 +309,33 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         if (ahead.current === entry) ahead.current = null
       },
     )
-  }, [pages, page, nextChapter, root, dropAhead])
+  }, [pages, page, nextChapter, root, dropAhead, settings.mode])
+
+  // In the strip the next chapter hangs below this one, three pages before the end; its first pages come at once.
+  const [belowFailed, setBelowFailed] = useState<string | null>(null)
+  useEffect(() => {
+    if (!pages || !nextChapter || settings.mode !== 'strip' || page < pages.count - 3) return
+    if (belowRef.current?.chapter.id === nextChapter.id || belowFailed === nextChapter.id) return
+    let live = true
+    const index = chapterIndex + 1
+    openChapter(root, nextChapter).then(
+      (set) => {
+        if (!live || chapterIdRef.current !== chapter.id) return void Promise.resolve(set.dispose?.()).catch(() => undefined)
+        if (set.count === 0) return setBelowFailed(nextChapter.id)
+        const seg: Segment = { chapter: nextChapter, index, set, slots: Array.from({ length: set.count }, () => ({})) }
+        belowRef.current = seg
+        setBelow(seg)
+      },
+      () => live && setBelowFailed(nextChapter.id),
+    )
+    return () => {
+      live = false
+    }
+  }, [pages, page, nextChapter, chapterIndex, chapter.id, root, settings.mode, belowFailed])
+  // Another way of reading than the strip has no road: what hung around it goes.
+  useEffect(() => {
+    if (settings.mode !== 'strip') dropTrail()
+  }, [settings.mode, dropTrail])
 
   // A format that holds a document open (a PDF) lets it go with the chapter.
   useEffect(() => () => pages?.dispose?.(), [pages])
@@ -261,33 +343,62 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   // Let go of the pictures when the chapter changes or the reader closes.
   useEffect(
     () => () => {
+      // Taken over from below, the pictures of this chapter go on above.
+      if (handoff.current) return
       for (const slot of slotsRef.current) if (slot.url) URL.revokeObjectURL(slot.url)
     },
     [chapter],
   )
 
-  const ensure = useCallback(
-    (index: number) => {
-      if (!pages || index < 0 || index >= pages.count) return
-      if (slotsRef.current[index]?.url || loading.current.has(index)) return
-      loading.current.add(index)
-      void pages.load(index).then(
+  /** A page's picture into the chapter that holds it now — this one, or the one hanging below (which may have become this one meanwhile). */
+  const putSlot = useCallback((id: string, index: number, slot: Slot) => {
+    if (chapterIdRef.current === id) return setSlots((all) => all.map((old, i) => (i === index ? slot : old)))
+    if (belowRef.current?.chapter.id === id) {
+      return setBelow((seg) => {
+        if (seg?.chapter.id !== id) return seg
+        const next = { ...seg, slots: seg.slots.map((old, i) => (i === index ? slot : old)) }
+        belowRef.current = next
+        return next
+      })
+    }
+    // The chapter is gone: so is its picture.
+    if (slot.url) URL.revokeObjectURL(slot.url)
+  }, [])
+  const fetchPage = useCallback(
+    (set: PageSet, id: string, have: Slot[], index: number) => {
+      if (index < 0 || index >= set.count) return
+      const key = `${id}#${index}`
+      if (have[index]?.url || loading.current.has(key)) return
+      loading.current.add(key)
+      void set.load(index).then(
         (blob) => {
           const url = URL.createObjectURL(blob)
           const probe = new Image()
-          probe.onload = () => setSlots((all) => all.map((slot, i) => (i === index ? { url, ratio: probe.naturalWidth / Math.max(1, probe.naturalHeight) } : slot)))
-          probe.onerror = () => setSlots((all) => all.map((slot, i) => (i === index ? { failed: true } : slot)))
+          probe.onload = () => (loading.current.delete(key), putSlot(id, index, { url, ratio: probe.naturalWidth / Math.max(1, probe.naturalHeight) }))
+          probe.onerror = () => (loading.current.delete(key), URL.revokeObjectURL(url), putSlot(id, index, { failed: true }))
           probe.src = url
-          loading.current.delete(index)
         },
         (failure: unknown) => {
-          loading.current.delete(index)
+          loading.current.delete(key)
           const reason = failure instanceof ReadError ? readProblem(failure) : undefined
-          setSlots((all) => all.map((slot, i) => (i === index ? { failed: true, reason } : slot)))
+          putSlot(id, index, { failed: true, reason })
         },
       )
     },
-    [pages],
+    [putSlot],
+  )
+  const ensure = useCallback(
+    (index: number) => {
+      if (pages) fetchPage(pages, chapterIdRef.current, slotsRef.current, index)
+    },
+    [pages, fetchPage],
+  )
+  const ensureBelow = useCallback(
+    (index: number) => {
+      const seg = belowRef.current
+      if (seg?.set) fetchPage(seg.set, seg.chapter.id, seg.slots, index)
+    },
+    [fetchPage],
   )
 
   const release = useCallback((keep: number, span: number) => {
@@ -339,11 +450,17 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     // Near the window — a margin round it, so a page is there before it is reached.
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) if (entry.isIntersecting) ensure(Number((entry.target as HTMLElement).dataset.page))
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          const node = entry.target as HTMLElement
+          if (node.dataset.page !== undefined) ensure(Number(node.dataset.page))
+          else if (node.dataset.belowPage !== undefined) ensureBelow(Number(node.dataset.belowPage))
+        }
       },
       { root: box, rootMargin: '1600px 0px', threshold: 0 },
     )
-    box.querySelectorAll('[data-page]').forEach((node) => observer.observe(node))
+    box.querySelectorAll('[data-page], [data-below-page]').forEach((node) => observer.observe(node))
+    const startTop = box.scrollTop
 
     // The page being read is the last one whose top has passed a line a third down the window — not the one most
     // inside the margin above, which is what an observer's ratio says — and the last page counts once its end shows.
@@ -352,6 +469,14 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       frame = 0
       const rect = box.getBoundingClientRect()
       const line = rect.top + rect.height * 0.35
+      // Only a scroll of one's own hides the bar — not the one to where reading stopped.
+      if (Date.now() - touched.current < 1500 && Math.abs(box.scrollTop - startTop) > 48) readingMoved()
+      // The next chapter's top has passed the line: it is the one being read now.
+      const seam = box.querySelector<HTMLElement>('[data-seam="below"]')
+      if (seam && seam.getBoundingClientRect().top <= line) {
+        takeBelowRef.current()
+        return
+      }
       const nodes = box.querySelectorAll<HTMLElement>('[data-page]')
       let current = 0
       nodes.forEach((node, index) => {
@@ -372,7 +497,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       box.removeEventListener('scroll', onScroll)
       if (frame) window.cancelAnimationFrame(frame)
     }
-  }, [pages, settings.mode, ensure, release, slots.length])
+  }, [pages, settings.mode, ensure, ensureBelow, release, slots.length, below?.chapter.id, below?.slots.length, readingMoved])
 
   // In the strip, the place found is scrolled to once the first pages have a shape.
   const scrolledTo = useRef<string>('')
@@ -389,12 +514,51 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
 
   /* -- One page or two: the ones shown and the ones next ------------------------------------------- */
   const shown = useMemo(() => (settings.mode === 'double' && pages ? spreadAt(page, pages.count, slots) : [page]), [settings.mode, page, pages, slots])
+  const openedAt = useRef<number | null>(null)
+  useEffect(() => {
+    if (!pages) return void (openedAt.current = null)
+    if (openedAt.current === null) openedAt.current = page
+    else if (page !== openedAt.current) readingMoved()
+  }, [pages, page, readingMoved])
   useEffect(() => {
     if (!pages || settings.mode === 'strip') return
     const last = shown[shown.length - 1] ?? page
     for (const index of [...shown, last + 1, last + 2, page - 1]) ensure(index)
     release(page, 6)
   }, [pages, settings.mode, shown, page, ensure, release])
+
+  /**
+   * Reading has gone on into the chapter below: it becomes the one being read, as it stands — its pages already
+   * there, the scroll untouched. The chapter just read stays above (its last pages to look back at), saved as read.
+   */
+  takeBelowRef.current = () => {
+    const seg = belowRef.current
+    if (!seg?.set || !pages || handoff.current) return
+    if (shownChapter.current === chapter.title && readAtOpen.current !== chapter.title && pageRef.current !== pages.count - 1) {
+      saveStand(standKey(series.title, chapter.title), { page: pages.count - 1, total: pages.count, at: Date.now() })
+      void reportFinished(series.title, chapter.title, series, readStands())
+    }
+    handoff.current = seg.chapter.id
+    scrolledTo.current = `${seg.chapter.id}:${seg.set.count}`
+    const letGo = (slot: Slot): Slot => {
+      if (slot.url) URL.revokeObjectURL(slot.url)
+      return { ratio: slot.ratio }
+    }
+    const keepFrom = Math.max(0, slotsRef.current.length - 6)
+    const done: Segment = { chapter, index: chapterIndex, slots: slotsRef.current.map((slot, i) => (i < keepFrom ? letGo(slot) : slot)) }
+    aboveRef.current = [...aboveRef.current.map((old) => ({ ...old, slots: old.slots.map(letGo) })), done]
+    belowRef.current = null
+    setAbove(aboveRef.current)
+    setBelow(null)
+    const stand = readStands()[standKey(series.title, seg.chapter.title)]
+    readAtOpen.current = isFinished(stand) ? seg.chapter.title : null
+    shownChapter.current = seg.chapter.title
+    chapterIdRef.current = seg.chapter.id
+    setSlots(seg.slots)
+    setPage(0)
+    setPages(seg.set)
+    setChapterIndex(seg.index)
+  }
 
   const goChapter = useCallback(
     (step: -1 | 1) => {
@@ -434,6 +598,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return
+      touched.current = Date.now()
       const target = event.target as HTMLElement | null
       if (target && /^(input|select|textarea)$/i.test(target.tagName)) return
       const forward = settings.rtl ? 'ArrowLeft' : 'ArrowRight'
@@ -445,8 +610,8 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       else if (event.key === '0') setZoom(1)
       else if (event.key === ']') goChapter(1)
       else if (event.key === '[') goChapter(-1)
-      else if (event.key === 'Home') settings.mode === 'strip' ? scroller.current?.scrollTo({ top: 0 }) : setPage(0)
-      else if (event.key === 'End') settings.mode === 'strip' ? scroller.current?.scrollTo({ top: scroller.current.scrollHeight }) : pages && setPage(pages.count - 1)
+      else if (event.key === 'Home') settings.mode === 'strip' ? scroller.current?.querySelector('[data-page="0"]')?.scrollIntoView({ block: 'start' }) : setPage(0)
+      else if (event.key === 'End') settings.mode === 'strip' ? pages && scroller.current?.querySelector(`[data-page="${pages.count - 1}"]`)?.scrollIntoView({ block: 'end' }) : pages && setPage(pages.count - 1)
       else if (settings.mode === 'strip') {
         if (event.key === ' ' || event.key === 'PageDown') (event.preventDefault(), step(1))
         else if (event.key === 'PageUp') (event.preventDefault(), step(-1))
@@ -493,28 +658,57 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const body = !pages ? (
     <div className="grid flex-1 place-items-center p-[24px] text-center text-body text-stage-ink">{problem ?? 'Das Kapitel wird geöffnet …'}</div>
   ) : settings.mode === 'strip' ? (
-    <div key={chapter.id} ref={scroller} className="min-h-0 flex-1 overflow-auto" style={{ touchAction: 'pan-x pan-y pinch-zoom' }} onClick={() => setChrome((c) => !c)}>
+    <div ref={scroller} className="min-h-0 flex-1 overflow-auto" style={{ touchAction: 'pan-x pan-y pinch-zoom' }} onClick={() => setChrome((c) => !c)} onTouchStart={() => (touched.current = Date.now())} onWheel={() => (touched.current = Date.now())}>
       <div className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})` }}>
-        {slots.map((slot, index) => (
-          <div key={index} data-page={index} style={{ aspectRatio: slot.ratio ?? 0.7 }} className="w-full bg-stage">
-            {picture(index, 'block h-auto w-full select-none')}
+        {/* One road: the chapters read before, this one, the next — each under its own key, so going on moves nothing. */}
+        {[...above.map((seg) => ({ seg, role: 'above' as const })), { seg: { chapter, index: chapterIndex, slots } as Segment, role: 'here' as const }, ...(below ? [{ seg: below, role: 'below' as const }] : [])].map(
+          ({ seg, role }, order) => (
+            <Fragment key={seg.chapter.id}>
+              {order > 0 ? (
+                <div data-seam={role} className="flex items-center gap-[12px] px-[16px] py-[28px] text-small text-stage-ink/80">
+                  <span className="h-px flex-1 bg-stage-ink/20" />
+                  <span className="font-semibold">{chapterLabel(seg.chapter, seg.index).label}</span>
+                  <span className="h-px flex-1 bg-stage-ink/20" />
+                </div>
+              ) : null}
+              {seg.slots.map((slot, index) =>
+                role === 'here' ? (
+                  <div key={index} data-page={index} style={{ aspectRatio: slot.ratio ?? 0.7 }} className="w-full bg-stage">
+                    {picture(index, 'block h-auto w-full select-none')}
+                  </div>
+                ) : (
+                  <div key={index} data-below-page={role === 'below' ? index : undefined} style={{ aspectRatio: slot.ratio ?? 0.7 }} className="w-full bg-stage">
+                    {slot.url ? <img src={slot.url} alt="" draggable={false} className="block h-auto w-full select-none" /> : null}
+                  </div>
+                ),
+              )}
+            </Fragment>
+          ),
+        )}
+        {below ? (
+          <div className="pb-[170px]" />
+        ) : (
+          <div className="flex flex-col items-center gap-[12px] px-[16px] pb-[170px] pt-[40px] text-center text-stage-ink">
+            <p className="m-0 text-body">Ende von {chapterLabel(chapter, chapterIndex).label}.</p>
+            {chapterIndex + 1 < chapters.length ? (
+              belowFailed === chapters[chapterIndex + 1].id ? (
+                <Button
+                  onClick={(event) => {
+                    // Not also a tap on the strip, which hides the bars.
+                    event.stopPropagation()
+                    goChapter(1)
+                  }}
+                >
+                  Nächstes Kapitel: {chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label}
+                </Button>
+              ) : (
+                <p className="m-0 text-small text-stage-ink/70">{chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label} kommt gleich darunter …</p>
+              )
+            ) : (
+              <p className="m-0 text-small text-stage-ink/70">Das war das letzte Kapitel.</p>
+            )}
           </div>
-        ))}
-        <div className="flex flex-col items-center gap-[12px] px-[16px] pb-[170px] pt-[40px] text-center text-stage-ink">
-          <p className="m-0 text-body">Ende von {chapterLabel(chapter, chapterIndex).label}.</p>
-          {chapterIndex + 1 < chapters.length ? (
-            <Button
-              onClick={(event) => {
-                // Not also a tap on the strip, which hides the bars.
-                event.stopPropagation()
-                goChapter(1)
-              }}
-            >
-              Nächstes Kapitel: {chapterLabel(chapters[chapterIndex + 1], chapterIndex + 1).label}</Button>
-          ) : (
-            <p className="m-0 text-small text-stage-ink/70">Das war das letzte Kapitel.</p>
-          )}
-        </div>
+        )}
       </div>
     </div>
   ) : (
@@ -750,6 +944,11 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       </div>
     )
   }
+
+  // Last of the effects: a chapter taken over from below has been settled by all of them.
+  useEffect(() => {
+    handoff.current = null
+  }, [chapter.id])
 
   return createPortal(
     <div ref={frame} role="dialog" aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">

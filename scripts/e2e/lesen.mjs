@@ -171,7 +171,7 @@ const open = async (viewport = { width: 1280, height: 900 }, { remembered = fals
 // The reader is a div with role dialog; the Merkliste-style dialogs are <dialog> elements, which close with an exit animation.
 const dialog = (page) => page.locator('div[role="dialog"]')
 const dialogsClosed = (page) => page.waitForFunction(() => !document.querySelector('dialog[open]'))
-const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
+const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
 
 /* -- Empty until a folder is chosen ----------------------------------------------------------------------- */
 {
@@ -271,22 +271,33 @@ const loaded = (page) => dialog(page).locator('img[src^="blob:"]')
   await loaded(page).first().waitFor({ timeout: 15_000 })
   await page.waitForTimeout(600)
   check('CBZ: die vier Seiten kommen aus dem Archiv', (await dialog(page).getByText(/\d\/4/).count()) === 1)
-  // At the end of the strip, „Nächstes Kapitel“ starts the next one at its top — not where this one ended.
+  // 1.2.21: at the end of the strip, reading simply goes on — the next chapter hangs below, no button to press.
   if ((await dialog(page).getByRole('button', { name: 'Streifen' }).getAttribute('aria-pressed')) !== 'true') await dialog(page).getByRole('button', { name: 'Streifen' }).click()
   await page.waitForTimeout(400)
   await page.keyboard.press('End')
   await page.waitForTimeout(800)
   const strip = () => dialog(page).locator('div.overflow-auto').first()
   check('Streifen: am Ende steht man unten', (await strip().evaluate((node) => node.scrollTop)) > 200)
-  await dialog(page).getByRole('button', { name: /^Nächstes Kapitel: Kapitel 2/ }).click()
-  await loaded(page).first().waitFor({ timeout: 10_000 })
+  await dialog(page).locator('[data-seam="below"]').waitFor({ timeout: 10_000 }).catch(() => undefined)
+  check('Streifen: das nächste Kapitel hängt schon darunter', (await dialog(page).locator('[data-seam="below"]').count()) === 1 && (await dialog(page).getByRole('button', { name: /^Nächstes Kapitel:/ }).count()) === 0)
+  const chapterShown = () => dialog(page).locator('select[aria-label="Zu Kapitel springen"]').evaluate((select) => select.value)
+  for (let tries = 0; tries < 30 && (await chapterShown()) !== '1'; tries++) {
+    await strip().hover()
+    await page.mouse.wheel(0, 260)
+    await page.waitForTimeout(150)
+  }
   await page.waitForTimeout(500)
-  check(
-    'Streifen: „Nächstes Kapitel“ beginnt oben im neuen Kapitel, die Leiste bleibt',
-    (await strip().evaluate((node) => node.scrollTop)) === 0 && (await dialog(page).getByText(/\d\/2/).count()) === 1,
-    String(await strip().evaluate((node) => node.scrollTop)),
-  )
-  check('Nächstes Kapitel: zwei Seiten', (await dialog(page).getByText(/Kapitel 2/).count()) >= 1 && (await dialog(page).getByText(/\d\/2/).count()) === 1)
+  const road = await strip().evaluate((node) => ({ top: node.scrollTop, above: node.querySelectorAll('[data-seam="here"]').length, pages: node.querySelectorAll('[data-page]').length }))
+  check('Weitergescrollt: Kapitel 2 ist das gelesene, ohne Knopf und ohne Sprung nach oben', (await chapterShown()) === '1' && road.top > 200 && road.above === 1 && road.pages === 2 && (await dialog(page).getByText(/\d\/2/).count()) === 1, JSON.stringify(road))
+  const soloStand = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'))
+  const firstDone = Object.entries(soloStand).find(([key]) => key.startsWith('solo leveling|') && /1/.test(key) && !/2/.test(key))
+  check('… und Kapitel 1 gilt als gelesen', Boolean(firstDone) && firstDone[1].page === firstDone[1].total - 1, JSON.stringify(soloStand))
+  for (let tries = 0; tries < 20; tries++) {
+    await page.mouse.wheel(0, 400)
+    await page.waitForTimeout(100)
+  }
+  await page.waitForTimeout(400)
+  check('Am Ende des letzten Kapitels sagt der Streifen es', (await dialog(page).getByText('Das war das letzte Kapitel.').count()) === 1)
   await page.keyboard.press('Escape')
   await context.close()
 }

@@ -96,6 +96,7 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
   const is120 = is119 && version !== '1.2.19'
   // A link shared with Sondra from the browser waits here until the page takes it (`opened`, as `Bridge.received`).
   state.shared = []
+  state.immersive = []
   // Phone files that are gone without the list knowing (deleted by hand, a new install): as MediaStore would answer.
   state.phoneGone = []
   state.deleted = []
@@ -471,6 +472,7 @@ function bridge({ key, cbzSize, coverSize, cbz, cover, old, version, ready, plac
       const reply = (answer) => send({ id: m.id, answer })
       if (m.type === 'quellen') reply(old ? { ok: false, error: 'rejected' } : handle(m))
       else if (m.type === 'opened') reply(state.shared.splice(0))
+      else if (m.type === 'immersive') (state.immersive.push(Boolean(m.on)), reply({ ok: true }))
       else reply({ ok: false, error: 'rejected' })
     },
   }
@@ -1167,8 +1169,16 @@ for (const version of [undefined, '1.2.16']) {
   check('Eine eingefügte Adresse öffnet das Kapitel direkt aus der Quelle', asked.includes('open-url') && (await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 320))))
   const shownChapter = await page.locator('select[aria-label="Zu Kapitel springen"]').evaluate((select) => select.selectedOptions[0]?.textContent ?? '').catch(() => '')
   check('… genau das Kapitel der Adresse, ohne Download', shownChapter.includes('Kapitel 2') && online.some((url) => decodeURIComponent(url).includes('c=/c/2&i=0')) && !asked.includes('download'), shownChapter)
+  // 1.2.21: reading in the app hides everything — the system bars as the reader opens, its own bar once reading moves.
+  check('Der Leser bittet die App, die Systemleisten auszublenden', (await page.evaluate(() => window.__quellen.immersive)).join() === 'true', JSON.stringify(await page.evaluate(() => window.__quellen.immersive)))
+  const closeButton = page.getByRole('dialog').getByRole('button', { name: 'Schliessen' })
+  const barBefore = await closeButton.isVisible()
+  await page.keyboard.press('PageDown')
+  await page.waitForTimeout(900)
+  check('… und blendet seine Leiste aus, sobald gelesen wird', barBefore && !(await closeButton.isVisible()))
   await page.keyboard.press('Escape')
   await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  check('… und gibt die Systemleisten beim Schliessen zurück', (await page.evaluate(() => window.__quellen.immersive)).at(-1) === false)
   await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 5_000 })
   check('… und danach steht die Titelseite da', (await panel.locator('[data-chapter]').count()) === 3)
   await panel.locator('[data-keep]').click()

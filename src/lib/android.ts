@@ -177,6 +177,8 @@ export interface AndroidBridge {
   /** Prevents screen dimming / device standby */
   setPowerSaveBlocker: (active: boolean) => Promise<boolean>
   setOrientation: (orientation: 'portrait' | 'landscape' | 'unspecified') => Promise<boolean>
+  /** The reader is open: the system bars go (1.2.21); an older app answers `rejected`, which is ignored. */
+  setImmersive: (on: boolean) => Promise<boolean>
   /**
    * yt-dlp on the phone. `null` from an app too old to have it (before 1.1.20),
    * which then downloads the website's way.
@@ -296,6 +298,7 @@ export const ANDROID_BRIDGE: AndroidBridge | null = port
       },
       setPowerSaveBlocker: (active) => ask<{ ok: boolean }>('power-save-blocker', { active }).then((r) => r.ok),
       setOrientation: (orientation) => ask<{ ok: boolean }>('fullscreen-orientation', { orientation }).then((r) => r.ok),
+      setImmersive: (on) => ask<{ ok: boolean }>('immersive', { on }).then((r) => r.ok),
       async ytdlpInfo(url) {
         const answer = await ask<Answer>('ytdlp-info', { url })
         // An app before yt-dlp answers every unknown message „rejected“.

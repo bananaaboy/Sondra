@@ -229,6 +229,12 @@ final class Bridge {
                 answer(reply, id, new JSONObject().put("ok", true));
                 break;
 
+            // --- Reading: the system bars away while the reader is open (1.2.21) ---
+            case "immersive":
+                activity.setImmersive(message.optBoolean("on", false));
+                answer(reply, id, new JSONObject().put("ok", true));
+                break;
+
             // --- Fullscreen Screen Orientation ---
             case "fullscreen-orientation": {
                 String mode = message.optString("orientation");

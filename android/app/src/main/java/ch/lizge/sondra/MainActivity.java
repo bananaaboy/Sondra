@@ -358,6 +358,38 @@ public class MainActivity extends ComponentActivity {
         applyBars();
     }
 
+    /** The page reads (the reader is open): no status bar, no navigation bar, a swipe shows them for a moment. */
+    private boolean immersive;
+
+    void setImmersive(boolean on) {
+        runOnUiThread(() -> {
+            immersive = on;
+            applyImmersive();
+        });
+    }
+
+    private void applyImmersive() {
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (immersive || fullscreen != null) {
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsetsCompat.Type.systemBars());
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars());
+        }
+        // Where the bars were stays the reader's dark stage, not the page's canvas.
+        int back = immersive ? Color.BLACK : ContextCompat.getColor(this, pageDark ? R.color.canvasDark : R.color.canvas);
+        getWindow().getDecorView().setBackgroundColor(back);
+        if (root != null) root.setBackgroundColor(back);
+        if (root != null) ViewCompat.requestApplyInsets(root);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // The shade, a dialog or a permission brings the bars back; reading hides them again.
+        if (hasFocus && immersive) applyImmersive();
+    }
+
     private void applyBars() {
         int canvas = ContextCompat.getColor(this, pageDark ? R.color.canvasDark : R.color.canvas);
         SystemBarStyle style = pageDark
@@ -367,6 +399,7 @@ public class MainActivity extends ComponentActivity {
         getWindow().getDecorView().setBackgroundColor(canvas);
         if (root != null) root.setBackgroundColor(canvas);
         if (webView != null) webView.setBackgroundColor(canvas);
+        if (immersive) applyImmersive();
     }
 
     String version() {
@@ -441,8 +474,8 @@ public class MainActivity extends ComponentActivity {
         // Release fullscreen wake lock
         setKeepScreenOn(false);
 
-        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        controller.show(WindowInsetsCompat.Type.systemBars());
+        // The reader may still want the bars away (`immersive`); then they stay hidden.
+        applyImmersive();
         if (fullscreenDone != null) fullscreenDone.onCustomViewHidden();
         fullscreenDone = null;
         ViewCompat.requestApplyInsets(root);
@@ -544,9 +577,10 @@ public class MainActivity extends ComponentActivity {
             root.addView(view, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            // Save orientation and switch to sensor landscape for full immersion
+            // The screen stays as it is held (1.2.21: „im Fullscreen-Modus soll sich der Screen nicht drehen“);
+            // a film that wants landscape asks for it itself (`fullscreen-orientation`).
             previousOrientation = getRequestedOrientation();
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LOCKED);
 
             // Keep screen on while video is playing in fullscreen
             setKeepScreenOn(true);
