@@ -361,6 +361,7 @@ public class MainActivity extends ComponentActivity {
      * strength the phone is set to and stays silent when the phone's touch feedback is off. Newer kinds where the
      * phone knows them, an older near one where it does not.
      */
+    @SuppressLint("InlinedApi") // every newer constant stands behind its SDK_INT check
     void haptic(String kind) {
         if (webView == null) return;
         int effect;

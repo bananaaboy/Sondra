@@ -1528,7 +1528,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Java-Teil ist gebaut und durch Lint (Workflow „Android“).
 - **Einstellungen** (6.12.2026, 1.2.23: „Einstellungen, wo nicht Tab sind … Google Drive, PIN und so weiter“;
   `components/Settings.tsx`): ein Fenster, **kein Reiter** — das Zahnrad rechts in der Kopfzeile
-  (`SettingsButton`, `data-settings-button`, hält das Fenster), „Einstellungen“ in der Fusszeile und `openSettings()`
+  (`SettingsButton`, `data-settings-button`, hält das Fenster; `SettingsDialog.tsx` wird erst beim ersten Öffnen
+  geholt und eingehängt, danach bleibt es — der erste Besuch eines Handys zahlt nichts dafür, und vorher steht kein
+  zweites `[data-pin-dialog]` im DOM), „Einstellungen“ in der Fusszeile und `openSettings()`
   (Ereignis `sondra:einstellungen`). Teile, getrennt mit Linie und Luft: Darstellung und Gefühl (Erscheinungsbild als
   Pillen, Vibration), Google Drive (Stand, Anmelden/Trennen, die drei Schalter, „Ordner, Projekte und Übertragungen …“
   öffnet das Drive-Fenster; der Satz auf `panel-cool`), PIN-Schutz (`PinSettings` — derselbe Inhalt wie `PinDialog`,
