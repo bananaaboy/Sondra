@@ -54,7 +54,7 @@ check('Aus: das Abspielen läuft beim Minimieren weiter', (await media()).some((
 await show()
 
 // Switch it on in the player's settings (Zahnrad → Wiedergabe).
-await page.getByRole('button', { name: /Einstellungen/ }).first().click()
+await page.locator('[role="tabpanel"]').getByRole('button', { name: /Einstellungen/ }).first().click()
 await page.getByRole('menu', { name: 'Einstellungen' }).getByRole('button', { name: /^Wiedergabe/ }).click()
 const toggle = page.getByRole('menuitemcheckbox', { name: /Beim Minimieren pausieren/ })
 await toggle.waitFor({ timeout: 10_000 })
