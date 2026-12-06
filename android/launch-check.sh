@@ -103,7 +103,7 @@ adb shell am broadcast -n "$pkg/.quellen.QuellenProbe" \
   --es store "https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json" \
   --es pkg "eu.kanade.tachiyomi.extension.all.mangadex" > /dev/null
 probe=""
-for _ in $(seq 1 480); do
+for _ in $(seq 1 600); do
   log="$(adb logcat -d)"
   grep -q "Process: $pkg, PID" <<< "$log" && fail "Quellen: Sondra ist abgestürzt"
   probe="$(grep -o "SondraApp: Quellen-Probe: .*" <<< "$log" || true)"
@@ -112,6 +112,8 @@ for _ in $(seq 1 480); do
   sleep 1
 done
 echo "$probe"
+# 1.2.20: whether a real title opens from its web address — said, not a failure (sites change their addresses).
+grep -o "Quellen-Probe: Adresse .*" <<< "$probe" | sed "s/^/::notice::/" || true
 grep -q "Quellen-Probe: FEHLER" <<< "$probe" && fail "Quellen: die Erweiterung läuft nicht"
 grep -q "Quellen-Probe: geladen" <<< "$probe" || fail "Quellen: keine Erweiterung geladen"
 # „Nur Drive“: once Drive holds a chapter, its phone copy has to be gone (not only marked so).

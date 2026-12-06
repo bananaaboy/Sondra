@@ -467,13 +467,23 @@ object QuellenBridge {
     }
 
     /**
+     * A title's own id in its path — a UUID or a number of six digits and more — standing as a part of the address:
+     * the site shows `/title/<id>/<name>`, the source keeps `/manga/<id>` (MangaDex and others). Short numbers do not
+     * count, they could be a chapter's.
+     */
+    private fun sharesId(url: String, segments: List<String>): Boolean {
+        val ids = url.substringBefore('?').trim('/').split('/').filter { part -> part.length >= 6 && part.any { it.isDigit() } && part.all { it.isLetterOrDigit() || it == '-' } }
+        return ids.any { id -> segments.any { it.equals(id, ignoreCase = true) } }
+    }
+
+    /**
      * A title from a web address (1.2.20). The source is the installed one whose site the address is on (the
      * user's languages first, several sources often share a site); the title is found as Mihon's deep links do:
      * first the address as the title's own path (most sites keep it so), then — for a chapter's address — the
      * path a level or two up, last a search with the address and then with the words of its last part. A title
      * counts only with a name and chapters. Nothing is downloaded.
      */
-    private suspend fun openUrl(address: String, langs: List<String>): JSONObject {
+    internal suspend fun openUrl(address: String, langs: List<String>): JSONObject {
         val uri = runCatching { java.net.URI(address.trim()) }.getOrNull()
         if (uri == null || uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) throw StoreProblem("not-an-address")
         val host = bareHost(uri.host)
@@ -533,6 +543,7 @@ object QuellenBridge {
                 }
                 val hit = hits.firstOrNull { h -> runCatching { sameAddress(source.getMangaUrl(h), address) }.getOrDefault(false) }
                     ?: hits.firstOrNull { h -> h.url.isNotBlank() && path.trimEnd('/').startsWith(h.url.trimEnd('/')) && h.url.trim('/').isNotEmpty() }
+                    ?: hits.firstOrNull { h -> sharesId(h.url, segments) }
                     ?: hits.singleOrNull().takeIf { query == address.trim() }
                     ?: hits.firstOrNull { h -> words.isNotBlank() && h.title.equals(words, ignoreCase = true) }
                 if (hit != null) tryTitle(source, hit.url, hit.title)?.let { return it.put("how", "search") }

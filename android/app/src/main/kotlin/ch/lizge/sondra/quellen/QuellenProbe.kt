@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -78,6 +79,22 @@ class QuellenProbe : BroadcastReceiver() {
             val manga = popular.mangas.firstOrNull() ?: return
             val update = withTimeout(90_000) { source.getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = true) }
             say("„${manga.title}“: ${update.chapters.size} Kapitel")
+            // 1.2.20: the title's web address, as a person would paste it — found over the path or the search?
+            // Only said, never a failure: a site that changes its addresses says nothing about Sondra.
+            (source as? HttpSource)?.let { http ->
+                val address = runCatching { http.getMangaUrl(manga) }.getOrNull()
+                if (address != null) {
+                    val line = try {
+                        val found = QuellenBridge.openUrl(address, listOf(source.lang))
+                        "Adresse $address → „${found.optJSONObject("manga")?.optString("title")}“ über ${found.optString("how")}, ${found.optJSONArray("chapters")?.length() ?: 0} Kapitel"
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        "Adresse $address nicht geöffnet (${e.rootMessage})"
+                    }
+                    say(line)
+                }
+            }
             val chapter = update.chapters.lastOrNull() ?: return
             val http = source as? HttpSource ?: return
             QuellenDownloads.enqueue(http, manga.url, manga.title, manga.thumbnail_url, listOf(chapter))
