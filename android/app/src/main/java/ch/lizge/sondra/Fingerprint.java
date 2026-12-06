@@ -221,7 +221,9 @@ final class Fingerprint {
                     .setTitle(title)
                     .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                     .setNegativeButton("PIN eingeben", main, (dialog, which) -> {
-                        // The callback's error comes too; answering twice is harmless (the page takes the first).
+                        // The platform prompt calls this instead of an error.
+                        if (running == signal) running = null;
+                        done.failed("cancelled");
                     });
             if (subtitle != null) builder.setDescription(subtitle);
             BiometricPrompt prompt = builder.build();
@@ -236,8 +238,7 @@ final class Fingerprint {
                 public void onAuthenticationError(int code, CharSequence text) {
                     if (running == signal) running = null;
                     boolean cancelled = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
-                            || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                            || code == BiometricPrompt.BIOMETRIC_ERROR_NEGATIVE_BUTTON;
+                            || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
                     boolean locked = code == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT || code == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT;
                     done.failed(cancelled ? "cancelled" : locked ? "locked" : "error");
                 }
