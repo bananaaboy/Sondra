@@ -58,6 +58,7 @@ final class Bridge {
     private final Saver saver;
     private final Downloader downloader;
     private final YtDlp ytdlp;
+    private final Fingerprint fingerprint;
     private Updater updater;
     private final Handler main = new Handler(Looper.getMainLooper());
     /** The sign-in is open in the browser. */
@@ -82,6 +83,7 @@ final class Bridge {
         this.saver = new Saver(activity);
         this.downloader = new Downloader(activity);
         this.ytdlp = new YtDlp(activity, this);
+        this.fingerprint = new Fingerprint(activity);
         // „Quellen“: extensions written for Mihon (Kotlin, ch.lizge.sondra.quellen).
         QuellenBridge.start(activity, this::tellEvent);
         // What the app's own sign-in kept before it went the website's way.
@@ -234,6 +236,43 @@ final class Bridge {
                 activity.setReading(message.optBoolean("on", false));
                 answer(reply, id, new JSONObject().put("ok", true));
                 break;
+
+            // --- Where the page must leave room: cutout, rounded corners, gesture edges (1.2.22) ---
+            case "insets":
+                answer(reply, id, activity.edges());
+                break;
+
+            // --- The PIN's data key, opened by a fingerprint (1.2.22, Fingerprint.java) ---
+            case "fingerprint": {
+                String action = message.optString("action");
+                Fingerprint.Done done = new Fingerprint.Done() {
+                    @Override
+                    public void ok(String value) {
+                        try {
+                            answer(reply, id, new JSONObject().put("ok", true).put("value", value));
+                        } catch (JSONException ignored) {
+                            // Nothing to say then.
+                        }
+                    }
+
+                    @Override
+                    public void failed(String code) {
+                        try {
+                            answer(reply, id, new JSONObject().put("ok", false).put("error", code));
+                        } catch (JSONException ignored) {
+                            // Nothing to say then.
+                        }
+                    }
+                };
+                if ("state".equals(action)) answer(reply, id, new JSONObject().put("ok", true).put("state", fingerprint.state()));
+                else if ("enroll".equals(action)) fingerprint.enroll(message.optString("key"), done);
+                else if ("open".equals(action)) fingerprint.open(message.optString("wrapped"), done);
+                else if ("forget".equals(action)) {
+                    fingerprint.forget();
+                    answer(reply, id, new JSONObject().put("ok", true));
+                } else answer(reply, id, new JSONObject().put("ok", false).put("error", "rejected"));
+                break;
+            }
 
             // --- Fullscreen Screen Orientation ---
             case "fullscreen-orientation": {

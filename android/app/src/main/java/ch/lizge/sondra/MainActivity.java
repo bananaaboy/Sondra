@@ -13,6 +13,8 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.net.Uri;
+import org.json.JSONObject;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -162,6 +164,7 @@ public class MainActivity extends ComponentActivity {
                             | WindowInsetsCompat.Type.displayCutout()
                             | WindowInsetsCompat.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            noteEdges(insets, bars);
             return WindowInsetsCompat.CONSUMED;
         });
 
@@ -356,6 +359,74 @@ public class MainActivity extends ComponentActivity {
         if (dark == pageDark) return;
         pageDark = dark;
         applyBars();
+    }
+
+    /**
+     * What the page itself must keep clear inside the WebView, in CSS pixels (1.2.22: „dein Handy erkennen und alle
+     * Elemente anpassen, dass nichts blocked wird“): the camera cutout, the rounded corners of the screen and the edges
+     * where Android's gestures live (Back from the sides, Home from the foot) — minus what the root already pads. While
+     * reading and in full screen the bars are gone, so that is where this matters: a bar at the very foot sat on the
+     * Home gesture, a slider at the side on Back.
+     */
+    private final float[] edges = new float[4];
+
+    private void noteEdges(WindowInsetsCompat insets, Insets padded) {
+        Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+        Insets gestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures());
+        Insets tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement());
+        int[] corner = new int[4];
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            android.view.WindowInsets platform = insets.toWindowInsets();
+            if (platform != null) {
+                // A rounded corner takes about 0.3 of its radius from each side it touches.
+                int[] positions = {
+                        android.view.RoundedCorner.POSITION_TOP_LEFT, android.view.RoundedCorner.POSITION_TOP_RIGHT,
+                        android.view.RoundedCorner.POSITION_BOTTOM_RIGHT, android.view.RoundedCorner.POSITION_BOTTOM_LEFT,
+                };
+                for (int position : positions) {
+                    android.view.RoundedCorner round = platform.getRoundedCorner(position);
+                    if (round == null) continue;
+                    int part = (int) (round.getRadius() * 0.3f);
+                    boolean top = position == android.view.RoundedCorner.POSITION_TOP_LEFT || position == android.view.RoundedCorner.POSITION_TOP_RIGHT;
+                    boolean left = position == android.view.RoundedCorner.POSITION_TOP_LEFT || position == android.view.RoundedCorner.POSITION_BOTTOM_LEFT;
+                    corner[top ? 0 : 2] = Math.max(corner[top ? 0 : 2], part);
+                    corner[left ? 3 : 1] = Math.max(corner[left ? 3 : 1], part);
+                }
+            }
+        }
+        int[] need = {
+                Math.max(Math.max(cutout.top, tappable.top), corner[0]) - padded.top,
+                Math.max(Math.max(cutout.right, gestures.right), corner[1]) - padded.right,
+                Math.max(Math.max(cutout.bottom, gestures.bottom), corner[2]) - padded.bottom,
+                Math.max(Math.max(cutout.left, gestures.left), corner[3]) - padded.left,
+        };
+        float density = getResources().getDisplayMetrics().density;
+        boolean changed = false;
+        for (int side = 0; side < 4; side++) {
+            float css = Math.round(Math.max(0, need[side]) / density);
+            if (css != edges[side]) changed = true;
+            edges[side] = css;
+        }
+        if (changed && bridge != null) {
+            JSONObject event = edges();
+            try {
+                event.put("event", "insets");
+            } catch (org.json.JSONException ignored) {
+                return;
+            }
+            bridge.tellEvent(event);
+        }
+    }
+
+    /** The edges as the page reads them: top, right, bottom, left in CSS pixels. */
+    JSONObject edges() {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("top", edges[0]).put("right", edges[1]).put("bottom", edges[2]).put("left", edges[3]);
+        } catch (org.json.JSONException ignored) {
+            // Four numbers do not fail.
+        }
+        return out;
     }
 
     /** The page reads (the reader is open): no status bar, no navigation bar, a swipe shows them for a moment. */
