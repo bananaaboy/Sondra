@@ -339,7 +339,7 @@ let versionLabel = 'yt-dlp'
 const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36'
 
-const ANIWORLD_HOSTS = /^(?:www\.)?(?:aniworld\.to|s\.to|serienstream\.to)$/i
+const ANIWORLD_HOSTS = /^(?:[a-z0-9-]+\.)*(?:aniworld\.(?:to|la)|s\.to|serienstream\.(?:to|sx))$/i
 const VOE_HOSTS =
   /(?:^|\.)(?:voe\.sx|tube\.sx|jamesbornmain\.com|chaliceguzzlerlandlord\.com|jeremyparticipantanything\.com|voe-network\.net)$/i
 const FILEMOON_HOSTS = /(?:^|\.)(?:filemoon\.(?:sx|to|in|nl|wf)|kerapoxy\.cc|moonmov\.pro)$/i
@@ -485,6 +485,70 @@ async function extractVoe(url) {
   }
 }
 
+function decryptFileMoonPlayback(playback) {
+  if (!playback || typeof playback !== 'object') return null
+  const payloads = []
+  if (playback.iv && playback.payload) payloads.push({ iv: playback.iv, payload: playback.payload })
+  if (playback.iv2 && playback.payload2) payloads.push({ iv: playback.iv2, payload: playback.payload2 })
+  if (payloads.length === 0) return null
+
+  const rawParts = []
+  if (Array.isArray(playback.key_parts)) rawParts.push(...playback.key_parts)
+  if (Array.isArray(playback.decrypt_keys)) {
+    rawParts.push(...playback.decrypt_keys)
+  } else if (playback.decrypt_keys && typeof playback.decrypt_keys === 'object') {
+    if (playback.decrypt_keys.edge_1) rawParts.push(playback.decrypt_keys.edge_1)
+    if (playback.decrypt_keys.edge_2) rawParts.push(playback.decrypt_keys.edge_2)
+  }
+  const keyParts = rawParts.filter((p) => typeof p === 'string' && p.length > 0).map((p) => Buffer.from(p, 'base64url'))
+  if (keyParts.length === 0) return null
+
+  const candidates = []
+  const direct = Buffer.concat(keyParts)
+  if (direct.length === 32) candidates.push(direct)
+  for (const part of keyParts) {
+    if (part.length === 32) candidates.push(part)
+  }
+  const parts16 = keyParts.filter((b) => b.length === 16).slice(0, 20)
+  for (let i = 0; i < parts16.length; i += 1) {
+    for (let j = i + 1; j < parts16.length; j += 1) {
+      candidates.push(Buffer.concat([parts16[i], parts16[j]]))
+    }
+  }
+  for (let i = 0; i < parts16.length; i += 1) {
+    for (let j = i + 1; j < parts16.length; j += 1) {
+      candidates.push(Buffer.concat([parts16[j], parts16[i]]))
+    }
+  }
+  if (candidates.length === 0 && keyParts.length <= 16) {
+    for (let i = 0; i < keyParts.length; i += 1) {
+      for (let j = 0; j < keyParts.length; j += 1) {
+        if (i !== j && keyParts[i].length + keyParts[j].length === 32) {
+          candidates.push(Buffer.concat([keyParts[i], keyParts[j]]))
+        }
+      }
+    }
+  }
+
+  for (const entry of payloads) {
+    const iv = Buffer.from(entry.iv, 'base64url')
+    const payload = Buffer.from(entry.payload, 'base64url')
+    if (payload.length < 16) continue
+    const tag = payload.subarray(payload.length - 16)
+    const ciphertext = payload.subarray(0, payload.length - 16)
+    for (const key of candidates) {
+      try {
+        const decipher = createDecipheriv('aes-256-gcm', key, iv)
+        decipher.setAuthTag(tag)
+        const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()])
+        const parsed = JSON.parse(decrypted.toString('utf8'))
+        if (parsed && (Array.isArray(parsed.sources) || parsed.url || parsed.file)) return parsed
+      } catch {}
+    }
+  }
+  return null
+}
+
 async function extractFileMoon(url) {
   try {
     const res = await boundedFetch(url, {
@@ -503,24 +567,17 @@ async function extractFileMoon(url) {
       const apiUrl = `${parsed.protocol}//${parsed.host}/api/videos/${code}`
       try {
         const apiRes = await boundedFetch(apiUrl, {
-          headers: { Referer: finalUrl, 'User-Agent': DEFAULT_UA },
+          headers: { Referer: finalUrl, 'User-Agent': DEFAULT_UA, Accept: 'application/json, */*' },
         })
         if (apiRes.ok) {
           const data = await apiRes.json()
-          const playback = data?.playback
-          if (playback?.key_parts && playback?.iv && playback?.payload) {
-            const key = Buffer.concat(playback.key_parts.map((p) => Buffer.from(p, 'base64url')))
-            const iv = Buffer.from(playback.iv, 'base64url')
-            const payload = Buffer.from(playback.payload, 'base64url')
-            const tag = payload.subarray(payload.length - 16)
-            const ciphertext = payload.subarray(0, payload.length - 16)
-            const decipher = createDecipheriv('aes-256-gcm', key, iv)
-            decipher.setAuthTag(tag)
-            const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()])
-            const parsedPlayback = JSON.parse(decrypted.toString('utf8'))
-            const src = parsedPlayback.sources?.find((s) => s.mime_type?.includes('mpegurl')) || parsedPlayback.sources?.[0]
-            if (src?.url) {
-              return { title: data.title || 'FileMoon Video', url: src.url, referer: finalUrl, isHls: src.url.includes('.m3u8') }
+          const parsedPlayback = decryptFileMoonPlayback(data?.playback)
+          if (parsedPlayback) {
+            const src = parsedPlayback.sources?.find((s) => s.mime_type?.includes('mpegurl') || s.url?.includes('.m3u8')) || parsedPlayback.sources?.[0]
+            const rawUrl = src?.url || src?.file || parsedPlayback.url || parsedPlayback.file
+            if (rawUrl) {
+              const streamUrl = new URL(rawUrl, finalUrl).href
+              return { title: data.title || 'FileMoon Video', url: streamUrl, referer: finalUrl, isHls: streamUrl.includes('.m3u8') }
             }
           }
         }
@@ -644,26 +701,69 @@ async function extractDoodStream(url) {
   }
 }
 
-async function extractAniworld(url) {
+function decodeBridgeEntities(str) {
+  if (!str) return ''
+  return String(str)
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+async function extractAniworld(url, options = {}) {
   try {
-    const res = await boundedFetch(url, { headers: { 'User-Agent': DEFAULT_UA, Accept: 'text/html,*/*' }, redirect: 'follow' })
+    let res = await boundedFetch(url, { headers: { 'User-Agent': DEFAULT_UA, Accept: 'text/html,*/*' }, redirect: 'follow' })
+    if (!res.ok) {
+      const filmNum = url.match(/\/filme\/film-(\d+)/i)
+      const isFilmeList = /\/filme\/?$/i.test(url)
+      const basePathMatch = new URL(url).pathname.match(/^\/(anime|serie)(?:\/stream)?\/(?!stream(?:\/|$))([^/?#]+)/i)
+      if (basePathMatch && (filmNum || isFilmeList)) {
+        const origin = new URL(url).origin
+        const retryUrl = filmNum
+          ? `${origin}/${basePathMatch[1]}/${basePathMatch[2]}/staffel-0/episode-${filmNum[1]}`
+          : `${origin}/${basePathMatch[1]}/${basePathMatch[2]}/staffel-0`
+        const retryRes = await boundedFetch(retryUrl, { headers: { 'User-Agent': DEFAULT_UA, Accept: 'text/html,*/*' }, redirect: 'follow' })
+        if (retryRes.ok) res = retryRes
+      }
+    }
     if (!res.ok) return null
     const finalUrl = res.url || url
+    const cookieList = typeof res.headers?.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : [res.headers?.get('set-cookie')].filter(Boolean)
+    const pageCookie = cookieList.map((c) => String(c || '').split(';')[0].trim()).filter((p) => p.includes('=')).join('; ')
     const html = await res.text()
 
-    const seriesTitleMatch = html.match(/<h1[^>]*>.*?<span[^>]*>([^<]+)<\/span>/i) || html.match(/data-series-title=["']([^"']+)["']/i)
-    const seriesTitle = (seriesTitleMatch ? seriesTitleMatch[1] : '').trim()
+    const seriesTitleRaw =
+      html.match(/<div\b[^>]*class=["'][^"']*series-title[^"']*["'][^>]*>[\s\S]*?<h1[^>]*>[\s\S]*?<span[^>]*>([^<]+)<\/span>/i)?.[1] ||
+      html.match(/<h1\b[^>]*class=["'][^"']*series-hero__title[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, ' ') ||
+      html.match(/<h2\b[^>]*class=["'][^"']*series-info-card__title[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)?.[1]?.replace(/<[^>]+>/g, ' ') ||
+      html.match(/<span\b[^>]*class=["'][^"']*episode-title__context[^"']*["'][^>]*>([^<]+)<\/span>/i)?.[1]?.split('·')[0] ||
+      html.match(/<h1\b[^>]*class=["'][^"']*\bh2\b[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, ' ') ||
+      html.match(/<h1[^>]*>.*?<span[^>]*>([^<]+)<\/span>/i)?.[1] ||
+      html.match(/data-series-title=["']([^"']+)["']/i)?.[1] ||
+      ''
+    const seriesTitle = decodeBridgeEntities(seriesTitleRaw)
     const isEpisodeUrl = /\/(?:episode|film)-\d+/i.test(finalUrl)
 
     if (!isEpisodeUrl) {
       const origin = new URL(finalUrl).origin
-      const episodeRowRegex = /<tr[^>]*data-episode-id=["']\d+["'][^>]*>([\s\S]*?)<\/tr>/gi
+      const episodeRowRegex = /<tr\b[^>]*(?:data-episode-id=["']\d+["']|class=["'][^"']*episode-row[^"']*["'])[^>]*>([\s\S]*?)<\/tr>/gi
       const items = []
       const seenUrls = new Set()
       let rowMatch
       while ((rowMatch = episodeRowRegex.exec(html)) !== null) {
+        const wholeRow = rowMatch[0]
         const rowHtml = rowMatch[1]
-        const linkMatch = rowHtml.match(/href=["']([^"']*\/(?: staffel-\d+\/episode-\d+|filme\/film-\d+)[^"']*)["']/i) ||
+        const linkMatch =
+          wholeRow.match(/href=["']([^"']*\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+)[^"']*)["']/i) ||
+          wholeRow.match(/window\.location(?:\.href)?\s*=\s*["']([^"']*\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+)[^"']*)["']/i) ||
           rowHtml.match(/href=["']([^"']*\/(?:episode|film)-\d+[^"']*)["']/i)
         if (!linkMatch) continue
         const epUrl = new URL(linkMatch[1], origin).href
@@ -671,12 +771,22 @@ async function extractAniworld(url) {
         seenUrls.add(epUrl)
         const sMatch = epUrl.match(/staffel-(\d+)/i)
         const eMatch = epUrl.match(/(?:episode|film)-(\d+)/i)
-        const sNum = sMatch ? Number(sMatch[1]) : 1
+        const isFilm = /\/filme\//i.test(epUrl) || (sMatch ? Number(sMatch[1]) === 0 : false)
+        const sNum = isFilm ? 0 : sMatch ? Number(sMatch[1]) : 1
         const eNum = eMatch ? Number(eMatch[1]) : items.length + 1
-        const deMatch = rowHtml.match(/<strong>([^<]+)<\/strong>/i)
-        const enMatch = rowHtml.match(/<span>([^<]+)<\/span>/i)
-        const epName = (deMatch?.[1] || enMatch?.[1] || '').trim()
-        const label = `${seriesTitle ? `${seriesTitle} - ` : ''}S${String(sNum).padStart(2, '0')}E${String(eNum).padStart(2, '0')}${epName ? ` - ${epName}` : ''}`
+        const newGer = rowHtml.match(/<strong\b[^>]*class=["'][^"']*episode-title-ger[^"']*["'][^>]*>([\s\S]*?)<\/strong>/i)
+        const newEng = rowHtml.match(/<span\b[^>]*class=["'][^"']*episode-title-eng[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
+        let epName = ''
+        if (newGer || newEng) {
+          epName = decodeBridgeEntities((newGer?.[1] || '').replace(/<[^>]+>/g, ' ')) ||
+            decodeBridgeEntities((newEng?.[1] || '').replace(/<[^>]+>/g, ' '))
+        } else {
+          const deMatch = rowHtml.match(/<strong>([^<]+)<\/strong>/i)
+          const enMatch = rowHtml.match(/<span>([^<]+)<\/span>/i)
+          epName = decodeBridgeEntities(deMatch?.[1] || enMatch?.[1] || '')
+        }
+        const tag = isFilm ? `Film ${eNum}` : `S${String(sNum).padStart(2, '0')}E${String(eNum).padStart(2, '0')}`
+        const label = `${seriesTitle ? `${seriesTitle} - ` : ''}${tag}${epName ? ` - ${epName}` : ''}`
         items.push({ title: label, url: epUrl })
       }
       if (items.length > 0) {
@@ -691,22 +801,63 @@ async function extractAniworld(url) {
 
     const germanTitleMatch = html.match(/<span\s+class=["']episodeGermanTitle["'][^>]*>([^<]+)<\/span>/i)
     const englishTitleMatch = html.match(/<small\s+class=["']episodeEnglishTitle["'][^>]*>([^<]+)<\/small>/i)
-    const episodeTitle = (germanTitleMatch ? germanTitleMatch[1] : englishTitleMatch ? englishTitleMatch[1] : '').trim()
+    const newEpTitleMatch = html.match(/<span\b[^>]*class=["'][^"']*episode-title__main[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
+    const stoEpTitleMatch = html.match(/<h2\b[^>]*class=["'][^"']*\bh4\b[^"']*["'][^>]*>([\s\S]*?)<\/h2>/i)
+    const episodeTitle = decodeBridgeEntities(
+      germanTitleMatch?.[1] ||
+        englishTitleMatch?.[1] ||
+        newEpTitleMatch?.[1]?.replace(/<[^>]+>/g, ' ') ||
+        stoEpTitleMatch?.[1]?.replace(/<[^>]+>/g, ' ').replace(/^S\d+E\d+\s*:\s*/i, '') ||
+        '',
+    )
 
-    const seasonMatch = finalUrl.match(/staffel-(\d+)/i)
-    const episodeMatch = finalUrl.match(/episode-(\d+)/i)
-    const seasonNumber = seasonMatch ? Number(seasonMatch[1]) : 1
+    const seasonMatch = finalUrl.match(/\/staffel-(\d+)/i)
+    const episodeMatch = finalUrl.match(/\/(?:episode|film)-(\d+)/i)
+    const isFilmEp = /\/filme\//i.test(finalUrl) || (seasonMatch ? Number(seasonMatch[1]) === 0 : false)
+    const seasonNumber = isFilmEp ? 0 : seasonMatch ? Number(seasonMatch[1]) : 1
     const episodeNumber = episodeMatch ? Number(episodeMatch[1]) : 1
+    const epTag = isFilmEp ? `Film ${episodeNumber}` : `S${String(seasonNumber).padStart(2, '0')}E${String(episodeNumber).padStart(2, '0')}`
 
-    let compoundTitle = seriesTitle
-      ? `${seriesTitle} - S${String(seasonNumber).padStart(2, '0')}E${String(episodeNumber).padStart(2, '0')}${episodeTitle ? ` - ${episodeTitle}` : ''}`
+    const compoundTitle = seriesTitle
+      ? `${seriesTitle} - ${epTag}${episodeTitle ? ` - ${episodeTitle}` : ''}`
       : episodeTitle || 'AniWorld Episode'
 
-    const hosterRegex = /<li\s+[^>]*?data-lang-key=["'](\d+)["'][^>]*?data-link-target=["'](\/redirect\/\d+)["'][^>]*>[\s\S]*?<h4[^>]*>([^<]+)<\/h4>/gi
     const hosters = []
+    const seenTargets = new Set()
+
+    // 1. Modern AniWorld & SerienStream buttons with data-play-url="/r?t=..."
+    const playRegex = /<(?:button|a|li|div)\b[^>]*\bdata-play-url=["']([^"']+)["'][^>]*>/gi
     let hMatch
-    while ((hMatch = hosterRegex.exec(html)) !== null) {
-      hosters.push({ langKey: Number(hMatch[1]), redirectUrl: new URL(hMatch[2], finalUrl).href, hosterName: hMatch[3].trim().toLowerCase() })
+    while ((hMatch = playRegex.exec(html)) !== null) {
+      const tag = hMatch[0]
+      const rawTarget = decodeBridgeEntities(hMatch[1])
+      const linkId = tag.match(/\bdata-link-id=["']([^"']+)["']/i)?.[1] || ''
+      const redirectUrl = new URL(rawTarget, finalUrl).href
+      const dedupeKey = linkId ? `id:${linkId}` : `url:${redirectUrl}`
+      if (seenTargets.has(dedupeKey)) continue
+      seenTargets.add(dedupeKey)
+
+      const trackKey = (tag.match(/\bdata-track-key=["']([^"']+)["']/i)?.[1] || '').toLowerCase().trim()
+      const langIdRaw = tag.match(/\bdata-language-id=["'](\d+)["']/i)?.[1] || ''
+      const langLabelRaw = tag.match(/\bdata-language-label=["']([^"']+)["']/i)?.[1] || ''
+      const langKey =
+        trackKey === 'de' ? 1
+          : trackKey === 'ja+de' ? 3
+            : trackKey === 'ja+en' ? 2
+              : langIdRaw ? Number(langIdRaw)
+                : /deutsch.*untertitel/i.test(langLabelRaw) ? 3
+                  : /deutsch/i.test(langLabelRaw) ? 1
+                    : /englisch|english/i.test(langLabelRaw) ? 2 : 1
+      const provider = decodeBridgeEntities(tag.match(/\bdata-provider-name=["']([^"']+)["']/i)?.[1] || 'provider').toLowerCase()
+      hosters.push({ langKey, redirectUrl, hosterName: provider })
+    }
+
+    // 2. Legacy AniWorld <li data-lang-key="..." data-link-target="/redirect/...">
+    if (hosters.length === 0) {
+      const hosterRegex = /<li\s+[^>]*?data-lang-key=["'](\d+)["'][^>]*?data-link-target=["'](\/redirect\/\d+)["'][^>]*>[\s\S]*?<h4[^>]*>([^<]+)<\/h4>/gi
+      while ((hMatch = hosterRegex.exec(html)) !== null) {
+        hosters.push({ langKey: Number(hMatch[1]), redirectUrl: new URL(hMatch[2], finalUrl).href, hosterName: hMatch[3].trim().toLowerCase() })
+      }
     }
 
     if (hosters.length === 0) {
@@ -745,12 +896,17 @@ async function extractAniworld(url) {
     for (const h of hosters) {
       try {
         const redirRes = await boundedFetch(h.redirectUrl, {
-          headers: { 'User-Agent': DEFAULT_UA, Referer: finalUrl },
+          headers: {
+            'User-Agent': DEFAULT_UA,
+            Referer: finalUrl,
+            ...(pageCookie ? { Cookie: pageCookie } : {}),
+          },
           redirect: 'manual',
         })
         const location = redirRes.headers.get('location')
         if (location) {
-          const direct = await extractDirectStream(location, options)
+          const resolvedLoc = new URL(location, h.redirectUrl).href
+          const direct = await extractDirectStream(resolvedLoc, options)
           if (direct) {
             const langLabel = h.langKey === 1 ? 'Ger-Dub' : h.langKey === 3 ? 'Ger-Sub' : h.langKey === 2 ? 'Eng-Sub' : 'Stream'
             return {

@@ -147,6 +147,31 @@ check(
   'Solo Leveling',
 )
 check('AniWorld Badge erkennen', sourceBadgeForUrl('https://aniworld.to/anime/stream/solo-leveling'), 'AniWorld')
+check(
+  'AniWorld neu: Staffel & Episode ohne /stream/ lesen',
+  parseLinkEpisodeInfo('https://aniworld.to/anime/solo-leveling/staffel-2/episode-5'),
+  { season: 2, episode: 5, isEpisodicUrl: true, seriesSlug: 'solo-leveling' },
+)
+check(
+  'AniWorld neu: Staffel 0 als Film lesen',
+  parseLinkEpisodeInfo('https://aniworld.to/anime/one-piece/staffel-0/episode-3'),
+  { season: 0, episode: 3, isEpisodicUrl: true, seriesSlug: 'one-piece' },
+)
+check(
+  'AniWorld neu: Staffel & Episode umschreiben',
+  buildUrlWithEpisode('https://aniworld.to/anime/solo-leveling', 2, 7),
+  'https://aniworld.to/anime/solo-leveling/staffel-2/episode-7',
+)
+check(
+  'AniWorld neu: Filme auf staffel-0 umschreiben',
+  buildUrlWithEpisode('https://aniworld.to/anime/one-piece/staffel-1/episode-1', 0, 2),
+  'https://aniworld.to/anime/one-piece/staffel-0/episode-2',
+)
+check(
+  'AniWorld neu: Titel aus neuer Adresse ableiten',
+  deriveLinkTitle('https://aniworld.to/anime/solo-leveling/staffel-1/episode-4'),
+  'Solo Leveling',
+)
 
 if (failures > 0) {
   console.log(`\n${failures} Prüfung(en) fehlgeschlagen.`)

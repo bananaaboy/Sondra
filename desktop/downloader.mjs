@@ -515,6 +515,7 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
         directMedia = await extractDirectMedia(target, {
           localAddress: bindAddr,
           language: body.language || body.preferredLanguage,
+          languagePriority: Array.isArray(body.languagePriority) ? body.languagePriority : undefined,
         })
         if (directMedia && directMedia.isPlaylist) {
           return {
