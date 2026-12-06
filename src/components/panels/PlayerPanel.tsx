@@ -26,6 +26,8 @@ import { EqualizerRack, EQUALIZER_PRESETS, type EqualizerPresetName } from '../.
 import { createKaraokeProcessor, type KaraokeProcessor } from '../../lib/audioKaraoke'
 import { diskPath, probeDisk, runFfmpegOnDisk, unloadFfmpeg, type DiskFacts, type StreamInfo } from '../../lib/ffmpegClient'
 import { formatBytes } from '../../lib/format'
+import { MAX_ZOOM, zoomTransform } from '../../lib/playerZoom'
+import { usePlayerZoom } from '../player/usePlayerZoom'
 import {
   DIRECT_STREAM_THRESHOLD_BYTES,
   NATIVE_CONTAINER,
@@ -820,6 +822,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
   const pickRef = useRef<HTMLInputElement>(null)
   const subtitlePickRef = useRef<HTMLInputElement>(null)
   const jobAbort = useRef<AbortController | null>(null)
@@ -1965,6 +1968,9 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
     if (tapHideTimer.current) window.clearTimeout(tapHideTimer.current)
   }, [])
   const controlsShown = !isVideo || !playing || !idle || menuOpen || eqDrawerOpen
+  const wakeRef = useRef(wake)
+  wakeRef.current = wake
+  const zoomer = usePlayerZoom(stageRef, isVideo, current?.id, () => wakeRef.current())
   const immersive = fullscreen || fill
 
   // How tall the frame is, for where the settings menu fits: over the picture
@@ -2096,7 +2102,11 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
     else if (key === '<' || key === '>') {
       const at = RATES.indexOf(settings.rate)
       updateSettings({ rate: RATES[Math.min(RATES.length - 1, Math.max(0, at + (key === '>' ? 1 : -1)))] })
-    } else if (/^[0-9]$/.test(key) && duration > 0) seek((Number(key) / 10) * duration)
+    } else if ((key === '+' || key === '=') && isVideo) zoomer.step(1)
+    else if ((key === '-' || key === '_') && isVideo) zoomer.step(-1)
+    // 0 puts a zoomed picture back; otherwise it is the start, like the other digits.
+    else if (key === '0' && zoomer.zoom.scale > 1) zoomer.reset()
+    else if (/^[0-9]$/.test(key) && duration > 0) seek((Number(key) / 10) * duration)
     else handled = false
     if (handled) {
       event.preventDefault()
@@ -2593,6 +2603,8 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
         setSleepNote(null)
         setSleep(choice === null ? null : choice === 'end' ? { atEnd: true } : { until: Date.now() + choice * 60_000, minutes: choice })
       }}
+      zoom={zoomer.zoom.scale}
+      onZoom={(direction) => (direction === 0 ? zoomer.reset() : zoomer.step(direction))}
       onClose={() => setMenuOpen(false)}
     />
   )
@@ -2750,12 +2762,21 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
             } ${!controlsShown ? 'cursor-none' : ''}`}
           >
             <div
-              className={`relative flex items-center justify-center ${
+              ref={stageRef}
+              data-player-stage
+              className={`relative flex items-center justify-center overflow-hidden ${zoomer.zoom.scale > 1 ? 'cursor-grab active:cursor-grabbing' : ''} ${
                 immersive ? 'h-full' : isVideo ? (theater ? 'aspect-video max-h-[82vh] w-full' : 'aspect-video max-h-[72vh] w-full') : 'h-[300px] sm:h-[360px]'
               }`}
               onTouchEnd={(event) => {
                 const touch = event.changedTouches[0]
                 if (!touch) return
+                // The end of a pinch or of moving a zoomed picture is not a tap.
+                if (zoomer.justMoved() || event.touches.length > 0) {
+                  touchHandledRef.current = true
+                  setTimeout(() => { touchHandledRef.current = false }, 400)
+                  lastTapRef.current = { time: 0, x: 0 }
+                  return
+                }
                 touchHandledRef.current = true
                 setTimeout(() => { touchHandledRef.current = false }, 400)
 
@@ -2796,7 +2817,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 }
               }}
               onClick={(event) => {
-                if (touchHandledRef.current) return
+                if (touchHandledRef.current || zoomer.justMoved()) return
                 if (event.target !== event.currentTarget && event.target !== videoRef.current) return
                 toggle()
                 wake()
@@ -2814,7 +2835,14 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 {...{ 'webkit-playsinline': 'true' }}
                 autoPlay={wasPlaying.current}
                 className={isVideo ? 'h-full w-full' : 'hidden'}
-                style={{ objectFit: settings.fit, filter: pictureFilter, transform: settings.mirror ? 'scaleX(-1)' : undefined }}
+                data-zoom={zoomer.zoom.scale > 1 ? zoomer.zoom.scale.toFixed(2) : undefined}
+                style={{
+                  objectFit: settings.fit,
+                  filter: pictureFilter,
+                  transform: zoomTransform(zoomer.zoom, settings.mirror),
+                  // Following a finger or the wheel exactly; only a step from a key or a button glides.
+                  transition: zoomer.gliding ? 'transform var(--dur-base) var(--ease-out)' : undefined,
+                }}
                 onLoadedMetadata={(event) => {
                   const node = event.currentTarget
                   node.volume = settings.volume
@@ -3129,6 +3157,33 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                     Zurück zur Seite <span className="value text-white/60">Esc</span>
                   </button>
                 ) : null}
+              </div>
+            ) : null}
+
+            {/* Zoomed: how far, and the way back. Steps with the controls, like everything else on the picture. */}
+            {isVideo && zoomer.zoom.scale > 1 ? (
+              <div
+                data-player-zoom
+                className={`pop absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-[2px] rounded-pill bg-stage/90 p-[4px] text-small text-stage-ink ring-1 ring-inset ring-white/10 transition-opacity duration-[var(--dur-base)] ${
+                  immersive ? 'top-[64px]' : 'top-[12px]'
+                } ${controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+              >
+                <button type="button" aria-label="Verkleinern" onClick={() => zoomer.step(-1)} className="press grid h-[30px] w-[30px] place-items-center rounded-pill hover:bg-white/10">
+                  <span aria-hidden="true" className="text-body leading-none">−</span>
+                </button>
+                <span className="value min-w-[52px] text-center" aria-live="polite">{Math.round(zoomer.zoom.scale * 100)} %</span>
+                <button
+                  type="button"
+                  aria-label="Vergrössern"
+                  disabled={zoomer.zoom.scale >= MAX_ZOOM - 0.01}
+                  onClick={() => zoomer.step(1)}
+                  className="press grid h-[30px] w-[30px] place-items-center rounded-pill hover:bg-white/10 disabled:opacity-40"
+                >
+                  <span aria-hidden="true" className="text-body leading-none">+</span>
+                </button>
+                <button type="button" onClick={zoomer.reset} className="press rounded-pill px-[10px] py-[6px] text-stage-muted hover:bg-white/10 hover:text-stage-ink">
+                  Zurücksetzen <span className="value text-stage-muted/80 max-sm:hidden">0</span>
+                </button>
               </div>
             ) : null}
 

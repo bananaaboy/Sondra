@@ -849,10 +849,42 @@ async function pump(): Promise<void> {
   }
 }
 
-/** Starts the queue, signing in first on the website when its hour is up. Called from a click. */
-function go(): void {
-  if (canRun()) void pump()
-  else if (!IN_APP && !state().signingIn) void connectDrive()
+/**
+ * On the website, when the hour is up: a new hour from the lasting sign-in, without a window. Nothing that runs by
+ * itself may open Google's sign-in — while reading, a page fetched from Drive or a picture taken from the reader
+ * opened it for a few seconds, and Google, who knew the account, closed it again by itself (1.3.0).
+ */
+async function renewQuietly(): Promise<boolean> {
+  if (canRun()) return true
+  if (IN_APP || !state().settings.linked) return false
+  try {
+    await accessToken(false)
+    return canRun()
+  } catch {
+    return false
+  }
+}
+
+/** Whether a click a moment ago may still open a window (a reader page or a timer has none). */
+const clickedJustNow = (): boolean => {
+  const activation = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation
+  return activation ? activation.isActive : true
+}
+
+/**
+ * Starts the queue: a new hour quietly first; Google's window only from a click (`interactive`), never from
+ * something that started by itself — the header says „Drive anmelden“ while jobs wait.
+ */
+function go(interactive = true): void {
+  if (canRun()) {
+    void pump()
+    return
+  }
+  if (IN_APP) return
+  void renewQuietly().then((renewed) => {
+    if (renewed) void pump()
+    else if (interactive && !state().signingIn && clickedJustNow()) void connectDrive()
+  })
 }
 
 export function retryDriveJob(id: string): void {
@@ -937,14 +969,18 @@ export function offerDownloadToDrive(file: { name: string; bytes: Uint8Array; mi
  * folder of its kind. Not signed in yet, the click signs in. Returns the
  * job's id, so the button can show how far it is.
  */
-export function saveResultToDrive(file: { name: string; bytes: Uint8Array | Blob; mime: string; folder: DriveFolder }): string {
+export function saveResultToDrive(
+  file: { name: string; bytes: Uint8Array | Blob; mime: string; folder: DriveFolder },
+  { interactive = true }: { interactive?: boolean } = {},
+): string {
   const blob =
     file.bytes instanceof Blob ? file.bytes : new Blob([file.bytes as Uint8Array<ArrayBuffer>], { type: file.mime })
   const id = enqueue(
     { kind: file.folder === 'downloads' ? 'download' : 'file', name: file.name, folder: file.folder, total: blob.size },
     { data: () => blob, mode: 'skip-same', mime: file.mime || undefined },
   )
-  if (!canRun() && !state().signingIn) void connectDrive()
+  if (canRun()) void pump()
+  else go(interactive)
   return id
 }
 
@@ -1118,7 +1154,7 @@ export function syncMerklisteWithDrive({ quiet = false }: { quiet?: boolean } = 
 
 /** A round now, from a click — on the website signing in first when its hour is up. */
 export async function syncMerklisteNow(): Promise<void> {
-  if (!canRun() && !IN_APP) {
+  if (!canRun() && !IN_APP && !(await renewQuietly())) {
     if (!(await connectDrive())) return
     // Signing in starts a round of its own.
     return round ?? syncMerklisteWithDrive()
@@ -1179,7 +1215,7 @@ export const driveProblemCode = (error: unknown): string => (error instanceof Dr
 
 /** A „Lesen“ round now, from a click — on the website signing in first when its hour is up. */
 export async function connectForLesen(): Promise<boolean> {
-  if (canRun()) return true
+  if (await renewQuietly()) return true
   if (IN_APP) return false
   return connectDrive()
 }
@@ -1188,20 +1224,24 @@ export async function connectForLesen(): Promise<boolean> {
 /* What comes back                                                            */
 /* -------------------------------------------------------------------------- */
 
-/** Needs a token now; on the website a click to sign in first. */
-async function ready(): Promise<void> {
-  if (canRun()) return
+/**
+ * Needs a token now. A new hour quietly first; Google's window only for what a click asked for (`interactive`) —
+ * reading pages, checking titles and handing the app its access run by themselves and say „expired“ instead.
+ */
+async function ready(interactive = false): Promise<void> {
+  if (await renewQuietly()) return
   if (IN_APP) throw new DriveError('unauthorized')
+  if (!interactive || !clickedJustNow()) throw new DriveError('expired')
   if (!(await connectDrive())) throw new DriveError(state().problem?.code ?? 'expired')
 }
 
 export async function listDriveProjects(): Promise<DriveFile[]> {
-  await ready()
+  await ready(true)
   return (await client.list('projects')).filter((file) => /\.sondra$/i.test(file.name))
 }
 
 export async function openDriveProject(file: DriveFile): Promise<number> {
-  await ready()
+  await ready(true)
   const bytes = await client.read(file.id)
   return loadProjectBytes(bytes, file.name).assetCount
 }
@@ -1249,7 +1289,7 @@ export const driveReadable = (): boolean => driveLinked() && canRun()
 
 /** Files of Sondra's folder into Drive's bin, one after the other; says which went and which not. */
 export async function trashDriveFiles(ids: string[]): Promise<{ trashed: string[]; failed: { id: string; reason: string }[] }> {
-  await ready()
+  await ready(true)
   const trashed: string[] = []
   const failed: { id: string; reason: string }[] = []
   for (const id of ids) {
@@ -1273,7 +1313,7 @@ export interface DriveBinned {
 
 /** What lies in Drive's bin of what Sondra made, the last first. */
 export async function listDriveTrash(): Promise<DriveBinned[]> {
-  await ready()
+  await ready(true)
   return (await client.trashed()).map((file) => {
     const when = Date.parse(file.trashedTime ?? file.modifiedTime ?? '')
     return { id: file.id, name: file.name, size: file.size, at: Number.isFinite(when) ? when : null }
@@ -1282,7 +1322,7 @@ export async function listDriveTrash(): Promise<DriveBinned[]> {
 
 /** Back out of Drive's bin, one after the other; says which came and which did not. */
 export async function untrashDriveFiles(ids: string[]): Promise<{ done: string[]; failed: { id: string; reason: string }[] }> {
-  await ready()
+  await ready(true)
   const done: string[] = []
   const failed: { id: string; reason: string }[] = []
   for (const id of ids) {
@@ -1298,7 +1338,7 @@ export async function untrashDriveFiles(ids: string[]): Promise<{ done: string[]
 
 /** Out of Drive's bin for good — there is no way back from this. */
 export async function eraseDriveFiles(ids: string[]): Promise<{ done: string[]; failed: { id: string; reason: string }[] }> {
-  await ready()
+  await ready(true)
   const done: string[] = []
   const failed: { id: string; reason: string }[] = []
   for (const id of ids) {
@@ -1333,7 +1373,7 @@ export async function fileIntoSeason(
   files: { id: string; parent?: string; hint: EpisodeHint }[],
   { title, season, onProgress }: { title: string; season: number; onProgress?: (done: number) => void },
 ): Promise<string> {
-  await ready()
+  await ready(true)
   const path = seasonPath(title, season)
   const target = await client.folderAt(path)
   let done = 0

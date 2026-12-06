@@ -308,6 +308,8 @@ export function SettingsMenu({
   intro,
   onLearnIntro,
   onForgetIntros,
+  zoom = 1,
+  onZoom,
   onClose,
 }: {
   kind: 'video' | 'audio'
@@ -341,6 +343,9 @@ export function SettingsMenu({
   intro: IntroState
   onLearnIntro: () => void
   onForgetIntros: () => void
+  /** Zoom of the picture, 1 = none. */
+  zoom?: number
+  onZoom?: (direction: 1 | -1 | 0) => void
   onClose: () => void
 }) {
   const [page, setPage] = useState<Page>('main')
@@ -567,6 +572,23 @@ export function SettingsMenu({
                 <Option key={fit.id} label={fit.label} hint={fit.hint} selected={settings.fit === fit.id} onClick={() => update({ fit: fit.id })} />
               ))}
             </Group>
+            {onZoom ? (
+              <Group title="Zoom">
+                <div className="flex items-center gap-[6px] px-[16px] py-[8px]">
+                  <button type="button" aria-label="Verkleinern" disabled={zoom <= 1} onClick={() => onZoom(-1)} className="press grid h-[34px] w-[34px] place-items-center rounded-pill bg-white/10 text-stage-ink hover:bg-white/15 disabled:opacity-40">
+                    −
+                  </button>
+                  <span className="value min-w-[56px] text-center text-stage-ink">{Math.round(zoom * 100)} %</span>
+                  <button type="button" aria-label="Vergrössern" disabled={zoom >= 4.99} onClick={() => onZoom(1)} className="press grid h-[34px] w-[34px] place-items-center rounded-pill bg-white/10 text-stage-ink hover:bg-white/15 disabled:opacity-40">
+                    +
+                  </button>
+                  <button type="button" disabled={zoom <= 1} onClick={() => onZoom(0)} className="press ml-auto rounded-pill px-[10px] py-[6px] text-stage-muted hover:bg-white/10 hover:text-stage-ink disabled:opacity-40">
+                    Zurücksetzen
+                  </button>
+                </div>
+                <p className="px-[16px] pb-[8px] text-micro text-stage-muted">Strg + Mausrad oder zwei Finger, dann ziehen. Tasten + − 0.</p>
+              </Group>
+            ) : null}
             <Group title="Anpassen">
               <Range label="Helligkeit" value={settings.brightness} display={percent(settings.brightness)} min={0.5} max={1.5} step={0.05} onChange={(brightness) => update({ brightness })} />
               <Range label="Kontrast" value={settings.contrast} display={percent(settings.contrast)} min={0.5} max={1.5} step={0.05} onChange={(contrast) => update({ contrast })} />

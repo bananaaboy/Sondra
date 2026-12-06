@@ -827,7 +827,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       let text = 'In der Galerie gespeichert (Screenshots).'
       // With Drive linked and „Lesen“ switched on, the picture goes to Sondra/Dateien/Bilder as well.
       if (lesenDriveReady()) {
-        saveResultToDrive({ name: `${stamp}.png`, bytes: blob, mime: 'image/png', folder: 'images' })
+        saveResultToDrive({ name: `${stamp}.png`, bytes: blob, mime: 'image/png', folder: 'images' }, { interactive: false })
         text += ' Auch nach Drive.'
       }
       setShotNote({ text })

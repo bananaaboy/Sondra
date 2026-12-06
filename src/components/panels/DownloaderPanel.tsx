@@ -2096,7 +2096,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     if (!toDrive(saved.delivery) || !saved.offeredUrl) return
     try {
       const blob = await (await fetch(saved.offeredUrl, { signal })).blob()
-      saveResultToDrive({ name: saved.name, bytes: blob, mime: saved.mime, folder: 'downloads' })
+      saveResultToDrive({ name: saved.name, bytes: blob, mime: saved.mime, folder: 'downloads' }, { interactive: false })
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
       log('holen', `${saved.name}: Weg zu Google Drive nicht möglich (${cause instanceof Error ? cause.message : String(cause)})`, 'error')
@@ -2116,7 +2116,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     durationSeconds: StudioResult['durationSeconds'],
   ): Promise<string | null> => {
     let problem: string | null = null
-    if (toDrive(delivery)) saveResultToDrive({ name: done.name, bytes: done.bytes, mime: done.mime, folder: 'downloads' })
+    if (toDrive(delivery)) saveResultToDrive({ name: done.name, bytes: done.bytes, mime: done.mime, folder: 'downloads' }, { interactive: false })
     if (toWebdav(delivery)) {
       try {
         await putBytesToWebdav({ name: done.name, bytes: done.bytes, mime: done.mime, folder, signal })

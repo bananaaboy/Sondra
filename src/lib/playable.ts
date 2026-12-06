@@ -36,6 +36,9 @@ export function browserPlaysVideo(codec: string): boolean {
     case 'hevc':
       // Edge, Safari and Chrome with a hardware decoder; never Firefox.
       return canPlay('video/mp4; codecs="hvc1.1.6.L93.B0"')
+    case 'theora':
+      // Firefox; Chrome dropped it in 2025.
+      return canPlay('video/ogg; codecs="theora"')
     default:
       return false
   }
@@ -173,7 +176,8 @@ export function standJob(
   const hasVideo = remedy === 'picture' || facts.streams.some((stream) => stream.type === 'video') || facts.videoCodec !== null
   if (!hasVideo) {
     return {
-      args: ['-hide_banner', ...seekPrefix, '-i', input, '-vn', '-map', `0:a:${audioIndex}`, '-c:a', 'aac', '-b:a', '192k', 'vorschau.m4a'],
+      // Two channels: the AAC encoder refuses a layout it does not know („1 channels“ from a TTA or a WavPack).
+      args: ['-hide_banner', ...seekPrefix, '-i', input, '-vn', '-map', `0:a:${audioIndex}`, '-c:a', 'aac', '-b:a', '192k', '-ac', '2', 'vorschau.m4a'],
       output: 'vorschau.m4a',
       mime: 'audio/mp4',
     }
@@ -182,11 +186,16 @@ export function standJob(
   const scaleFilter = `scale=-2:'min(${maxHeight},2*trunc(ih/2))':flags=fast_bilinear`
   const sound =
     facts.streams.find((stream) => stream.type === 'audio' && stream.index === audioIndex)?.codec ?? firstOf(facts, 'audio')?.codec ?? null
-  const audioFast = sound && browserPlaysAudio(sound) ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k', '-ac', '2']
-  const mp4Flags =
-    typeof durationSeconds === 'number' && durationSeconds > 0
+  // Copied only into a container that takes it: PCM from a camera, a ProRes cut or MXF plays in the browser but
+  // has no place in MP4, and the stand-in failed outright.
+  const audioFast = sound && browserPlaysAudio(sound) && MP4_SOUND.has(sound) ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k', '-ac', '2']
+  // FLAC and Opus in MP4 are still „experimental“ to this FFmpeg; every browser that plays them plays them there.
+  const mp4Flags = [
+    '-strict', '-2',
+    ...(typeof durationSeconds === 'number' && durationSeconds > 0
       ? ['-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-avoid_negative_ts', 'make_zero']
-      : ['-movflags', '+faststart']
+      : ['-movflags', '+faststart']),
+  ]
 
   if (remedy === 'picture' && !browserPlaysVideo('h264')) {
     // A browser without H.264 (Chromium as some Linux systems ship it) gets

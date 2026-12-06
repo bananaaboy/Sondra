@@ -8,6 +8,7 @@
  */
 
 import { create } from 'zustand'
+import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS } from '../lib/mediaFormats'
 import { useShallow } from 'zustand/shallow'
 
 import { DEFAULT_CONVERT, type ConvertSettings } from '../lib/convert'
@@ -214,8 +215,8 @@ const BY_EXTENSION: Record<string, AssetKind> = {}
 const register = (kind: AssetKind, extensions: string[]) => {
   for (const extension of extensions) BY_EXTENSION[extension] = kind
 }
-register('audio', ['mp3', 'wav', 'flac', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'aiff', 'aif', 'wma', 'alac', 'mka'])
-register('video', ['mp4', 'webm', 'mkv', 'mov', 'avi', 'ts', 'm4v', 'flv', 'wmv', 'mpg', 'mpeg', '3gp'])
+register('audio', [...AUDIO_EXTENSIONS])
+register('video', [...VIDEO_EXTENSIONS])
 register('image', ['jpg', 'jpeg', 'png', 'webp', 'avif', 'gif', 'bmp', 'tif', 'tiff', 'svg', 'heic'])
 register('document', ['pdf', 'txt', 'md', 'csv', 'json', 'docx', 'rtf', 'xml', 'srt', 'vtt'])
 register('archive', ['zip', 'tar', 'gz', 'tgz', 'bz2', 'xz', '7z', 'rar'])

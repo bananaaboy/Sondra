@@ -24,6 +24,7 @@
  */
 
 import { create } from 'zustand'
+import { MEDIA_PATTERN } from './mediaFormats'
 
 import { ANDROID_BRIDGE } from './android'
 import { IN_ANDROID_APP, IN_DESKTOP_APP } from './desktop'
@@ -213,7 +214,7 @@ export interface Note {
 
 /** A film or a song, by what the sender says it is. */
 export const isPlayableMime = (mime: string, name = '') =>
-  /^(video|audio)\//.test(mime) || /\.(mp4|m4v|mkv|webm|mov|avi|mp3|m4a|aac|flac|ogg|opus|wav)$/i.test(name)
+  /^(video|audio)\//.test(mime) || MEDIA_PATTERN.test(name)
 
 /** Largest film one device plays from another's file by transfer; beyond it, save the file and open it there. */
 export const PLAY_TRANSFER_MAX = 2 * 1024 * 1024 * 1024

@@ -12,6 +12,7 @@
  */
 
 import type { EpisodeHint } from './episodeMatch'
+import { AUDIO_PATTERN, MEDIA_ACCEPT, VIDEO_PATTERN } from './mediaFormats'
 
 export type PlayerKind = 'video' | 'audio'
 
@@ -39,20 +40,17 @@ export interface PlayerItem {
   streamVariants?: { height: number; url: string; label?: string }[]
 }
 
-const VIDEO_EXTENSIONS = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv|ts|mts|m2ts|mpg|mpeg|vob|3gp|ogv|asf)$/i
-const AUDIO_EXTENSIONS = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|wma|aiff?|ac3|mka|amr|caf)$/i
 const SUBTITLE_EXTENSIONS = /\.(srt|vtt)$/i
 
 export function playerKind(file: { name: string; type: string }): PlayerKind | null {
-  if (file.type.startsWith('video/') || VIDEO_EXTENSIONS.test(file.name)) return 'video'
-  if (file.type.startsWith('audio/') || AUDIO_EXTENSIONS.test(file.name)) return 'audio'
+  if (file.type.startsWith('video/') || VIDEO_PATTERN.test(file.name)) return 'video'
+  if (file.type.startsWith('audio/') || AUDIO_PATTERN.test(file.name)) return 'audio'
   return null
 }
 
 export const isSubtitleFile = (file: { name: string }) => SUBTITLE_EXTENSIONS.test(file.name)
 
-export const PLAYER_ACCEPT =
-  'video/*,audio/*,.mkv,.avi,.wmv,.flv,.ts,.mts,.m2ts,.mpg,.mpeg,.vob,.flac,.opus,.m4a,.wma,.ac3,.mka,.srt,.vtt'
+export const PLAYER_ACCEPT = `${MEDIA_ACCEPT},.srt,.vtt`
 
 /** The name without its extension, lower case — how a film finds its subtitles. */
 export const stemOf = (name: string) => name.replace(/\.[^.]+$/, '').toLowerCase()
