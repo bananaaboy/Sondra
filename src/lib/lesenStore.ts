@@ -14,6 +14,8 @@
  * Only what is read and chosen in „Lesen“ goes here — never a sign-in token.
  */
 
+import { onReseal, openText, sealText } from './vault'
+
 const DB = 'sondra-lesen-daten'
 const STORE = 'werte'
 
@@ -84,7 +86,8 @@ async function idbPut(key: string, entry: Entry): Promise<void> {
   await new Promise<void>((resolve) => {
     try {
       const transaction = handle.transaction(STORE, 'readwrite')
-      transaction.objectStore(STORE).put(entry, key)
+      // Sealed when a PIN is set (`vault.ts`), as everything „Lesen“ keeps beside localStorage.
+      transaction.objectStore(STORE).put({ value: sealText(entry.value), at: entry.at }, key)
       transaction.oncomplete = () => resolve()
       transaction.onerror = () => resolve()
       transaction.onabort = () => resolve()
@@ -105,7 +108,8 @@ async function idbAll(): Promise<Record<string, Entry>> {
         const cursor = request.result
         if (!cursor) return resolve(found)
         const entry = cursor.value as Partial<Entry>
-        if (typeof entry?.value === 'string' && typeof entry.at === 'number') found[String(cursor.key)] = { value: entry.value, at: entry.at }
+        const value = typeof entry?.value === 'string' ? openText(entry.value) : null
+        if (value !== null && typeof entry.at === 'number') found[String(cursor.key)] = { value, at: entry.at }
         cursor.continue()
       }
       request.onerror = () => resolve(found)
@@ -114,6 +118,23 @@ async function idbAll(): Promise<Record<string, Entry>> {
     }
   })
 }
+
+/** The app's files as plain entries: a sealed value is opened, one that cannot be is left out. */
+function openEntries(entries: Record<string, Entry>): Record<string, Entry> {
+  const out: Record<string, Entry> = {}
+  for (const [key, entry] of Object.entries(entries)) {
+    const value = typeof entry?.value === 'string' ? openText(entry.value) : null
+    if (value !== null && typeof entry.at === 'number') out[key] = { value, at: entry.at }
+  }
+  return out
+}
+
+// A PIN set or taken away: every copy is written again, sealed or plain as the vault now says.
+onReseal(async () => {
+  const [fromDb, fromApp] = await lesenCopies()
+  await Promise.all(Object.entries(fromDb).map(([key, entry]) => idbPut(key, entry)))
+  await Promise.all(Object.entries(fromApp).map(([key, entry]) => appStore()?.('write', key, sealText(entry.value), entry.at)?.catch(() => undefined)))
+})
 
 /* -- Writing --------------------------------------------------------------------------------------- */
 
@@ -134,7 +155,7 @@ export function setLesen(key: string, value: string): boolean {
     restored.set(key, value)
   }
   void idbPut(key, { value, at })
-  void appStore()?.('write', key, value, at)?.catch(() => undefined)
+  void appStore()?.('write', key, sealText(value), at)?.catch(() => undefined)
   for (const listener of listeners) listener(key)
   return kept
 }
@@ -163,7 +184,7 @@ export async function hydrateLesen(extra: Record<string, Entry> = {}): Promise<s
     (async () => {
       try {
         const answer = await appStore()?.('read')
-        return answer && typeof answer === 'object' ? (answer as Record<string, Entry>) : {}
+        return answer && typeof answer === 'object' ? openEntries(answer as Record<string, Entry>) : {}
       } catch {
         return {}
       }
@@ -191,7 +212,7 @@ export async function hydrateLesen(extra: Record<string, Entry> = {}): Promise<s
     }
     // A copy that is missing or older is brought up to date.
     if (!fromDb[key] || fromDb[key].at < best.at) void idbPut(key, best)
-    if (!fromApp[key] || fromApp[key].at < best.at) void appStore()?.('write', key, best.value, best.at)?.catch(() => undefined)
+    if (!fromApp[key] || fromApp[key].at < best.at) void appStore()?.('write', key, sealText(best.value), best.at)?.catch(() => undefined)
   }
   return changed
 }
@@ -203,7 +224,7 @@ export async function lesenCopies(): Promise<Record<string, Entry>[]> {
     (async () => {
       try {
         const answer = await appStore()?.('read')
-        return answer && typeof answer === 'object' ? (answer as Record<string, Entry>) : {}
+        return answer && typeof answer === 'object' ? openEntries(answer as Record<string, Entry>) : {}
       } catch {
         return {}
       }

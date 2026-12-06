@@ -1089,7 +1089,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „Leseeinstellungen“ mit denselben Wahlen als Pillen. Beim Aufziehen eines
   Ausschnitts weicht alles einer Kapsel unten mit „Abbrechen“. Die Bedienung steht
   **von Anfang an da, auch am Handy** (ein Tipp in die Mitte blendet sie aus und
-  wieder ein). **Die Bühne des Lesers ist dunkel in beiden Themen** — Schrift
+  wieder ein) — **in der Android-App geht sie, sobald gelesen wird** (1.2.21, unten). **Die Bühne des Lesers ist dunkel in beiden Themen** — Schrift
   direkt auf ihr ist `stage-ink`, nie `on-ink` (am 1.12.2026 stand die Leiste im
   dunklen Thema unlesbar auf Schwarz; das Szenario misst den Kontrast jeder
   Beschriftung oben). **Zoom** (1–4×): Mausrad über einer
@@ -1428,6 +1428,64 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   **Nur gegen den Nachbau geprüft:** ob echte Erweiterungen eine Adresse über den Pfad oder die Suche finden, hängt
   von jeder einzelnen ab; Teilen und acht Kapitel sind auf keinem Telefon gelaufen, und der Kotlin-Teil liess sich
   hier nicht bauen (das Gradle-Plugin war nicht erreichbar) — das tut der Workflow „Android“.
+  **Lesen in der App blendet alles aus, der Streifen ist eine Strasse** (6.12.2026, 1.2.21: „beim Lesen alles
+  ausgeblendet inkl. der Bar ganz oben … am Ende einfach weiterscrollen, als ob das nächste Kapitel drangehängt wär …
+  im Fullscreen soll sich der Screen nicht drehen“; `MangaReader.tsx`, `immersive` in `Bridge.java`/`MainActivity`):
+  solange der Leser offen ist, bittet die Seite die App um `immersive` — Status- und Navigationsleiste weg
+  (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`, ein Wischen vom Rand zeigt sie kurz), nach Schatten, Dialog oder
+  Erlaubnis wieder weg (`onWindowFocusChanged`), der Grund dahinter schwarz statt Papier; `leaveFullscreen` zeigt die
+  Leisten nicht mehr, solange gelesen wird. Eine App bis 1.2.20 antwortet `rejected`, das wird übergangen. Die
+  Leiste des Lesers steht beim Öffnen da und geht in der App, sobald gelesen wird (`readingMoved`: eine eigene
+  Bewegung des Streifens über 48 px — Finger, Rad, Taste, nicht das Springen zur gemerkten Stelle — oder eine
+  umgeblätterte Seite); ein Tipp in die Mitte holt sie. **Vollbild dreht nicht mehr:** `onShowCustomView` setzte
+  `SENSOR_LANDSCAPE`, und der Vollbild-Knopf des Lesers ist Element-Vollbild, geht also dort durch — jetzt
+  `SCREEN_ORIENTATION_LOCKED` (die Lage, in der das Handy gehalten wird). Der Player bittet für einen Film im
+  Querformat weiter selbst um Querformat (`fullscreen-orientation`). **Der Streifen geht ins nächste Kapitel über**
+  (`Segment`, `above`/`below`): drei Seiten vor dem Ende wird das nächste Kapitel geöffnet und hängt unter einer
+  Naht („Kapitel 13“, `data-seam`) im selben Scroller; seine Seiten kommen über denselben Beobachter
+  (`data-below-page`, `fetchPage`/`putSlot` nach Kapitel-Kennung). Passiert die Naht die Leselinie (35 %), wird es
+  das gelesene Kapitel, **wie es steht** (`takeBelowRef`, `handoff`): keine neue Öffnung, kein Sprung, kein
+  `scrollTo` — das gelesene bleibt darüber stehen (die letzten sechs Bilder, sonst nur seine Höhe), damit sich
+  nichts verschiebt; was davor kam, behält nur die Höhe. Vorher wird es als gelesen gespeichert (und an Comick
+  gemeldet). Die Effekte, die bei einem Kapitelwechsel alles zurücksetzen (Zoom, Öffnen, Bilder loslassen),
+  übergehen eine Übernahme; der letzte Effekt löscht die Marke. Rückwärts in ein früheres Kapitel geht es nicht
+  von selbst — dafür bleiben die Kapitelwahl und `[`. Kann das nächste nicht geöffnet werden, steht der Knopf
+  „Nächstes Kapitel“ wieder da. Pos1/Ende gehen an Anfang und Ende **dieses** Kapitels. Seitenmodi blätterten
+  schon immer ins nächste Kapitel. Szenarien „lesen“ (weitergescrollt: Kapitel 2 ist gewählt, `scrollTop` nicht
+  0, Kapitel 1 gelesen, ohne Knopf) und „quellen“ (`immersive` an und aus, Leiste geht beim Lesen). **Auf keinem
+  Telefon gelaufen**; ob ein Wisch mit Schwung über die Naht ruckelt, ist nicht gemessen.
+- **PIN-Schutz** (6.12.2026, 1.2.21: „einen PIN-Schutz einrichten, damit die Daten für Merkliste, Lesen und so
+  geladen werden dürfen … lokales Passwort … nicht einfach so lesbar und umgehbar … serverless“; `lib/vault.ts`,
+  `components/LockScreen.tsx`, `components/PinDialog.tsx`, `main.tsx`): **verschlüsselt, nicht nur gefragt.** Ein
+  zufälliger Datenschlüssel (32 Byte) versiegelt jeden geschützten Wert mit XChaCha20-Poly1305
+  (`@noble/ciphers`, MIT, exakt festgeschrieben — synchron, damit `localStorage` synchron bleibt); er selbst liegt
+  nur eingewickelt da (AES-GCM unter einem Schlüssel aus PBKDF2-SHA-256, 600 000 Runden, eigenes Salz; in
+  `sondra:sperre`). PIN und Schlüssel stehen nirgends; der Datenschlüssel lebt im Speicher der Seite vom Entsperren
+  bis zum Neuladen. **Wie:** `installVaultShim` legt sich vor allem anderen um `Storage.prototype` (nur für
+  `localStorage` und nur für `isGuarded`: Merkliste samt `sqlite_db`, `sondra:lesen:*`, `sondra:comick*`,
+  Kalender, Stellen/Marken/Vorspann des Players, Download-Verlauf, neue Folgen, geteilte Teile, das Drive-Token der
+  Stunde) — Schreiben versiegelt (`§S1:` + Base64), Lesen öffnet und behält den Klartext im Speicher; ein Wert, der
+  versiegelt nicht mehr passt, wirft wie vorher. Die Kopien daneben versiegeln `lesenStore.ts` (IndexedDB und die
+  Dateien der Windows-App: `sealText`/`openText`) und `sondraDb.ts` (`Sondra.sqlite` in IndexedDB und in der App:
+  `sealBytes`, Kopf `SondraSperre1`; `desktop/durable.mjs` nimmt diesen Kopf neben dem von SQLite an — eine App bis
+  1.2.20 lehnt ihn ab, dann bleibt die Kopie in IndexedDB). **`main.tsx` lädt den Rest von Sondra erst nach dem
+  PIN** (`import('./App')`): viele Module lesen `localStorage` beim Laden. Vorher steht nur `LockScreen` (Feld,
+  „Entsperren“, „PIN vergessen?“; Ziffern-Tastatur, wenn der PIN nur Ziffern ist — das steht als einziges in
+  `sondra:sperre`). **Festlegen, ändern, entfernen** unter „Mehr“ → „PIN-Schutz …“ in Merkliste und „Lesen“:
+  Festlegen versiegelt sofort alles Vorhandene (`rewriteLocal`, dann `onReseal`: die Kopien werden neu
+  geschrieben), Ändern wickelt nur den Schlüssel neu ein, Entfernen (mit PIN) legt alles wieder offen hin.
+  „Nach 5 Minuten im Hintergrund wieder sperren“ (aus) lädt die Seite neu (`watchIdleLock`); „Jetzt sperren“
+  ebenso — der Schlüssel bleibt bis dahin, sonst schriebe das Speichern beim Verlassen Klartext. **Grenzen, auch in
+  der Seite gesagt:** ein kurzer PIN lässt sich mit einer Kopie der Browserdaten offline durchprobieren (sechs
+  Ziffern sind eine Million Versuche, PBKDF2 bremst nur); das Warten nach fünf Fehlversuchen (30 s, verdoppelt, bis
+  eine Stunde, `sondra:sperre:fehl`) ist Höflichkeit, kein Schloss. Vergessen heisst löschen (`forgetAll`: die
+  geschützten Schlüssel und beide IndexedDB-Datenbanken; Drive bringt seine Kopie bei der nächsten Runde zurück).
+  **Nicht geschützt:** was in Drive oder Anytype liegt (deren Anmeldung schützt es), der Zwischenspeicher der Cover
+  und Kapitelnamen (`sondra-lesen-cache`), die Galerie, die Sitzung, die Einstellungen der Quellen und die Liste
+  der geladenen Kapitel in der Android-App. `verify:sperre` (Siegel, Shim, falscher PIN, Warten, manipuliertes
+  Siegel, Entfernen), Szenario „sperre“ (roh gelesen: nichts lesbar in `localStorage` und beiden IndexedDB-Kopien;
+  nach dem Neuladen nur die Sperre ohne Titel in der Seite; falscher PIN, richtiger PIN, Entfernen, Vergessen).
+  Nicht auf einem Telefon und nicht in der Windows-App gelaufen.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

@@ -122,6 +122,7 @@ import { useSession } from '../../state/store'
 import { ChoiceRow } from '../editor/EditorShell'
 import { CoverField, CoverWithFormat, Group, ratioOf } from '../CoverField'
 import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
+import { PinDialog } from '../PinDialog'
 import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, Stars, ViewChoice } from '../MerkParts'
 import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
 import { leftLabel, standLabel, statusOf } from '../../lib/merkRows'
@@ -534,6 +535,7 @@ export function MerklistePanel() {
 
   const stats = useMemo(() => calculateMerklisteStats(items), [items])
   const [sharing, setSharing] = useState(false)
+  const [pinOpen, setPinOpen] = useState(false)
   const availableTags = useMemo(() => allTags(items), [items])
 
   const filteredItems = useMemo(() => {
@@ -760,6 +762,7 @@ export function MerklistePanel() {
                 <MenuItem onClick={() => setShuffleOpen(true)}>Zufällige Serie würfeln</MenuItem>
                 <MenuItem onClick={() => setStatsOpen(true)}>Statistiken</MenuItem>
                 <MenuItem onClick={() => setSharing(true)}>Liste teilen</MenuItem>
+                <MenuItem onClick={() => setPinOpen(true)}>PIN-Schutz …</MenuItem>
                 {items.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}
                 {items.length > 1 ? (
                   <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
@@ -811,6 +814,7 @@ export function MerklistePanel() {
                 ) : null}
               </MoreMenu>
             ) : null}
+            <PinDialog open={pinOpen} onClose={() => setPinOpen(false)} />
           </div>
         </div>
 

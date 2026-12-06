@@ -71,11 +71,14 @@ export function createDurable({ dataDir, log = () => undefined }) {
   const dbFile = path.join(dataDir, 'Sondra.sqlite')
   let dbQueue = Promise.resolve()
   const MAGIC = Buffer.from('SQLite format 3\0', 'latin1')
+  // 1.2.21: with a PIN the page seals the database before it comes here (`src/lib/vault.ts`).
+  const SEALED = Buffer.from('SondraSperre1\0\0\0', 'latin1')
+  const known = (buffer) => buffer.subarray(0, 16).equals(MAGIC) || buffer.subarray(0, 16).equals(SEALED)
 
   async function readDb() {
     try {
       const bytes = await fs.readFile(dbFile)
-      return bytes.subarray(0, 16).equals(MAGIC) ? new Uint8Array(bytes) : null
+      return known(bytes) ? new Uint8Array(bytes) : null
     } catch {
       return null
     }
@@ -83,7 +86,7 @@ export function createDurable({ dataDir, log = () => undefined }) {
 
   function writeDb(bytes) {
     const buffer = bytes instanceof Uint8Array ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null
-    if (!buffer || buffer.byteLength < 100 || buffer.byteLength > MAX || !buffer.subarray(0, 16).equals(MAGIC)) return Promise.resolve(false)
+    if (!buffer || buffer.byteLength < 100 || buffer.byteLength > MAX || !known(buffer)) return Promise.resolve(false)
     const job = dbQueue.then(async () => {
       try {
         await fs.mkdir(dataDir, { recursive: true })

@@ -25,6 +25,7 @@ import { hydrateLesen, LESEN_KEYS, lesenCopies, onLesenChange } from './lesenSto
 import { reloadSeriesPrefs } from './mangaSeries'
 import { adoptRemovals, merkItems, merkRemovals, onMerkliste, setMerkItems, sqliteAppState, type SavedLinkItem } from './merkliste'
 import { coerceToSqliteBytes, deserializeSondraSqlite, serializeSondraSqlite, type SqliteMerklisteSnapshot } from './sqlite'
+import { onReseal, openBytes, sealBytes } from './vault'
 
 export const DB_NAME = 'Sondra.sqlite'
 const IDB = 'sondra-datenbank'
@@ -77,7 +78,8 @@ async function idbWrite(bytes: Uint8Array, at: number): Promise<boolean> {
   return new Promise((resolve) => {
     try {
       const tx = handle.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).put({ bytes, at }, DB_NAME)
+      // Sealed when a PIN is set (`vault.ts`).
+      tx.objectStore(STORE).put({ bytes: sealBytes(bytes), at }, DB_NAME)
       tx.oncomplete = () => resolve(true)
       tx.onerror = () => resolve(false)
       tx.onabort = () => resolve(false)
@@ -95,7 +97,7 @@ async function idbRead(): Promise<Uint8Array | null> {
       const request = handle.transaction(STORE, 'readonly').objectStore(STORE).get(DB_NAME)
       request.onsuccess = () => {
         const value = request.result as { bytes?: unknown } | undefined
-        resolve(value?.bytes instanceof Uint8Array ? value.bytes : null)
+        resolve(value?.bytes instanceof Uint8Array ? openBytes(value.bytes) : null)
       }
       request.onerror = () => resolve(null)
     } catch {
@@ -144,7 +146,7 @@ export function saveSondraDb(): Promise<SavedInfo> {
     const [device, app] = await Promise.all([
       idbWrite(bytes, at),
       store
-        ? store('db-write', bytes).then(
+        ? store('db-write', sealBytes(bytes)).then(
             (answer) => answer === true,
             () => false,
           )
@@ -195,6 +197,11 @@ export function startSondraDb(): void {
   })
 }
 
+// A PIN set or taken away: the database is written again, sealed or plain as the vault now says.
+onReseal(async () => {
+  await saveSondraDb()
+})
+
 /* -- Reading back ------------------------------------------------------------------------------- */
 
 /** The newest database on this device (this browser's or the app's file), or null. */
@@ -204,7 +211,7 @@ export async function loadSondraDb(): Promise<SqliteMerklisteSnapshot<Record<str
     idbRead(),
     store
       ? store('db-read').then(
-          (answer) => (answer instanceof Uint8Array ? answer : null),
+          (answer) => (answer instanceof Uint8Array ? openBytes(answer) : null),
           () => null,
         )
       : Promise.resolve(null),

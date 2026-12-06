@@ -2,6 +2,16 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.2.21",
+      "date": "2026-12-06",
+      "items": [
+        "PIN-Schutz: Unter „Mehr“ in der Merkliste oder in „Lesen“ → „PIN-Schutz …“ legen Sie einen PIN oder ein Passwort fest. Merkliste, „Lesen“, Kalender, die Stellen im Player und was Sie heruntergeladen haben liegen dann verschlüsselt auf diesem Gerät, und Sondra öffnet sie erst nach dem PIN. Er bleibt auf dem Gerät, kein Server kennt ihn. Auf Wunsch sperrt Sondra nach fünf Minuten im Hintergrund wieder.",
+        "Lesen in der Android-App blendet alles aus: Statusleiste und Navigationsleiste verschwinden, solange der Leser offen ist, und die Leiste des Lesers geht weg, sobald Sie lesen. Ein Tipp in die Mitte holt sie zurück, ein Wischen vom Rand die Statusleiste.",
+        "Am Ende eines Kapitels einfach weiterscrollen: Im Streifen hängt das nächste Kapitel schon darunter, ohne Knopf. Das gelesene Kapitel gilt als gelesen, sobald das nächste beginnt.",
+        "Im Vollbild dreht sich der Bildschirm in der Android-App nicht mehr von selbst, er bleibt, wie Sie das Handy halten. Nur ein Film im Querformat stellt sich im Player weiter quer, wie bisher."
+      ]
+    },
+    {
       "version": "1.2.20",
       "date": "2026-12-06",
       "items": [

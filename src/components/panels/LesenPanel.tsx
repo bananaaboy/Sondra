@@ -8,6 +8,7 @@
  * (`lib/manga.ts`). The reader itself is `reader/MangaReader.tsx`.
  */
 
+import { PinDialog } from '../PinDialog'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
@@ -152,7 +153,7 @@ function LesenLibrary({
   const prefsMap = useSeriesPrefs((state) => state.map)
   const comickOn = useComick((state) => comickConnected(state.settings) && state.settings.autoAdd)
   const comickSync = useComick((state) => state.sync)
-  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | null>(null)
+  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const changeView = (next: Partial<LibraryView>) => {
     const merged = { ...view, ...next }
@@ -515,6 +516,7 @@ function LesenLibrary({
                     {readConfigured ? <MenuItem onClick={() => setDialog('drive')}>Anderer Ordner in Google Drive …</MenuItem> : null}
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
+                    <MenuItem onClick={() => setDialog('pin')}>PIN-Schutz …</MenuItem>
                   </div>
                   {all.length > 1 ? (
                     <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
@@ -869,6 +871,7 @@ function LesenLibrary({
       <Dialog open={dialog === 'backup'} onClose={() => setDialog(null)} title="Sicherung" size="md">
         {dialog === 'backup' ? <BackupTools onImported={() => setStands(readStands())} /> : null}
       </Dialog>
+      <PinDialog open={dialog === 'pin'} onClose={() => setDialog(null)} />
       <Dialog open={dialog === 'comick'} onClose={() => setDialog(null)} title="Comick" size="md">
         {dialog === 'comick' ? <ComickAccount onSync={library ? () => void syncComickLibrary(library.series, readStands(), { force: true }) : undefined} /> : null}
       </Dialog>
