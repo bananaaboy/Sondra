@@ -1,13 +1,37 @@
 /**
- * Entering a PIN as on a phone's lock (1.2.22: „besser designed, so wie bei Anytype PIN lock“): a row of dots, one
- * per digit, and a round number pad — the fingerprint at the lower left, „löschen“ at the lower right. A known length
- * submits by itself at the last digit; without one (setting a PIN) the lower-left key is „Weiter“. The keyboard works
- * too: digits, Backspace, Enter.
+ * Entering a PIN (1.2.22 „wie bei Anytype“; 1.3.0 „auf Desktop nicht wie auf dem Handy … nicht so basic, sondern
+ * speziell … Formen wie Squircles … animiert, so dass es satisfying ist“).
+ *
+ * Two shapes of the same thing, chosen by the hand that holds it — a fine pointer on a screen wider than a phone
+ * (`usePinDesk`), not the width alone:
+ * - **On a phone** a pad of squircle keys. A touched key turns into a shape of its own (a cookie, a clover, a gem …)
+ *   and fills with ink; every digit lands in the row above as a shape that spins into place.
+ * - **At a desk** typing is the way in: one large squircle slot per digit, a caret in the next one, and two slim rows of
+ *   keys beneath for the mouse, which bounce as the keyboard types.
+ *
+ * Shapes come from `lib/shapes.ts` (polygons with the same points, so they morph); the motion is in `theme.css`
+ * („the lock's shapes“) and stops under `prefers-reduced-motion`. A known length submits by itself at the last digit;
+ * without one (setting a PIN) there is „Weiter“. Digits, Backspace and Enter work from the keyboard in both.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { haptic } from '../lib/haptics'
+import { KEY_SHAPES, filledShape, shapePath, type ShapeName } from '../lib/shapes'
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
+const DESK = '(pointer: fine) and (min-width: 640px)'
+
+/** A desk: a mouse or a trackpad, and room for a row of slots. A tablet with a pen or a finger keeps the pad. */
+export function usePinDesk(): boolean {
+  const [desk, setDesk] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(DESK).matches)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia(DESK)
+    const change = () => setDesk(query.matches)
+    query.addEventListener('change', change)
+    return () => query.removeEventListener('change', change)
+  }, [])
+  return desk
+}
 
 export function PinPad({
   value,
@@ -16,6 +40,7 @@ export function PinPad({
   length,
   disabled,
   wrong,
+  opening,
   fingerprint,
   label,
   min = 4,
@@ -27,33 +52,52 @@ export function PinPad({
   /** Submit by itself at this many digits; null shows „Weiter“ instead. */
   length: number | null
   disabled?: boolean
-  /** The last try was wrong: the dots say so until the next digit. */
+  /** The last try was wrong: the row shakes, and the slots say so until the next digit. */
   wrong?: boolean
-  /** The lower-left key, when a finger can open. */
+  /** The PIN was right: the shapes spin open. */
+  opening?: boolean
+  /** The fingerprint key, when a finger can open. */
   fingerprint?: { onPress: () => void; busy?: boolean } | null
   /** What is being entered, for screen readers. */
   label: string
   min?: number
   max?: number
 }) {
+  const desk = usePinDesk()
   const valueRef = useRef(value)
   valueRef.current = value
+  // The key the keyboard just typed, so it moves as if pressed.
+  const [flash, setFlash] = useState<{ key: string; at: number } | null>(null)
+  const flashTimer = useRef<number | undefined>(undefined)
+  const pulse = (key: string) => {
+    window.clearTimeout(flashTimer.current)
+    setFlash({ key, at: Date.now() })
+    flashTimer.current = window.setTimeout(() => setFlash(null), 170)
+  }
+  useEffect(() => () => window.clearTimeout(flashTimer.current), [])
+  // Every wrong try shakes again — a counter, so the animation restarts.
+  const [shakes, setShakes] = useState(0)
+  useEffect(() => {
+    if (wrong) setShakes((count) => count + 1)
+  }, [wrong])
 
-  const press = (digit: string) => {
-    if (disabled) return
+  const press = (digit: string, fromKeyboard = false) => {
+    if (disabled || opening) return
     const current = valueRef.current
     if (current.length >= (length ?? max)) return
     const next = current + digit
     haptic('tap')
+    if (fromKeyboard) pulse(digit)
     onChange(next)
-    if (length !== null && next.length === length) window.setTimeout(() => onSubmit(next), 120)
+    if (length !== null && next.length === length) window.setTimeout(() => onSubmit(next), 160)
   }
-  const back = () => {
-    if (disabled || !valueRef.current) return
+  const back = (fromKeyboard = false) => {
+    if (disabled || opening || !valueRef.current) return
     haptic('tick')
+    if (fromKeyboard) pulse('back')
     onChange(valueRef.current.slice(0, -1))
   }
-  const done = () => !disabled && valueRef.current.length >= min && onSubmit(valueRef.current)
+  const done = () => !disabled && !opening && valueRef.current.length >= min && onSubmit(valueRef.current)
 
   // The keyboard as well — only while nothing else that takes text has the focus.
   useEffect(() => {
@@ -63,57 +107,232 @@ export function PinPad({
       if (event.metaKey || event.ctrlKey || event.altKey) return
       // Enter on another button (Abbrechen, a dialog's close) is that button's; on a key of the pad it is „Weiter“.
       if (event.key === 'Enter' && target?.closest('button, a') && !target.closest('[data-pin-pad]')) return
-      if (/^\d$/.test(event.key)) (event.preventDefault(), press(event.key))
-      else if (event.key === 'Backspace') (event.preventDefault(), back())
+      if (/^\d$/.test(event.key)) (event.preventDefault(), press(event.key, true))
+      else if (event.key === 'Backspace') (event.preventDefault(), back(true))
       else if (event.key === 'Enter' && length === null) (event.preventDefault(), done())
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  const dots = length ?? Math.max(min, value.length)
-  const key = 'press grid size-[72px] place-items-center rounded-pill text-[28px] font-light leading-none text-ink transition-colors disabled:opacity-40 sm:size-[68px]'
-  return (
-    <div className="flex flex-col items-center gap-[28px]" data-pin-pad>
-      <div role="status" aria-live="polite" aria-label={`${label}: ${value.length} von ${length ?? 'mindestens ' + min} Ziffern`} className="flex h-[16px] items-center gap-[14px]">
-        {Array.from({ length: dots }, (_, index) => (
-          <span
-            key={index}
-            aria-hidden
-            className={`size-[14px] rounded-pill transition-[background-color,transform] duration-[var(--dur-fast)] ${
-              wrong && value.length === 0 ? 'bg-transparent ring-2 ring-inset ring-ink' : index < value.length ? 'scale-110 bg-ink' : 'bg-transparent ring-2 ring-inset ring-rule'
-            }`}
-          />
-        ))}
+  const count = length ?? Math.max(min, value.length)
+  const status = (
+    <Slots
+      count={count}
+      filled={value.length}
+      wrong={Boolean(wrong) && value.length === 0}
+      opening={Boolean(opening)}
+      tiles={desk}
+      caret={desk && !disabled && !opening && value.length < count}
+      shakes={shakes}
+      label={`${label}: ${value.length} von ${length ?? 'mindestens ' + min} Ziffern`}
+    />
+  )
+  const off = Boolean(disabled || opening)
+  const flashed = (key: string) => flash?.key === key
+
+  if (desk) {
+    return (
+      <div className="flex flex-col items-center gap-[26px]" data-pin-pad data-pin-desk>
+        {status}
+        <div className="flex flex-col items-center gap-[12px]">
+          <div className="grid grid-cols-6 gap-[8px]" role="group" aria-label="Zifferntasten">
+            {['1', '2', '3', '4', '5'].map((digit) => (
+              <ShapeKey key={digit} size="rail" label={digit} own={KEY_SHAPES[digit]} disabled={off} pressed={flashed(digit)} onPress={() => press(digit)}>
+                {digit}
+              </ShapeKey>
+            ))}
+            <ShapeKey size="rail" label="Letzte Ziffer löschen" own="cookie7" quiet disabled={off || value.length === 0} pressed={flashed('back')} onPress={() => back()}>
+              <BackIcon size={20} />
+            </ShapeKey>
+            {['6', '7', '8', '9', '0'].map((digit) => (
+              <ShapeKey key={digit} size="rail" label={digit} own={KEY_SHAPES[digit]} disabled={off} pressed={flashed(digit)} onPress={() => press(digit)}>
+                {digit}
+              </ShapeKey>
+            ))}
+            {fingerprint && length !== null ? (
+              <ShapeKey size="rail" label="Mit Fingerabdruck entsperren" own="burst" quiet disabled={off || fingerprint.busy} onPress={() => (haptic('tap'), fingerprint.onPress())}>
+                <FingerprintIcon size={20} />
+              </ShapeKey>
+            ) : (
+              <span aria-hidden />
+            )}
+          </div>
+          {length === null ? (
+            <button
+              type="button"
+              disabled={off || value.length < min}
+              onClick={done}
+              className="press rounded-nav bg-ink px-[22px] py-[10px] text-small font-semibold text-on-ink hover:bg-ink-hover disabled:opacity-40"
+            >
+              Weiter
+            </button>
+          ) : null}
+        </div>
       </div>
-      <div className="grid grid-cols-3 gap-x-[22px] gap-y-[14px]" role="group" aria-label="Zifferntasten">
+    )
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-[30px]" data-pin-pad>
+      {status}
+      <div className="grid grid-cols-3 gap-x-[20px] gap-y-[14px]" role="group" aria-label="Zifferntasten">
         {KEYS.map((digit) => (
-          <button key={digit} type="button" disabled={disabled} onClick={() => press(digit)} aria-label={digit} className={`${key} bg-panel-soft hover:bg-panel-mid`}>
+          <ShapeKey key={digit} size="pad" label={digit} own={KEY_SHAPES[digit]} disabled={off} pressed={flashed(digit)} onPress={() => press(digit)}>
             {digit}
-          </button>
+          </ShapeKey>
         ))}
         {length === null ? (
-          <button type="button" disabled={disabled || value.length < min} onClick={done} className={`${key} text-small! font-semibold!`} aria-label="Weiter">
-            Weiter
-          </button>
+          <ShapeKey size="pad" label="Weiter" own="cookie9" quiet disabled={off || value.length < min} onPress={done}>
+            <span className="text-small font-semibold">Weiter</span>
+          </ShapeKey>
         ) : fingerprint ? (
-          <button type="button" disabled={disabled || fingerprint.busy} onClick={() => (haptic('tap'), fingerprint.onPress())} aria-label="Mit Fingerabdruck entsperren" title="Mit Fingerabdruck entsperren" className={`${key} hover:bg-panel-soft`}>
+          <ShapeKey size="pad" label="Mit Fingerabdruck entsperren" own="burst" quiet disabled={off || fingerprint.busy} onPress={() => (haptic('tap'), fingerprint.onPress())}>
             <FingerprintIcon />
-          </button>
+          </ShapeKey>
         ) : (
           <span aria-hidden />
         )}
-        <button type="button" disabled={disabled} onClick={() => press('0')} aria-label="0" className={`${key} bg-panel-soft hover:bg-panel-mid`}>
+        <ShapeKey size="pad" label="0" own={KEY_SHAPES['0']} disabled={off} pressed={flashed('0')} onPress={() => press('0')}>
           0
-        </button>
-        <button type="button" disabled={disabled || value.length === 0} onClick={back} aria-label="Letzte Ziffer löschen" title="Löschen" className={`${key} hover:bg-panel-soft`}>
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7 6-7z" />
-            <path d="M12.5 9.5l5 5M17.5 9.5l-5 5" />
-          </svg>
-        </button>
+        </ShapeKey>
+        <ShapeKey size="pad" label="Letzte Ziffer löschen" own="cookie7" quiet disabled={off || value.length === 0} pressed={flashed('back')} onPress={() => back()}>
+          <BackIcon size={26} />
+        </ShapeKey>
       </div>
     </div>
+  )
+}
+
+/**
+ * The row that says how far the PIN is: on a phone small shapes, at a desk a large squircle slot per digit. Each
+ * entered digit lands as a shape of its own and spins into place; a wrong try shakes the row; the right one spins the
+ * shapes open.
+ */
+function Slots({
+  count,
+  filled,
+  wrong,
+  opening,
+  tiles,
+  caret,
+  shakes,
+  label,
+}: {
+  count: number
+  filled: number
+  wrong: boolean
+  opening: boolean
+  tiles: boolean
+  caret: boolean
+  shakes: number
+  label: string
+}) {
+  const tile = count <= 6 ? 56 : count <= 8 ? 46 : 38
+  return (
+    <div
+      key={shakes}
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+      data-pin-slots
+      className={`flex items-center ${shakes > 0 ? 'pin-shake' : ''} ${tiles ? (count <= 6 ? 'gap-[12px]' : 'gap-[8px]') : 'h-[22px] gap-[14px]'}`}
+    >
+      {Array.from({ length: count }, (_, index) => {
+        const done = index < filled
+        if (tiles) {
+          return (
+            <span
+              key={index}
+              aria-hidden
+              className={`shape-morph relative grid place-items-center ${done ? 'bg-panel-mid' : wrong ? 'bg-panel-strong' : 'bg-panel-soft'}`}
+              style={{ width: tile, height: tile + 8, clipPath: shapePath('squircle') }}
+            >
+              {done ? (
+                <span
+                  key={`f${index}`}
+                  className={`shape-morph block bg-ink ${opening ? 'pin-open' : 'pin-in'}`}
+                  style={{ width: tile * 0.46, height: tile * 0.46, clipPath: shapePath(filledShape(index)), '--delay': `${index * 45}ms` } as CSSProperties}
+                />
+              ) : caret && index === filled ? (
+                <span className="pin-caret block h-[40%] w-[2px] rounded-pill bg-ink" />
+              ) : null}
+            </span>
+          )
+        }
+        return (
+          <span key={index} aria-hidden className="grid size-[22px] place-items-center">
+            {done ? (
+              <span
+                key={`f${index}`}
+                className={`shape-morph block size-[20px] bg-ink ${opening ? 'pin-open' : 'pin-in'}`}
+                style={{ clipPath: shapePath(filledShape(index)), '--delay': `${index * 45}ms` } as CSSProperties}
+              />
+            ) : (
+              <span className={`shape-morph block size-[12px] ${wrong ? 'bg-ink' : 'bg-rule'}`} style={{ clipPath: shapePath(wrong ? 'gem' : 'squircle') }} />
+            )}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * A key: a squircle at rest; pointed at or pressed it turns into a shape of its own and turns a little, and pressed
+ * it fills with ink. The shape lives on a span inside, so the focus ring of the button is not clipped with it.
+ */
+function ShapeKey({
+  label,
+  own,
+  size,
+  quiet,
+  disabled,
+  pressed,
+  onPress,
+  children,
+}: {
+  label: string
+  own: ShapeName
+  size: 'pad' | 'rail'
+  /** Delete, fingerprint, „Weiter“: no tint at rest. */
+  quiet?: boolean
+  disabled?: boolean
+  /** Pressed from the keyboard. */
+  pressed?: boolean
+  onPress: () => void
+  children: ReactNode
+}) {
+  const box = size === 'pad' ? 'size-[74px] text-[28px] rounded-[26px]' : 'size-[52px] text-[20px] rounded-[18px]'
+  const vars = { '--rest': shapePath('squircle'), '--own': shapePath(own) } as CSSProperties
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onPress}
+      aria-label={label}
+      title={/^\d$/.test(label) ? undefined : label}
+      data-pressed={pressed ? '' : undefined}
+      className={`group relative grid place-items-center font-light leading-none text-ink transition-colors duration-[var(--dur-fast)] disabled:opacity-40 ${box}`}
+      style={vars}
+    >
+      <span
+        aria-hidden
+        className={`shape-morph absolute inset-0 [clip-path:var(--rest)] group-enabled:group-hover:rotate-[10deg] group-enabled:group-hover:[clip-path:var(--own)] group-enabled:group-active:scale-[0.86] group-enabled:group-active:rotate-[24deg] group-enabled:group-active:bg-ink group-enabled:group-active:[clip-path:var(--own)] group-data-pressed:scale-[0.86] group-data-pressed:rotate-[24deg] group-data-pressed:bg-ink group-data-pressed:[clip-path:var(--own)] ${
+          quiet ? 'bg-transparent group-enabled:group-hover:bg-panel-soft' : 'bg-panel-soft group-enabled:group-hover:bg-panel-mid'
+        }`}
+      />
+      <span className="relative transition-colors duration-[var(--dur-fast)] group-enabled:group-active:text-on-ink group-data-pressed:text-on-ink">{children}</span>
+    </button>
+  )
+}
+
+function BackIcon({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7 6-7z" />
+      <path d="M12.5 9.5l5 5M17.5 9.5l-5 5" />
+    </svg>
   )
 }
 

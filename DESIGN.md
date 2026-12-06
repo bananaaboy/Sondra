@@ -574,6 +574,19 @@ Reihenfolge, in der gegriffen wird: erst Raum, dann Tönung, dann eine Linie,
 und erst ganz zuletzt ein Umriss — und der nur für eine Fläche mit eigener
 Mechanik.
 
+**Die Formen der Sperre.** Eine Ausnahme mit Datum (6.12.2026, 1.3.0: „nicht so
+basic … wie bei Google, wenn sie verschiedene Formen nutzen, wo keine Kreise
+sind, sondern Formen wie Squircles … animiert, so dass es satisfying ist“):
+die PIN-Sperre und ihr Tastenfeld (`LockScreen`, `PinPad`) zeichnen ihre Flächen
+als `clip-path: polygon()` aus `lib/shapes.ts` — Squircle, Keks mit vier bis
+neun Buckeln, Kleeblatt, Blume, Stern, Edelstein —, jede mit 60 Punkten im
+selben Winkel, damit eine in die andere übergeht. Eine Taste ruht als Squircle
+und nimmt beim Zeigen und Drücken ihre eigene Form; jede Ziffer landet als
+eine Form; das Bild links (am Schreibtisch) wechselt mit jeder Ziffer. Sonst
+nirgends: der Rest der Seite bleibt bei `rounded-card`/`-nav`/`-pill`. Die
+Form liegt auf einem inneren Span, nie auf dem Knopf — `clip-path` schnitte
+den Fokusring mit ab.
+
 **Die Zwei-Stärken-Regel.** Es gibt genau zwei Linien: die Haarlinie der
 Tabelle und die schwerere Linie, die einen Abschnitt eröffnet. Beide sind eigene Farbtokens und
 keine Deckkraft auf Tinte — dieselbe Tinte bei 25 % mass sich auf Papier bei
@@ -1203,9 +1216,15 @@ mehr Herkunft. Jede Bewegung hat genau eine Bedeutung:
   dunkel blendet die ganze Seite über (View Transition), statt jede Farbe auf
   einmal umzuwerfen.
 
+- **Die Sperre** (1.3.0) — die eine Stelle mit Feder (`--ease-spring`):
+  eine Form wird zur anderen (`shape-morph`), eine Ziffer dreht sich an ihren
+  Platz (`pin-in`), ein falscher PIN schüttelt die Reihe (`pin-shake`), der
+  richtige dreht die Formen auf (`pin-open`) und hebt die Sperre weg
+  (`lock-away`), erst dann lädt Sondra (650 ms, ohne Bewegung sofort).
+
 Drei Dauern (`--dur-fast` 130 ms Rückmeldung, `--dur-base` 240 ms Zustand,
 `--dur-slow` 420 ms Weg) und zwei Kurven (`--ease-out`, `--ease-settle`), kein
-Federn. Eintritte füllen `backwards`: ist eine Ankunft vorbei, hält sie nichts
+Federn — ausser auf der Sperre. Eintritte füllen `backwards`: ist eine Ankunft vorbei, hält sie nichts
 mehr fest — sonst schluckte ihre Füllung den `press`-Versatz, und ein
 `fixed`-Kind (der fensterfüllende Player) blieb in ihr gefangen. Alles nur
 Transform und Deckkraft, und `prefers-reduced-motion` neutralisiert es

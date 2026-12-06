@@ -662,6 +662,24 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Striche auf der Zeitleiste, Liste im Zahnrad mit Namen und „Als Kapitel
   kopieren“ (YouTube-Format, beginnt bei 0:00). Je Datei nach Name und
   Grösse in `sondra:abspielen:marken`, wie „Weiter bei“.
+  **Zoom** (6.12.2026, 1.3.0: „Zoom soll nicht nur im Reader sein, auch bei Abspielen“; `lib/playerZoom.ts`,
+  `player/usePlayerZoom.ts`): nur für Video, bis 5×. Strg + Mausrad (ein Pinch auf dem Trackpad kommt so an) um den
+  Zeiger, zwei Finger, vergrössert zieht die Maus oder ein Finger das Bild — nie über den Rand hinaus (`clampZoom`); Tasten
+  `+` `−` `0`, eine Pille oben mit −/%/+/„Zurücksetzen“, dieselbe Gruppe im Zahnrad → Bild. Die Hörer sind die des
+  Browsers, nicht Reacts (nur ein nicht-passiver Hörer hält Rad und Wischen vom Scrollen ab); bei 1× scrollt ein Finger
+  die Seite weiter. Der Tipp oder Klick, der ein Ziehen beendet, spielt und springt nicht (`justMoved`, 350 ms). Neue
+  Datei: zurück auf 1×. Szenario „abspielen“ (Handy: CDP-Pinch, ein Finger zieht; Schreibtisch: Rad um den Zeiger,
+  Ziehen ist kein Klick, Tasten). **In keinem echten Android-WebView gepincht.**
+  **Mehr Formate** (1.3.0, `lib/mediaFormats.ts`): eine Liste der Endungen für Player, Sitzung und Geräte (`MEDIA_ACCEPT`,
+  `VIDEO_PATTERN`/`AUDIO_PATTERN`) — vorher kannte jede Stelle ihre eigene, und die Auswahl bot vieles gar nicht an
+  (MTS, VOB, WTV, RMVB, OGV, MXF, DV, Y4M, rohes H.264/H.265 …; Ton bis APE, WavPack, TTA, DSF). Was der Browser nicht
+  spielt, geht durch `playable.ts`: Theora fragt den Browser (`canPlay`), Ton wird nur kopiert, was MP4 halten kann
+  (sonst AAC), ein Ton-Ersatz ist immer Stereo (`-ac 2`, mono TTA zerbrach AAC), `-strict -2` für FLAC in MP4. **Die
+  Probe las Ausgabe-Spuren als Eingabe** (`Output #0` mit `pcm_s16le`): eine Datei ohne Ton bekam eine Phantom-Tonspur
+  — `probeText.ts` (die Parser ohne `@ffmpeg/ffmpeg`, damit sie unter Node laufen) liest nur bis `Output #`. `npm run
+  verify:playable` schickt 29 Muster (je Endung eine Datei) durch den echten Kern, prüft den gewählten Weg und dass der
+  Browser das Ergebnis spielt; MJPEG, Theora und x265 macht ein System-FFmpeg, wenn es eins gibt (im Kern hängen die
+  Encoder oder stürzen ab). Nicht in `verify` (wie `verify:convert`: lang).
 - **Beim Minimieren pausieren** (30.10.2026, Wunsch: „beim minimieren vom
   fenster alles was am abspielen ist zu pausieren“; `lib/pauseOnMinimize.ts`):
   aus, bis der Schalter unter Zahnrad → Wiedergabe an ist (gemerkt in
@@ -1526,6 +1544,18 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Feld; eine nachgebaute App: Finger einrichten, abbrechen, beim Start öffnen, neuer Finger, Vergessen beim
   Entfernen). **Der echte Keystore, der Fingerabdruck und Passkeys mit PRF sind auf keinem Gerät gelaufen** — der
   Java-Teil ist gebaut und durch Lint (Workflow „Android“).
+  **Am Schreibtisch eigen, mit Formen** (6.12.2026, 1.3.0: „das PIN-Teil nicht wie auf dem Handy auf Desktop … nicht so
+  basic … Formen wie Squircles … animiert, so dass es satisfying ist“; `lib/shapes.ts`, `PinPad`, `LockScreen`):
+  `usePinDesk` = `(pointer: fine) and (min-width: 640px)` — die Hand entscheidet, nicht die Breite allein. Am
+  Schreibtisch ein grosses Squircle-Feld je Ziffer mit Schreibmarke (`data-pin-desk`, `data-pin-slots`), darunter zwei
+  Reihen Tasten (1–5 und löschen, 6–0 und Finger), die beim Tippen auf der Tastatur mitdrücken; die Sperre ist
+  zweigeteilt: links ein Bild aus drei Formen, das mit jeder Ziffer wechselt und sich dreht (`LockArt`), Wortmarke und
+  ein Satz, was verschlüsselt ist; rechts die Felder. Am Handy das Tastenfeld mit Squircle-Tasten, die beim Drücken ihre
+  eigene Form (`KEY_SHAPES`) annehmen und sich mit Tinte füllen; die Punkte sind Formen. Alle Formen sind Polygone mit
+  60 Punkten im selben Winkel (gleiten in jedem Browser ineinander, `d:` täte es in Safari nicht), die Form liegt auf
+  einem inneren Span (der Fokusring bleibt). Falsch schüttelt, richtig dreht die Formen auf und hebt die Sperre weg,
+  dann erst `onOpen` (650 ms; ohne Bewegung sofort). Die Feder (`--ease-spring`) gibt es nur hier (DESIGN.md, „Die
+  Formen der Sperre“). Szenario „sperre“ (Felder am Schreibtisch, Tastenfeld schmal, Polygone mit 60 Punkten).
 - **Einstellungen** (6.12.2026, 1.2.23: „Einstellungen, wo nicht Tab sind … Google Drive, PIN und so weiter“;
   `components/Settings.tsx`): ein Fenster, **kein Reiter** — das Zahnrad rechts in der Kopfzeile
   (`SettingsButton`, `data-settings-button`, hält das Fenster; `SettingsDialog.tsx` wird erst beim ersten Öffnen
@@ -2106,6 +2136,15 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   wird, hakt `MerklisteTick` ab wie sonst, und die Runde trägt es nach
   Drive. Getestet mit `PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1`, sonst
   erreichen die Anfragen des Workers in Playwright die Nachbildung nicht.
+  **Googles Fenster nur aus einem Klick** (6.12.2026, 1.3.0: „während dem Lesen taucht öfters das Anmelde-Teil von Google
+  auf … und schliesst sich automatisch wieder“): nach der Stunde rief jedes Lesen aus „Sondra/Lesen“ (`readDriveRange`,
+  `readDriveFile`, `readDriveTree`) über `ready()` `connectDrive()` — Popup bzw. Custom Tab, Google stimmte von selbst zu
+  und schloss es wieder. Jetzt holt `renewQuietly` die neue Stunde still (Cookie `sondra_drive`, `refreshWeb`);
+  Googles Fenster öffnet nur, was ein Klick verlangt (`ready(interactive)`, `go(interactive)`,
+  `saveResultToDrive(…, { interactive })`) und nur, solange der Klick frisch ist (`clickedJustNow`:
+  `navigator.userActivation.isActive`). `connectDrive` und `connectRead` lehnen ohne Klick ab (ausser in der App, deren
+  Anmeldung über die Brücke geht). Szenario „lesen“: ein Kapitel aus „Sondra/Lesen“, die Stunde läuft während des Lesens
+  ab, kein Fenster zu Google — gegen 1.2.23 gelaufen, scheitert es dort.
 - **Geräte** (`#geraete`, `DevicesPanel.tsx`, `lib/devices.ts`,
   `lib/deviceIdentity.ts`, `lib/deviceTransfer.ts`; 28.10.2026, Wunsch:
   „verschiedene Geräte verbinden und seamless Daten tauschen“, dazu: „die

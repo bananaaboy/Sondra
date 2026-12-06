@@ -2,6 +2,17 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.0",
+      "date": "2026-12-06",
+      "items": [
+        "Die PIN-Sperre ist neu: Am Computer tippen Sie den PIN einfach auf der Tastatur in grosse Felder, links wechselt ein Bild aus Formen mit jeder Ziffer. Am Handy sind die Tasten weiche Quadrate, die beim Drücken ihre eigene Form annehmen — Blume, Kleeblatt, Stern. Ein falscher PIN schüttelt die Reihe, der richtige dreht die Formen auf, und die Sperre hebt sich weg.",
+        "Zoom im Player: Mit Strg und dem Mausrad, zwei Fingern oder den Tasten + und − vergrössern Sie ein Video bis auf das Fünffache; vergrössert ziehen Sie das Bild mit der Maus oder dem Finger. „0“ oder „Zurücksetzen“ zeigt wieder alles. Dieselben Knöpfe stehen im Zahnrad unter „Bild“.",
+        "Der Player öffnet viel mehr Formate: dazu gehören MTS und M2TS von Kameras, VOB von DVDs, WTV, RMVB, OGV, MXF, DV, MJPEG und rohes H.264/H.265, beim Ton APE, WavPack, TTA, DSF und weitere. Was der Browser nicht selbst spielt, rechnet Sondra vorher passend um.",
+        "Ein Video ohne Ton bekam manchmal eine leere Tonspur in der Auswahl angezeigt — das ist behoben.",
+        "Beim Lesen aus Google Drive öffnete sich nach einer Stunde immer wieder kurz das Anmeldefenster von Google und schloss sich von selbst. Sondra erneuert die Anmeldung jetzt still im Hintergrund; das Fenster von Google kommt nur noch, wenn Sie selbst auf „Anmelden“ klicken."
+      ]
+    },
+    {
       "version": "1.2.23",
       "date": "2026-12-06",
       "items": [
