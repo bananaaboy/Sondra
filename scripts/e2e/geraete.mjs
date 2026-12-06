@@ -427,6 +427,8 @@ await phone.page.screenshot({ path: `${OUT}handy-link.png` })
 const opened = phone.context.waitForEvent('page', { timeout: 10_000 }).catch(() => null)
 await noteCard.getByRole('button', { name: 'Öffnen' }).click()
 const popup = await opened
+// The new window starts blank and only then goes to the address.
+await popup?.waitForURL(/example\.org/, { timeout: 10_000, waitUntil: 'commit' }).catch(() => undefined)
 check('„Öffnen“ öffnet den Link, vorher nicht', Boolean(popup) && /example\.org/.test(popup.url()), popup ? popup.url() : 'kein Fenster')
 await popup?.close()
 check('Die Karte ist danach weg', (await noteCard.count()) === 0)
