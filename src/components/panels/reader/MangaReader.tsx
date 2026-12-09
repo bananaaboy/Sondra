@@ -251,7 +251,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const defaultName = kindNow.kind ? `wie ${KIND_LABEL[kindNow.kind]}` : 'Vorgabe'
   // A series of no kind whose pages turn out to be long strips is a manhwa from now on — read as one at once.
   useEffect(() => {
-    if (kindNow.kind || slots.length < 3) return
+    if (kindNow.kind || slots.length < 2) return
     const found = kindFromPages(slots.map((slot) => slot.ratio ?? 0))
     if (found) noteKind(series.title, found)
   }, [slots, kindNow.kind, series.title])
@@ -1062,7 +1062,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   }, [chapter.id])
 
   return createPortal(
-    <div ref={frame} role="dialog" aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
+    <div ref={frame} role="dialog" data-reader data-mode={settings.mode} aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {body}
 
       {zoomShown ? (

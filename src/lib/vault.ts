@@ -453,8 +453,9 @@ export async function setPin(pin: string, idle = 0): Promise<void> {
   const meta = await wrap(pin, key, before?.idle ?? idle)
   const fresh = !dataKey
   dataKey = key
-  // A new PIN wraps the same data key: the fingerprint's copy stays good.
-  writeMeta(before?.bio ? { ...meta, bio: before.bio } : meta)
+  // A new PIN wraps the same data key: the fingerprint's copy stays good, and a PIN shared with the account stays
+  // shared (the next write to Drive carries the new wrapping).
+  writeMeta({ ...meta, ...(before?.bio ? { bio: before.bio } : {}), ...(before?.shared ? { shared: before.shared } : {}) })
   if (fresh) {
     rewriteLocal(null)
     await resealCopies()

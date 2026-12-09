@@ -780,7 +780,7 @@ export default function SettingsDialog({
     <Dialog open={open} onClose={onClose} title="Einstellungen" size="lg">
       <div ref={body} className="pb-[max(0px,var(--edge-bottom))]" data-settings>
         {wide ? (
-          <div className="grid grid-cols-[220px_minmax(0,1fr)] items-start gap-[28px]">
+          <div className="grid min-h-[min(520px,70vh)] grid-cols-[220px_minmax(0,1fr)] items-start gap-[28px]">
             {nav}
             {shown}
           </div>

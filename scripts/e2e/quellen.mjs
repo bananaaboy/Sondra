@@ -795,10 +795,18 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
   // „Lesen“ → „Mehr“: Sondra's own folder in Drive, with the sign-in of the header — no client ID asked.
   await panel.locator('[data-back]').click()
   await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Bibliothek' }).click()
+  // 1.3.1: with Drive connected „Lesen“ reads „Sondra/Lesen“ by itself; „Mehr“ offers it only while another source is shown.
+  await panel.getByText('Aus „Sondra/Lesen“ in Google Drive').waitFor({ timeout: 10_000 }).catch(() => undefined)
+  const already = (await panel.getByText(/Sondra\/Lesen/).count()) > 0
   await panel.getByRole('button', { name: 'Mehr' }).first().click()
   const fromDrive = page.locator('[data-closes]').filter({ hasText: 'Aus Google Drive („Sondra/Lesen“)' })
-  check('„Mehr“ in „Lesen“: „Aus Google Drive („Sondra/Lesen“)“, nichts mit Client-ID', (await fromDrive.count()) === 1 && (await page.getByRole('button', { name: /Ordner in Google Drive/ }).count()) === 0)
-  await fromDrive.click()
+  check('„Lesen“ liest „Sondra/Lesen“ von selbst (sonst steht es unter „Mehr“), nichts mit Client-ID', (already || (await fromDrive.count()) === 1) && (await page.getByRole('button', { name: /Ordner in Google Drive/ }).count()) === 0)
+  if (already) {
+    // Read earlier in this sitting, before the app put the chapters there: „Neue Kapitel suchen“ reads again.
+    await panel.getByRole('button', { name: 'Mehr' }).first().click()
+    await panel.locator('[data-lesen-refresh]').click()
+    await panel.getByRole('button', { name: /Sternenpfad/ }).first().waitFor({ timeout: 10_000 }).catch(() => undefined)
+  } else await fromDrive.click()
   await panel.getByText('Aus „Sondra/Lesen“ in Google Drive').waitFor({ timeout: 10_000 }).catch(() => undefined)
   check('… und liest die Kapitel, die die App dort ablegte', (await panel.getByRole('button', { name: /Sternenpfad/ }).count()) >= 1)
   await panel.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
@@ -1185,6 +1193,14 @@ for (const version of [undefined, '1.2.16']) {
     closeBox !== null && closeBox.y >= 34 && closeBox.x >= 22 && appSliderBox !== null && appSliderBox.y + appSliderBox.height <= viewport.height - 30 && appSliderBox.x >= 22,
     JSON.stringify({ closeBox, appSliderBox }),
   )
+  // 1.3.1: read online, the chapter is queued for download from the reader itself — this one and the next ones.
+  await page.locator('[data-reader-keep]').click()
+  await page.locator('[data-reader-keep-menu]').getByRole('menuitem', { name: 'Dieses und die nächsten 4' }).click()
+  await page.getByRole('dialog').getByText('werden geladen').or(page.getByRole('dialog').getByText('wird geladen')).first().waitFor({ timeout: 5_000 }).catch(() => undefined)
+  const queued = await page.evaluate(() => window.__quellen.jobs?.map((job) => job.chapter) ?? null)
+  check('Im Leser: „Laden“ reiht dieses und die nächsten Kapitel ein, gelesen wird weiter online', (await page.evaluate(() => window.__quellen.asked.includes('download'))) && (await page.getByRole('dialog').getByText(/werden geladen|wird geladen/).count()) === 1, JSON.stringify(queued))
+  await page.evaluate(() => (window.__quellen.asked.length = 0))
+  await page.waitForTimeout(400)
   // Held and drawn to the middle: the page follows, and the bar does not go away under the finger.
   await page.mouse.move(appSliderBox.x + 3, appSliderBox.y + appSliderBox.height / 2)
   await page.mouse.down()

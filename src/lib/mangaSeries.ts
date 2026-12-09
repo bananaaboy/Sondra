@@ -252,8 +252,9 @@ export function kindFromName(title: string, source = ''): SeriesKind | null {
 
 /** The kind the pages showed: a chapter whose pages are long strips (taller than twice their width) is a manhwa. */
 export function kindFromPages(ratios: number[]): SeriesKind | null {
+  // Two loaded pages are enough: a strip page is so tall that on a wide screen only one or two are in reach at first.
   const known = ratios.filter((ratio) => ratio > 0).sort((a, b) => a - b)
-  if (known.length < 3) return null
+  if (known.length < 2) return null
   const middle = known[Math.floor(known.length / 2)]
   return middle < 0.45 ? 'manhwa' : null
 }
