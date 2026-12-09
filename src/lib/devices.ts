@@ -23,6 +23,7 @@
  * Opt-in: nothing goes to Drive until the switch on the page „Geräte“ is on.
  */
 
+import { vaultSettings } from './vault'
 import { create } from 'zustand'
 import { MEDIA_PATTERN } from './mediaFormats'
 
@@ -192,7 +193,10 @@ export const isOnline = (device: DeviceRecord, now = Date.now()) => now - device
  */
 export function ownCaps(): string[] {
   // The phone's save writes into Downloads in one go and cannot reopen a half file.
-  return ['text', 'play', 'folder', ...(ANDROID_BRIDGE?.openSave ? [] : ['resume'])]
+  // 1.3.1: whether this device is sealed by a PIN, and whether that PIN is the account's — shown under „Geräte“ in
+  // „Einstellungen“. Signed with the rest, so no other device can claim it for this one.
+  const pin = vaultSettings()
+  return ['text', 'play', 'folder', ...(ANDROID_BRIDGE?.openSave ? [] : ['resume']), ...(pin ? ['pin'] : ['pin-off']), ...(pin?.shared ? ['pin-shared'] : [])]
 }
 
 const sameCaps = (a: string[] | undefined, b: string[]) => [...(a ?? [])].sort().join() === [...b].sort().join()

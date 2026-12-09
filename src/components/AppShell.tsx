@@ -231,7 +231,7 @@ export function Footer() {
             Sondra für Windows und Android
           </button>
         )}
-        <button type="button" className={footerLink} onClick={openSettings}>
+        <button type="button" className={footerLink} onClick={() => openSettings()}>
           Einstellungen
         </button>
         <button type="button" className={footerLink} onClick={openWhatsNew}>

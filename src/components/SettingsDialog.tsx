@@ -1,32 +1,171 @@
 /**
- * „Einstellungen“ (1.2.23: „Einstellungen, wo nicht Tab sind, … Google Drive, PIN und so weiter“): one window, opened
- * from the gear in the header (and the footer, and `openSettings()` from anywhere), for what belongs to this device
- * and not to a tool — appearance and vibration, Google Drive, the PIN, how the reader sits, what plays and what
- * chimes, the session, messages to the phone, and which Sondra this is.
+ * „Einstellungen“ (1.2.23, „Einstellungen, wo nicht Tab sind … Google Drive, PIN und so weiter“; 1.3.1 neu gestaltet
+ * „im Stil vom Lockscreen“): one window, opened from the gear in the header, the footer and `openSettings(part?)`.
  *
- * Nothing here is new as a setting except vibration; the rest stood where it acts (Drive in its window, the PIN under
- * „Mehr“ in Merkliste and „Lesen“, the reader's slider in its rail, pausing in the player's gear) and still does.
- * This is the one place where all of it can be found without knowing where to look. A line and air between the parts,
- * no boxes.
+ * The parts are the lock's world: each has a shape of its own (`lib/shapes.ts`) that the picture at the top of the part
+ * turns into, with the same spring as the PIN pad. At a desk the parts stand in a column on the left and the chosen one
+ * fills the right; on a phone the window is a list of the parts, and a part opens in its place with „Zurück“.
+ *
+ * Darstellung (theme, snow, vibration and its demo), Google Drive, PIN-Schutz (where it holds: this device or all of
+ * them), Geräte (this device and the others of the account, with their PIN state), Lesen (the reader on this device,
+ * the presets of each kind per hand), Abspielen und Herunterladen, Über Sondra. What was a setting elsewhere writes the
+ * same keys as there.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useKept } from '../hooks/useKeptSession'
 import { getDownloadChimeEnabled, setDownloadChimeEnabled } from '../lib/backgroundDownload'
 import { IN_ANDROID_APP, IN_DESKTOP_APP } from '../lib/desktop'
+import { isOnline, removeDevice, renameThisDevice, setDevicesEnabled, useDevices, type DeviceRecord } from '../lib/devices'
 import { connectDrive, disconnectDrive, driveLinked, openDriveDialog, setDriveSetting, useDrive } from '../lib/googleDrive'
 import { HAPTICS_SUPPORTED, haptic, setHapticsEnabled, useHapticsEnabled } from '../lib/haptics'
+import type { ReaderSettings } from '../lib/mangaMemory'
+import { KIND_LABEL, PRESETS_BUILT_IN, setKindPreset, useKindPresets, type SeriesKind } from '../lib/mangaSeries'
 import { hasWindowEvents, setPauseOnMinimize, usePauseOnMinimize } from '../lib/pauseOnMinimize'
-import { setReaderDevice, useReaderDevice, type BandPlace } from '../lib/readerDevice'
+import { readerHand, setReaderDevice, useReaderDevice, type BandPlace, type Hand } from '../lib/readerDevice'
+import { shapePath, type ShapeName } from '../lib/shapes'
+import { lessMotion, setSnow, snowing, useSnow, type SnowChoice } from '../lib/snow'
 import type { ThemeChoice } from '../lib/theme'
+import { vaultSettings } from '../lib/vault'
 import { APP_VERSION } from '../lib/version'
+import { DeviceGlyph } from './DeviceSend'
 import { openGetAppDialog } from './GetApp'
 import { PinSettings } from './PinDialog'
 import { PushSettingsLink } from './PushSettings'
+import { VibrationDemo } from './VibrationDemo'
 import { openWhatsNew } from './WhatsNew'
-import { Button, Dialog, Toggle } from './ui/primitives'
+import { Button, Dialog, TextInput, Toggle } from './ui/primitives'
+
+/* -- The parts and their shapes ------------------------------------------------------------------------------------ */
+
+type PartId = 'darstellung' | 'drive' | 'pin' | 'geraete' | 'lesen' | 'abspielen' | 'ueber'
+
+interface PartInfo {
+  id: PartId
+  title: string
+  /** One line under the title in the list, and at the top of the part. */
+  line: string
+  shapes: [ShapeName, ShapeName, ShapeName]
+  glyph: ReactNode
+}
+
+const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+
+const PARTS: PartInfo[] = [
+  {
+    id: 'darstellung',
+    title: 'Darstellung',
+    line: 'Hell oder dunkel, Schnee, Vibration',
+    shapes: ['flower', 'cookie9', 'circle'],
+    glyph: <path d="M12 4v1.5M12 18.5V20M4 12h1.5M18.5 12H20M6.3 6.3l1 1M16.7 16.7l1 1M6.3 17.7l1-1M16.7 7.3l1-1M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" {...stroke} />,
+  },
+  {
+    id: 'drive',
+    title: 'Google Drive',
+    line: 'Abgleich zwischen Ihren Geräten',
+    shapes: ['cookie7', 'squircle', 'cookie4'],
+    glyph: <path d="M7 18h10.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.7-1.3A4 4 0 0 0 7 18z" {...stroke} />,
+  },
+  {
+    id: 'pin',
+    title: 'PIN-Schutz',
+    line: 'Verschlüsseln, Fingerabdruck, wo der PIN gilt',
+    shapes: ['squircle', 'gem', 'cookie5'],
+    glyph: (
+      <g {...stroke}>
+        <rect x="5" y="10.5" width="14" height="10" rx="3" />
+        <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+      </g>
+    ),
+  },
+  {
+    id: 'geraete',
+    title: 'Geräte',
+    line: 'Dieses und Ihre anderen Geräte',
+    shapes: ['clover', 'cookie9', 'squircle'],
+    glyph: (
+      <g {...stroke}>
+        <rect x="3.5" y="5" width="12" height="9" rx="2" />
+        <rect x="14" y="9" width="6.5" height="11" rx="1.8" />
+        <path d="M6 18h6" />
+      </g>
+    ),
+  },
+  {
+    id: 'lesen',
+    title: 'Lesen',
+    line: 'Der Leser und Vorgaben für Manga, Manhwa, Comic',
+    shapes: ['burst', 'cookie4', 'gem'],
+    glyph: <path d="M4 6.5c2.8-1 5.5-.8 8 1 2.5-1.8 5.2-2 8-1V18c-2.8-1-5.5-.8-8 1-2.5-1.8-5.2-2-8-1zM12 7.5V19" {...stroke} />,
+  },
+  {
+    id: 'abspielen',
+    title: 'Abspielen und Herunterladen',
+    line: 'Pausieren, Klang, Sitzung, Meldungen',
+    shapes: ['cookie5', 'flower', 'circle'],
+    glyph: <path d="M9 7.5v9l7.5-4.5z" {...stroke} />,
+  },
+  {
+    id: 'ueber',
+    title: 'Über Sondra',
+    line: `Fassung ${APP_VERSION}, was neu ist`,
+    shapes: ['gem', 'clover', 'cookie7'],
+    glyph: <path d="M12 11v5.5M12 7.6v.2M12 3.8a8.2 8.2 0 1 0 0 16.4 8.2 8.2 0 0 0 0-16.4z" {...stroke} />,
+  },
+]
+
+const partOf = (id: string | null | undefined): PartInfo | null => PARTS.find((part) => part.id === id) ?? null
+
+/** A small shape with the part's sign: filled in ink when chosen, the shape turning as it is chosen. */
+function PartMark({ part, on, size = 34 }: { part: PartInfo; on: boolean; size?: number }) {
+  return (
+    <span aria-hidden className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+      <span
+        className={`shape-morph absolute inset-0 ${on ? 'bg-ink' : 'bg-panel-mid'}`}
+        style={{ clipPath: shapePath(on ? part.shapes[0] : 'squircle'), transform: `rotate(${on ? 22 : 0}deg)` } as CSSProperties}
+      />
+      <svg viewBox="0 0 24 24" width={size * 0.56} height={size * 0.56} className={`relative ${on ? 'text-on-ink' : 'text-ink'}`}>
+        {part.glyph}
+      </svg>
+    </span>
+  )
+}
+
+/** The picture at the top of a part: three shapes like the lock's, turning into the part's own. */
+function PartArt({ part, size }: { part: PartInfo; size: number }) {
+  const [turn, setTurn] = useState(0)
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    setTurn((value) => value + 1)
+  }, [part.id])
+  const layers = [
+    { scale: 1, spin: 24, tint: 'bg-panel-soft' },
+    { scale: 0.72, spin: -36, tint: 'bg-panel-mid' },
+    { scale: 0.46, spin: 52, tint: 'bg-ink' },
+  ]
+  return (
+    <span aria-hidden className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+      {layers.map((layer, index) => (
+        <span
+          key={index}
+          className={`shape-morph absolute ${layer.tint}`}
+          style={{ width: size * layer.scale, height: size * layer.scale, clipPath: shapePath(part.shapes[index]), transform: `rotate(${layer.spin * turn}deg)` } as CSSProperties}
+        />
+      ))}
+      <svg viewBox="0 0 24 24" width={size * 0.24} height={size * 0.24} className="relative text-on-ink">
+        {part.glyph}
+      </svg>
+    </span>
+  )
+}
+
+/* -- Small pieces ------------------------------------------------------------------------------------------------- */
 
 /** A few choices of which one holds, as pills. */
-function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
+function Choice<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; disabled?: boolean }) {
   return (
     <div className="flex flex-col gap-[8px]">
       <span className="text-small text-prose">{label}</span>
@@ -39,11 +178,12 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
               type="button"
               role="radio"
               aria-checked={on}
+              disabled={disabled}
               onClick={() => {
                 if (!on) haptic('tick')
                 onChange(option.value)
               }}
-              className={`press rounded-pill px-[14px] py-[6px] text-small transition-colors ${on ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'}`}
+              className={`press rounded-pill px-[14px] py-[6px] text-small transition-colors disabled:opacity-50 ${on ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'}`}
             >
               {option.label}
             </button>
@@ -54,14 +194,13 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
   )
 }
 
-function Part({ title, children, id }: { title: string; children: ReactNode; id: string }) {
+/** A group inside a part: a heading of its own and air above; a line only between groups. */
+function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-[14px] border-t border-rule/70 pt-[18px] first:border-t-0 first:pt-0" data-settings-part={id}>
-      <h3 id={id} className="m-0 text-body font-semibold text-ink">
-        {title}
-      </h3>
+    <div className="flex flex-col gap-[12px] border-t border-rule/60 pt-[16px] first:border-t-0 first:pt-0">
+      {title ? <h4 className="m-0 text-small font-semibold text-ink">{title}</h4> : null}
       {children}
-    </section>
+    </div>
   )
 }
 
@@ -70,11 +209,61 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
   { value: 'system', label: 'Wie das System' },
   { value: 'dark', label: 'Dunkel' },
 ]
+const SNOW: { value: SnowChoice; label: string }[] = [
+  { value: 'december', label: 'Im Dezember' },
+  { value: 'always', label: 'Immer' },
+  { value: 'off', label: 'Aus' },
+]
 const BANDS: { value: BandPlace; label: string }[] = [
   { value: 'bottom', label: 'Unten' },
   { value: 'left', label: 'Links' },
   { value: 'right', label: 'Rechts' },
 ]
+
+/* -- Darstellung -------------------------------------------------------------------------------------------------- */
+
+function LookPart({ themeChoice, onThemeChange }: { themeChoice: ThemeChoice; onThemeChange: (choice: ThemeChoice) => void }) {
+  const vibration = useHapticsEnabled()
+  const snow = useSnow((state) => state.choice)
+  return (
+    <>
+      <Group>
+        <Choice label="Erscheinungsbild" value={themeChoice} options={THEMES} onChange={onThemeChange} />
+        <Choice label="Schnee" value={snow} options={SNOW} onChange={setSnow} />
+        <p className="m-0 text-small text-prose" data-snow-state>
+          {lessMotion()
+            ? 'Dieses Gerät bittet um weniger Bewegung — deshalb schneit es nicht, was auch gewählt ist.'
+            : snowing(snow)
+              ? 'Es schneit leise über der Seite. Leser, Player und Fenster bleiben frei.'
+              : snow === 'december'
+                ? 'Im Dezember schneit es leise über der Seite.'
+                : 'Kein Schnee.'}
+        </p>
+      </Group>
+      <Group title="Vibration">
+        {HAPTICS_SUPPORTED ? (
+          <>
+            <Toggle
+              label="Vibration"
+              checked={vibration}
+              onChange={setHapticsEnabled}
+              hint={
+                IN_ANDROID_APP
+                  ? 'Ein kurzes Antippen beim PIN, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist. Ist die Berührungsrückmeldung des Handys aus, bleibt es still.'
+                  : 'Ein kurzes Antippen beim PIN, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist.'
+              }
+            />
+            <VibrationDemo enabled={vibration} />
+          </>
+        ) : (
+          <p className="m-0 text-small text-prose">Vibration gibt es auf einem Handy — in der Android-App und in Chrome auf Android. Dieses Gerät kann nicht vibrieren.</p>
+        )}
+      </Group>
+    </>
+  )
+}
+
+/* -- Google Drive ------------------------------------------------------------------------------------------------- */
 
 function DrivePart({ onLeave }: { onLeave: () => void }) {
   const drive = useDrive()
@@ -87,58 +276,320 @@ function DrivePart({ onLeave }: { onLeave: () => void }) {
 
   return (
     <>
-      <p className="m-0 text-small text-prose" data-drive-state={linked ? 'linked' : drive.signingIn ? 'signing-in' : 'off'}>
-        {drive.signingIn
-          ? 'Die Anmeldung bei Google ist offen. Danach geht es hier von selbst weiter.'
-          : linked
-            ? `Verbunden${account?.email ? ` als ${account.email}` : ''}. Sondra sieht dort nur, was es selbst ablegt.`
-            : 'Nicht verbunden. Mit Drive gleichen Merkliste und „Lesen“ alle Geräte desselben Google-Kontos ab.'}
-      </p>
-      {linked ? (
-        <div className="flex flex-col gap-[12px]">
-          <Toggle label="Heruntergeladenes in Drive speichern" checked={drive.settings.autoDownloads} onChange={(next) => setDriveSetting({ autoDownloads: next })} />
-          <Toggle label="Merkliste über Drive abgleichen" checked={drive.settings.merkliste} onChange={(next) => setDriveSetting({ merkliste: next })} />
-          <Toggle label="„Lesen“ über Drive abgleichen" checked={drive.settings.lesen} onChange={(next) => setDriveSetting({ lesen: next })} />
-        </div>
-      ) : null}
-      <div className="flex flex-wrap gap-[8px]">
-        {linked ? (
+      <Group>
+        <p className="m-0 text-small text-prose" data-drive-state={linked ? 'linked' : drive.signingIn ? 'signing-in' : 'off'}>
+          {drive.signingIn
+            ? 'Die Anmeldung bei Google ist offen. Danach geht es hier von selbst weiter.'
+            : linked
+              ? `Verbunden${account?.email ? ` als ${account.email}` : ''}. Sondra sieht dort nur, was es selbst ablegt.`
+              : 'Nicht verbunden. Mit Drive gleichen Merkliste, „Lesen“, die Galerie und — wenn Sie wollen — der PIN alle Geräte desselben Google-Kontos ab.'}
+        </p>
+        <div className="flex flex-wrap gap-[8px]">
+          {linked ? (
+            <Button
+              size="sm"
+              variant="quiet"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true)
+                void disconnectDrive().finally(() => setBusy(false))
+              }}
+            >
+              Trennen
+            </Button>
+          ) : drive.signingIn ? null : (
+            // Opened in the click itself: a browser lets a sign-in window through only from there.
+            <Button size="sm" onClick={() => void connectDrive()}>
+              Bei Google anmelden
+            </Button>
+          )}
           <Button
             size="sm"
             variant="quiet"
-            disabled={busy}
             onClick={() => {
-              setBusy(true)
-              void disconnectDrive().finally(() => setBusy(false))
+              onLeave()
+              openDriveDialog()
             }}
           >
-            Trennen
+            Ordner, Projekte und Übertragungen …
           </Button>
-        ) : drive.signingIn ? null : (
-          // Opened in the click itself: a browser lets a sign-in window through only from there.
-          <Button size="sm" onClick={() => void connectDrive()}>
-            Bei Google anmelden
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="quiet"
-          onClick={() => {
-            onLeave()
-            openDriveDialog()
-          }}
-        >
-          Ordner, Projekte und Übertragungen …
-        </Button>
-      </div>
+        </div>
+      </Group>
+      {linked ? (
+        <Group title="Was abgeglichen wird">
+          <Toggle label="Heruntergeladenes in Drive speichern" checked={drive.settings.autoDownloads} onChange={(next) => setDriveSetting({ autoDownloads: next })} />
+          <Toggle label="Merkliste über Drive abgleichen" checked={drive.settings.merkliste} onChange={(next) => setDriveSetting({ merkliste: next })} />
+          <Toggle label="„Lesen“ über Drive abgleichen" checked={drive.settings.lesen} onChange={(next) => setDriveSetting({ lesen: next })} />
+        </Group>
+      ) : null}
       <p role="note" className="m-0 rounded-nav bg-panel-cool px-[12px] py-[10px] text-small leading-[1.55] text-ink ring-1 ring-inset ring-rule">Was Sie in Drive speichern, verlässt dieses Gerät und liegt bei Google.</p>
     </>
   )
 }
 
-export default function SettingsDialog({ open, onClose, themeChoice, onThemeChange }: { open: boolean; onClose: () => void; themeChoice: ThemeChoice; onThemeChange: (choice: ThemeChoice) => void }) {
-  const vibration = useHapticsEnabled()
+/* -- Geräte ------------------------------------------------------------------------------------------------------- */
+
+function seenLabel(device: DeviceRecord, now: number): string {
+  if (isOnline(device, now)) return 'offen'
+  const minutes = Math.max(1, Math.round((now - device.seen) / 60_000))
+  if (minutes < 60) return `vor ${minutes} Min.`
+  const hours = Math.round(minutes / 60)
+  if (hours < 48) return `vor ${hours} Std.`
+  return `vor ${Math.round(hours / 24)} Tagen`
+}
+
+/** What a device's signed record says about its PIN (1.3.1); older versions say nothing. */
+function pinOf(caps: string[] | undefined): string {
+  if (!caps?.some((cap) => cap.startsWith('pin'))) return 'PIN unbekannt (ältere Fassung)'
+  if (caps.includes('pin-shared')) return 'PIN des Kontos'
+  if (caps.includes('pin')) return 'eigener PIN'
+  return 'ohne PIN'
+}
+
+function DevicesPart({ go, onLeave }: { go: (id: PartId) => void; onLeave: () => void }) {
+  const drive = useDrive()
+  const devices = useDevices()
+  const [naming, setNaming] = useState<string | null>(null)
+  const [asking, setAsking] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const pin = vaultSettings()
+  const linked = driveLinked(drive)
+
+  const thisPin = pin ? (pin.shared ? 'PIN des Kontos — gilt auf allen Geräten, die ihn übernommen haben' : 'eigener PIN — nur auf diesem Gerät') : 'ohne PIN'
+
+  return (
+    <>
+      <Group title="Dieses Gerät">
+        <div className="flex items-start gap-[12px]" data-device-self>
+          <span className="grid size-[40px] shrink-0 place-items-center rounded-nav bg-panel-soft text-ink">
+            <DeviceGlyph kind={IN_ANDROID_APP ? 'android' : IN_DESKTOP_APP ? 'windows' : 'browser'} />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
+            {naming !== null ? (
+              <form
+                className="flex flex-wrap items-center gap-[8px]"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  setBusy(true)
+                  void renameThisDevice(naming.trim() || devices.self?.name || '')
+                    .then(() => setNaming(null))
+                    .finally(() => setBusy(false))
+                }}
+              >
+                <TextInput value={naming} onChange={(event) => setNaming(event.target.value)} aria-label="Name dieses Geräts" maxLength={40} autoFocus className="max-w-[260px]" />
+                <Button size="sm" type="submit" disabled={busy}>
+                  Speichern
+                </Button>
+                <Button size="sm" variant="quiet" type="button" onClick={() => setNaming(null)}>
+                  Abbrechen
+                </Button>
+              </form>
+            ) : (
+              <p className="m-0 text-body font-semibold text-ink">{devices.self?.name ?? 'Dieses Gerät'}</p>
+            )}
+            <p className="m-0 text-small text-prose">{devices.self?.platform ? `${devices.self.platform} · ` : ''}{thisPin}</p>
+            <div className="flex flex-wrap gap-[8px] pt-[4px]">
+              {devices.self && naming === null ? (
+                <Button size="sm" variant="quiet" onClick={() => setNaming(devices.self?.name ?? '')}>
+                  Umbenennen
+                </Button>
+              ) : null}
+              <Button size="sm" variant="quiet" onClick={() => go('pin')}>
+                {pin ? 'PIN einstellen' : 'PIN festlegen'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Group>
+
+      <Group title="Ihre anderen Geräte">
+        {!linked ? (
+          <p className="m-0 text-small text-prose">Geräte desselben Google-Kontos finden sich über Google Drive. Melden Sie sich zuerst unter „Google Drive“ an.</p>
+        ) : !devices.enabled ? (
+          <>
+            <p className="m-0 text-small text-prose">Ist dieses Gerät verbunden, sehen Sie hier Ihre anderen Geräte — wann sie zuletzt offen waren und ob sie mit PIN geschützt sind — und können ihnen Dateien schicken.</p>
+            <div>
+              <Button size="sm" onClick={() => void setDevicesEnabled(true)}>
+                Dieses Gerät verbinden
+              </Button>
+            </div>
+          </>
+        ) : devices.status === 'joining' && devices.devices.length === 0 ? (
+          <p className="m-0 text-small text-prose">Sondra sieht in Drive nach …</p>
+        ) : devices.devices.length === 0 ? (
+          <p className="m-0 text-small text-prose">Noch kein anderes Gerät. Öffnen Sie Sondra auf einem anderen Gerät mit demselben Google-Konto und verbinden Sie es dort.</p>
+        ) : (
+          <ul className="rise-list m-0 flex list-none flex-col gap-[4px] p-0" data-device-list>
+            {devices.devices.map((device) => {
+              const online = isOnline(device, now)
+              return (
+                <li key={device.id} className="flex max-w-none flex-wrap items-center gap-x-[12px] gap-y-[6px] rounded-card px-[4px] py-[8px]" data-device={device.id}>
+                  <span className="relative grid size-[36px] shrink-0 place-items-center rounded-nav bg-panel-soft text-ink">
+                    <DeviceGlyph kind={device.kind} className="h-[18px] w-[18px]" />
+                    {online ? <span className="absolute -right-[2px] -top-[2px] size-[9px] rounded-pill bg-ink ring-2 ring-canvas" aria-hidden /> : null}
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-body font-semibold text-ink">{device.name}</span>
+                    <span className="text-small text-prose">
+                      {device.platform} · {seenLabel(device, now)} · <span data-device-pin>{pinOf(device.caps)}</span>
+                    </span>
+                  </div>
+                  {online ? null : asking === device.id ? (
+                    <span className="flex items-center gap-[6px]">
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setBusy(true)
+                          void removeDevice(device.id).finally(() => {
+                            setBusy(false)
+                            setAsking(null)
+                          })
+                        }}
+                      >
+                        Entfernen
+                      </Button>
+                      <Button size="sm" variant="quiet" onClick={() => setAsking(null)}>
+                        Behalten
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button size="sm" variant="quiet" onClick={() => setAsking(device.id)} aria-label={`${device.name} aus der Liste nehmen`}>
+                      Aus der Liste …
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {linked && devices.enabled ? (
+          <p className="m-0 text-small text-prose">
+            Ein Gerät, das noch benutzt wird, trägt sich beim nächsten Öffnen wieder ein. Mit „PIN des Kontos“ gilt ein PIN, den Sie hier ändern, auf jedem dieser Geräte.
+          </p>
+        ) : null}
+        {linked && devices.enabled ? (
+          <div className="flex flex-wrap gap-[8px]">
+            <Button
+              size="sm"
+              variant="quiet"
+              onClick={() => {
+                onLeave()
+                location.hash = '#geraete'
+              }}
+            >
+              Dateien senden …
+            </Button>
+            <Button size="sm" variant="quiet" onClick={() => void setDevicesEnabled(false)}>
+              Dieses Gerät trennen
+            </Button>
+          </div>
+        ) : null}
+      </Group>
+    </>
+  )
+}
+
+/* -- Lesen -------------------------------------------------------------------------------------------------------- */
+
+const MODES: { value: ReaderSettings['mode']; label: string }[] = [
+  { value: 'strip', label: 'Streifen' },
+  { value: 'single', label: 'Seite' },
+  { value: 'double', label: 'Doppelseite' },
+]
+const WIDTHS: { value: string; label: string }[] = [
+  { value: '55', label: 'Schmal' },
+  { value: '75', label: 'Mittel' },
+  { value: '100', label: 'Breit' },
+]
+const nearestWidth = (width: number | undefined): string => String([55, 75, 100].reduce((best, value) => (Math.abs(value - (width ?? 100)) < Math.abs(best - (width ?? 100)) ? value : best), 100))
+
+function KindPreset({ hand, kind }: { hand: Hand; kind: SeriesKind }) {
+  const preset = useKindPresets((state) => state.presets[hand][kind])
+  const built = PRESETS_BUILT_IN[hand][kind]
+  const own = JSON.stringify({ ...built, ...preset }) !== JSON.stringify({ ...built })
+  const mode = preset.mode ?? 'strip'
+  return (
+    <div className="flex flex-col gap-[10px] rounded-card bg-panel-soft px-[14px] py-[12px]" data-kind-preset={kind}>
+      <div className="flex items-center justify-between gap-[8px]">
+        <span className="text-body font-semibold text-ink">{KIND_LABEL[kind]}</span>
+        {own ? (
+          <button type="button" onClick={() => setKindPreset(hand, kind, null)} className="press text-small text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
+            Wie Sondra es vorgibt
+          </button>
+        ) : (
+          <span className="text-small text-prose">Vorgabe von Sondra</span>
+        )}
+      </div>
+      <Choice label="Ansicht" value={mode} options={MODES} onChange={(next) => setKindPreset(hand, kind, { mode: next })} />
+      {mode === 'strip' ? (
+        <Choice label="Breite" value={nearestWidth(preset.width)} options={WIDTHS} onChange={(next) => setKindPreset(hand, kind, { width: Number(next) })} />
+      ) : (
+        <div className="flex flex-wrap gap-x-[20px] gap-y-[10px]">
+          <Choice
+            label="Richtung"
+            value={preset.rtl ? 'rtl' : 'ltr'}
+            options={[
+              { value: 'rtl', label: 'Von rechts' },
+              { value: 'ltr', label: 'Von links' },
+            ]}
+            onChange={(next) => setKindPreset(hand, kind, { rtl: next === 'rtl' })}
+          />
+          <Choice
+            label="Einpassen"
+            value={preset.fit ?? 'height'}
+            options={[
+              { value: 'height', label: 'Höhe' },
+              { value: 'width', label: 'Breite' },
+            ]}
+            onChange={(next) => setKindPreset(hand, kind, { fit: next })}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ReadPart() {
   const reader = useReaderDevice()
+  const [hand, setHand] = useState<Hand>(readerHand)
+  return (
+    <>
+      <Group title="Der Leser auf diesem Gerät">
+        <Choice label="Seitenleiste im Leser" value={reader.band} options={BANDS} onChange={(band) => setReaderDevice({ band })} />
+        <Toggle label="Vollbild beim Öffnen eines Kapitels" checked={reader.fullscreen} onChange={(fullscreen) => setReaderDevice({ fullscreen })} hint="Gilt für alle Serien auf diesem Gerät. Der Browser kann es ablehnen; dann bleibt es beim Fenster." />
+      </Group>
+      <Group title="So beginnt eine neue Serie">
+        <p className="m-0 text-small leading-[1.55] text-prose">
+          Erkennt Sondra eine Serie als Manga, Manhwa oder Comic — am Namen, an der Quelle oder an der Form der Seiten —, liest sie sich von der ersten Seite an so. Was Sie im Leser für eine Serie umstellen, gilt danach nur für sie. Computer und Handy haben je ihre eigenen Vorgaben.
+        </p>
+        <Choice
+          label="Vorgaben für"
+          value={hand}
+          options={[
+            { value: 'desk', label: hand === readerHand() && hand === 'desk' ? 'Computer (dieses Gerät)' : 'Computer' },
+            { value: 'phone', label: hand === readerHand() && hand === 'phone' ? 'Handy (dieses Gerät)' : 'Handy' },
+          ]}
+          onChange={setHand}
+        />
+        <div className="grid gap-[10px] lg:grid-cols-3" data-kind-presets={hand}>
+          {(['manga', 'manhwa', 'comic'] as SeriesKind[]).map((kind) => (
+            <KindPreset key={`${hand}-${kind}`} hand={hand} kind={kind} />
+          ))}
+        </div>
+      </Group>
+    </>
+  )
+}
+
+/* -- Abspielen ---------------------------------------------------------------------------------------------------- */
+
+function PlayPart({ open }: { open: boolean }) {
   const pause = usePauseOnMinimize((state) => state.on)
   const keep = useKept((state) => state.keep)
   const setKeep = useKept((state) => state.setKeep)
@@ -146,101 +597,197 @@ export default function SettingsDialog({ open, onClose, themeChoice, onThemeChan
   useEffect(() => {
     if (open) setChime(getDownloadChimeEnabled())
   }, [open])
-
   return (
-    <Dialog open={open} onClose={onClose} title="Einstellungen" size="md">
-      <div className="flex flex-col gap-[22px] pb-[max(0px,var(--edge-bottom))]" data-settings>
-        <Part title="Darstellung und Gefühl" id="einstellungen-darstellung">
-          <Choice label="Erscheinungsbild" value={themeChoice} options={THEMES} onChange={onThemeChange} />
-          {HAPTICS_SUPPORTED ? (
-            <Toggle
-              label="Vibration"
-              checked={vibration}
-              onChange={setHapticsEnabled}
-              hint={
-                IN_ANDROID_APP
-                  ? 'Ein kurzes Antippen beim PIN, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist. Ist die Berührungsrückmeldung des Handys aus, bleibt es still.'
-                  : 'Ein kurzes Antippen beim PIN, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist.'
-              }
-            />
-          ) : (
-            <p className="m-0 text-small text-prose">Vibration gibt es auf einem Handy — in der Android-App und in Chrome auf Android. Dieses Gerät kann nicht vibrieren.</p>
-          )}
-        </Part>
+    <Group>
+      <Toggle
+        label="Beim Minimieren pausieren"
+        checked={pause}
+        onChange={setPauseOnMinimize}
+        hint={
+          hasWindowEvents()
+            ? 'Alles, was in Sondra spielt — Player, Ton, Vorschauen — hält an, wenn das Fenster minimiert wird.'
+            : 'Alles, was in Sondra spielt, hält an, wenn die Seite verlassen wird — auch beim Wechsel zu einem anderen Tab.'
+        }
+      />
+      <Toggle
+        label="Klang, wenn ein Download fertig ist"
+        checked={chime}
+        onChange={(next) => {
+          setDownloadChimeEnabled(next)
+          setChime(next)
+        }}
+      />
+      <Toggle
+        label="Sitzung auf diesem Gerät behalten"
+        checked={keep}
+        onChange={(next) => void setKeep(next)}
+        hint={keep ? 'Nach dem Schliessen oder einem Update bietet Sondra die Dateien wieder an.' : 'Schliessen löscht alles. Für fremde oder geteilte Rechner.'}
+      />
+      <PushSettingsLink />
+    </Group>
+  )
+}
 
-        <Part title="Google Drive" id="einstellungen-drive">
-          <DrivePart onLeave={onClose} />
-        </Part>
+/* -- The window --------------------------------------------------------------------------------------------------- */
 
-        <Part title="PIN-Schutz" id="einstellungen-pin">
-          <PinSettings open={open} />
-        </Part>
+function useWide(): boolean {
+  const query = '(min-width: 640px)'
+  const [wide, setWide] = useState(() => (typeof matchMedia === 'function' ? matchMedia(query).matches : true))
+  useEffect(() => {
+    const list = matchMedia(query)
+    const change = () => setWide(list.matches)
+    list.addEventListener('change', change)
+    return () => list.removeEventListener('change', change)
+  }, [])
+  return wide
+}
 
-        <Part title="Lesen auf diesem Gerät" id="einstellungen-lesen">
-          <Choice label="Seitenleiste im Leser" value={reader.band} options={BANDS} onChange={(band) => setReaderDevice({ band })} />
-          <Toggle label="Vollbild beim Öffnen eines Kapitels" checked={reader.fullscreen} onChange={(fullscreen) => setReaderDevice({ fullscreen })} hint="Gilt für alle Serien auf diesem Gerät. Der Browser kann es ablehnen; dann bleibt es beim Fenster." />
-        </Part>
+export default function SettingsDialog({
+  open,
+  part: asked,
+  onClose,
+  themeChoice,
+  onThemeChange,
+}: {
+  open: boolean
+  part?: string | null
+  onClose: () => void
+  themeChoice: ThemeChoice
+  onThemeChange: (choice: ThemeChoice) => void
+}) {
+  const wide = useWide()
+  const [chosen, setChosen] = useState<PartId | null>(null)
+  const body = useRef<HTMLDivElement>(null)
 
-        <Part title="Abspielen und Herunterladen" id="einstellungen-abspielen">
-          <Toggle
-            label="Beim Minimieren pausieren"
-            checked={pause}
-            onChange={setPauseOnMinimize}
-            hint={
-              hasWindowEvents()
-                ? 'Alles, was in Sondra spielt — Player, Ton, Vorschauen — hält an, wenn das Fenster minimiert wird.'
-                : 'Alles, was in Sondra spielt, hält an, wenn die Seite verlassen wird — auch beim Wechsel zu einem anderen Tab.'
-            }
-          />
-          <Toggle
-            label="Klang, wenn ein Download fertig ist"
-            checked={chime}
-            onChange={(next) => {
-              setDownloadChimeEnabled(next)
-              setChime(next)
-            }}
-          />
-          <Toggle
-            label="Sitzung auf diesem Gerät behalten"
-            checked={keep}
-            onChange={(next) => void setKeep(next)}
-            hint={keep ? 'Nach dem Schliessen oder einem Update bietet Sondra die Dateien wieder an.' : 'Schliessen löscht alles. Für fremde oder geteilte Rechner.'}
-          />
-          <PushSettingsLink />
-        </Part>
+  useEffect(() => {
+    if (open) setChosen(partOf(asked)?.id ?? null)
+  }, [open, asked])
 
-        <Part title="Über Sondra" id="einstellungen-ueber">
-          <p className="m-0 text-small text-prose">
-            Sondra <span className="font-mono text-ink">{APP_VERSION}</span>
-            {IN_ANDROID_APP ? ' · Android-App' : IN_DESKTOP_APP ? ' · Windows-App' : ' · im Browser'}
-          </p>
-          <div className="flex flex-wrap gap-[8px]">
-            <Button
-              size="sm"
-              variant="quiet"
-              onClick={() => {
-                onClose()
-                openWhatsNew()
-              }}
-            >
-              Was ist neu
-            </Button>
-            {IN_DESKTOP_APP || IN_ANDROID_APP ? null : (
+  // At a desk one part is always shown; on a phone the list comes first.
+  const current = chosen ?? (wide ? 'darstellung' : null)
+  const part = partOf(current)
+
+  const go = (id: PartId) => {
+    if (id !== current) haptic('tick')
+    setChosen(id)
+    body.current?.scrollTo?.({ top: 0 })
+    body.current?.closest('dialog')?.querySelector('.overflow-y-auto')?.scrollTo?.({ top: 0 })
+  }
+
+  const content = (id: PartId) => {
+    switch (id) {
+      case 'darstellung':
+        return <LookPart themeChoice={themeChoice} onThemeChange={onThemeChange} />
+      case 'drive':
+        return <DrivePart onLeave={onClose} />
+      case 'pin':
+        return <PinSettings open={open && current === 'pin'} />
+      case 'geraete':
+        return <DevicesPart go={go} onLeave={onClose} />
+      case 'lesen':
+        return <ReadPart />
+      case 'abspielen':
+        return <PlayPart open={open} />
+      case 'ueber':
+        return (
+          <Group>
+            <p className="m-0 text-small text-prose">
+              Sondra <span className="font-mono text-ink">{APP_VERSION}</span>
+              {IN_ANDROID_APP ? ' · Android-App' : IN_DESKTOP_APP ? ' · Windows-App' : ' · im Browser'}
+            </p>
+            <div className="flex flex-wrap gap-[8px]">
               <Button
                 size="sm"
                 variant="quiet"
                 onClick={() => {
                   onClose()
-                  openGetAppDialog()
+                  openWhatsNew()
                 }}
               >
-                Sondra als App
+                Was ist neu
               </Button>
+              {IN_DESKTOP_APP || IN_ANDROID_APP ? null : (
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => {
+                    onClose()
+                    openGetAppDialog()
+                  }}
+                >
+                  Sondra als App
+                </Button>
+              )}
+            </div>
+          </Group>
+        )
+    }
+  }
+
+  const nav = (
+    <nav aria-label="Teile der Einstellungen" className={wide ? 'sticky top-0 flex flex-col gap-[2px]' : 'rise-list flex flex-col gap-[2px]'}>
+      {PARTS.map((entry) => {
+        const on = entry.id === current
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            onClick={() => go(entry.id)}
+            aria-current={on ? 'page' : undefined}
+            data-settings-nav={entry.id}
+            className={`press flex items-center gap-[12px] rounded-card px-[10px] py-[8px] text-left transition-colors duration-200 ${on ? 'bg-panel-soft' : 'hover:bg-panel-soft/70'}`}
+          >
+            <PartMark part={entry} on={on} />
+            <span className="flex min-w-0 flex-col">
+              <span className={`text-small text-ink ${on ? 'font-semibold' : ''}`}>{entry.title}</span>
+              {wide ? null : <span className="truncate text-small text-prose">{entry.line}</span>}
+            </span>
+            {wide ? null : (
+              <svg viewBox="0 0 16 16" className="ml-auto size-[14px] shrink-0 text-prose" fill="none" aria-hidden>
+                <path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             )}
+          </button>
+        )
+      })}
+    </nav>
+  )
+
+  const shown = part ? (
+    <section key={part.id} aria-labelledby={`einstellungen-${part.id}`} className="pin-in flex min-w-0 flex-col gap-[18px]" data-settings-part={part.id}>
+      {wide ? null : (
+        <button type="button" onClick={() => setChosen(null)} className="press flex items-center gap-[6px] self-start rounded-nav py-[4px] text-small text-ink" data-settings-back>
+          <svg viewBox="0 0 16 16" className="size-[14px]" fill="none" aria-hidden>
+            <path d="M10 3.5L5.5 8l4.5 4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Alle Einstellungen
+        </button>
+      )}
+      <header className="flex items-center gap-[16px]">
+        <PartArt part={part} size={wide ? 76 : 60} />
+        <div className="flex min-w-0 flex-col gap-[2px]">
+          <h3 id={`einstellungen-${part.id}`} className="m-0 text-[20px] font-semibold leading-tight text-ink">
+            {part.title}
+          </h3>
+          <p className="m-0 text-small text-prose">{part.line}</p>
+        </div>
+      </header>
+      {content(part.id)}
+    </section>
+  ) : null
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Einstellungen" size="lg">
+      <div ref={body} className="pb-[max(0px,var(--edge-bottom))]" data-settings>
+        {wide ? (
+          <div className="grid grid-cols-[220px_minmax(0,1fr)] items-start gap-[28px]">
+            {nav}
+            {shown}
           </div>
-        </Part>
+        ) : (
+          (shown ?? nav)
+        )}
       </div>
     </Dialog>
   )
 }
-

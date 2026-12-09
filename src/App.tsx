@@ -13,6 +13,8 @@ import { useKeptSession } from './hooks/useKeptSession'
 import { useNewEpisodes } from './hooks/useNewEpisodes'
 import { usePanelRoute } from './hooks/usePanelRoute'
 import { useTheme } from './hooks/useTheme'
+import { Snow } from './components/Snow'
+import { PinShareLine } from './components/PinShareLine'
 import { SharedListDialog } from './components/MerklisteShare'
 import { WhatsNewDialog, WhatsNewLine } from './components/WhatsNew'
 import { watchCalendarReminders } from './lib/calendarReminders'
@@ -59,6 +61,7 @@ export default function App() {
       <div className="flex min-h-dvh flex-col bg-canvas">
         <Header themeChoice={choice} onThemeChange={setChoice} />
         <WhatsNewLine />
+        <PinShareLine />
         <main className="flex-1">
           <Dashboard theme={resolved} />
         </main>
@@ -69,6 +72,7 @@ export default function App() {
         <SharedListDialog />
         <DeviceInbox />
         <ReminderLines />
+        <Snow />
       </div>
     </ErrorBoundary>
   )

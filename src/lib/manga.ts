@@ -45,6 +45,11 @@ export interface MangaRoot {
   byteSource(path: string): Promise<ByteSource>
   /** Quellen: a chapter that is not a file here, opened page by page from its source (null for a file). */
   openOnline?(chapter: Chapter): Promise<PageSet> | null
+  /**
+   * Quellen (1.3.1): chapters read online, queued for download from inside the reader — where the app keeps them
+   * (phone, Drive or both, as set under „Speichern“). The number queued.
+   */
+  keep?(chapters: Chapter[]): Promise<number>
   /** A file whole — a page image. */
   blob(path: string): Promise<Blob>
 }

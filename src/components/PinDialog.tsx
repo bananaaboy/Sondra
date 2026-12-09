@@ -8,12 +8,15 @@
 import { useEffect, useState } from 'react'
 import { enrollFingerprint, fingerprintOffered, forgetFingerprint, lockNow, removePin, setPin, setVaultIdle, unlock, vaultSettings, type BioRecord, type FingerprintProblem } from '../lib/vault'
 import { haptic } from '../lib/haptics'
+import { useDrive } from '../lib/googleDrive'
+import { refreshDevices, useDevices } from '../lib/devices'
+import { adoptAccountPin, afterPinChanged, afterPinRemoved, checkAccountPin, declineAccountPin, keepLocal, pinShared, shareEverywhere, useVaultShare } from '../lib/vaultShare'
 import { PinPad } from './PinPad'
 import { Button, Dialog, Field, TextInput, Toggle } from './ui/primitives'
 
 const IDLE_MINUTES = 5
 
-type Step = 'main' | 'new' | 'repeat' | 'current-change' | 'current-remove'
+type Step = 'main' | 'new' | 'repeat' | 'current-change' | 'current-remove' | 'adopt'
 
 const FINGER_PROBLEM: Partial<Record<FingerprintProblem, string>> = {
   cancelled: 'Abgebrochen — der Fingerabdruck ist nicht eingerichtet.',
@@ -45,6 +48,8 @@ export function PinSettings({ open }: { open: boolean }) {
   const [wrong, setWrong] = useState(false)
   const [note, setNote] = useState<{ text: string; failed?: boolean } | null>(null)
   const [offered, setOffered] = useState<BioRecord['kind'] | null>(null)
+  const share = useVaultShare()
+  const driveOn = useDrive((state) => state.connected)
 
   useEffect(() => {
     if (!open) {
@@ -61,6 +66,7 @@ export function PinSettings({ open }: { open: boolean }) {
     }
     setSettings(vaultSettings())
     void fingerprintOffered().then(setOffered)
+    void checkAccountPin().then(() => setSettings(vaultSettings()))
   }, [open])
 
   const reset = () => {
@@ -70,7 +76,11 @@ export function PinSettings({ open }: { open: boolean }) {
     setBusy(false)
     setWrong(false)
   }
-  const fresh = () => setSettings(vaultSettings())
+  const fresh = () => {
+    setSettings(vaultSettings())
+    // The device's signed record says whether it has a PIN (1.3.1): written again with the next round.
+    if (useDevices.getState().enabled) refreshDevices()
+  }
   const changing = settings !== null
 
   /** The new PIN, entered twice, is set (or replaces the old one). */
@@ -78,6 +88,7 @@ export function PinSettings({ open }: { open: boolean }) {
     setBusy(true)
     try {
       await setPin(pin, idle ? IDLE_MINUTES : 0)
+      if (changing) void afterPinChanged()
       fresh()
       haptic('success')
       setNote({ text: changing ? 'Neuer PIN gilt ab jetzt.' : 'PIN festgelegt. Merkliste und „Lesen“ liegen jetzt verschlüsselt auf diesem Gerät.' })
@@ -107,13 +118,31 @@ export function PinSettings({ open }: { open: boolean }) {
   }
   const checkCurrent = async (pin: string) => {
     setBusy(true)
+    if (step === 'adopt') {
+      let ok = false
+      try {
+        ok = await adoptAccountPin(pin)
+      } catch (error) {
+        reset()
+        setStep('main')
+        return setNote({ text: error instanceof Error ? error.message : 'Der PIN des Kontos liess sich nicht übernehmen.', failed: true })
+      }
+      reset()
+      if (!ok) return haptic('error'), setWrong(true), setNote({ text: 'Das ist nicht der PIN des Kontos.', failed: true })
+      haptic('success')
+      fresh()
+      setStep('main')
+      return setNote({ text: 'Der PIN des Kontos gilt jetzt auch auf diesem Gerät. Ändern Sie ihn irgendwo, gilt der neue überall.' })
+    }
     if (step === 'current-remove') {
+      const wasShared = pinShared()
       const ok = await removePin(pin)
       reset()
       if (!ok) return haptic('error'), setWrong(true), setNote({ text: 'Der PIN stimmt nicht.', failed: true })
+      void afterPinRemoved(wasShared)
       fresh()
       setStep('main')
-      return setNote({ text: 'PIN entfernt. Die Daten liegen wieder unverschlüsselt auf diesem Gerät.' })
+      return setNote({ text: wasShared ? 'PIN entfernt — auf allen Geräten, sobald sie Drive das nächste Mal lesen.' : 'PIN entfernt. Die Daten liegen wieder unverschlüsselt auf diesem Gerät.' })
     }
     if (!(await unlock(pin))) {
       haptic('error')
@@ -142,10 +171,81 @@ export function PinSettings({ open }: { open: boolean }) {
     setBusy(false)
   }
 
+  const scope = async (everywhere: boolean) => {
+    if (everywhere === Boolean(settings?.shared)) return
+    setBusy(true)
+    setNote(null)
+    try {
+      if (everywhere) await shareEverywhere()
+      else await keepLocal()
+      haptic(everywhere ? 'toggle-on' : 'toggle-off')
+      setNote({
+        text: everywhere
+          ? 'Der PIN gilt jetzt auf allen Ihren Geräten. Ein anderes Gerät fragt einmal nach ihm, sobald es Drive liest.'
+          : 'Der PIN gilt nur noch auf diesem Gerät. Die anderen behalten den, den sie haben.',
+      })
+    } catch (error) {
+      setNote({ text: error instanceof Error ? error.message : 'Das ging nicht.', failed: true })
+    }
+    fresh()
+    setBusy(false)
+  }
+  const offer =
+    share.state === 'offer' && share.record?.lock && step === 'main' ? (
+      <div className="rise flex flex-col gap-[10px] rounded-card bg-panel-soft px-[16px] py-[14px]" data-pin-offer>
+        <p className="m-0 text-body font-semibold text-ink">Ihr Konto hat einen PIN für alle Geräte</p>
+        <p className="m-0 text-small leading-[1.55] text-prose">
+          Festgelegt{share.record.by ? ` auf „${share.record.by}“` : ''}. Geben Sie ihn hier einmal ein, dann öffnet derselbe PIN Sondra auch auf diesem Gerät
+          {settings ? ' — statt des PINs, den es jetzt hat' : ''}.
+        </p>
+        <div className="flex flex-wrap gap-[8px]">
+          <Button onClick={() => (setNote(null), setStep('adopt'))}>PIN übernehmen</Button>
+          <Button variant="quiet" onClick={declineAccountPin}>
+            Nicht auf diesem Gerät
+          </Button>
+        </div>
+      </div>
+    ) : null
+  const scopePills = (
+    <div className="flex flex-col gap-[8px]" data-pin-scope>
+      <p className="m-0 text-small font-semibold text-ink">Wo der PIN gilt</p>
+      <div role="radiogroup" aria-label="Wo der PIN gilt" className="flex flex-wrap gap-[6px]">
+        {([
+          [false, 'Nur auf diesem Gerät'],
+          [true, 'Auf allen Geräten'],
+        ] as const).map(([everywhere, label]) => {
+          const on = Boolean(settings?.shared) === everywhere
+          return (
+            <button
+              key={label}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={busy || (everywhere && !driveOn && !on)}
+              onClick={() => void scope(everywhere)}
+              className={`rounded-pill px-[14px] py-[7px] text-small font-semibold transition-colors duration-200 disabled:opacity-50 ${on ? 'bg-ink text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'}`}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
+      {settings?.shared ? (
+        <p role="note" className="m-0 rounded-nav bg-panel-cool px-[12px] py-[10px] text-small leading-[1.55] text-ink ring-1 ring-inset ring-rule">
+          Der verschlüsselte Schlüssel liegt in Ihrem Google Drive (Sondra/Sperre). Wer dieses Drive lesen kann, kann dort PINs durchprobieren — nehmen Sie einen langen.
+        </p>
+      ) : (
+        <p className="m-0 text-small text-prose">
+          {driveOn ? 'Auf allen Geräten: derselbe PIN überall, ein geänderter PIN gilt sofort auf jedem Gerät. Der Schlüssel liegt dafür verschlüsselt in Drive.' : 'Für alle Geräte muss Google Drive verbunden sein.'}
+        </p>
+      )}
+    </div>
+  )
+
   const digitsNow = settings?.digits === true
   /** One entry: the pad for digits, a field for a password. */
   const entry = (label: string, value: string, set: (v: string) => void, submit: (v: string) => void, length: number | null, hint?: string) =>
-    password || (step.startsWith('current') && !digitsNow) ? (
+    password || (step.startsWith('current') && !digitsNow) || (step === 'adopt' && !share.record?.lock?.digits) ? (
       <form
         className="flex w-full flex-col gap-[10px]"
         onSubmit={(event) => {
@@ -154,7 +254,7 @@ export function PinSettings({ open }: { open: boolean }) {
         }}
       >
         <Field label={label} hint={hint}>
-          <TextInput type="password" autoComplete={step.startsWith('current') ? 'current-password' : 'new-password'} value={value} onChange={(event) => set(event.target.value)} aria-label={label} disabled={busy} autoFocus />
+          <TextInput type="password" autoComplete={step.startsWith('current') || step === 'adopt' ? 'current-password' : 'new-password'} value={value} onChange={(event) => set(event.target.value)} aria-label={label} disabled={busy} autoFocus />
         </Field>
         <Button type="submit" disabled={busy || value.length < 4}>
           Weiter
@@ -181,7 +281,22 @@ export function PinSettings({ open }: { open: boolean }) {
 
   return (
     <div className="flex flex-col gap-[16px]" data-pin-dialog>
-      {step === 'main' && !settings ? (
+      {offer}
+      {step === 'adopt' && share.record?.lock ? (
+        <>
+          {entry(
+            share.record.lock.digits ? 'PIN des Kontos' : 'Passwort des Kontos',
+            current,
+            setCurrent,
+            (value) => void checkCurrent(value),
+            share.record.lock.digits ? share.record.lock.length ?? null : null,
+            'Danach öffnet dieser PIN Sondra auf diesem Gerät.',
+          )}
+          <Button variant="quiet" onClick={() => (reset(), setStep('main'))}>
+            Abbrechen
+          </Button>
+        </>
+      ) : step === 'main' && !settings ? (
         <>
           <p className="m-0 text-small leading-[1.55] text-prose">
             Mit einem PIN liegen Merkliste, „Lesen“, Kalender, die Stellen im Player und was Sie heruntergeladen haben verschlüsselt auf diesem Gerät. Sondra öffnet sie erst, wenn der PIN eingegeben ist. Er bleibt auf diesem Gerät — kein Server kennt ihn.
@@ -250,6 +365,7 @@ export function PinSettings({ open }: { open: boolean }) {
             }}
             hint="Sonst fragt Sondra nur beim Start nach dem PIN."
           />
+          {scopePills}
           <div className="flex flex-wrap gap-[8px]">
             <Button onClick={lockNow}>Jetzt sperren</Button>
             <Button variant="quiet" onClick={() => (setNote(null), setPassword(!settings.digits), setStep('current-change'))}>

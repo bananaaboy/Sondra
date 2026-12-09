@@ -12,6 +12,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { createPortal } from 'react-dom'
 
 import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
+import { haptic } from '../../../lib/haptics'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
 import { clearSeriesReader, displayName, kindFromPages, kindOf, KIND_LABEL, noteKind, readerFor, readsOwnWay, setSeriesReader, useKindPresets, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { readerHand } from '../../../lib/readerDevice'
@@ -128,7 +129,10 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const croppingRef = useRef(false)
   croppingRef.current = cropping
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
-  const [shotNote, setShotNote] = useState<{ text: string; failed?: boolean } | null>(null)
+  const [shotNote, setShotNote] = useState<{ text: string; failed?: boolean; plain?: boolean } | null>(null)
+  /** Laden aus der Quelle (1.3.1): the menu, and the chapters queued from here in this sitting. */
+  const [keepMenu, setKeepMenu] = useState(false)
+  const [queued, setQueued] = useState<Set<string>>(() => new Set())
   const scroller = useRef<HTMLDivElement>(null)
   const loading = useRef(new Set<string>())
   const slotsRef = useRef<Slot[]>([])
@@ -925,6 +929,34 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       scroller.current?.querySelector(`[data-page="${at}"]`)?.scrollIntoView({ block: 'start' })
     } else setPage(at)
   }
+  const online = (entry: Chapter | undefined) => Boolean(entry?.path.startsWith('online:'))
+  const canKeep = Boolean(root.keep) && online(chapter)
+  const keepFrom = async (which: 'this' | 'next' | 'unread') => {
+    setKeepMenu(false)
+    if (!root.keep) return
+    const stands = readStands()
+    const after = chapters.slice(chapterIndex).filter((entry) => online(entry) && !queued.has(entry.id))
+    const list =
+      which === 'this'
+        ? after.slice(0, 1)
+        : which === 'next'
+          ? after.slice(0, 5)
+          : after.filter((entry) => !isFinished(stands[standKey(series.title, entry.title)]))
+    if (list.length === 0) return setShotNote({ text: 'Da ist nichts mehr zu laden.', plain: true })
+    try {
+      const added = await root.keep(list)
+      setQueued((current) => new Set([...current, ...list.map((entry) => entry.id)]))
+      haptic('success')
+      setShotNote({
+        text: added === 1 ? `${chapterLabel(list[0], chapters.indexOf(list[0])).label} wird geladen. Lesen Sie ruhig weiter.` : `${added} Kapitel werden geladen. Lesen Sie ruhig weiter — „Quellen“ zeigt, wie weit.`,
+        plain: true,
+      })
+    } catch (error) {
+      haptic('error')
+      setShotNote({ text: error instanceof Error && error.message ? `Laden ging nicht: ${error.message}` : 'Laden ging nicht.', failed: true })
+    }
+  }
+
   const capsule = 'pointer-events-auto rounded-pill bg-canvas/95 text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule backdrop-blur-[8px]'
   const iconButton = 'press grid size-[40px] shrink-0 place-items-center rounded-pill text-ink hover:bg-panel-soft disabled:opacity-35 disabled:hover:bg-transparent'
 
@@ -1082,7 +1114,42 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
               </span>
             </div>
           </div>
-          <div className={`${capsule} ml-auto flex shrink-0 items-center gap-[2px] p-[4px]`}>
+          <div className={`${capsule} relative ml-auto flex shrink-0 items-center gap-[2px] p-[4px]`}>
+            {canKeep ? (
+              <>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={keepMenu}
+                  aria-label="Laden"
+                  data-reader-keep
+                  onClick={() => setKeepMenu((value) => !value)}
+                  title={queued.has(chapter.id) ? 'Dieses Kapitel wird schon geladen' : 'Kapitel aus der Quelle laden'}
+                  className="press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold hover:bg-panel-soft"
+                >
+                  <Icon d={queued.has(chapter.id) ? 'M4 10.5l4 4 8-9' : 'M10 3v10M5.5 9l4.5 4.5L14.5 9M4 17h12'} />
+                  <span className="hidden md:inline">{queued.has(chapter.id) ? 'Wird geladen' : 'Laden'}</span>
+                </button>
+                {keepMenu ? (
+                  <div role="menu" aria-label="Laden" className="drop absolute right-0 top-[calc(100%+8px)] z-30 flex w-[250px] flex-col rounded-card bg-canvas p-[6px] text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule" data-reader-keep-menu>
+                    {(
+                      [
+                        ['this', queued.has(chapter.id) ? null : 'Dieses Kapitel laden'],
+                        ['next', 'Dieses und die nächsten 4'],
+                        ['unread', 'Alles Ungelesene ab hier'],
+                      ] as const
+                    ).map(([which, label]) =>
+                      label ? (
+                        <button key={which} type="button" role="menuitem" onClick={() => void keepFrom(which)} className="press rounded-nav px-[12px] py-[9px] text-left text-small hover:bg-panel-soft">
+                          {label}
+                        </button>
+                      ) : null,
+                    )}
+                    <p className="m-0 px-[12px] pb-[6px] pt-[4px] text-micro text-prose">Wohin, sagt „Speichern“ unter „Quellen“. Gelesen wird weiter online.</p>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
             <button
               type="button"
               aria-pressed={cropping}
@@ -1111,7 +1178,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         <div className="pointer-events-none absolute inset-x-0 top-[calc(max(10px,var(--edge-top))+60px)] z-20 flex justify-center px-[12px]">
           <p role="status" className={`${capsule} rise m-0 px-[16px] py-[8px] text-small ${shotNote.failed ? 'font-semibold' : ''}`}>
             {shotNote.text}
-            {!shotNote.failed && onGallery ? (
+            {!shotNote.failed && !shotNote.plain && onGallery ? (
               <button type="button" onClick={onGallery} className="ml-[10px] font-semibold underline">
                 Galerie ansehen
               </button>

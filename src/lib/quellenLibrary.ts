@@ -397,6 +397,17 @@ export async function openTitle(source: QSource, sourceName: string, manga: QMan
         },
       }))
     },
+    async keep(wanted) {
+      const urls = new Set(wanted.filter((chapter) => chapter.path.startsWith('online:')).map((chapter) => chapter.path.slice('online:'.length)))
+      const list = chapters.filter((chapter) => urls.has(chapter.url)).sort((a, b) => a.number - b.number)
+      if (list.length === 0) return 0
+      // Loaded late: the Drive side of „Quellen“ is not needed to read.
+      const { directToDrive, feedAppDrive } = await import('./mihonDrive')
+      const direct = await directToDrive()
+      const { added } = await quellen.download(source.id, manga, list, direct)
+      if (direct) void feedAppDrive()
+      return added ?? list.length
+    },
   }
   return { root, series: asSeries(source, sourceName, manga, found) }
 }

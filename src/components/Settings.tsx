@@ -10,20 +10,24 @@ const SettingsDialog = lazy(() => import('./SettingsDialog'))
 
 export const OPEN_SETTINGS_EVENT = 'sondra:einstellungen'
 
-/** Opens „Einstellungen“ from anywhere; the gear in the header holds the window. */
-export function openSettings(): void {
-  window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT))
+/** Opens „Einstellungen“ from anywhere, at one of its parts if named; the gear in the header holds the window. */
+export function openSettings(part?: string): void {
+  window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: part ?? null }))
 }
 
 /** The gear in the header; it holds the window, so the footer and others open it by event. */
 export function SettingsButton({ themeChoice, onThemeChange }: { themeChoice: ThemeChoice; onThemeChange: (choice: ThemeChoice) => void }) {
   const [open, setOpen] = useState(false)
   const [ever, setEver] = useState(false)
+  const [part, setPart] = useState<string | null>(null)
   useEffect(() => {
     if (open) setEver(true)
   }, [open])
   useEffect(() => {
-    const onOpen = () => setOpen(true)
+    const onOpen = (event: Event) => {
+      setPart((event as CustomEvent<string | null>).detail ?? null)
+      setOpen(true)
+    }
     window.addEventListener(OPEN_SETTINGS_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen)
   }, [])
@@ -31,7 +35,10 @@ export function SettingsButton({ themeChoice, onThemeChange }: { themeChoice: Th
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setPart(null)
+          setOpen(true)
+        }}
         title="Einstellungen"
         aria-label="Einstellungen"
         aria-haspopup="dialog"
@@ -45,7 +52,7 @@ export function SettingsButton({ themeChoice, onThemeChange }: { themeChoice: Th
       </button>
       {ever || open ? (
         <Suspense fallback={null}>
-          <SettingsDialog open={open} onClose={() => setOpen(false)} themeChoice={themeChoice} onThemeChange={onThemeChange} />
+          <SettingsDialog open={open} part={part} onClose={() => setOpen(false)} themeChoice={themeChoice} onThemeChange={onThemeChange} />
         </Suspense>
       ) : null}
     </>
