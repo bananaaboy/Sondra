@@ -1185,7 +1185,12 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   beim Entfernen nur seinen Reiter. Die Bilder liegen in IndexedDB
   `sondra-galerie` mit kleiner Vorschau; Vorschauen der Gerätedateien entstehen
   erst, wenn die Kachel ins Bild kommt, drei zugleich (`GalleryThumb.tsx`) — **nicht**
-  in `localStorage` und **nicht** im Abgleich über Drive. Der Betrachter: Pfeile,
+  in `localStorage`. **„Screenshots“ ist seit 1.3.1 auf jedem Gerät dasselbe** (`lib/galleryDrive.ts`): der
+  Ordner `Sondra/Dateien/Bilder` in Drive (der Datei-Zugang) ist seine Quelle — vorher schickte der Leser seine
+  Bilder dorthin, aber jedes Gerät zeigte nur die eigenen. Hier Gemachtes geht hinauf, was nur in Drive liegt,
+  kommt als bekannt, aber nicht geholt (die Bytes erst, wenn die Kachel ins Bild kommt, dann behalten); hier
+  Gelöschtes geht in Drives Papierkorb (ohne Drive gemerkt in `sondra:galerie:entfernt`), in Drive Fehlendes geht
+  auch hier. Eigene Ordner der Galerie reisen nicht mit. Der Betrachter: Pfeile,
   Esc, „Auf Gerät speichern“, „In Drive“, „Verschieben …“, Löschen mit zweiter
   Frage und **„Als Cover verwenden …“** (`CoverTarget` in `GalleryPicker.tsx`):
   eine Serie von „Lesen“ (die Namen der zuletzt gelesenen Bibliothek,
@@ -1583,6 +1588,33 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   1.2.22 antwortet `rejected` und bleibt still. Szenario „einstellungen“ (Zahnrad, Fusszeile, Thema, Leser,
   PIN festlegen und entfernen, halbe Eingabe verworfen; eine nachgebaute App zählt die Stösse und schweigt, wenn
   Vibration aus ist). **Auf keinem Telefon gespürt** — der Java-Teil ist gebaut und durch Lint.
+- **1.3.1** (9.12.2026; Szenarien „lesen-neu“, „sperre-geraete“, „einstellungen“, „quellen“):
+  **„Lesen“ liest „Sondra/Lesen“ in Drive von selbst**, sobald Drive verbunden ist und keine andere Quelle
+  gemerkt ist. **„Aktualisieren“** (`data-lesen-refresh`) liest die Quelle neu, ohne die Bibliothek auszublenden:
+  sie bleibt stehen und bekommt dazu, was neu ist. **Neue Kapitel** (`lib/newChapters.ts`,
+  `reader/NewChapters.tsx`, `sondra:lesen:neu`): was ein Lesen mehr fand als das vorige (`chaptersAdded`), steht
+  als Liste „Neue Kapitel“ (Knopf mit Zahl unter „Lesen“, `data-new-chapters`) mit Serie, Kapitel und wann;
+  gelesen fällt es heraus. **Leser:** zwei Finger zoomen auch im Streifen und in der Seite, die Stufe steht als
+  Pille („250 %“). **Einstellungen je Hand** (`Hand` = `desk`/`phone` in `lib/readerDevice.ts`): was eine neue
+  Serie bekommt, steht je Art und je Hand (`PRESETS_BUILT_IN`, eigene in `sondra:lesen:arten`), unter
+  Einstellungen → Lesen → „So beginnt eine neue Serie“; eine Serie, deren Art Sondra erkannte
+  (`kindFromPages`, ab zwei Seiten, gemerkt in `sondra:lesen:arten-erkannt`), beginnt so. **„Laden“ im Leser**
+  (`MangaRoot.keep`, nur für Kapitel aus einer Quelle der Android-App): dieses, die nächsten vier oder alles
+  Ungelesene ab hier in die Schlange. **PIN auf allen Geräten** (`lib/vaultShare.ts`,
+  `PinShareLine.tsx`): wahlweise „Nur auf diesem Gerät“ oder „Auf allen Geräten“; dann liegt der
+  **eingewickelte** Datenschlüssel (nie der PIN) in `Sondra/Sperre/Sondra-Sperre.json` (`mode`
+  `pin`/`local`/`removed`, `at`). Ein anderes Gerät desselben Kontos sieht eine Zeile „Übernehmen …“ und braucht
+  einmal den PIN; ein geänderter PIN gilt dort bei der nächsten Prüfung (alle 20 Min. und beim Zurückkommen), ein
+  entfernter ebenso. Was ein Gerät hat, steht in seinen signierten `caps` (`pin`, `pin-off`, `pin-shared`).
+  **Einstellungen neu** (`SettingsDialog.tsx`, im Stil der Sperre: je Teil ein Bild aus drei Formen, links die
+  Liste, am Handy erst die Liste): dazu **Geräte** (dieses Gerät mit Namen und PIN-Stand, die anderen mit
+  „offen“, gesehen und PIN, Entfernen nur für nicht offene) und die **Vibrations-Demo** (`VibrationDemo.tsx`:
+  drei kleine Animationen, die Stösse genau auf ihren Schlägen). **Schnee** (`lib/snow.ts`, `Snow.tsx`,
+  `sondra:schnee`: Dezember — die Vorgabe —, Immer, Aus): ein Canvas über allem, das keinen Klick fängt, ruht im
+  Hintergrund und bei ruhiger Bewegung. **„Was ist neu“** neu gestaltet (`WhatsNew.tsx`): Kopf mit den Formen,
+  Suche, Pillen je Linie, die zwei neuesten offen, ältere gefaltet. **Nicht gelaufen:** gegen echtes Google
+  Drive (Galerie, PIN über Geräte, „Sondra/Lesen“), auf einem Telefon (Pinch in einem echten WebView,
+  Vibrationen gespürt), „Laden“ im Leser gegen echte Erweiterungen.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
