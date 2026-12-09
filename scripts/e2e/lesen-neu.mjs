@@ -146,6 +146,27 @@ await phone.page.locator('[data-reader]').waitFor({ timeout: 10_000 })
 await phone.page.waitForTimeout(1200)
 const cdp = await phone.context.newCDPSession(phone.page)
 const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
+// Which place of which page is under a point of the screen — to see that it stays under the fingers.
+const placeAt = (x, y) =>
+  phone.page.evaluate(
+    ([px, py]) => {
+      const page = [...document.querySelectorAll('[data-reader] [data-page]')].find((node) => {
+        const r = node.getBoundingClientRect()
+        return r.top <= py && r.bottom >= py
+      })
+      if (!page) return null
+      const r = page.getBoundingClientRect()
+      return { page: page.getAttribute('data-page'), fx: (px - r.left) / r.width, fy: (py - r.top) / r.height }
+    },
+    [x, y],
+  )
+const whereIs = (place) =>
+  phone.page.evaluate((p) => {
+    const r = document.querySelector(`[data-reader] [data-page="${p.page}"]`).getBoundingClientRect()
+    return { x: r.left + p.fx * r.width, y: r.top + p.fy * r.height }
+  }, place)
+const barsBefore = await phone.page.locator('[data-reader] [data-page-slider]').count()
+const under = await placeAt(195, 420)
 await touch('touchStart', [
   [175, 420],
   [215, 420],
@@ -155,12 +176,70 @@ for (let step = 1; step <= 8; step += 1)
     [175 - step * 12, 420],
     [215 + step * 12, 420],
   ])
+// Mid-gesture the picture is already larger — it follows the fingers, nothing waits for the end.
+const midScale = await phone.page.locator('[data-reader] .overflow-auto > div').first().evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).a)
+check('Während die Finger auseinandergehen, wächst das Bild schon mit (kein Warten auf das Ende)', midScale > 1.5, String(midScale))
 await touch('touchEnd', [])
 const shown = phone.page.locator('[data-zoom-shown]')
 await shown.waitFor({ timeout: 3_000 }).catch(() => undefined)
 const said = (await shown.count()) ? await shown.innerText() : ''
 check('Zwei Finger zoomen den Streifen, und die Anzeige sagt wie weit', /\d+\s*%/.test(said) && Number(said.match(/(\d+)/)?.[1]) > 120, said)
+await phone.page.waitForTimeout(500)
+const after = under ? await whereIs(under) : null
+check('Was zwischen den Fingern lag, liegt danach noch dort (höchstens 30 px daneben)', after !== null && Math.abs(after.x - 195) < 30 && Math.abs(after.y - 420) < 30, JSON.stringify({ under, after }))
+check('Das Zoomen blendet die Leisten nicht aus und ein', (await phone.page.locator('[data-reader] [data-page-slider]').count()) === barsBefore)
+const widthAfter = await phone.page.locator('[data-reader] .overflow-auto > div').first().evaluate((node) => ({ w: node.getBoundingClientRect().width, t: getComputedStyle(node).transform }))
+check('Danach trägt die Spalte die Grösse selbst (kein Transform bleibt hängen)', widthAfter.w > 390 * 1.5 && (widthAfter.t === 'none' || widthAfter.t === ''), JSON.stringify(widthAfter))
 await phone.page.screenshot({ path: `${OUT}pinch.png` })
+
+// Past 400 % the fingers still pull a little, and the picture springs back on letting go.
+await touch('touchStart', [
+  [185, 420],
+  [205, 420],
+])
+for (let step = 1; step <= 10; step += 1)
+  await touch('touchMove', [
+    [185 - step * 17, 420],
+    [205 + step * 17, 420],
+  ])
+await touch('touchEnd', [])
+await phone.page.waitForTimeout(600)
+const capped = Number((await shown.innerText().catch(() => '')).match(/(\d+)/)?.[1] ?? 0)
+check('Über 400 % hinaus gezogen, federt es auf 400 % zurück', capped === 400, String(capped))
+
+// Pages: two fingers zoom and move together; the page does not turn, and two taps go back to 100 %.
+await phone.page.locator('[data-reader]').getByRole('button', { name: 'Leseeinstellungen' }).first().click()
+await phone.page.locator('[data-reader]').getByRole('button', { name: 'Seite', exact: true }).click()
+await phone.page.keyboard.press('Escape')
+await phone.page.waitForTimeout(600)
+const pageNow = () => phone.page.locator('[data-reader] [data-page-slider]').first().getAttribute('aria-valuenow').catch(() => null)
+const pageBefore = await pageNow()
+const layer = phone.page.locator('[data-reader] div[style*="touch-action: none"] > div').first()
+await touch('touchStart', [
+  [170, 420],
+  [220, 420],
+])
+for (let step = 1; step <= 8; step += 1)
+  await touch('touchMove', [
+    [170 - step * 10, 420 + step * 6],
+    [220 + step * 10, 420 + step * 6],
+  ])
+await touch('touchEnd', [])
+await phone.page.waitForTimeout(500)
+const m = await layer.evaluate((node) => {
+  const d = new DOMMatrix(getComputedStyle(node).transform)
+  return { a: d.a, f: d.f }
+})
+check('Seite: zwei Finger vergrössern und ziehen das Bild mit (es folgt der Mitte der Finger)', m.a > 1.8 && m.f > 10, JSON.stringify(m))
+check('Seite: das Zoomen blättert nicht um', (await pageNow()) === pageBefore, `${pageBefore} → ${await pageNow()}`)
+await touch('touchStart', [[195, 420]])
+await touch('touchEnd', [])
+await phone.page.waitForTimeout(80)
+await touch('touchStart', [[195, 420]])
+await touch('touchEnd', [])
+await phone.page.waitForTimeout(500)
+const back = await layer.evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).a)
+check('Seite: zweimal tippen geht auf 100 % zurück', Math.abs(back - 1) < 0.01, String(back))
 await phone.context.close()
 
 /* -- The gallery shows the screenshots in Drive -------------------------------------------------------------------- */
@@ -168,6 +247,8 @@ const other = await open({ width: 1280, height: 900 })
 await other.page.goto(`${BASE}#galerie`)
 const gallery = other.page.locator('[role="tabpanel"]')
 await gallery.getByText('Drachenweg - Kapitel 1 - Seite 2', { exact: false }).first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+// The picture's bytes come from Drive when its tile is in view — a moment after its name.
+await gallery.locator('img').first().waitFor({ timeout: 10_000 }).catch(() => undefined)
 check('Ein Bildschirmfoto in „Sondra/Dateien/Bilder“ steht in „Screenshots“ auch auf diesem Gerät', (await gallery.locator('img').count()) > 0 && (await gallery.getByText('Drachenweg - Kapitel 1 - Seite 2', { exact: false }).count()) > 0)
 await other.page.screenshot({ path: `${OUT}galerie-drive.png` })
 await other.context.close()

@@ -9,10 +9,11 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 
 import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
 import { haptic } from '../../../lib/haptics'
+import { clampZoom, offsetAround, roundZoom, rubberOffset, rubberZoom, settle, snapZoom, ZOOM_MAX, ZOOM_MIN, type Point } from '../../../lib/readerZoom'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
 import { clearSeriesReader, displayName, kindFromPages, kindOf, KIND_LABEL, noteKind, readerFor, readsOwnWay, setSeriesReader, useKindPresets, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { readerHand } from '../../../lib/readerDevice'
@@ -58,9 +59,6 @@ const MODES: { id: ReadMode; label: string; title: string }[] = [
   { id: 'double', label: 'Doppelseite', title: 'Zwei Seiten nebeneinander' },
 ]
 
-/** Zoom runs from a quarter (to see a whole spread, or a narrow strip) to four times. */
-const ZOOM_MIN = 0.25
-const ZOOM_MAX = 4
 
 /**
  * How wide the strip's column is: a share of the window, capped — and the cap
@@ -174,7 +172,12 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     return () => void ANDROID_BRIDGE?.setImmersive(false).catch(() => undefined)
   }, [])
 
-  /* -- Zoom: the wheel, +/−, a double click, two fingers ----------------------------------------------- */
+  /* -- Zoom: the wheel, +/−, a double click or tap, two fingers -------------------------------------------------- */
+  // What is drawn follows the hand directly — a transform written to the element, no render in between — and React
+  // learns the zoom when the hand lets go (`commit`). Before 1.3.1 every move of two fingers in the strip changed the
+  // column's width, every picture laid out anew, and the scroll caught up a frame later: it jumped and lagged
+  // („reinzoomen ist sehr verbuggt“). +/−, 0, a double click and a pinch let go past the ends glide there; the wheel
+  // and the fingers never glide — they follow. The arithmetic is in `lib/readerZoom.ts`.
   const [zoom, setZoomState] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const zoomRef = useRef(1)
@@ -182,9 +185,21 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   zoomRef.current = zoom
   panRef.current = pan
   const viewport = useRef<HTMLDivElement>(null)
+  const pageLayer = useRef<HTMLDivElement>(null)
+  const column = useRef<HTMLDivElement>(null)
+  const zoomPill = useRef<HTMLSpanElement>(null)
   const dragged = useRef(false)
-  const pointers = useRef(new Map<number, { x: number; y: number }>())
-  const pinch = useRef<{ distance: number; zoom: number } | null>(null)
+  const pointers = useRef(new Map<number, Point>())
+  const modeRef = useRef(settings.mode)
+  modeRef.current = settings.mode
+  /** The view while a hand or a glide is at work; in the strip `o` is the column's corner then, `s0` the scroll then. */
+  const live = useRef<{ z: number; t: Point; o: Point; s0: Point; base: number; anchor: Point; target: number | null } | null>(null)
+  const glideFrame = useRef(0)
+  const wheelIdle = useRef(0)
+  const pinchStart = useRef<{ z: number; t: Point; mid: Point; spread: number } | null>(null)
+  const panTrack = useRef<{ x: number; y: number; raw: Point; time: number; vx: number; vy: number } | null>(null)
+  const lastTap = useRef<{ at: number; x: number; y: number } | null>(null)
+  const touchSeen = useRef(0)
   const clampPan = (x: number, y: number, z: number) => {
     const box = viewport.current
     const w = box?.clientWidth ?? 0
@@ -194,55 +209,203 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     const my = Math.max(0, ((z - 1) * h) / 2)
     return { x: Math.max(-mx, Math.min(mx, x)), y: Math.max(-my, Math.min(my, y)) }
   }
-  /**
-   * Sets the zoom (25–400 %). In pages, around `at` — a point in pixels from the middle of the window — so what is
-   * under the pointer stays there; in the strip, the scroll follows the point so the place being looked at stays put.
-   */
-  const setZoom = useCallback(
-    (next: number, at?: { x: number; y: number }) => {
-      const old = zoomRef.current
-      const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(next * 100) / 100))
-      if (z === old) return
+  const rubberPan = (t: Point, z: number): Point => {
+    const box = viewport.current
+    const mx = Math.max(0, ((z - 1) * (box?.clientWidth ?? 0)) / 2)
+    const my = Math.max(0, ((z - 1) * (box?.clientHeight ?? 0)) / 2)
+    return { x: rubberOffset(t.x, mx), y: rubberOffset(t.y, my) }
+  }
+
+  // How far it is zoomed shows while it changes, and follows the fingers — written into the pill, not rendered.
+  const [zoomShown, setZoomShown] = useState(false)
+  const shownRef = useRef(false)
+  const pillTimer = useRef(0)
+  const tellZoom = useCallback((z: number) => {
+    if (zoomPill.current) zoomPill.current.textContent = `${Math.round(z * 100)} %`
+    if (!shownRef.current) {
+      shownRef.current = true
+      setZoomShown(true)
+    }
+    window.clearTimeout(pillTimer.current)
+    pillTimer.current = window.setTimeout(() => {
+      shownRef.current = false
+      setZoomShown(false)
+    }, 1100)
+  }, [])
+  useEffect(() => () => window.clearTimeout(pillTimer.current), [])
+
+  /** The middle of what is shown, on the screen. */
+  const centre = (): Point => {
+    const box = modeRef.current === 'strip' ? scroller.current : viewport.current
+    const r = box?.getBoundingClientRect()
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: 0, y: 0 }
+  }
+  /** Where the view's origin is on the screen now: in the strip it moves with the scroll (a finger may still scroll). */
+  const originOf = (view: NonNullable<typeof live.current>): Point => {
+    if (modeRef.current !== 'strip') return view.o
+    const box = scroller.current
+    return box ? { x: view.o.x - (box.scrollLeft - view.s0.x), y: view.o.y - (box.scrollTop - view.s0.y) } : view.o
+  }
+  /** Starts drawing by hand from the view as it stands — or goes on with the one already being drawn. */
+  const beginLive = () => {
+    if (live.current) return live.current
+    if (modeRef.current === 'strip') {
+      const el = column.current
+      const box = scroller.current
+      if (!el || !box) return null
+      const r = el.getBoundingClientRect()
+      el.style.transformOrigin = '0 0'
+      el.style.willChange = 'transform'
+      live.current = { z: zoomRef.current, t: { x: 0, y: 0 }, o: { x: r.left, y: r.top }, s0: { x: box.scrollLeft, y: box.scrollTop }, base: zoomRef.current, anchor: centre(), target: null }
+    } else {
+      const box = viewport.current
+      if (!box) return null
+      const r = box.getBoundingClientRect()
+      live.current = { z: zoomRef.current, t: { ...panRef.current }, o: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, s0: { x: 0, y: 0 }, base: 1, anchor: centre(), target: null }
+    }
+    return live.current
+  }
+  const draw = () => {
+    const view = live.current
+    if (!view) return
+    if (modeRef.current === 'strip') {
+      if (column.current) column.current.style.transform = `translate(${view.t.x}px, ${view.t.y}px) scale(${view.z / view.base})`
+    } else if (pageLayer.current) pageLayer.current.style.transform = `translate(${view.t.x}px, ${view.t.y}px) scale(${view.z})`
+    tellZoom(view.z)
+  }
+  /** Lets go of what is drawn without keeping it (a new chapter, another way of reading). */
+  const dropLive = () => {
+    cancelAnimationFrame(glideFrame.current)
+    window.clearTimeout(wheelIdle.current)
+    live.current = null
+    pinchStart.current = null
+    panTrack.current = null
+    if (column.current) {
+      column.current.style.transform = ''
+      column.current.style.willChange = ''
+    }
+  }
+  /** Hands the view to React: the zoom (in pages the offset too) exactly as drawn, nothing moving on the screen. */
+  const commit = () => {
+    const view = live.current
+    if (!view) return
+    cancelAnimationFrame(glideFrame.current)
+    window.clearTimeout(wheelIdle.current)
+    live.current = null
+    const z = roundZoom(view.z)
+    if (modeRef.current === 'strip') {
+      const el = column.current
+      const box = scroller.current
+      if (!el || !box) return
+      // The page under the hand stays where it is drawn: its place within that page, before and after.
+      const pageAt = ([...el.children] as HTMLElement[]).find((child) => {
+        const r = child.getBoundingClientRect()
+        return r.height > 0 && r.top <= view.anchor.y && r.bottom >= view.anchor.y
+      })
+      const hold = pageAt ?? el
+      const before = hold.getBoundingClientRect()
+      const fx = (view.anchor.x - before.left) / Math.max(1, before.width)
+      const fy = (view.anchor.y - before.top) / Math.max(1, before.height)
       zoomRef.current = z
-      setZoomState(z)
-      if (settings.mode === 'strip') {
-        const box = scroller.current
-        if (!box) return
-        const rect = box.getBoundingClientRect()
-        const cx = at ? at.x + rect.width / 2 : rect.width / 2
-        const cy = at ? at.y + rect.height / 2 : rect.height / 2
-        const ratio = z / old
-        const x = (box.scrollLeft + cx) * ratio - cx
-        const y = (box.scrollTop + cy) * ratio - cy
-        window.requestAnimationFrame(() => {
-          box.scrollLeft = x
-          box.scrollTop = y
-        })
-        return
-      }
-      const origin = at ?? { x: 0, y: 0 }
-      const p = panRef.current
-      const ratio = z / old
-      const next2 = z <= 1 ? { x: 0, y: 0 } : clampPan(origin.x - ratio * (origin.x - p.x), origin.y - ratio * (origin.y - p.y), z)
-      panRef.current = next2
-      setPan(next2)
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    },
-    [settings.mode],
-  )
-  const zoomBy = (factor: number) => setZoom(zoomRef.current * factor)
+      flushSync(() => setZoomState(z))
+      el.style.transform = ''
+      el.style.willChange = ''
+      const after = hold.getBoundingClientRect()
+      box.scrollLeft += after.left + fx * after.width - view.anchor.x
+      box.scrollTop += after.top + fy * after.height - view.anchor.y
+    } else {
+      const around = offsetAround(view.t, view.z, z, view.anchor, view.o)
+      const t = z <= 1 ? { x: 0, y: 0 } : clampPan(around.x, around.y, z)
+      zoomRef.current = z
+      panRef.current = t
+      flushSync(() => {
+        setZoomState(z)
+        setPan(t)
+      })
+      if (pageLayer.current) pageLayer.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${z})`
+    }
+    tellZoom(z)
+  }
+  /**
+   * Glides to a zoom around `at` (a point on the screen) with the settle curve — or to an offset of its own (a flick
+   * that carries on, a picture pulled past its edge). Without motion it is there at once.
+   */
+  const glideTo = (target: number, at?: Point, offset?: Point, duration = 220) => {
+    const view = beginLive()
+    if (!view) return
+    cancelAnimationFrame(glideFrame.current)
+    window.clearTimeout(wheelIdle.current)
+    const zEnd = roundZoom(target)
+    const point = at ?? view.anchor ?? centre()
+    const from = { z: view.z, t: { ...view.t } }
+    const o = originOf(view)
+    const aroundEnd = offsetAround(from.t, from.z, zEnd, point, o)
+    const tEnd = offset ?? (modeRef.current === 'strip' ? aroundEnd : zEnd <= 1 ? { x: 0, y: 0 } : clampPan(aroundEnd.x, aroundEnd.y, zEnd))
+    view.anchor = point
+    view.target = zEnd
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    const time = reduced ? 0 : duration
+    const started = performance.now()
+    const step = (now: number) => {
+      if (live.current !== view) return
+      const p = time ? settle(Math.min(1, (now - started) / time)) : 1
+      // In equal ratios, not equal steps: 25 → 100 % and 100 → 400 % feel the same.
+      const z = from.z * Math.pow(zEnd / from.z, p)
+      const around = offsetAround(from.t, from.z, z, point, o)
+      const shift = offsetAround(from.t, from.z, zEnd, point, o)
+      view.z = z
+      view.t = { x: around.x + (tEnd.x - shift.x) * p, y: around.y + (tEnd.y - shift.y) * p }
+      draw()
+      if (p < 1) glideFrame.current = requestAnimationFrame(step)
+      else commit()
+    }
+    if (!time) step(started)
+    else glideFrame.current = requestAnimationFrame(step)
+  }
+  /** Sets the zoom (25–400 %) around `at`, gliding — the buttons, the keys, a double click. */
+  const setZoom = (next: number, at?: Point) => glideTo(next, at ?? centre())
+  /** +/−: from where a glide is going, so two quick presses make two steps. */
+  const zoomBy = (factor: number) => setZoom((live.current?.target ?? live.current?.z ?? zoomRef.current) * factor)
+  /** A double click or tap: in, or back to 100 %. */
+  const toggleZoom = (at: Point) => {
+    const now = live.current?.target ?? zoomRef.current
+    haptic('tick')
+    setZoom(Math.abs(now - 1) > 0.05 ? 1 : settings.mode === 'strip' ? 2 : 2.5, at)
+  }
+  /** A hand let go: past the ends it springs back, near 100 % it lands there, a flick carries on a little. */
+  const letGo = (pinched: boolean) => {
+    const view = live.current
+    if (!view) return
+    const target = pinched ? snapZoom(clampZoom(view.z)) : clampZoom(view.z)
+    let offset: Point | undefined
+    if (modeRef.current !== 'strip') {
+      const flick = panTrack.current
+      const carry = flick && !pinched && performance.now() - flick.time < 80 ? { x: flick.vx * 160, y: flick.vy * 160 } : { x: 0, y: 0 }
+      const around = offsetAround(view.t, view.z, target, view.anchor, view.o)
+      offset = target <= 1 ? { x: 0, y: 0 } : clampPan(around.x + carry.x, around.y + carry.y, target)
+    }
+    panTrack.current = null
+    const still = Math.abs(target - view.z) < 0.005 && (!offset || (Math.abs(offset.x - view.t.x) < 0.5 && Math.abs(offset.y - view.t.y) < 0.5))
+    if (still) commit()
+    else glideTo(target, view.anchor, offset, offset && !pinched ? 320 : 260)
+  }
   // A new chapter or another way of reading starts unzoomed; a turned page starts at its middle.
   useEffect(() => {
     if (handoff.current === chapter.id) return
+    dropLive()
     zoomRef.current = 1
     setZoomState(1)
     panRef.current = { x: 0, y: 0 }
     setPan({ x: 0, y: 0 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapter.id, settings.mode])
   useEffect(() => {
+    if (modeRef.current !== 'strip' && live.current) dropLive()
     panRef.current = { x: 0, y: 0 }
     setPan({ x: 0, y: 0 })
+    if (pageLayer.current) pageLayer.current.style.transform = `translate(0px, 0px) scale(${zoomRef.current})`
   }, [page])
+  useEffect(() => () => dropLive(), [])
 
   const update = (next: Partial<ReaderSettings>) => setSeriesReader(series.title, next)
   /** Whether this series reads its own way, not as its kind (or the default) says; then it can go back. */
@@ -445,45 +608,98 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     })
   }, [])
 
-  // The wheel: over a page it zooms; in the strip it scrolls as ever and zooms with Ctrl (a pinch on a trackpad is Ctrl + wheel).
+  // The wheel: over a page it zooms; in the strip it scrolls as ever and zooms with Ctrl (a pinch on a trackpad is
+  // Ctrl + wheel). It follows each notch at once, and React hears of it when the wheel rests.
+  const wheelRef = useRef<(event: WheelEvent) => void>(() => undefined)
+  wheelRef.current = (event) => {
+    if (settings.mode === 'strip' && !(event.ctrlKey || event.metaKey)) return
+    event.preventDefault()
+    const view = beginLive()
+    if (!view) return
+    cancelAnimationFrame(glideFrame.current)
+    view.target = null
+    const unit = event.deltaMode === 1 ? 16 : 1
+    const at = { x: event.clientX, y: event.clientY }
+    const z = clampZoom(view.z * Math.exp((-event.deltaY * unit) / (event.ctrlKey ? 100 : 400)))
+    const o = originOf(view)
+    const around = offsetAround(view.t, view.z, z, at, o)
+    view.t = settings.mode === 'strip' ? around : z <= 1 ? { x: 0, y: 0 } : clampPan(around.x, around.y, z)
+    view.z = z
+    view.anchor = at
+    draw()
+    window.clearTimeout(wheelIdle.current)
+    wheelIdle.current = window.setTimeout(commit, 140)
+  }
   useEffect(() => {
     const target = settings.mode === 'strip' ? scroller.current : viewport.current
     if (!target) return
-    const onWheel = (event: WheelEvent) => {
-      if (settings.mode === 'strip' && !(event.ctrlKey || event.metaKey)) return
-      event.preventDefault()
-      const rect = target.getBoundingClientRect()
-      const unit = event.deltaMode === 1 ? 16 : 1
-      setZoom(zoomRef.current * Math.exp((-event.deltaY * unit) / (event.ctrlKey ? 100 : 400)), { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 })
-    }
+    const onWheel = (event: WheelEvent) => wheelRef.current(event)
     target.addEventListener('wheel', onWheel, { passive: false })
     return () => target.removeEventListener('wheel', onWheel)
-  }, [settings.mode, pages, setZoom])
+  }, [settings.mode, pages])
 
   // Two fingers in the strip (1.3.1: „mit 2 Fingern rein- und rauszoomen, ohne die Einstellungen“): the strip grows
-  // around the point between the fingers; one finger still scrolls. The browser's own pinch would enlarge the whole
-  // page (or, in the app, nothing), so it is taken here — the listeners are the browser's, only those may hold it.
+  // around the point between the fingers and follows them; one finger still scrolls, two quick taps zoom in or back.
+  // The browser's own pinch would enlarge the whole page (or, in the app, nothing), so it is taken here — the
+  // listeners are the browser's, only those may hold it.
+  const stripTouch = useRef<{ start: (e: TouchEvent) => void; move: (e: TouchEvent) => void; end: (e: TouchEvent) => void }>({ start: () => undefined, move: () => undefined, end: () => undefined })
+  const tapStart = useRef<{ x: number; y: number; at: number; multi: boolean } | null>(null)
+  stripTouch.current = {
+    start: (event) => {
+      touchSeen.current = Date.now()
+      if (event.touches.length === 1) tapStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, at: Date.now(), multi: false }
+      if (event.touches.length !== 2) return
+      if (tapStart.current) tapStart.current.multi = true
+      const view = beginLive()
+      if (!view) return
+      cancelAnimationFrame(glideFrame.current)
+      window.clearTimeout(wheelIdle.current)
+      view.target = null
+      const [a, b] = [event.touches[0], event.touches[1]]
+      pinchStart.current = { z: view.z, t: { ...view.t }, mid: { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }, spread: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1 }
+    },
+    move: (event) => {
+      const start = pinchStart.current
+      const view = live.current
+      if (event.touches.length !== 2 || !start || !view) return
+      // Once the browser has begun to scroll, a move can no longer be held: then the fingers only zoom, and the
+      // scroll moves the picture — never both.
+      const follow = event.cancelable
+      if (follow) event.preventDefault()
+      const [a, b] = [event.touches[0], event.touches[1]]
+      const mid = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }
+      const z = rubberZoom(start.z * (Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / start.spread))
+      const around = offsetAround(start.t, start.z, z, start.mid, originOf(view))
+      view.z = z
+      view.t = follow ? { x: around.x + mid.x - start.mid.x, y: around.y + mid.y - start.mid.y } : around
+      view.anchor = mid
+      draw()
+      touched.current = Date.now()
+    },
+    end: (event) => {
+      if (pinchStart.current && event.touches.length < 2) {
+        pinchStart.current = null
+        letGo(true)
+      }
+      const tap = tapStart.current
+      if (event.touches.length > 0 || !tap) return
+      tapStart.current = null
+      const point = event.changedTouches[0]
+      if (!point || tap.multi || Date.now() - tap.at > 300 || Math.hypot(point.clientX - tap.x, point.clientY - tap.y) > 12) return
+      const before = lastTap.current
+      if (before && Date.now() - before.at < 320 && Math.hypot(point.clientX - before.x, point.clientY - before.y) < 40) {
+        lastTap.current = null
+        toggleZoom({ x: point.clientX, y: point.clientY })
+      } else lastTap.current = { at: Date.now(), x: point.clientX, y: point.clientY }
+    },
+  }
   useEffect(() => {
     if (settings.mode !== 'strip') return undefined
     const box = scroller.current
     if (!box) return undefined
-    let start: { distance: number; zoom: number } | null = null
-    const spread = (touches: TouchList) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
-    const onStart = (event: TouchEvent) => {
-      if (event.touches.length === 2) start = { distance: spread(event.touches) || 1, zoom: zoomRef.current }
-    }
-    const onMove = (event: TouchEvent) => {
-      if (event.touches.length !== 2 || !start) return
-      event.preventDefault()
-      const rect = box.getBoundingClientRect()
-      const mx = (event.touches[0].clientX + event.touches[1].clientX) / 2
-      const my = (event.touches[0].clientY + event.touches[1].clientY) / 2
-      setZoom(start.zoom * (spread(event.touches) / start.distance), { x: mx - rect.left - rect.width / 2, y: my - rect.top - rect.height / 2 })
-      touched.current = Date.now()
-    }
-    const onEnd = (event: TouchEvent) => {
-      if (event.touches.length < 2) start = null
-    }
+    const onStart = (event: TouchEvent) => stripTouch.current.start(event)
+    const onMove = (event: TouchEvent) => stripTouch.current.move(event)
+    const onEnd = (event: TouchEvent) => stripTouch.current.end(event)
     box.addEventListener('touchstart', onStart, { passive: true })
     box.addEventListener('touchmove', onMove, { passive: false })
     box.addEventListener('touchend', onEnd, { passive: true })
@@ -494,18 +710,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       box.removeEventListener('touchend', onEnd)
       box.removeEventListener('touchcancel', onEnd)
     }
-  }, [settings.mode, pages, setZoom])
-
-  // How far it is zoomed shows while it changes — a pinch has no number of its own.
-  const [zoomShown, setZoomShown] = useState(false)
-  const zoomSeen = useRef(zoom)
-  useEffect(() => {
-    if (zoomSeen.current === zoom) return undefined
-    zoomSeen.current = zoom
-    setZoomShown(true)
-    const timer = window.setTimeout(() => setZoomShown(false), 1100)
-    return () => window.clearTimeout(timer)
-  }, [zoom])
+  }, [settings.mode, pages])
 
   /* -- Where one stopped ------------------------------------------------------------------ */
   // At once, with every page: a timer here lost the place of someone who turned a page and closed the reader (or the app) within it.
@@ -742,8 +947,20 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const body = !pages ? (
     <div className="grid flex-1 place-items-center p-[24px] text-center text-body text-stage-ink">{problem ?? 'Das Kapitel wird geöffnet …'}</div>
   ) : settings.mode === 'strip' ? (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-auto" style={{ touchAction: 'pan-x pan-y' }} onClick={() => setChrome((c) => !c)} onTouchStart={() => (touched.current = Date.now())} onWheel={() => (touched.current = Date.now())}>
-      <div className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})` }}>
+    <div
+      ref={scroller}
+      className="min-h-0 flex-1 overflow-auto"
+      style={{ touchAction: 'pan-x pan-y' }}
+      onClick={() => setChrome((c) => !c)}
+      onDoubleClick={(event) => {
+        // A double tap is counted by the touch listeners; this is the mouse's.
+        if (Date.now() - touchSeen.current < 800) return
+        toggleZoom({ x: event.clientX, y: event.clientY })
+      }}
+      onTouchStart={() => (touched.current = Date.now())}
+      onWheel={() => (touched.current = Date.now())}
+    >
+      <div ref={column} className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})` }}>
         {/* One road: the chapters read before, this one, the next — each under its own key, so going on moves nothing. */}
         {[...above.map((seg) => ({ seg, role: 'above' as const })), { seg: { chapter, index: chapterIndex, slots } as Segment, role: 'here' as const }, ...(below ? [{ seg: below, role: 'below' as const }] : [])].map(
           ({ seg, role }, order) => (
@@ -805,53 +1022,105 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         setChrome((c) => !c)
       }}
       onDoubleClick={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect()
-        setZoom(zoomRef.current !== 1 ? 1 : 2.5, { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 })
+        if (Date.now() - touchSeen.current < 800) return
+        toggleZoom({ x: event.clientX, y: event.clientY })
       }}
       onPointerDown={(event) => {
         dragged.current = false
+        if (event.pointerType === 'touch') touchSeen.current = Date.now()
         pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        const zoomed = (live.current?.z ?? zoomRef.current) > 1.001
         if (pointers.current.size === 2) {
-          const [a, b] = [...pointers.current.values()]
-          pinch.current = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom: zoomRef.current }
+          const view = beginLive()
+          if (view) {
+            cancelAnimationFrame(glideFrame.current)
+            view.target = null
+            const [a, b] = [...pointers.current.values()]
+            pinchStart.current = { z: view.z, t: { ...view.t }, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, spread: Math.hypot(a.x - b.x, a.y - b.y) || 1 }
+            panTrack.current = null
+            // Two fingers are never a tap: no page turns, the bars stay as they are.
+            dragged.current = true
+          }
+        } else if (pointers.current.size === 1 && zoomed) {
+          const view = beginLive()
+          if (view) {
+            cancelAnimationFrame(glideFrame.current)
+            view.target = null
+            panTrack.current = { x: event.clientX, y: event.clientY, raw: { ...view.t }, time: performance.now(), vx: 0, vy: 0 }
+          }
         }
-        if (zoomRef.current > 1 || pointers.current.size === 2) event.currentTarget.setPointerCapture(event.pointerId)
+        if (zoomed || pointers.current.size === 2) event.currentTarget.setPointerCapture(event.pointerId)
       }}
       onPointerMove={(event) => {
         const before = pointers.current.get(event.pointerId)
         if (!before) return
         pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-        if (pointers.current.size === 2 && pinch.current) {
+        const view = live.current
+        const start = pinchStart.current
+        if (pointers.current.size === 2 && start && view) {
           const [a, b] = [...pointers.current.values()]
-          const rect = event.currentTarget.getBoundingClientRect()
-          dragged.current = true
-          setZoom(pinch.current.zoom * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.current.distance), {
-            x: (a.x + b.x) / 2 - rect.left - rect.width / 2,
-            y: (a.y + b.y) / 2 - rect.top - rect.height / 2,
-          })
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+          const z = rubberZoom(start.z * (Math.hypot(a.x - b.x, a.y - b.y) / start.spread))
+          const around = offsetAround(start.t, start.z, z, start.mid, view.o)
+          view.z = z
+          view.t = rubberPan({ x: around.x + mid.x - start.mid.x, y: around.y + mid.y - start.mid.y }, Math.max(1, z))
+          view.anchor = mid
+          draw()
           return
         }
-        if (zoomRef.current > 1 && pointers.current.size === 1) {
-          const dx = event.clientX - before.x
-          const dy = event.clientY - before.y
-          if (Math.abs(dx) + Math.abs(dy) > 0) dragged.current = dragged.current || Math.abs(dx) + Math.abs(dy) > 2
-          const next = clampPan(panRef.current.x + dx, panRef.current.y + dy, zoomRef.current)
-          panRef.current = next
-          setPan(next)
+        const track = panTrack.current
+        if (pointers.current.size === 1 && track && view) {
+          const now = performance.now()
+          const dx = event.clientX - track.x
+          const dy = event.clientY - track.y
+          const dt = Math.max(1, now - track.time)
+          track.raw = { x: track.raw.x + dx, y: track.raw.y + dy }
+          // A light average of the last moves: what a flick carries on with.
+          track.vx = track.vx * 0.6 + (dx / dt) * 0.4
+          track.vy = track.vy * 0.6 + (dy / dt) * 0.4
+          track.x = event.clientX
+          track.y = event.clientY
+          track.time = now
+          if (Math.abs(dx) + Math.abs(dy) > 0) dragged.current = dragged.current || Math.hypot(track.raw.x - view.t.x, track.raw.y - view.t.y) > 2 || Math.abs(dx) + Math.abs(dy) > 2
+          view.t = rubberPan(track.raw, view.z)
+          view.anchor = { x: event.clientX, y: event.clientY }
+          draw()
         }
       }}
       onPointerUp={(event) => {
+        const wasTap = !dragged.current && pointers.current.size === 1 && event.pointerType === 'touch'
         pointers.current.delete(event.pointerId)
-        if (pointers.current.size < 2) pinch.current = null
+        if (pinchStart.current && pointers.current.size < 2) {
+          pinchStart.current = null
+          const rest = [...pointers.current.values()][0]
+          const view = live.current
+          // One finger stays: it goes on moving the picture.
+          if (rest && view) panTrack.current = { x: rest.x, y: rest.y, raw: { ...view.t }, time: performance.now(), vx: 0, vy: 0 }
+          else letGo(true)
+        } else if (pointers.current.size === 0 && panTrack.current) letGo(false)
+        // Two quick taps zoom in or back — not on the edges that turn the page while unzoomed.
+        if (wasTap && pointers.current.size === 0) {
+          const onEdge = zoomRef.current <= 1.001 && (event.target as HTMLElement | null)?.closest('button')
+          const before = lastTap.current
+          if (!onEdge && before && Date.now() - before.at < 320 && Math.hypot(event.clientX - before.x, event.clientY - before.y) < 40) {
+            lastTap.current = null
+            toggleZoom({ x: event.clientX, y: event.clientY })
+          } else lastTap.current = onEdge ? null : { at: Date.now(), x: event.clientX, y: event.clientY }
+        }
         // The click that ends a drag is not a tap.
         window.setTimeout(() => (dragged.current = false), 0)
       }}
       onPointerCancel={(event) => {
         pointers.current.delete(event.pointerId)
-        pinch.current = null
+        if (pointers.current.size === 0) {
+          const pinched = pinchStart.current !== null
+          pinchStart.current = null
+          if (live.current) letGo(pinched)
+        }
       }}
     >
       <div
+        ref={pageLayer}
         className={`flex h-full w-full items-center justify-center ${settings.rtl && settings.mode === 'double' ? 'flex-row-reverse' : ''}`}
         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '50% 50%' }}
       >
@@ -1065,11 +1334,14 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     <div ref={frame} role="dialog" data-reader data-mode={settings.mode} aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {body}
 
-      {zoomShown ? (
-        <div role="status" aria-live="polite" data-zoom-shown className="pointer-events-none absolute inset-x-0 top-[max(72px,calc(var(--edge-top)+64px))] z-30 flex justify-center">
-          <span className="value rounded-pill bg-canvas/95 px-[14px] py-[6px] text-body font-semibold text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule backdrop-blur-[8px]">{Math.round(zoom * 100)} %</span>
-        </div>
-      ) : null}
+      <div
+        role="status"
+        aria-live="polite"
+        data-zoom-shown={zoomShown ? '' : undefined}
+        className={`pointer-events-none absolute inset-x-0 top-[max(72px,calc(var(--edge-top)+64px))] z-30 flex justify-center transition-[opacity,transform] duration-200 ease-[var(--ease-settle)] motion-reduce:transition-none ${zoomShown ? 'translate-y-0 scale-100 opacity-100' : '-translate-y-[6px] scale-95 opacity-0'}`}
+      >
+        <span ref={zoomPill} className="value rounded-pill bg-canvas/95 px-[14px] py-[6px] text-body font-semibold text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule backdrop-blur-[8px]" />
+      </div>
 
       {/* Hidden, the chapter still shows how far: a fine band along the foot. */}
       {!chrome && pages ? (
