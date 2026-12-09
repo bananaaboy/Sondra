@@ -157,20 +157,32 @@ function PartArt({ part, size, beat }: { part: PartInfo; size: number; beat: num
     const node = box.current
     const area = node?.closest('[data-settings]')
     if (!node || !area || lessMotion()) return undefined
+    // At most once a frame, and only when the lean changed noticeably (1.3.2: every pointer event restyled the art).
+    let frame = 0
+    let at = { x: 0, y: 0 }
+    let shown = { x: 0, y: 0 }
+    const apply = () => {
+      frame = 0
+      if (Math.abs(at.x - shown.x) < 0.02 && Math.abs(at.y - shown.y) < 0.02) return
+      shown = at
+      node.style.setProperty('--lean-x', at.x.toFixed(2))
+      node.style.setProperty('--lean-y', at.y.toFixed(2))
+    }
     const onMove = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return
       const r = node.getBoundingClientRect()
       const clamp = (v: number) => Math.max(-1, Math.min(1, v))
-      node.style.setProperty('--lean-x', String(clamp((event.clientX - (r.left + r.width / 2)) / 320)))
-      node.style.setProperty('--lean-y', String(clamp((event.clientY - (r.top + r.height / 2)) / 320)))
+      at = { x: clamp((event.clientX - (r.left + r.width / 2)) / 320), y: clamp((event.clientY - (r.top + r.height / 2)) / 320) }
+      if (!frame) frame = requestAnimationFrame(apply)
     }
     const onLeave = () => {
-      node.style.setProperty('--lean-x', '0')
-      node.style.setProperty('--lean-y', '0')
+      at = { x: 0, y: 0 }
+      if (!frame) frame = requestAnimationFrame(apply)
     }
     area.addEventListener('pointermove', onMove as EventListener)
     area.addEventListener('pointerleave', onLeave)
     return () => {
+      cancelAnimationFrame(frame)
       area.removeEventListener('pointermove', onMove as EventListener)
       area.removeEventListener('pointerleave', onLeave)
     }
@@ -831,7 +843,7 @@ export default function SettingsDialog({
   )
 
   const shown = part ? (
-    <section key={part.id} aria-labelledby={`einstellungen-${part.id}`} className="pin-in flex min-w-0 flex-col gap-[18px]" data-settings-part={part.id}>
+    <section key={part.id} aria-labelledby={`einstellungen-${part.id}`} className="part-in flex min-w-0 flex-col gap-[18px]" data-settings-part={part.id}>
       {wide ? null : (
         <button type="button" onClick={() => setChosen(null)} className="press flex items-center gap-[6px] self-start rounded-nav py-[4px] text-small text-ink" data-settings-back>
           <svg viewBox="0 0 16 16" className="size-[14px]" fill="none" aria-hidden>

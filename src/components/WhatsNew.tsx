@@ -55,7 +55,7 @@ const shapeAt = (index: number): ShapeName => ART_STEPS[index % ART_STEPS.length
 
 const fold = (text: string) => text.toLocaleLowerCase('de').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
-/** Three shapes, the lock's picture in small: the one of this version turning in. */
+/** Three shapes, the lock's picture in small: the one of this version coming in (a short swell, nothing turns — 1.3.2). */
 function VersionArt({ index, size }: { index: number; size: number }) {
   const layers = [
     { scale: 1, offset: 0, turn: 16, tint: 'bg-panel-soft' },
@@ -67,7 +67,7 @@ function VersionArt({ index, size }: { index: number; size: number }) {
       {layers.map((layer, n) => (
         <span
           key={n}
-          className="shape-morph pin-in absolute"
+          className="shape-morph shape-in absolute"
           style={
             {
               width: size * layer.scale,
@@ -91,11 +91,11 @@ function ReleaseRow({ release, index, open, onToggle, only, last }: { release: R
   const items = only ?? release.items
   const [lead] = splitLead(release.items[0] ?? '')
   return (
-    <li className="relative flex max-w-none gap-[14px] pb-[18px]" data-release={release.version}>
+    <li className={`relative flex max-w-none gap-[14px] pb-[18px] ${open ? '' : 'cv-release'}`} data-release={release.version}>
       {/* The line that joins the shapes. */}
       {last ? null : <span aria-hidden className="absolute bottom-0 left-[13px] top-[30px] w-[2px] rounded-pill bg-rule/70" />}
       <span aria-hidden className="relative mt-[2px] grid size-[28px] shrink-0 place-items-center">
-        <span className={`shape-morph absolute inset-0 ${current ? 'bg-ink' : open ? 'bg-panel-mid' : 'bg-panel-soft'}`} style={{ clipPath: shapePath(shapeAt(index)), transform: `rotate(${open ? 20 : 0}deg)` }} />
+        <span className={`shape-morph absolute inset-0 ${current ? 'bg-ink' : open ? 'bg-panel-mid' : 'bg-panel-soft'}`} style={{ clipPath: shapePath(shapeAt(index)) }} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-[8px]">
         <button

@@ -45,6 +45,15 @@ await page.waitForTimeout(100)
 check('Gedrückt, nimmt es die nächste Form an', Number(await art.getAttribute('data-part-art')) === stepBefore + 1)
 const turned = await sheet.locator('[data-part-art] .shape-morph').evaluateAll((nodes) => nodes.some((node) => /rotate/.test(node.style.transform)))
 check('Die Formen drehen sich nicht', !turned)
+// Switching parts (1.3.2: „mit einer Drehung reingeflogen … mega unprofessionell“): a quiet fade, no turn.
+await nav('drive')
+const entry = await sheet.locator('[data-settings-part="drive"]').evaluate((node) => {
+  const name = getComputedStyle(node).animationName
+  const frames = [...document.styleSheets].flatMap((sheet) => { try { return [...sheet.cssRules] } catch { return [] } }).filter((rule) => rule.name === name).map((rule) => rule.cssText).join(' ')
+  return { name, frames }
+})
+check('Ein Teil kommt ruhig herein, ohne Drehung', entry.name === 'part-in' && !/rotate/.test(entry.frames), JSON.stringify(entry))
+await nav('darstellung')
 
 // Snow (1.3.1): in December by default, „Aus“ takes it away, „Immer“ brings it back.
 const december = await page.evaluate(() => new Date().getMonth() === 11)
