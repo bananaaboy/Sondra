@@ -3,7 +3,7 @@
  * „im Stil vom Lockscreen“): one window, opened from the gear in the header, the footer and `openSettings(part?)`.
  *
  * The parts are the lock's world: each has a shape of its own (`lib/shapes.ts`) that the picture at the top of the part
- * turns into, with the same spring as the PIN pad. At a desk the parts stand in a column on the left and the chosen one
+ * changes into (no turning), with the same spring as the PIN pad. At a desk the parts stand in a column on the left and the chosen one
  * fills the right; on a phone the window is a list of the parts, and a part opens in its place with „Zurück“.
  *
  * Darstellung (theme, snow, vibration and its demo), Google Drive, PIN-Schutz (where it holds: this device or all of
@@ -115,13 +115,13 @@ const PARTS: PartInfo[] = [
 
 const partOf = (id: string | null | undefined): PartInfo | null => PARTS.find((part) => part.id === id) ?? null
 
-/** A small shape with the part's sign: filled in ink when chosen, the shape turning as it is chosen. */
+/** A small shape with the part's sign: filled in ink and in the part's own shape when chosen. */
 function PartMark({ part, on, size = 34 }: { part: PartInfo; on: boolean; size?: number }) {
   return (
     <span aria-hidden className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
       <span
         className={`shape-morph absolute inset-0 ${on ? 'bg-ink' : 'bg-panel-mid'}`}
-        style={{ clipPath: shapePath(on ? part.shapes[0] : 'squircle'), transform: `rotate(${on ? 22 : 0}deg)` } as CSSProperties}
+        style={{ clipPath: shapePath(on ? part.shapes[0] : 'squircle') } as CSSProperties}
       />
       <svg viewBox="0 0 24 24" width={size * 0.56} height={size * 0.56} className={`relative ${on ? 'text-on-ink' : 'text-ink'}`}>
         {part.glyph}
@@ -130,21 +130,12 @@ function PartMark({ part, on, size = 34 }: { part: PartInfo; on: boolean; size?:
   )
 }
 
-/** The picture at the top of a part: three shapes like the lock's, turning into the part's own. */
+/** The picture at the top of a part: three shapes like the lock's, changing into the part's own (no turning: 1.3.1). */
 function PartArt({ part, size }: { part: PartInfo; size: number }) {
-  const [turn, setTurn] = useState(0)
-  const first = useRef(true)
-  useEffect(() => {
-    if (first.current) {
-      first.current = false
-      return
-    }
-    setTurn((value) => value + 1)
-  }, [part.id])
   const layers = [
-    { scale: 1, spin: 24, tint: 'bg-panel-soft' },
-    { scale: 0.72, spin: -36, tint: 'bg-panel-mid' },
-    { scale: 0.46, spin: 52, tint: 'bg-ink' },
+    { scale: 1, tint: 'bg-panel-soft' },
+    { scale: 0.72, tint: 'bg-panel-mid' },
+    { scale: 0.46, tint: 'bg-ink' },
   ]
   return (
     <span aria-hidden className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
@@ -152,7 +143,7 @@ function PartArt({ part, size }: { part: PartInfo; size: number }) {
         <span
           key={index}
           className={`shape-morph absolute ${layer.tint}`}
-          style={{ width: size * layer.scale, height: size * layer.scale, clipPath: shapePath(part.shapes[index]), transform: `rotate(${layer.spin * turn}deg)` } as CSSProperties}
+          style={{ width: size * layer.scale, height: size * layer.scale, clipPath: shapePath(part.shapes[index]) } as CSSProperties}
         />
       ))}
       <svg viewBox="0 0 24 24" width={size * 0.24} height={size * 0.24} className="relative text-on-ink">
