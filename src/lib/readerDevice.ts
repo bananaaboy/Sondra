@@ -53,3 +53,14 @@ export function useReaderDevice(): ReaderDevice {
     () => DEFAULT,
   )
 }
+
+/**
+ * The hand a reader is held in (1.3.1): a phone or tablet read with a finger, or a desk with a mouse — each keeps
+ * its own way of reading, because a page that fits a monitor does not fit a phone held upright. Decided by the
+ * pointer, not the width alone: a narrow browser window at a desk is still a desk.
+ */
+export type Hand = 'desk' | 'phone'
+export function readerHand(): Hand {
+  if (typeof window === 'undefined' || !window.matchMedia) return 'desk'
+  return window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(pointer: fine)').matches ? 'phone' : 'desk'
+}

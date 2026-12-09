@@ -14,6 +14,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
+import '../lib/galleryDrive'
 import { listFolders, listItems, SCREENSHOTS, type GalleryFolder, type GalleryItem } from '../lib/gallery'
 import { coverFromFile, updateMerkItem, useMerkliste } from '../lib/merkliste'
 import { displayName, lesenTitles, prefsOf, setSeriesPrefs, useSeriesPrefs } from '../lib/mangaSeries'

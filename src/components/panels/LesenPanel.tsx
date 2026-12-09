@@ -32,9 +32,11 @@ import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
-import { requestBook, requestMigrate, usePendingAddress, type QBook } from '../../lib/quellenLibrary'
-import { mihonDriveRoot, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
-import { connectDrive, driveReadable, useDrive } from '../../lib/googleDrive'
+import { checkBooks, requestBook, requestMigrate, usePendingAddress, type QBook } from '../../lib/quellenLibrary'
+import { mihonDriveScan, mihonRootFrom, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
+import { chaptersAdded, noteNewChapters, unreadNew, useNewChapters } from '../../lib/newChapters'
+import { NewChaptersDialog } from './reader/NewChapters'
+import { connectDrive, driveProblemText, driveReadable, useDrive } from '../../lib/googleDrive'
 
 /** „Quellen“ only exists in the Android app; elsewhere its code is never fetched. */
 const QuellenView = lazy(() => import('./reader/QuellenView').then((m) => ({ default: m.QuellenView })))
@@ -48,6 +50,8 @@ const KeptBooks = lazy(() => import('./reader/KeptBooks').then((m) => ({ default
  * where it came from live here, in the module, until the page is closed (the
  * library opens again, as the Merkliste does, not the series last open); a new folder or „Anderer Ordner“ replaces them.
  */
+/** The names of „Sondra/Lesen“ kept for next time (`mangaCache`). */
+const MIHON_SCAN = scanKey('drive', 'sondra-lesen')
 const kept: { root: MangaRoot | null; source: 'device' | 'drive' | 'phone' | 'mihon' } = { root: null, source: 'device' }
 
 /** Which half of „Lesen“ was open, for the session (the panel unmounts with the tab). */
@@ -154,7 +158,7 @@ function LesenLibrary({
   const prefsMap = useSeriesPrefs((state) => state.map)
   const comickOn = useComick((state) => comickConnected(state.settings) && state.settings.autoAdd)
   const comickSync = useComick((state) => state.sync)
-  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | null>(null)
+  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | 'new' | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const changeView = (next: Partial<LibraryView>) => {
     const merged = { ...view, ...next }
@@ -224,10 +228,12 @@ function LesenLibrary({
       rememberLastSource('device')
       void rememberMangaFolder(handle)
       setRemembered(handle)
+      if (cached && cached.paths.length > 0 && !useNewChapters.getState().settings.onOpen) return
       const scanned = await scanMangaFolder(handle, {
         onProgress: cached ? undefined : (names) => setBusy(`Liest den Ordner … ${names.toLocaleString('de-DE')} Dateien`),
       })
       keepScan(key, { paths: scanned.paths, truncated: scanned.truncated })
+      noteNewChapters(chaptersAdded(cached?.paths ?? [], scanned.paths, scanned.name))
       if (!cached || !sameNames(cached.paths, scanned.paths)) {
         setRoot(scanned)
         setSource('device')
@@ -255,10 +261,12 @@ function LesenLibrary({
       } else setBusy('Liest den Ordner in Drive …')
       rememberLastSource('drive')
       rememberDriveFolder(folder)
+      if (cached?.drive && cached.paths.length > 0 && !useNewChapters.getState().settings.onOpen) return
       const scanned = await scanDriveFolder(folder, {
         onProgress: cached ? undefined : (names) => setBusy(`Liest den Ordner in Drive … ${names.toLocaleString('de-DE')} Dateien`),
       })
       keepScan(key, { paths: scanned.paths, truncated: scanned.truncated, drive: scanned.driveIds })
+      noteNewChapters(chaptersAdded(cached?.paths ?? [], scanned.paths, scanned.name))
       if (!cached?.drive || !sameNames(cached.paths, scanned.paths)) {
         setRoot(scanned)
         setSource('drive')
@@ -289,26 +297,99 @@ function LesenLibrary({
       setBusy(null)
     }
   }
-  /** „Sondra/Lesen“ in Drive: what the Android app downloaded, with Sondra's own Drive sign-in. */
-  const readMihon = async () => {
+  /**
+   * „Sondra/Lesen“ in Drive: what the Android app downloaded, with Sondra's own Drive sign-in. The names of
+   * last time stand at once, „Sondra/Lesen“ is read behind them and only what is new is added (1.3.1).
+   */
+  const readMihon = async (fromClick = true) => {
     setProblem(null)
     // The sign-in of the header („Drive anmelden“), from this click — the popup has to open within it.
-    if (!driveReadable() && !(await connectDrive())) {
-      setProblem('Melden Sie sich bei Google Drive an (oben „Drive anmelden“), dann liest Sondra „Sondra/Lesen“ — den Ordner, den die App dort anlegt.')
+    if (!driveReadable() && !(fromClick && (await connectDrive()))) {
+      if (fromClick) setProblem('Melden Sie sich bei Google Drive an (oben „Drive anmelden“), dann liest Sondra „Sondra/Lesen“ — den Ordner, den die App dort anlegt.')
       return
     }
-    setBusy('Liest „Sondra/Lesen“ in Drive …')
-    try {
-      setRoot(await mihonDriveRoot((names) => setBusy(`Liest „Sondra/Lesen“ in Drive … ${names.toLocaleString('de-DE')} Dateien`)))
+    const cached = await keptScan(MIHON_SCAN).catch(() => undefined)
+    const fromCache = Boolean(cached?.drive && cached.paths.length > 0)
+    if (cached?.drive && fromCache) {
+      const files = new Map(Object.entries(cached.drive).map(([path, [id, size]]) => [path, { id, size }]))
+      setRoot(mihonRootFrom(files, cached.truncated))
       setSource('mihon')
       setOpenId(null)
-      rememberLastSource('mihon')
+      if (!useNewChapters.getState().settings.onOpen) return void rememberLastSource('mihon')
+      setRefreshing(true)
+    } else setBusy('Liest „Sondra/Lesen“ in Drive …')
+    rememberLastSource('mihon')
+    try {
+      const scan = await mihonDriveScan(fromCache ? undefined : (names) => setBusy(`Liest „Sondra/Lesen“ in Drive … ${names.toLocaleString('de-DE')} Dateien`))
+      keepScan(MIHON_SCAN, { paths: scan.root.paths, truncated: scan.root.truncated, drive: scan.ids })
+      noteNewChapters(chaptersAdded(cached?.paths ?? [], scan.root.paths, scan.root.name))
+      if (!fromCache || !sameNames(cached!.paths, scan.root.paths)) {
+        setRoot(scan.root)
+        setSource('mihon')
+        if (!fromCache) setOpenId(null)
+      }
     } catch (failure) {
       setProblem(readProblem(failure))
     } finally {
       setBusy(null)
+      setRefreshing(false)
     }
   }
+
+  /**
+   * „Aktualisieren“ / „Neue Kapitel suchen“ (1.3.1): the place is read again while the library stays as it is —
+   * one can go on browsing —, and only what came in is added (and noted in „Neue Kapitel“).
+   */
+  const [refreshNote, setRefreshNote] = useState<string | null>(null)
+  const refresh = async () => {
+    if (!root || refreshing || busy) return
+    setProblem(null)
+    setRefreshNote(null)
+    setRefreshing(true)
+    const before = root.paths
+    // In the app the kept titles of „Quellen“ are asked as well (behind, they take longer).
+    if (QUELLEN_HERE && useNewChapters.getState().settings.sources) void checkBooks().catch(() => undefined)
+    try {
+      let next: MangaRoot | null = null
+      if (source === 'mihon') {
+        if (!driveReadable() && !(await connectDrive())) throw new Error('Melden Sie sich bei Google Drive an, dann sucht Sondra in „Sondra/Lesen“.')
+        const scan = await mihonDriveScan()
+        keepScan(MIHON_SCAN, { paths: scan.root.paths, truncated: scan.root.truncated, drive: scan.ids })
+        next = scan.root
+      } else if (source === 'drive') {
+        const folder = rememberedDriveFolder()
+        if (folder) {
+          const scanned = await scanDriveFolder(folder)
+          keepScan(scanKey('drive', folder.id), { paths: scanned.paths, truncated: scanned.truncated, drive: scanned.driveIds })
+          next = scanned
+        }
+      } else if (source === 'phone') {
+        next = await phoneRoot()
+      } else if (remembered && root.id === `device:${remembered.name}` && (await allowed(remembered, 'read', true))) {
+        const scanned = await scanMangaFolder(remembered)
+        keepScan(scanKey('device', remembered.name), { paths: scanned.paths, truncated: scanned.truncated })
+        next = scanned
+      }
+      if (!next) {
+        setRefreshNote('Diesen Ordner kann Sondra nicht neu lesen — wählen Sie ihn noch einmal.')
+        return
+      }
+      const fresh = noteNewChapters(chaptersAdded(before, next.paths, next.name))
+      if (!sameNames(before, next.paths)) setRoot(next)
+      setRefreshNote(fresh > 0 ? `${fresh} neue ${fresh === 1 ? 'Kapitel' : 'Kapitel'} gefunden.` : 'Nichts Neues — alles ist auf dem Stand.')
+      if (fresh > 0) haptic('success')
+    } catch (failure) {
+      setProblem(source === 'drive' ? readProblem(failure) : driveProblemText(failure))
+    } finally {
+      setRefreshing(false)
+    }
+  }
+  useEffect(() => {
+    if (!refreshNote) return undefined
+    const timer = window.setTimeout(() => setRefreshNote(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [refreshNote])
+
   useEffect(() => {
     if (phoneAsk > 0) void readPhone()
     // Only when „Quellen“ asks again.
@@ -364,16 +445,19 @@ function LesenLibrary({
         setRemembered(handle)
         // Already read in this session: shown as it was, not read again.
         if (kept.root) return
-        if (QUELLEN_HERE && readLastSource() === 'phone') return void (await readPhone())
-        if (readLastSource() === 'mihon' && driveReadable()) return void (await readMihon())
+        const last = readLastSource()
+        if (QUELLEN_HERE && last === 'phone') return void (await readPhone())
+        // „Sondra/Lesen“ in Drive is where „Lesen“ reads by itself (1.3.1: „automatisch immer von Google Drive
+        // Sondra/Lesen“) — unless another place was chosen on purpose and can still be read.
+        if ((last === 'mihon' || last === null) && driveReadable()) return void (await readMihon(false))
         const folder = rememberedDriveFolder()
-        const wantsDrive = folder !== null && (readLastSource() === 'drive' || handle === null)
+        const wantsDrive = folder !== null && (last === 'drive' || handle === null)
         if (wantsDrive && folder) {
           await refreshReadStatus()
-          if (useDriveRead.getState().linked && (await reconnectRead())) await readDrive(folder)
-          return
+          if (useDriveRead.getState().linked && (await reconnectRead())) return void (await readDrive(folder))
         }
-        if (handle && (await allowed(handle, 'read', false))) await read(handle)
+        if (handle && last !== 'drive' && (await allowed(handle, 'read', false))) return void (await read(handle))
+        if (driveReadable()) await readMihon(false)
       } finally {
         setStarting(false)
       }
@@ -381,6 +465,16 @@ function LesenLibrary({
     // Once, when the page opens; `read` and `readDrive` are this render's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Drive's hour renewed after the page opened (the website asks Google quietly): „Sondra/Lesen“ then.
+  const driveConnected = useDrive((state) => state.connected)
+  useEffect(() => {
+    if (starting || root || busy || !driveConnected || !driveReadable()) return
+    const last = readLastSource()
+    if (last === null || last === 'mihon') void readMihon(false)
+    // Only when Drive comes (back) — not on every change of what is shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [driveConnected, starting])
 
   const opened = library?.series.find((series) => series.id === openId) ?? null
   const needle = query.trim().toLowerCase()
@@ -433,6 +527,16 @@ function LesenLibrary({
   }
   const chaptersRead = all.reduce((sum, series) => sum + (series.chapters.length - unreadCount(series, stands)), 0)
   const unreadTotal = all.reduce((sum, series) => sum + unreadCount(series, stands), 0)
+  // „Neue Kapitel“: what is still unread of the list, for series that count (`onlyFollowed`).
+  const newList = useNewChapters((state) => state.list)
+  const onlyFollowed = useNewChapters((state) => state.settings.onlyFollowed)
+  const seriesByKey = new Map(all.map((series) => [seriesKey(series.title), series]))
+  const newShown = newList.filter((entry) => {
+    if (!onlyFollowed) return true
+    const series = seriesByKey.get(seriesKey(entry.series))
+    return !series || (stateOf(series) !== 'done' && stateOf(series) !== 'dropped')
+  })
+  const newUnread = unreadNew(newShown, stands).length
   const markNext = (series: Series, chapter: Chapter) => {
     haptic('tick')
     markChapters(series, [chapter], true)
@@ -499,7 +603,22 @@ function LesenLibrary({
                     className="min-w-0 flex-1 font-sans sm:w-[220px] sm:flex-none"
                   />
                 ) : null}
-                {root ? folderButtons : null}
+                {root ? (
+                  <>
+                    <Button size="sm" variant="quiet" disabled={refreshing || busy !== null} onClick={() => void refresh()} aria-label="Aktualisieren — nach neuen Kapiteln suchen" data-lesen-refresh>
+                      <svg viewBox="0 0 16 16" aria-hidden className={`size-[15px] fill-none stroke-current stroke-[1.6] ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}>
+                        <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      <span className="max-sm:hidden">{refreshing ? 'Sucht …' : 'Neue Kapitel suchen'}</span>
+                    </Button>
+                    <Button size="sm" variant="quiet" onClick={() => setDialog('new')} data-new-chapters aria-label={`Neue Kapitel${newUnread > 0 ? `: ${newUnread} ungelesen` : ''}`}>
+                      <span className="max-sm:hidden">Neue Kapitel</span>
+                      <span className="sm:hidden">Neu</span>
+                      {newUnread > 0 ? <span className="value ml-[2px] rounded-pill bg-ink px-[7px] py-[1px] text-micro font-semibold text-on-ink">{newUnread}</span> : null}
+                    </Button>
+                    {folderButtons}
+                  </>
+                ) : null}
                 <SaveLesen place="header" />
                 <MoreMenu>
                   {root && library && library.series.length > 0 ? (
@@ -556,7 +675,19 @@ function LesenLibrary({
           ) : refreshing ? (
             <p role="status" className="m-0 flex items-center gap-[8px] text-small text-prose">
               <span aria-hidden className="size-[6px] animate-pulse rounded-pill bg-ink" />
-              Sucht nach neuen Kapiteln …
+              Sucht nach neuen Kapiteln … die Bibliothek bleibt offen.
+            </p>
+          ) : refreshNote ? (
+            <p role="status" className="m-0 text-small text-prose" data-refresh-note>
+              {refreshNote}
+              {newUnread > 0 ? (
+                <>
+                  {' '}
+                  <button type="button" className="press font-semibold text-ink underline" onClick={() => setDialog('new')}>
+                    Ansehen
+                  </button>
+                </>
+              ) : null}
             </p>
           ) : null}
           {problem ? (
@@ -874,6 +1005,28 @@ function LesenLibrary({
         {dialog === 'backup' ? <BackupTools onImported={() => setStands(readStands())} /> : null}
       </Dialog>
       <PinDialog open={dialog === 'pin'} onClose={() => setDialog(null)} />
+      <Dialog open={dialog === 'new'} onClose={() => setDialog(null)} title="Neue Kapitel" size="md">
+        {dialog === 'new' ? (
+          <NewChaptersDialog
+            entries={newShown}
+            series={all}
+            stands={stands}
+            named={named}
+            refreshing={refreshing}
+            quellen={QUELLEN_HERE}
+            onSearch={() => void refresh()}
+            onRead={(series, start) => {
+              setDialog(null)
+              setReading({ series, start })
+            }}
+            onSeries={(series) => {
+              setDialog(null)
+              setOpenId(series.id)
+            }}
+            onBook={onBook ? (book) => (setDialog(null), onBook(book)) : undefined}
+          />
+        ) : null}
+      </Dialog>
       <Dialog open={dialog === 'comick'} onClose={() => setDialog(null)} title="Comick" size="md">
         {dialog === 'comick' ? <ComickAccount onSync={library ? () => void syncComickLibrary(library.series, readStands(), { force: true }) : undefined} /> : null}
       </Dialog>

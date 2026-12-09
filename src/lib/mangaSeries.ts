@@ -15,6 +15,7 @@ import type { CoverFrame, TileFormat } from './merkliste'
 import { seriesKey } from './manga'
 import { getLesen, setLesen } from './lesenStore'
 import { DEFAULT_SETTINGS, readSettings, type ReaderSettings } from './mangaMemory'
+import { readerHand, type Hand } from './readerDevice'
 
 export type SeriesKind = 'manga' | 'manhwa' | 'comic'
 
@@ -37,8 +38,12 @@ export interface SeriesPrefs {
   /** Shown in place of the folder's name. */
   name?: string
   kind?: SeriesKind
-  /** How this series is read, over the kind's and the general setting. */
-  reader?: Partial<ReaderSettings>
+  /**
+   * How this series is read, over the kind's and the general setting — at the desk; `reader.phone` is the phone's
+   * own (1.3.1: „von Desktop und Handy getrennte Einstellungen, weil die logisch nicht gleich sind“). In the one JSON
+   * column `reader_json`, so it travels as before.
+   */
+  reader?: SeriesReader
   /** Set by hand; without it the series stands where its reading says (`statusFor`). */
   status?: ReadStatus
   /** 1–5 stars. */
@@ -129,12 +134,43 @@ export function setManySeriesPrefs(titles: string[], patch: (prefs: SeriesPrefs)
   if (changed) write(map)
 }
 
-/** A change to how one series is read. */
-export function setSeriesReader(title: string, patch: Partial<ReaderSettings>): void {
-  setSeriesPrefs(title, { reader: { ...prefsOf(title).reader, ...patch } })
+export type SeriesReader = Partial<ReaderSettings> & { phone?: Partial<ReaderSettings> }
+
+const deskPart = (reader: SeriesReader | undefined): Partial<ReaderSettings> => {
+  const { phone: _phone, ...rest } = reader ?? {}
+  void _phone
+  return rest
+}
+/** The series' own choices for this hand: the phone's once it has them, else the shared ones from before 1.3.1. */
+export function ownReader(reader: SeriesReader | undefined, hand: Hand = readerHand()): Partial<ReaderSettings> {
+  if (hand === 'phone' && reader?.phone) return reader.phone
+  return deskPart(reader)
 }
 
-/** The shape a kind reads in, before the series' own choices. */
+/** A change to how one series is read — for the hand it is read with now. */
+export function setSeriesReader(title: string, patch: Partial<ReaderSettings>, hand: Hand = readerHand()): void {
+  const reader = prefsOf(title).reader ?? {}
+  if (hand === 'phone') {
+    setSeriesPrefs(title, { reader: { ...reader, phone: { ...ownReader(reader, 'phone'), ...patch } } })
+    return
+  }
+  // The phone keeps what it read with until now; a change at the desk does not reach it.
+  setSeriesPrefs(title, { reader: { ...deskPart(reader), ...patch, phone: reader.phone ?? deskPart(reader) } })
+}
+
+/** Back to the kind's (or the general) way — for this hand only. */
+export function clearSeriesReader(title: string, hand: Hand = readerHand()): void {
+  const reader = prefsOf(title).reader ?? {}
+  if (hand === 'phone') setSeriesPrefs(title, { reader: { ...deskPart(reader), phone: {} } })
+  else setSeriesPrefs(title, { reader: { phone: reader.phone ?? deskPart(reader) } })
+}
+
+/** Whether a series reads its own way on this hand. */
+export const readsOwnWay = (prefs: SeriesPrefs, hand: Hand = readerHand()) => Object.keys(ownReader(prefs.reader, hand)).length > 0
+
+/* -- The kinds and their presets ------------------------------------------------------------------------------- */
+
+/** Before 1.3.1 the one shape a kind read in; now the presets of the desk, and the start of the phone's. */
 export const KIND_DEFAULTS: Record<SeriesKind, Partial<ReaderSettings>> = {
   manga: { mode: 'single', rtl: true },
   manhwa: { mode: 'strip', rtl: false },
@@ -142,9 +178,105 @@ export const KIND_DEFAULTS: Record<SeriesKind, Partial<ReaderSettings>> = {
 }
 export const KIND_LABEL: Record<SeriesKind, string> = { manga: 'Manga', manhwa: 'Manhwa', comic: 'Comic' }
 
-/** How a series is read: the general setting, then its kind, then what was set for it. */
-export function readerFor(prefs: SeriesPrefs, general: ReaderSettings = readSettings()): ReaderSettings {
-  return { ...DEFAULT_SETTINGS, ...general, ...(prefs.kind ? KIND_DEFAULTS[prefs.kind] : {}), ...(prefs.reader ?? {}) }
+/**
+ * What a new series of a kind reads like, per hand — set once under „Lesen auf diesem Gerät“, so a series that is
+ * recognised is right from the first page (1.3.1). A phone held upright reads a manga page filling the width and a
+ * manhwa at full width; the desk keeps a manhwa to a readable column.
+ */
+export const PRESETS_BUILT_IN: Record<Hand, Record<SeriesKind, Partial<ReaderSettings>>> = {
+  desk: {
+    manga: { mode: 'single', rtl: true, fit: 'height' },
+    manhwa: { mode: 'strip', rtl: false, width: 75 },
+    comic: { mode: 'single', rtl: false, fit: 'height' },
+  },
+  phone: {
+    manga: { mode: 'single', rtl: true, fit: 'width' },
+    manhwa: { mode: 'strip', rtl: false, width: 100 },
+    comic: { mode: 'single', rtl: false, fit: 'width' },
+  },
+}
+export const PRESETS_KEY = 'sondra:lesen:arten'
+type Presets = Record<Hand, Record<SeriesKind, Partial<ReaderSettings>>>
+
+export function readKindPresets(): Presets {
+  try {
+    const own = JSON.parse(getLesen(PRESETS_KEY) ?? '{}') as Partial<Record<Hand, Partial<Record<SeriesKind, Partial<ReaderSettings>>>>>
+    const out = {} as Presets
+    for (const hand of ['desk', 'phone'] as Hand[])
+      out[hand] = Object.fromEntries((['manga', 'manhwa', 'comic'] as SeriesKind[]).map((kind) => [kind, { ...PRESETS_BUILT_IN[hand][kind], ...(own[hand]?.[kind] ?? {}) }])) as Record<SeriesKind, Partial<ReaderSettings>>
+    return out
+  } catch {
+    return PRESETS_BUILT_IN
+  }
+}
+
+export const useKindPresets = create<{ presets: Presets }>(() => ({ presets: readKindPresets() }))
+
+export function setKindPreset(hand: Hand, kind: SeriesKind, patch: Partial<ReaderSettings> | null): void {
+  let own: Partial<Record<Hand, Partial<Record<SeriesKind, Partial<ReaderSettings>>>>> = {}
+  try {
+    own = JSON.parse(getLesen(PRESETS_KEY) ?? '{}')
+  } catch {
+    own = {}
+  }
+  const handOwn = { ...(own[hand] ?? {}) }
+  if (patch === null) delete handOwn[kind]
+  else handOwn[kind] = { ...(handOwn[kind] ?? {}), ...patch }
+  setLesen(PRESETS_KEY, JSON.stringify({ ...own, [hand]: handOwn }))
+  useKindPresets.setState({ presets: readKindPresets() })
+}
+
+/* -- Recognising the kind --------------------------------------------------------------------------------------- */
+
+const GUESS_KEY = 'sondra:lesen:arten-erkannt'
+function guesses(): Record<string, SeriesKind> {
+  try {
+    const map = JSON.parse(getLesen(GUESS_KEY) ?? '{}')
+    return map && typeof map === 'object' ? (map as Record<string, SeriesKind>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * The kind a series' name and source give away: a source in Korean (Mihon writes „Name (KO)“), „Webtoon“ or
+ * „Manhwa“ in a name read as a strip; Japanese as manga; Chinese as manhua — read like a manhwa.
+ */
+export function kindFromName(title: string, source = ''): SeriesKind | null {
+  const text = `${title} ${source}`
+  if (/\((ko|kr|zh|zh-hans|zh-hant|cn)\)|\bwebtoons?\b|\bmanhwa\b|\bmanhua\b|\btoon\b|asura|flame ?scans|reaper ?scans/i.test(text)) return 'manhwa'
+  if (/\((ja|jp)\)|\bmanga\b|\braw\b/i.test(text)) return 'manga'
+  if (/\bcomics?\b|\bmarvel\b|\bdc\b|\bimage comics\b/i.test(text)) return 'comic'
+  return null
+}
+
+/** The kind the pages showed: a chapter whose pages are long strips (taller than twice their width) is a manhwa. */
+export function kindFromPages(ratios: number[]): SeriesKind | null {
+  const known = ratios.filter((ratio) => ratio > 0).sort((a, b) => a - b)
+  if (known.length < 3) return null
+  const middle = known[Math.floor(known.length / 2)]
+  return middle < 0.45 ? 'manhwa' : null
+}
+
+export function noteKind(title: string, kind: SeriesKind): void {
+  const map = guesses()
+  if (map[seriesKey(title)] === kind) return
+  setLesen(GUESS_KEY, JSON.stringify({ ...map, [seriesKey(title)]: kind }))
+  useSeriesPrefs.setState((state) => ({ ...state }))
+}
+
+/** The kind a series reads as: set by hand, else recognised (from its pages, its name, its source). */
+export function kindOf(prefs: SeriesPrefs, title?: string, source?: string): { kind: SeriesKind | null; guessed: boolean } {
+  if (prefs.kind) return { kind: prefs.kind, guessed: false }
+  if (!title) return { kind: null, guessed: false }
+  const kind = guesses()[seriesKey(title)] ?? kindFromName(title, source)
+  return { kind: kind ?? null, guessed: kind !== null && kind !== undefined }
+}
+
+/** How a series is read: the general setting (this hand's), then its kind's preset, then what was set for it. */
+export function readerFor(prefs: SeriesPrefs, general?: ReaderSettings, hand: Hand = readerHand(), title?: string, source?: string): ReaderSettings {
+  const { kind } = kindOf(prefs, title, source)
+  return { ...DEFAULT_SETTINGS, ...(general ?? readSettings(hand)), ...(kind ? readKindPresets()[hand][kind] : {}), ...ownReader(prefs.reader, hand) }
 }
 
 /** Tags as typed („Action, Isekai“): trimmed, without repeats, in the order given. */

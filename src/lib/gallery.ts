@@ -35,14 +35,19 @@ interface ImageRecord {
   id: string
   folder: string
   name: string
-  blob: Blob
+  /** `null` for a picture known from Drive and not fetched yet (`galleryDrive.ts`). */
+  blob: Blob | null
   thumb: Blob | null
   width: number
   height: number
   createdAt: number
   /** Where it was taken from, for a picture the reader captured. */
   from?: string
+  /** The same picture in Drive („Sondra/Dateien/Bilder“), once the two are matched. */
+  driveId?: string
 }
+
+export type { ImageRecord }
 
 export interface GalleryItem {
   id: string
@@ -55,6 +60,10 @@ export interface GalleryItem {
   /** The small one for the grid, if one was made. */
   thumb: Blob | null
   from?: string
+  /** Kept in Drive too: shown on every device of the account. */
+  driveId?: string
+  /** Not on this device yet: its bytes come from Drive when it is opened. */
+  remote?: boolean
 }
 
 /* -- IndexedDB ------------------------------------------------------------------------------------------ */
@@ -191,9 +200,44 @@ export async function addImage(folder: string, blob: Blob, name: string, from?: 
   return record.id
 }
 
-function itemOf(record: ImageRecord): GalleryItem {
-  return { id: record.id, name: record.name, createdAt: record.createdAt, width: record.width, height: record.height, blob: async () => record.blob, thumb: record.thumb, from: record.from }
+/** Fetches the bytes of a picture known only from Drive (set by `galleryDrive.ts`, which knows Drive). */
+let fetchRemote: ((record: ImageRecord) => Promise<Blob>) | null = null
+export function setRemoteFetcher(fetcher: (record: ImageRecord) => Promise<Blob>): void {
+  fetchRemote = fetcher
 }
+
+function itemOf(record: ImageRecord): GalleryItem {
+  let fetched: Promise<Blob> | null = null
+  const blob = async (): Promise<Blob> => {
+    if (record.blob) return record.blob
+    if (!fetchRemote) throw new Error('Dieses Bild liegt in Google Drive — melden Sie Drive an.')
+    fetched ??= fetchRemote(record).then(async (bytes) => {
+      // Kept here from now on: the next visit shows it without Drive.
+      const { width, height, thumb } = await measure(bytes)
+      record = { ...record, blob: bytes, thumb: record.thumb ?? thumb, width: width || record.width, height: height || record.height }
+      await putRecord(record).catch(() => undefined)
+      return bytes
+    })
+    return fetched
+  }
+  return { id: record.id, name: record.name, createdAt: record.createdAt, width: record.width || undefined, height: record.height || undefined, blob, thumb: record.thumb, from: record.from, driveId: record.driveId, remote: !record.blob }
+}
+
+/* -- For the match with Drive (`galleryDrive.ts`) ------------------------------------------------------------- */
+
+export async function allRecords(): Promise<ImageRecord[]> {
+  return run<ImageRecord[]>(['images'], 'readonly', (tx) => tx.objectStore('images').getAll(), (request) => (request?.result ?? []) as ImageRecord[])
+}
+
+export async function putRecord(record: ImageRecord): Promise<void> {
+  await run(['images'], 'readwrite', (tx) => tx.objectStore('images').put(record))
+}
+
+export async function getRecord(id: string): Promise<ImageRecord | undefined> {
+  return run<ImageRecord | undefined>(['images'], 'readonly', (tx) => tx.objectStore('images').get(id), (request) => request?.result as ImageRecord | undefined)
+}
+
+export { idOf as newImageId, measure as measureImage }
 
 /** The pictures of a folder, newest first (a device folder: by name). */
 /** At most this many pictures of a device folder, its subfolders included. */
@@ -243,8 +287,21 @@ export async function moveImage(id: string, folder: string): Promise<void> {
   })
 }
 
-export async function removeImage(id: string): Promise<void> {
+/** Called with the Drive id of a picture removed here, so it goes from Drive (and every device) too. */
+let onRemoved: ((driveId: string) => void) | null = null
+export function setRemovedListener(listener: (driveId: string) => void): void {
+  onRemoved = listener
+}
+
+/** Out of this gallery only (Drive already lost it). */
+export async function deleteRecordQuietly(id: string): Promise<void> {
   await run(['images'], 'readwrite', (tx) => tx.objectStore('images').delete(id))
+}
+
+export async function removeImage(id: string): Promise<void> {
+  const record = await getRecord(id).catch(() => undefined)
+  await run(['images'], 'readwrite', (tx) => tx.objectStore('images').delete(id))
+  if (record?.driveId) onRemoved?.(record.driveId)
 }
 
 export async function renameImage(id: string, name: string): Promise<void> {

@@ -13,14 +13,16 @@ import { createPortal } from 'react-dom'
 
 import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
-import { displayName, KIND_LABEL, readerFor, setSeriesPrefs, setSeriesReader, useSeriesPrefs } from '../../../lib/mangaSeries'
+import { clearSeriesReader, displayName, kindFromPages, kindOf, KIND_LABEL, noteKind, readerFor, readsOwnWay, setSeriesReader, useKindPresets, useSeriesPrefs } from '../../../lib/mangaSeries'
+import { readerHand } from '../../../lib/readerDevice'
 import { setReaderDevice, useReaderDevice, type BandPlace } from '../../../lib/readerDevice'
 import { PageSlider } from './PageSlider'
 import { reportFinished } from '../../../lib/comick'
 import { ReadError, readProblem } from '../../../lib/driveRead'
 import { ArchiveError, archiveProblem } from '../../../lib/comicFormats'
 import { addImage, SCREENSHOTS } from '../../../lib/gallery'
-import { lesenDriveReady, saveResultToDrive } from '../../../lib/googleDrive'
+import { driveReadable } from '../../../lib/googleDrive'
+import { syncGalleryWithDrive } from '../../../lib/galleryDrive'
 import { shotOfPages, shotOfRegion, type ShotRect } from '../../../lib/readerShot'
 import { zipProblem } from '../../../lib/zipRead'
 import { ANDROID_BRIDGE } from '../../../lib/android'
@@ -79,7 +81,11 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const chapter = chapters[chapterIndex]
   // How this series is read: the general setting, its kind, what was set for it. A change made here is for this series.
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)])
-  const settings = useMemo(() => readerFor(prefs ?? {}), [prefs])
+  // Desk and phone read each their own way (1.3.1); the kind may be recognised rather than set.
+  const hand = readerHand()
+  const presets = useKindPresets((state) => state.presets)
+  const settings = useMemo(() => readerFor(prefs ?? {}, undefined, hand, series.title, series.source), [prefs, presets, hand, series.title, series.source])
+  const kindNow = kindOf(prefs ?? {}, series.title, series.source)
   const name = displayName(series.title, prefs ?? {})
   const [pages, setPages] = useState<PageSet | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -236,9 +242,15 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
 
   const update = (next: Partial<ReaderSettings>) => setSeriesReader(series.title, next)
   /** Whether this series reads its own way, not as its kind (or the default) says; then it can go back. */
-  const ownWay = Object.keys(prefs?.reader ?? {}).length > 0
-  const backToDefault = () => setSeriesPrefs(series.title, { reader: {} })
-  const defaultName = prefs?.kind ? `wie ${KIND_LABEL[prefs.kind]}` : 'Vorgabe'
+  const ownWay = readsOwnWay(prefs ?? {}, hand)
+  const backToDefault = () => clearSeriesReader(series.title, hand)
+  const defaultName = kindNow.kind ? `wie ${KIND_LABEL[kindNow.kind]}` : 'Vorgabe'
+  // A series of no kind whose pages turn out to be long strips is a manhwa from now on — read as one at once.
+  useEffect(() => {
+    if (kindNow.kind || slots.length < 3) return
+    const found = kindFromPages(slots.map((slot) => slot.ratio ?? 0))
+    if (found) noteKind(series.title, found)
+  }, [slots, kindNow.kind, series.title])
 
   /* -- The chapter ------------------------------------------------------------------- */
   /**
@@ -443,6 +455,53 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     target.addEventListener('wheel', onWheel, { passive: false })
     return () => target.removeEventListener('wheel', onWheel)
   }, [settings.mode, pages, setZoom])
+
+  // Two fingers in the strip (1.3.1: „mit 2 Fingern rein- und rauszoomen, ohne die Einstellungen“): the strip grows
+  // around the point between the fingers; one finger still scrolls. The browser's own pinch would enlarge the whole
+  // page (or, in the app, nothing), so it is taken here — the listeners are the browser's, only those may hold it.
+  useEffect(() => {
+    if (settings.mode !== 'strip') return undefined
+    const box = scroller.current
+    if (!box) return undefined
+    let start: { distance: number; zoom: number } | null = null
+    const spread = (touches: TouchList) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
+    const onStart = (event: TouchEvent) => {
+      if (event.touches.length === 2) start = { distance: spread(event.touches) || 1, zoom: zoomRef.current }
+    }
+    const onMove = (event: TouchEvent) => {
+      if (event.touches.length !== 2 || !start) return
+      event.preventDefault()
+      const rect = box.getBoundingClientRect()
+      const mx = (event.touches[0].clientX + event.touches[1].clientX) / 2
+      const my = (event.touches[0].clientY + event.touches[1].clientY) / 2
+      setZoom(start.zoom * (spread(event.touches) / start.distance), { x: mx - rect.left - rect.width / 2, y: my - rect.top - rect.height / 2 })
+      touched.current = Date.now()
+    }
+    const onEnd = (event: TouchEvent) => {
+      if (event.touches.length < 2) start = null
+    }
+    box.addEventListener('touchstart', onStart, { passive: true })
+    box.addEventListener('touchmove', onMove, { passive: false })
+    box.addEventListener('touchend', onEnd, { passive: true })
+    box.addEventListener('touchcancel', onEnd, { passive: true })
+    return () => {
+      box.removeEventListener('touchstart', onStart)
+      box.removeEventListener('touchmove', onMove)
+      box.removeEventListener('touchend', onEnd)
+      box.removeEventListener('touchcancel', onEnd)
+    }
+  }, [settings.mode, pages, setZoom])
+
+  // How far it is zoomed shows while it changes — a pinch has no number of its own.
+  const [zoomShown, setZoomShown] = useState(false)
+  const zoomSeen = useRef(zoom)
+  useEffect(() => {
+    if (zoomSeen.current === zoom) return undefined
+    zoomSeen.current = zoom
+    setZoomShown(true)
+    const timer = window.setTimeout(() => setZoomShown(false), 1100)
+    return () => window.clearTimeout(timer)
+  }, [zoom])
 
   /* -- Where one stopped ------------------------------------------------------------------ */
   // At once, with every page: a timer here lost the place of someone who turned a page and closed the reader (or the app) within it.
@@ -679,7 +738,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const body = !pages ? (
     <div className="grid flex-1 place-items-center p-[24px] text-center text-body text-stage-ink">{problem ?? 'Das Kapitel wird geöffnet …'}</div>
   ) : settings.mode === 'strip' ? (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-auto" style={{ touchAction: 'pan-x pan-y pinch-zoom' }} onClick={() => setChrome((c) => !c)} onTouchStart={() => (touched.current = Date.now())} onWheel={() => (touched.current = Date.now())}>
+    <div ref={scroller} className="min-h-0 flex-1 overflow-auto" style={{ touchAction: 'pan-x pan-y' }} onClick={() => setChrome((c) => !c)} onTouchStart={() => (touched.current = Date.now())} onWheel={() => (touched.current = Date.now())}>
       <div className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})` }}>
         {/* One road: the chapters read before, this one, the next — each under its own key, so going on moves nothing. */}
         {[...above.map((seg) => ({ seg, role: 'above' as const })), { seg: { chapter, index: chapterIndex, slots } as Segment, role: 'here' as const }, ...(below ? [{ seg: below, role: 'below' as const }] : [])].map(
@@ -825,10 +884,10 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     try {
       await addImage(SCREENSHOTS, blob, `${stamp}.png`, `${series.title} · ${chapter.title}`)
       let text = 'In der Galerie gespeichert (Screenshots).'
-      // With Drive linked and „Lesen“ switched on, the picture goes to Sondra/Dateien/Bilder as well.
-      if (lesenDriveReady()) {
-        saveResultToDrive({ name: `${stamp}.png`, bytes: blob, mime: 'image/png', folder: 'images' }, { interactive: false })
-        text += ' Auch nach Drive.'
+      // With Drive linked, the picture goes to Sondra/Dateien/Bilder and so into „Screenshots“ on every device.
+      if (driveReadable()) {
+        void syncGalleryWithDrive()
+        text += ' Auch nach Drive — auf allen Geräten zu sehen.'
       }
       setShotNote({ text })
     } catch {
@@ -973,6 +1032,12 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   return createPortal(
     <div ref={frame} role="dialog" aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {body}
+
+      {zoomShown ? (
+        <div role="status" aria-live="polite" data-zoom-shown className="pointer-events-none absolute inset-x-0 top-[max(72px,calc(var(--edge-top)+64px))] z-30 flex justify-center">
+          <span className="value rounded-pill bg-canvas/95 px-[14px] py-[6px] text-body font-semibold text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule backdrop-blur-[8px]">{Math.round(zoom * 100)} %</span>
+        </div>
+      ) : null}
 
       {/* Hidden, the chapter still shows how far: a fine band along the foot. */}
       {!chrome && pages ? (

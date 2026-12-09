@@ -248,9 +248,20 @@ export function watchAppDrive(): () => void {
 
 /** „Sondra/Lesen“ in Drive as a library: names first, bytes when a chapter is opened (a CBZ with Range). */
 export async function mihonDriveRoot(onProgress?: (files: number) => void): Promise<MangaRoot> {
+  return (await mihonDriveScan(onProgress)).root
+}
+
+/** „Sondra/Lesen“ read, with the Drive id and size of each path — for the names kept for next time (`mangaCache`). */
+export async function mihonDriveScan(onProgress?: (files: number) => void): Promise<{ root: MangaRoot; ids: Record<string, [string, number]> }> {
   await fromOldFolder()
   const { files, truncated } = await readDriveTree({ under: MIHON_IN_DRIVE, onProgress })
-  const byPath = mihonDrivePaths(files)
+  const byPath = new Map([...mihonDrivePaths(files)].map(([path, file]) => [path, { id: file.id, size: file.size }]))
+  const ids = Object.fromEntries([...byPath].map(([path, file]) => [path, [file.id, file.size ?? 0] as [string, number]]))
+  return { root: mihonRootFrom(byPath, truncated), ids }
+}
+
+/** The library from the names alone (kept from last time): the bytes come from Drive when a chapter is opened. */
+export function mihonRootFrom(byPath: Map<string, { id: string; size: number | null }>, truncated: boolean): MangaRoot {
   const whole = new Map<string, Promise<Blob>>()
   const blob = (path: string): Promise<Blob> => {
     const file = byPath.get(path)

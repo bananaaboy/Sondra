@@ -46,6 +46,11 @@ export interface VaultMeta {
   length?: number
   /** The data key wrapped a second time, for a fingerprint (1.2.22). */
   bio?: BioRecord
+  /**
+   * The PIN holds on every device of the Google account (1.3.1, `vaultShare.ts`): this device shares one data key
+   * with the others, wrapped by the same PIN, and `at` says which change of it this is.
+   */
+  shared?: { at: number }
 }
 
 /**
@@ -125,13 +130,16 @@ export function sealText(value: string): string {
 /** Plain text from a sealed value (null where it cannot be opened), or the value itself when it was never sealed. */
 export function openText(value: string): string | null {
   if (!value.startsWith(TEXT_MARK)) return value
-  const key = dataKey ?? openingKey
-  if (!key) return null
-  try {
-    return new TextDecoder().decode(openRaw(key, unb64(value.slice(TEXT_MARK.length))))
-  } catch {
-    return null
+  // While the data key changes (`adoptShared`), what was sealed with the old one still opens.
+  for (const key of [dataKey, openingKey]) {
+    if (!key) continue
+    try {
+      return new TextDecoder().decode(openRaw(key, unb64(value.slice(TEXT_MARK.length))))
+    } catch {
+      // the other key, if there is one
+    }
   }
+  return null
 }
 export const isSealedText = (value: string) => value.startsWith(TEXT_MARK)
 
@@ -147,13 +155,15 @@ export function sealBytes(bytes: Uint8Array): Uint8Array {
 export function openBytes(bytes: Uint8Array): Uint8Array | null {
   const marked = bytes.length > BYTES_MARK.length && BYTES_MARK.every((b, i) => bytes[i] === b)
   if (!marked) return bytes
-  const key = dataKey ?? openingKey
-  if (!key) return null
-  try {
-    return openRaw(key, bytes.subarray(BYTES_MARK.length))
-  } catch {
-    return null
+  for (const key of [dataKey, openingKey]) {
+    if (!key) continue
+    try {
+      return openRaw(key, bytes.subarray(BYTES_MARK.length))
+    } catch {
+      // the other key, if there is one
+    }
   }
+  return null
 }
 
 /* -- localStorage, guarded ------------------------------------------------------------------------------------ */
@@ -297,9 +307,84 @@ export async function unlock(pin: string): Promise<boolean> {
 }
 
 /** The settings of the PIN, when one is set. */
-export function vaultSettings(): { idle: number; digits: boolean; length: number | null; bio: BioRecord['kind'] | null } | null {
+export function vaultSettings(): { idle: number; digits: boolean; length: number | null; bio: BioRecord['kind'] | null; shared: number | null } | null {
   const meta = readMeta()
-  return meta ? { idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null } : null
+  return meta ? { idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null, shared: meta.shared?.at ?? null } : null
+}
+
+/* -- One PIN for every device (1.3.1, the Drive side in `vaultShare.ts`) ------------------------------------- */
+
+/** What travels to Drive: the wrapped key and how to unwrap it — never the fingerprint's copy, which is this device's. */
+export type SharedLock = Pick<VaultMeta, 'v' | 'rounds' | 'salt' | 'wrapped' | 'digits' | 'length'>
+
+/** This device's PIN as the others take it; null without a PIN. */
+export function lockToShare(): SharedLock | null {
+  const meta = readMeta()
+  if (!meta) return null
+  return { v: 1, rounds: meta.rounds, salt: meta.salt, wrapped: meta.wrapped, ...(meta.digits ? { digits: true } : {}), ...(meta.length ? { length: meta.length } : {}) }
+}
+
+/** Marks the PIN as shared (at `at`) or as this device's own again. */
+export function markShared(at: number | null): void {
+  const meta = readMeta()
+  if (!meta) return
+  const { shared: _shared, ...rest } = meta
+  void _shared
+  writeMeta(at === null ? rest : { ...rest, shared: { at } })
+}
+
+/**
+ * The PIN of the account was changed on another device: the same data key, wrapped anew — taken over as it is.
+ * Only for a device that shares it already (its data key is that key); the fingerprint's copy stays good.
+ */
+export function takeSharedChange(lock: SharedLock, at: number): void {
+  const meta = readMeta()
+  if (!meta?.shared) return
+  writeMeta({ ...meta, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, digits: lock.digits === true, ...(lock.length ? { length: lock.length } : { length: undefined }), shared: { at } })
+}
+
+/**
+ * Takes the account's PIN on this device: its data key is opened with the PIN, and everything guarded here is sealed
+ * again with it (what had a PIN of its own here is opened with that one first). False for a wrong PIN. The
+ * fingerprint wrapped the old key: it has to be set up again.
+ */
+export async function adoptShared(pin: string, lock: SharedLock, at: number): Promise<boolean> {
+  if (vaultSet() && !dataKey) throw new Error('locked')
+  const key = await unwrap(pin, { ...lock, idle: 0 } as VaultMeta)
+  if (!key) return false
+  const old = dataKey
+  const idle = readMeta()?.idle ?? 0
+  const hadBio = Boolean(readMeta()?.bio)
+  openingKey = old
+  dataKey = key
+  try {
+    rewriteLocal(old)
+    await resealCopies()
+  } finally {
+    openingKey = null
+  }
+  if (hadBio) await forgetFingerprint()
+  writeMeta({ v: 1, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, idle, digits: lock.digits === true, ...(lock.length ? { length: lock.length } : {}), shared: { at } })
+  return true
+}
+
+/** The PIN was taken away on another device of the account: here too, with the key this open page holds. */
+export async function dropPinOpen(): Promise<boolean> {
+  const meta = readMeta()
+  if (!meta) return true
+  if (!dataKey) return false
+  const key = dataKey
+  dataKey = null
+  openingKey = key
+  try {
+    rewriteLocal(key)
+    await resealCopies()
+  } finally {
+    openingKey = null
+  }
+  await forgetFingerprint()
+  writeMeta(null)
+  return true
 }
 
 let idleWatch = false

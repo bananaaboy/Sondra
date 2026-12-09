@@ -38,7 +38,8 @@ import {
   type GalleryItem,
 } from '../../lib/gallery'
 import { saveBytes } from '../../lib/download'
-import { saveResultToDrive } from '../../lib/googleDrive'
+import { saveResultToDrive, useDrive } from '../../lib/googleDrive'
+import { onGalleryChange, syncGalleryWithDrive, useGallerySync } from '../../lib/galleryDrive'
 import { CoverTarget } from '../GalleryPicker'
 import { GalleryThumb, ratioOf, useObjectUrl } from '../GalleryThumb'
 import { SCENES } from '../StartArt'
@@ -173,6 +174,11 @@ function Viewer({
           </Icon>
           <span className="max-sm:sr-only">Auf Gerät speichern</span>
         </button>
+        {item.driveId ? (
+          <span className="px-[6px] py-[7px] text-stage-ink/80" title="Liegt in Google Drive (Sondra/Dateien/Bilder) und ist auf allen Geräten in „Screenshots“.">
+            ✓ <span className="max-sm:sr-only">In Drive</span>
+          </span>
+        ) : (
         <button
           type="button"
           disabled={!blob}
@@ -189,6 +195,7 @@ function Viewer({
           </Icon>
           <span className="max-sm:sr-only">In Drive</span>
         </button>
+        )}
         {editable && targets.length > 0 ? (
           <select
             aria-label="In einen anderen Ordner verschieben"
@@ -220,7 +227,7 @@ function Viewer({
                 }}
                 className="press rounded-nav bg-stage-ink px-[10px] py-[7px] font-semibold text-stage"
               >
-                Wirklich löschen
+                {item.driveId ? 'Löschen, auch aus Drive' : 'Wirklich löschen'}
               </button>
               <button type="button" onClick={() => setAsking(false)} className={btn}>
                 Behalten
@@ -400,6 +407,15 @@ export function GalleryPanel() {
     setAskingMany(false)
     void reloadItems()
   }, [reloadItems])
+
+  // „Screenshots“ is the folder „Sondra/Dateien/Bilder“ in Drive, the same on every device (1.3.1):
+  // a round when it is shown and whenever Drive comes (back); what a round brings is read in.
+  const driveUp = useDrive((drive) => Boolean(drive.connected))
+  const syncing = useGallerySync()
+  useEffect(() => onGalleryChange(() => void reloadItems()), [reloadItems])
+  useEffect(() => {
+    if (folder?.id === SCREENSHOTS && driveUp) void syncGalleryWithDrive()
+  }, [folder?.id, driveUp])
 
   useEffect(() => {
     if (!note) return undefined
@@ -600,6 +616,13 @@ export function GalleryPanel() {
           <div className="min-w-0">
             <h2 className="display-md">Galerie</h2>
             <p className="mt-[2px] text-small text-prose">
+              {folder?.id === SCREENSHOTS && driveUp
+                ? syncing.running
+                  ? 'Gleicht „Screenshots“ mit Drive ab … · '
+                  : syncing.problem
+                    ? `Drive: ${syncing.problem} · `
+                    : 'Screenshots aus Drive, auf allen Geräten gleich · '
+                : ''}
               Bilder aus dem Leser und aus Ordnern dieses Geräts
               {deviceCount > 0 ? ` · ${deviceCount === 1 ? 'ein Ordner' : `${deviceCount} Ordner`} vom Gerät` : ''}
               {' · '}Bilder lassen sich hierher ziehen

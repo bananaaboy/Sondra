@@ -25,8 +25,11 @@ import {
   type Series,
 } from '../../../lib/manga'
 import {
+  clearSeriesReader,
   displayName,
+  kindOf,
   KIND_LABEL,
+  readsOwnWay,
   parseTags,
   READ_STATUS_OPTIONS,
   readerFor,
@@ -38,6 +41,7 @@ import {
   type SeriesKind,
   type SeriesPrefs,
 } from '../../../lib/mangaSeries'
+import { readerHand } from '../../../lib/readerDevice'
 import type { TileFormat } from '../../../lib/merkliste'
 import { SaveLesen, SaveLesenLine } from './SaveLesen'
 import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
@@ -350,9 +354,11 @@ export function SeriesRow({
  */
 function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; auto: string | null; onClose: () => void; onStands: () => void }) {
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
-  const own = readerFor(prefs)
+  const hand = readerHand()
+  const own = readerFor(prefs, undefined, hand, series.title, series.source)
   const full = useSeriesPrefs((state) => state.full)
-  const changed = Boolean(prefs.reader && Object.keys(prefs.reader).length > 0)
+  const changed = readsOwnWay(prefs, hand)
+  const recognised = kindOf(prefs, series.title, series.source)
   const stands = readStands()
   const unread = unreadCount(series, stands)
   const standNow = statusFor(
@@ -489,7 +495,12 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
             ]}
             onChange={(kind) => setSeriesPrefs(series.title, { kind: kind === 'none' ? undefined : kind })}
           />
-          <span className="text-small leading-[1.45] text-muted">Manga liest Seite für Seite von rechts, Manhwa als Streifen, Comic Seite für Seite von links.</span>
+          <span className="text-small leading-[1.45] text-muted">
+            {recognised.guessed && recognised.kind
+              ? `Erkannt als ${KIND_LABEL[recognised.kind]} — gelesen wie unter „Einstellungen“ → „Lesen“ für ${KIND_LABEL[recognised.kind]} vorgegeben. `
+              : ''}
+            Manga liest Seite für Seite von rechts, Manhwa als Streifen, Comic Seite für Seite von links.
+          </span>
         </Group>
 
         <Group label="Ansicht">
@@ -535,11 +546,11 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
             </>
           )}
           <span className="flex flex-wrap items-baseline gap-x-[12px] text-small leading-[1.45] text-muted">
-            Auch im Leser lässt sich die Ansicht ändern; es gilt dann für diese Serie.
+            {hand === 'phone' ? 'Gilt auf dem Handy — am Computer liest diese Serie ihre eigene Ansicht.' : 'Gilt am Computer — auf dem Handy liest diese Serie ihre eigene Ansicht.'} Auch im Leser lässt sich die Ansicht ändern.
             {changed ? (
               <button
                 type="button"
-                onClick={() => setSeriesPrefs(series.title, { reader: {} })}
+                onClick={() => clearSeriesReader(series.title, hand)}
                 className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
               >
                 Auf die Art zurücksetzen

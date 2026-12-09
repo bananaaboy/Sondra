@@ -70,9 +70,12 @@ export interface ReaderSettings {
 const KEY = 'sondra:lesen:einstellungen'
 export const DEFAULT_SETTINGS: ReaderSettings = { mode: 'strip', rtl: false, fit: 'height', width: 100 }
 
-export function readSettings(): ReaderSettings {
+/** The phone's own general setting (1.3.1); until set, the one of before. */
+const PHONE_KEY = 'sondra:lesen:einstellungen-handy'
+
+export function readSettings(hand: 'desk' | 'phone' = 'desk'): ReaderSettings {
   try {
-    const parsed = JSON.parse(getLesen(KEY) ?? '{}') as Partial<ReaderSettings>
+    const parsed = JSON.parse((hand === 'phone' ? getLesen(PHONE_KEY) : null) ?? getLesen(KEY) ?? '{}') as Partial<ReaderSettings>
     return {
       mode: parsed.mode === 'single' || parsed.mode === 'double' ? parsed.mode : 'strip',
       rtl: parsed.rtl === true,
@@ -84,9 +87,9 @@ export function readSettings(): ReaderSettings {
   }
 }
 
-export function saveSettings(settings: ReaderSettings): void {
+export function saveSettings(settings: ReaderSettings, hand: 'desk' | 'phone' = 'desk'): void {
   try {
-    setLesen(KEY, JSON.stringify(settings))
+    setLesen(hand === 'phone' ? PHONE_KEY : KEY, JSON.stringify(settings))
   } catch {
     // Only a preference.
   }
