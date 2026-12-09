@@ -1,0 +1,6 @@
+{
+  "name": "@napi-rs/canvas",
+  "version": "0.0.0-stub",
+  "description": "Empty stand-in. pdf.js lists it as an optional dependency for Node; the browser build never loads it, and its native download fails where there is no free access.",
+  "main": "index.js"
+}

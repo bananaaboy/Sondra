@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Datenschutz · Sondra</title>
+    <meta name="description" content="Welche Daten Sondra verarbeitet, wo und wie lange — für die Website, die Windows-Apps und die Android-App." />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./fonts.css" />
+    <script>
+      /* The theme the app remembers, before the first paint. */
+      try {
+        var choice = localStorage.getItem('sondra:theme')
+        if (choice === 'light' || choice === 'dark') document.documentElement.setAttribute('data-theme', choice)
+      } catch (e) {}
+    </script>
+    <style>
+      /* The app's own tokens (src/styles/theme.css), for a page that stands
+         outside the app bundle so it has a fixed address. */
+      :root {
+        color-scheme: light;
+        --canvas: #f2eee4;
+        --ink: #0f3e1c;
+        --prose: #162019;
+        --muted: #5a6b5f;
+        --line: #d3cdbf;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          color-scheme: dark;
+          --canvas: #0a110d;
+          --ink: #a6ecb9;
+          --prose: #e4ede6;
+          --muted: #adc2b2;
+          --line: #4a5e50;
+        }
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --canvas: #0a110d;
+        --ink: #a6ecb9;
+        --prose: #e4ede6;
+        --muted: #adc2b2;
+        --line: #4a5e50;
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--canvas);
+        color: var(--prose);
+        font: 400 16px/1.6 'Public Sans', system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      main { max-width: 720px; margin: 0 auto; padding: 40px 16px 64px; }
+      @media (min-width: 640px) { main { padding: 64px 24px 96px; } }
+
+      a { color: var(--ink); text-underline-offset: 3px; }
+      a:hover { text-decoration: none; }
+      a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+      .back { font-size: 14px; }
+      h1 { color: var(--ink); font-size: 32px; line-height: 1.15; letter-spacing: -0.02em; margin: 24px 0 8px; }
+      .stand { color: var(--muted); font-size: 14px; margin: 0 0 32px; }
+      .kurz { font-size: 18px; line-height: 1.55; margin: 0 0 8px; }
+
+      section { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 32px; }
+      h2 { color: var(--ink); font-size: 20px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+      h3 { font-size: 16px; margin: 20px 0 6px; }
+      p, ul { margin: 0 0 12px; }
+      ul { padding-left: 20px; }
+      li { margin-bottom: 6px; }
+      code, .value { font-family: 'Courier Prime', ui-monospace, monospace; font-size: 15px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="back" href="./">Zurück zu Sondra</a>
+
+      <h1>Datenschutz</h1>
+      <p class="stand">Stand: 20. November 2026 · gilt für die Website, die Windows-App, das native Windows-Programm und die Android-App</p>
+
+      <p class="kurz">
+        Sondra bearbeitet Ihre Dateien auf Ihrem Gerät. Nichts davon wird zu uns hochgeladen. Es gibt keine
+        Konten, kein Tracking und keine Werbung, und ein Cookie nur, wenn Sie Google Drive verbinden.
+      </p>
+      <p>
+        Daten verlassen Ihr Gerät nur in vier Fällen: beim Aufruf der Website, wie bei jeder Website, wenn
+        Sie Sondra selbst bitten, eine Datei von einer Adresse zu laden, wenn Sie Ihr Google Drive verbinden
+        und etwas dorthin schicken, und wenn Sie Ihre Geräte verbinden und einem davon etwas senden. Alles
+        vier ist unten genau beschrieben.
+      </p>
+
+      <section>
+        <h2>Verantwortlich</h2>
+        <p>
+          Lizge Navajeetharan, Schweiz<br />
+          E-Mail: <a href="mailto:kastanienbaum69420@gmail.com">kastanienbaum69420@gmail.com</a>
+        </p>
+        <p>Für Fragen zum Datenschutz und für die unten genannten Rechte schreiben Sie an diese Adresse.</p>
+      </section>
+
+      <section>
+        <h2>Was auf Ihrem Gerät bleibt</h2>
+        <p>
+          Alles, was Sie öffnen, umwandeln, schneiden, trennen oder messen, wird im Browser beziehungsweise in
+          der App auf Ihrem Gerät gerechnet.
+        </p>
+        <p>
+          Die Dateien Ihrer Sitzung speichert Sondra im Speicher Ihres Browsers auf diesem Gerät (IndexedDB),
+          damit sie nach dem Schliessen oder einem Update wieder angeboten werden können. Sie werden nicht
+          gesendet. Unter dem Dateinamen oben rechts lässt sich das mit „Sitzung auf diesem Gerät behalten“
+          abschalten; dabei wird alles Gespeicherte gelöscht, und die Dateien sind wieder weg, sobald Sie den Tab
+          oder die App schliessen. Auf einem fremden oder geteilten Rechner sollten Sie das tun.
+        </p>
+        <p>Im Speicher Ihres Browsers (localStorage) legt Sondra ausserdem Ihre Merkliste und Einstellungen ab:</p>
+        <ul>
+          <li><code>sondra:theme</code>: ob Sie das helle oder dunkle Aussehen gewählt haben.</li>
+          <li>
+            <code>sondra:service</code>: die Adresse eines Extraktionsdienstes, den Sie selbst verbunden
+            haben, und Ihre Qualitätseinstellungen dafür. Ein API-Schlüssel wird nie gespeichert.
+          </li>
+          <li>
+            <code>sondra:instances</code>: bis zu sechs Adressen solcher Dienste, die schon einmal
+            geantwortet haben, damit Sie sie wieder auswählen können.
+          </li>
+          <li><code>sondra:sitzung-behalten</code>: ob die Sitzung auf diesem Gerät behalten wird.</li>
+          <li>
+            <code>sondra:saved_links</code>: Ihre Merkliste — Serien, was Sie gesehen haben, Notizen, Bewertungen
+            und Covers, die Sie aus Dateien gewählt haben. <code>sondra:merkliste_removed</code>: wann Sie eine
+            Serie entfernt haben, damit ein Abgleich mit Anytype sie nicht zurückbringt.
+          </li>
+          <li>
+            <code>sondra:pausieren-beim-minimieren</code>: ob alles Abspielende beim Minimieren anhält.
+            <code>sondra:geraete:server</code>: ein STUN- oder TURN-Server, den Sie selbst für Geräte in anderen Netzen
+            eingetragen haben (nur die Adressen und der Benutzername, nie ein Passwort).
+          </li>
+          <li>
+            Teilen Sie Ihre Merkliste, steht sie im Link selbst — oder in einer Datei „.sondra-liste“ oder einem QR-Code, den
+            Ihr Gerät zeichnet: die Einträge, die Sie gewählt haben, mit Titel, Stand, Bewertung und — wenn Sie es nicht
+            abschalten — wie weit Sie sind, und wenn Sie es wünschen mit einem kleinen Bild des Covers (höchstens 96 × 144
+            Pixel); nie die Adressen der Folgen und nie Notizen. Eine lange Liste kommt in mehreren Links; die Teile, die
+            bei Ihrem Gegenüber schon angekommen sind, bleiben dort zwei Tage im Speicher des Browsers (<code>sondra:geteilt:teile</code>),
+            bis alle da sind. Sondra lädt nichts hoch und fragt keinen Dienst; wohin Sie den Link schicken, bestimmen Sie,
+            und wer ihn hat, sieht die Liste.
+          </li>
+          <li><code>sondra:sprache</code>, <code>sondra:sprachmodell</code>: Sprache und Genauigkeit, die Sie für Untertitel gewählt haben.</li>
+          <li>
+            <code>sondra:abspielen</code> und was damit beginnt: die Einstellungen des Players, wo Sie in einer Datei
+            stehen geblieben sind, Ihre Lesezeichen und wo in einer Folge der Vorspann liegt — je Datei nach Name und
+            Grösse. Ein erkannter Vorspann selbst steht als kurzer Fingerabdruck des Tons bei der Serie in der Merkliste,
+            nicht als Ton.
+          </li>
+          <li>
+            <code>sondra:ordner</code>: wie die Seite „Ordner“ Dateien zeigt (Kacheln oder Liste, Sortierung);
+            <code>sondra:ordner:quelle</code>: ob der Ordner zuletzt auf diesem Gerät oder in Google Drive lag. Den
+            zuletzt gewählten Ordner selbst — nur den Verweis darauf, nicht seine Dateien — legt Sondra in der Datenbank
+            Ihres Browsers ab (<code>sondra-ordner</code>), um ihn beim nächsten Mal anzubieten. Gelesen werden daraus nur
+            Namen, Grössen und Daten, und nur, solange der Browser es erlaubt: beim Öffnen der Merkliste von selbst, sonst
+            erst auf Ihren Klick.
+          </li>
+          <li>
+            <code>sondra:drive</code>: ob Google Drive verbunden ist, mit welchem Konto (Name und E-Mail-Adresse),
+            Ihre beiden Schalter dafür und die Kennungen der Sondra-Ordner in Ihrem Drive. Kein Zugangsschlüssel;
+            „Trennen“ löscht das Konto daraus.
+          </li>
+          <li>
+            <code>sondra:gesehene-version</code>: welche Version von Sondra Sie zuletzt gesehen haben, damit „Neu in …“
+            nach einem Update einmal erscheint.
+          </li>
+          <li>
+            <code>sondra:geraete:an</code>: ob dieses Gerät mit Ihren anderen verbunden ist. In der Datenbank Ihres
+            Browsers (<code>sondra-geraet</code>) liegen dazu der Schlüssel dieses Geräts — dessen geheimen Teil kann
+            auch Sondra nicht auslesen — und der Verweis auf den Ordner, den Sie für empfangene Dateien gewählt haben.
+            Für die Dauer des Besuchs merkt sich Sondra (sessionStorage), welche Nachrichten anderer Geräte schon
+            gelesen sind.
+          </li>
+        </ul>
+        <p>
+          Diese Einträge verlassen Ihr Gerät nicht. Sie löschen sie, indem Sie in Ihrem Browser die
+          Websitedaten für diese Seite löschen.
+        </p>
+      </section>
+
+      <section>
+        <h2>Beim Aufruf der Website</h2>
+        <p>
+          Die Website wird von Vercel Inc. (USA) ausgeliefert. Wie jeder Webserver erfasst Vercel bei jedem
+          Abruf technische Angaben: Ihre IP-Adresse, Zeitpunkt, die abgerufene Adresse und die Angaben Ihres
+          Browsers. Das ist nötig, um die Seite auszuliefern und vor Missbrauch zu schützen. Wir werten diese
+          Protokolle nicht aus. Vercel bewahrt sie für eine begrenzte Zeit auf und löscht sie danach nach
+          den eigenen Fristen.
+        </p>
+        <p>
+          Schriften und alle Bestandteile der Seite kommen vom selben Server. Es werden keine Inhalte von
+          Google Fonts, CDNs oder Analysediensten nachgeladen.
+        </p>
+      </section>
+
+      <section>
+        <h2>Wenn Sie etwas von einer Adresse laden</h2>
+        <p>
+          Geben Sie unter „Herunterladen“ eine Adresse ein, schickt Ihr Browser diese Adresse an eine Funktion
+          von Sondra auf dem Server (<code>/api/resolve</code>). Sie fragt die Quelle, was dort liegt. Die Datei
+          selbst läuft danach durch eine zweite Funktion (<code>/api/stream</code>) zu Ihnen. Die Quelle sieht
+          dabei die Anfrage vom Server, nicht Ihre IP-Adresse.
+        </p>
+        <ul>
+          <li>Sondra speichert weder die Adresse noch die Datei. Beides existiert nur für die Dauer der Anfrage.</li>
+          <li>
+            Die Protokolle des Hostings (siehe oben) können die abgerufene Adresse enthalten, weil sie Teil
+            der Anfrage ist.
+          </li>
+          <li>
+            Ist es eine YouTube-Adresse, fragt die Funktion YouTube (Google) nach den Angaben zum Video.
+          </li>
+          <li>
+            Ist für diese Website ein Extraktionsdienst eingerichtet, wird die Adresse zuerst an diesen
+            weitergegeben. Welcher das ist, erfahren Sie auf Anfrage an die oben genannte E-Mail-Adresse.
+          </li>
+        </ul>
+        <p>
+          Welche Inhalte Sie laden und ob Sie dazu berechtigt sind, liegt bei Ihnen.
+        </p>
+      </section>
+
+      <section>
+        <h2>Wenn Sie einen eigenen Dienst verbinden</h2>
+        <p>
+          Unter „Optionen“ können Sie einen eigenen Extraktionsdienst eintragen. Dann schickt Ihr Browser die
+          Adressen, die Sie laden möchten, direkt an diesen Dienst, ohne Umweg über Sondra. Für die
+          Verarbeitung dort ist, wer den Dienst betreibt, verantwortlich. Einen API-Schlüssel, den Sie
+          angeben, hält Sondra nur im Arbeitsspeicher. Solange ein Dienst verbunden ist, zeigt die Kopfzeile
+          das an.
+        </p>
+      </section>
+
+      <section>
+        <h2>Wenn Sie Google Drive verbinden</h2>
+        <p>
+          Auf Wunsch speichert Sondra in Ihrem eigenen Google Drive, in einem Ordner „Sondra“: Projekte,
+          Dateien der Sitzung, auf Wunsch jeden Download und die Merkliste. Das ist die eine
+          Funktion, mit der Ihre Dateien Ihr Gerät verlassen, und sie tut es nur, nachdem Sie Google Drive
+          verbunden haben, und nur für das, was Sie schicken oder mit den beiden Schaltern „Heruntergeladenes in
+          Drive speichern“ und „Merkliste über Drive abgleichen“ erlauben.
+        </p>
+        <ul>
+          <li>
+            Die Dateien gehen von Ihrem Browser beziehungsweise der App direkt zu Google (Google LLC, USA, für
+            Nutzer in der EU und der Schweiz Google Ireland Limited), nicht über einen Server von Sondra. Für sie
+            gelten dort die Bedingungen und die Datenschutzerklärung von Google.
+          </li>
+          <li>
+            Sondra fragt nur nach dem Zugriff <code>drive.file</code>: es sieht in Ihrem Drive nur die Dateien,
+            die es selbst dort abgelegt hat, und sonst nichts. Zum Anmelden öffnet sich die Seite von Google.
+          </li>
+          <li>
+            Auf der Website gibt Google beim Anmelden einen einmaligen Code aus. Der Server von Sondra tauscht ihn bei
+            Google gegen den Zugang und legt den Schlüssel für die Verbindung in ein Cookie
+            <code>sondra_drive</code>, das nur diese Website lesen kann und kein Programm auf der Seite (180 Tage, bis
+            Sie trennen). Der Server speichert dabei nichts; ohne seinen eigenen Zugang zu Google ist der Schlüssel
+            wertlos. Die Seite selbst hält nur den Zugang für die laufende Stunde im Arbeitsspeicher. Ist der Server
+            dafür nicht eingerichtet, gibt es kein Cookie, und die Anmeldung gilt eine Stunde. In der App speichert
+            Sondra den Schlüssel mit der Verschlüsselung von Windows in <code>%APPDATA%\Sondra</code>.
+          </li>
+          <li>
+            Mit „Merkliste über Drive abgleichen“ liegt die Merkliste als <code>Sondra-Merkliste.json</code> im
+            Ordner „Sondra/Merkliste“. Jedes Gerät, das mit demselben Google-Konto verbunden ist, liest die Datei,
+            führt sie mit seiner Liste zusammen und schreibt sie zurück, wenn sich etwas unterscheidet. Cover, die Sie
+            aus einer Datei gewählt haben, bleiben auf ihrem Gerät.
+          </li>
+          <li>
+            Auf der Seite „Ordner“ lässt sich der Ordner „Sondra“ in Ihrem Drive ansehen. Ein Film daraus spielt
+            direkt aus Drive: der Service Worker dieser Seite holt die Stücke, die der Player braucht, mit Ihrer
+            Anmeldung bei Google und hält diese, wie die Seite, nur im Arbeitsspeicher. Was Sie dort schauen, hakt die
+            Merkliste ab wie eine Datei auf Ihrem Gerät. Ordnen Sie Folgen dort einer Serie und Staffel zu, verschiebt
+            Sondra sie in Ihrem Drive in „Sondra/Serien/&lt;Serie&gt;/Staffel …“ und vermerkt an der Datei — für andere
+            Apps unsichtbar —, welche Folge sie ist.
+          </li>
+          <li>
+            „Trennen“ im Fenster „Google Drive“ zieht die Verbindung bei Google zurück und löscht den Schlüssel
+            und das Cookie.
+            Ihre Dateien in Drive bleiben, bis Sie sie dort löschen. Den Zugriff können Sie auch in Ihrem
+            Google-Konto unter „Sicherheit → Drittanbieter-Apps“ entfernen.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Wenn Sie Ihre Geräte verbinden</h2>
+        <p>
+          Unter „Geräte“ können Sie dieses Gerät mit Ihren anderen Geräten verbinden, die mit demselben Google-Konto
+          angemeldet sind, und ihnen Dateien senden. Das geschieht nur, nachdem Sie „Dieses Gerät verbinden“ gewählt
+          haben, und braucht Google Drive.
+        </p>
+        <ul>
+          <li>
+            In Ihrem Drive liegt dann im Ordner „Sondra/Geräte“ je Gerät eine kleine Datei: der Name, den Sie ihm
+            geben, die Art (etwa „Chrome auf Windows“ oder „Android-App · Pixel 8“), der öffentliche Schlüssel des
+            Geräts und wann es verbunden wurde und zuletzt offen war — solange Sondra offen ist, alle zwei Minuten neu
+            geschrieben. Jede dieser Dateien ist mit dem Schlüssel ihres Geräts signiert.
+          </li>
+          <li>
+            Eine Übertragung wird über Ihr Drive angeboten und angenommen. Dafür liegt im Ordner „Sondra/Geräte/Post“
+            kurz eine Nachricht mit den Namen, Ordnerpfaden und Grössen der Dateien und der Beschreibung der
+            Verbindung; diese enthält die Adressen des Geräts in Ihrem lokalen Netz. Dasselbe gilt für einen Text oder
+            Link, den Sie mit „Text senden“ schicken (die Nachricht enthält dann den Text selbst), und für „Auf Gerät
+            abspielen“ (Namen und Drive-Kennungen der Filme in Ihrem Ordner „Sondra“). Das empfangende Gerät liest die
+            Nachricht und löscht sie; was niemand abholt, löscht das sendende Gerät nach einem Tag. Jede Nachricht ist
+            signiert; ein Eintrag nennt außerdem, was die Version dieses Geräts kann (etwa „text“, „play“).
+          </li>
+          <li>
+            Die Dateien selbst gehen direkt von Gerät zu Gerät, verschlüsselt (WebRTC), ohne Server von Sondra und
+            ohne fremden Vermittlungsdienst. Deshalb klappt das direkt nur, wenn beide Geräte im selben Netz sind.
+            Tragen Sie unter „Geräte“ selbst einen STUN- oder TURN-Server ein, fragt Ihr Gerät diesen Server, und
+            der sieht die Netzadresse Ihres Geräts (ein TURN-Server leitet zudem den verschlüsselten Verkehr weiter);
+            der Server und die Adressen, die er nennt, stehen dann in der Nachricht an das andere Gerät. Sondra
+            trägt von sich aus keinen ein. Die Adressen merkt sich Ihr Gerät, ein TURN-Passwort nie.
+          </li>
+          <li>
+            Findet sich kein direkter Weg, können Sie die Dateien über Google Drive senden: erst auf Ihren Klick
+            liegen sie dann im Ordner „Sondra/Geräte/Übergabe“, und das empfangende Gerät löscht sie, sobald es sie
+            hat. Für diese Zeit gilt, was oben für Google Drive steht.
+          </li>
+          <li>
+            Das andere Gerät fragt, bevor es etwas annimmt. Empfangene Dateien legt die Android-App in
+            „Downloads/Sondra“ ab, ein Browser oder die Windows-App in den Ordner, den Sie beim ersten Mal wählen.
+          </li>
+          <li>
+            „Trennen“ löscht den Eintrag dieses Geräts aus Ihrem Drive; „Dieses Gerät ganz vergessen“ löscht dazu
+            seinen Schlüssel. „Entfernen“ bei einem Gerät, das nicht offen ist, und „Das war dieses Gerät“ nach einer
+            Neuinstallation löschen den Eintrag des alten Geräts.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Das Mikrofon</h2>
+        <p>
+          Sondra greift nur auf Ihr Mikrofon zu, wenn Sie unter „Mikrofon“ selbst auf „Mikrofon einschalten“
+          drücken und Ihr Browser oder Windows es erlaubt. Pegelanzeige, Probeaufnahme und Einstellen laufen
+          vollständig auf Ihrem Gerät: die Aufnahmen liegen nur im Arbeitsspeicher, werden nicht gesendet und
+          sind weg, wenn Sie den Tab oder die App schliessen — es sei denn, Sie speichern sie selbst. Sobald Sie
+          das Werkzeug verlassen, gibt Sondra das Mikrofon wieder frei.
+        </p>
+      </section>
+
+      <section>
+        <h2>Bildschirmaufnahme</h2>
+        <p>
+          Sondra nimmt den Bildschirm nur auf, wenn Sie unter „Bildschirm“ selbst auf „Aufnahme starten“
+          drücken und eine Quelle freigeben; im Browser fragt der Browser, in der App wählen Sie den Bildschirm
+          oder das Fenster aus einer Liste mit Vorschaubildern. Die Aufnahme entsteht auf Ihrem Gerät, wird
+          nicht gesendet und liegt danach in Ihrer Sitzung. Mit „Ton des Rechners“ wird alles aufgenommen, was
+          der Rechner in dieser Zeit abspielt; mit „Mikrofon dazu“ auch Ihr Mikrofon, das beim Beenden wieder
+          freigegeben wird.
+        </p>
+      </section>
+
+      <section>
+        <h2>Untertitel und Transkripte</h2>
+        <p>
+          Die Spracherkennung unter „Untertitel“ läuft auf Ihrem Gerät. Beim ersten Gebrauch lädt Ihr Browser
+          dafür das Spracherkennungsmodell Whisper (rund 80 MB, bei „Genauer“ rund 250 MB) von Hugging Face
+          (<code>huggingface.co</code>, Hugging Face, Inc., USA). Dabei sieht Hugging Face Ihre IP-Adresse und
+          welches Modell geladen wird — Ihre Aufnahme und der erkannte Text werden nicht gesendet. Das Modell
+          bleibt danach im Speicher Ihres Browsers, spätere Durchgänge brauchen kein Netz.
+        </p>
+      </section>
+
+      <section>
+        <h2>Eigene Trennmodelle</h2>
+        <p>
+          Wenn Sie für „Spuren trennen“ ein eigenes Modell verwenden, lädt Ihr Browser es von Ihrem Gerät oder
+          direkt von der Adresse, die Sie angeben. Sondra sieht dabei nichts.
+        </p>
+      </section>
+
+      <section>
+        <h2>Die Android-App</h2>
+        <p>
+          Die Android-App zeigt diese Website in ihrem eigenen Fenster (Android WebView). Es gilt alles, was hier für
+          die Website steht, und was Sondra speichert, liegt in der App auf Ihrem Gerät. Die App sammelt und sendet
+          keine Nutzungsdaten. Bei Google Drive meldet sie sich an wie die Website, nur öffnet sich Googles Anmeldung in
+          Ihrem Browser statt in einem Fenster; Googles Antwort geht von dort direkt an die App zurück. Danach gilt,
+          was oben für die Anmeldung auf der Website steht, mit dem Cookie in der App. Was Sie speichern, legt die App in „Downloads/Sondra“ ab; Dateien, die Sie mit
+          Sondra teilen oder öffnen, liest sie nur, um sie in Sondra zu öffnen. Das Mikrofon fragt Android erst, wenn Sie
+          das Mikrofon-Werkzeug benutzen. Die Merkliste und den Ordner bringt die App über Ihr Google Drive mit Ihren
+          anderen Geräten zusammen, wie oben beschrieben.
+        </p>
+        <ul>
+          <li>
+            Laden Sie in der App etwas von einem Videoportal, läuft yt-dlp auf Ihrem Telefon und fragt die Quelle
+            direkt; sie sieht dabei die IP-Adresse Ihres Telefons, Vercel ist nicht beteiligt. Beim ersten Gebrauch und
+            danach höchstens einmal pro Woche holt die App eine neue Fassung von yt-dlp von GitHub. Während eines
+            Downloads zeigt Android eine Benachrichtigung mit dem Fortschritt.
+          </li>
+          <li>
+            20 Sekunden nach dem Start fragt die App bei GitHub nach, ob es eine neue Fassung gibt; GitHub sieht dabei
+            Ihre IP-Adresse und die installierte Version. Die neue Fassung lädt die App erst, wenn Sie
+            „Aktualisieren“ wählen, ebenfalls von GitHub, und Android fragt vor dem Installieren.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Die Windows-App</h2>
+        <p>
+          Die App enthält dieselbe Oberfläche und die beiden Funktionen und führt sie auf Ihrem Rechner aus.
+          Sie ist nur unter <code>127.0.0.1</code> erreichbar, also nur von Ihrem eigenen Rechner. Es werden
+          keine Nutzungsdaten, Absturzberichte oder Statistiken gesendet.
+        </p>
+        <ul>
+          <li>
+            Das Setup wird über GitHub (GitHub Inc., USA) ausgeliefert. Beim Herunterladen verarbeitet GitHub
+            Ihre IP-Adresse und Verbindungsdaten nach den eigenen Datenschutzregeln.
+          </li>
+          <li>
+            Die mit dem Setup installierte App fragt 20 Sekunden nach dem Start und danach alle sechs Stunden bei
+            GitHub nach, ob es eine neue Fassung gibt, und lädt sie dann im Hintergrund. Dabei sieht GitHub Ihre
+            IP-Adresse und die installierte Version; sonst wird nichts übermittelt. Die Fassung aus dem Microsoft
+            Store fragt nicht selbst, dort aktualisiert der Store.
+          </li>
+          <li>
+            yt-dlp, das Programm für Videoportale, lädt die App erst, wenn Sie ein Portal zum ersten Mal
+            benutzen, von GitHub, und prüft es über seine SHA-256-Prüfsumme. Ist diese Kopie älter als eine
+            Woche, bringt yt-dlp sich beim nächsten Gebrauch selbst über GitHub auf den neuesten Stand.
+          </li>
+          <li>
+            Laden Sie in der App etwas von einer Adresse, geht die Anfrage direkt von Ihrem Rechner an die
+            Quelle. Die Quelle sieht dabei Ihre IP-Adresse. Vercel ist nicht beteiligt.
+          </li>
+          <li>
+            Die App schreibt ein Protokoll nach <code>%APPDATA%\Sondra\sondra.log</code>: Startzeiten,
+            den lokalen Port und Fehlermeldungen. Es bleibt auf Ihrem Rechner und wird nur verschickt, wenn Sie
+            es selbst jemandem geben.
+          </li>
+          <li>
+            Verbinden Sie die Merkliste mit Anytype, spricht die App mit der Anytype-App auf Ihrem Rechner
+            (<code>127.0.0.1:31009</code>) und legt dort im Space, den Sie wählen, die Seite „Sondra ·
+            Merkliste“ ab. Den Zugangsschlüssel, den Anytype dafür ausgibt, speichert die App mit der
+            Verschlüsselung von Windows in <code>%APPDATA%\Sondra</code>; „Trennen“ löscht ihn. Was Anytype mit
+            der Seite tut, etwa sie mit Ihren anderen Geräten abgleichen, richtet sich nach Anytype und Ihren
+            Einstellungen dort. Covers aus Dateien gehen nicht mit.
+          </li>
+          <li>
+            Einstellungen und Protokoll liegen in <code>%APPDATA%\Sondra</code>. Nach dem Deinstallieren
+            löschen Sie diesen Ordner, um alles zu entfernen.
+          </li>
+          <li>
+            Ist in der Merkliste „Neue Folgen melden“ an, fragt die App eine Minute nach dem Start und dann alle
+            drei Stunden für jede Serie „Am Schauen“ mit AniWorld-Adresse bei AniWorld nach, welche Folge die
+            neueste ist — direkt von Ihrem Rechner aus; AniWorld sieht dabei Ihre IP-Adresse. Das Ergebnis bleibt
+            in der Merkliste auf Ihrem Gerät.
+          </li>
+          <li>
+            Die portable Fassung legt all das stattdessen im Ordner <code>Sondra-Daten</code> neben ihrer Datei
+            ab (lässt sich dort nicht schreiben, in <code>%APPDATA%\Sondra Portabel</code>) und schreibt nichts in
+            die Registrierung. Sie fragt nach dem Start und dann alle sechs Stunden bei GitHub nach, welche Version die
+            neueste ist; GitHub sieht dabei Ihre IP-Adresse. Löschen Sie die Datei und diesen Ordner, ist
+            alles entfernt.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Das native Windows-Programm</h2>
+        <p>
+          Neben der Windows-App gibt es Sondra als eigenes Programm für Windows, ohne Browser darin. Es rechnet
+          auf Ihrem Rechner: Dateien, die Sie öffnen, umwandeln, schneiden oder abspielen, werden nicht
+          hochgeladen. Es sendet keine Nutzungsdaten, Absturzberichte oder Statistiken, hat keine Konten und
+          zeigt keine Werbung. Es öffnet keinen Port, der von außen erreichbar wäre; was es an Diensten auf Ihrem
+          Rechner startet, hört nur auf <code>127.0.0.1</code>.
+        </p>
+        <ul>
+          <li>
+            <strong>Was auf Ihrem Rechner liegt.</strong> In <code>%APPDATA%\Sondra\native</code> (die
+            portable Fassung: im Ordner <code>Sondra-Daten</code> neben ihrer Datei) legt es Ihre Merkliste, die
+            Einstellungen, die zuletzt benutzten Ordner, Stellen im Player und eine Protokolldatei
+            (<code>dienst.log</code>, Startzeiten und Fehlermeldungen) ab. Die Dateiliste der letzten Sitzung
+            speichert es nur, wenn Sie „Sitzung auf diesem Gerät behalten“ einschalten. Das Protokoll bleibt
+            auf Ihrem Rechner. Löschen Sie den Ordner, ist alles entfernt.
+          </li>
+          <li>
+            <strong>Schlüssel.</strong> Zugangsschlüssel zu Diensten, die Sie verbinden (Google Drive, Anytype,
+            AniList, der Schlüssel Ihres Geräts), speichert es mit der Datenschutzschnittstelle von Windows
+            verschlüsselt und zeigt sie nie an. „Trennen“ löscht sie.
+          </li>
+          <li>
+            <strong>Updates.</strong> Die mit dem Setup installierte Fassung fragt 20 Sekunden nach dem Start und
+            danach alle sechs Stunden bei GitHub (GitHub Inc., USA) nach der Datei <code>latest-nativ.yml</code>;
+            GitHub sieht dabei Ihre IP-Adresse. Eine neue Fassung lädt es im Hintergrund, prüft sie über ihre
+            SHA-512-Prüfsumme und installiert sie erst auf Ihren Klick. Die portable Fassung und die aus dem
+            Microsoft Store fragen nicht selbst.
+          </li>
+          <li>
+            <strong>Herunterladen.</strong> Die Adresse, die Sie eingeben, ruft Ihr Rechner direkt ab; die Quelle
+            sieht Ihre IP-Adresse. Für Videoportale benutzt es yt-dlp, wenn es da ist. Fehlt es, bietet das
+            Programm an, es zu laden — erst auf Ihren Klick, von den Veröffentlichungen von yt-dlp auf GitHub,
+            und es prüft die Datei gegen die dort veröffentlichte SHA-256-Prüfsumme; stimmt sie nicht, bleibt
+            nichts liegen. Zertifikate werden immer geprüft.
+          </li>
+          <li>
+            <strong>Untertitel erzeugen.</strong> Das Sprachmodell (Whisper) lädt es einmalig von Hugging Face
+            (USA); dabei sieht Hugging Face Ihre IP-Adresse und welches Modell Sie wählen. Der Ton verlässt Ihren
+            Rechner nicht. „Eigene Trennmodelle“ (ONNX) bringen Sie selbst mit, es werden keine geladen.
+          </li>
+          <li>
+            <strong>Serie suchen und AniList.</strong> Drücken Sie im Feld „Serie hinzufügen“ auf „Suchen“, geht
+            der Name an AniList (graphql.anilist.co). Haben Sie AniList verbunden, geht außerdem
+            jeder abgehakte Fortschritt an Ihr Konto dort, und Ihre Anime-Liste lässt sich von dort einlesen.
+            Das Zugriffstoken tragen Sie selbst ein; es wird nie wieder angezeigt. Ohne Verbindung fragt
+            Sondra AniList nie.
+          </li>
+          <li>
+            <strong>Google Drive, Geräte, Anytype.</strong> Es gilt, was oben dazu steht: Drive nur auf Ihre
+            Anmeldung und nur für das, was Sondra selbst ablegt (<code>drive.file</code>); Ihre Geräte finden sich
+            über Ihr Drive, Dateien gehen direkt zwischen ihnen, ein STUN- oder TURN-Server wird nur benutzt, wenn
+            Sie selbst einen eintragen; Anytype und Discord spricht es nur auf Ihrem eigenen Rechner an.
+          </li>
+          <li>
+            <strong>Neue Folgen melden</strong> (aus, bis Sie es einschalten): eine Minute nach dem Start und dann
+            alle drei Stunden fragt es für jede Serie „Am Schauen“ mit AniWorld-Adresse bei AniWorld nach der
+            neuesten Folge; AniWorld sieht dabei Ihre IP-Adresse. Das Ergebnis bleibt in der Merkliste auf Ihrem
+            Rechner. Die Meldung selbst zeigt Windows an; sie verlässt den Rechner nicht.
+          </li>
+          <li>
+            <strong>Handy spiegeln.</strong> Der Bildschirm und der Ton Ihres Handys gehen über das USB-Kabel
+            direkt an das Programm. Den Schlüssel, mit dem sich Ihr Rechner am Handy ausweist, behält es in
+            seinem Datenordner; der Server auf dem Handy (scrcpy) liegt dem Programm bei und wird nur für die
+            Dauer der Verbindung dorthin gelegt.
+          </li>
+          <li>
+            <strong>Ordner und Merkliste teilen.</strong> Ordner liest es nur, wenn Sie sie wählen, und löscht
+            nur nach Rückfrage (zuerst in den „Sondra-Papierkorb“). Beim Teilen steht die Liste im Link oder in
+            der Datei selbst; es lädt nichts hoch.
+          </li>
+        </ul>
+        <p>
+          Alles andere bleibt offline. Die Windows-App mit der Oberfläche der Website gibt es weiter; für sie gilt
+          der Abschnitt davor.
+        </p>
+      </section>
+
+      <section>
+        <h2>Weitergabe</h2>
+        <p>
+          Wir verkaufen keine Daten und geben keine weiter, ausser an die oben genannten Stellen und soweit es
+          für die jeweilige Funktion nötig ist. Vercel und GitHub sitzen in den USA. Die Übermittlung dorthin
+          stützt sich auf die Garantien, die beide in ihren Auftragsverarbeitungsverträgen bieten
+          (Standardvertragsklauseln). Hugging Face (ebenfalls USA) erhält nur beim ersten Laden des
+          Untertitel-Modells Ihre IP-Adresse, wie jeder Server, von dem Ihr Browser oder Ihr Programm eine Datei abruft.
+          AniList erhält nur, was Sie in der Merkliste selbst suchen oder nach der Verbindung abhaken. Google
+          erhält nur, was Sie selbst in Ihr Google Drive schicken, und das in Ihr eigenes Konto — mit verbundenen
+          Geräten dazu deren kleine Einträge und die Nachrichten, mit denen sie sich Übertragungen anbieten.
+        </p>
+      </section>
+
+      <section>
+        <h2>Ihre Rechte</h2>
+        <p>
+          Sie können Auskunft über Ihre Daten verlangen, ihre Berichtigung oder Löschung, und der Bearbeitung
+          widersprechen. Das gilt nach dem Schweizer Datenschutzgesetz (DSG) und, soweit anwendbar, nach der
+          Datenschutz-Grundverordnung der EU (DSGVO). Weil Sondra selbst nichts über Sie speichert, betrifft
+          eine solche Anfrage in der Regel nur die Protokolle des Hostings; was in Ihrem Google Drive liegt,
+          verwalten Sie dort selbst.
+        </p>
+        <p>
+          Beschwerden können Sie beim Eidgenössischen Datenschutz- und Öffentlichkeitsbeauftragten (EDÖB)
+          einreichen, in der EU bei der Aufsichtsbehörde Ihres Landes.
+        </p>
+        <p>
+          Soweit die DSGVO gilt, stützt sich die Bearbeitung auf unser berechtigtes Interesse an einem sicheren
+          Betrieb der Website (Art. 6 Abs. 1 lit. f) und darauf, dass Sie eine Funktion ausdrücklich anfordern
+          (Art. 6 Abs. 1 lit. b).
+        </p>
+      </section>
+
+      <section>
+        <h2>Änderungen</h2>
+        <p>
+          Ändert sich etwas daran, wie Sondra mit Daten umgeht, wird diese Seite angepasst und das Datum oben
+          neu gesetzt.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

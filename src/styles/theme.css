@@ -1,0 +1,1122 @@
+@import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------
+   Sondra — a calibration certificate you can operate.
+
+   The world is a Swiss Prüfprotokoll: the document form whose only job is to
+   state measured values together with the instrument that measured them and
+   the method it used. That is not decoration here, it is the product's one
+   claim — every number in this app is measured rather than estimated, and it
+   was measured on the visitor's own machine.
+
+   What follows from the form, and what every rule below exists to hold:
+
+   · The ground is paper. Cards do not exist. Nothing lies *on* the sheet, so
+     nothing casts a shadow onto it; the two shadow levels are reserved for
+     the editor stage, which is a plate mounted over the page, and for the
+     crop overlay floating on that plate.
+   · Corners are square. A ruled form has no rounded corners, and the one
+     exception is the switch knob, which is a physical object.
+   · Structure is drawn, not implied. The hairline is the ruled line of a
+     table and it does the work a border or a box used to do.
+   · Headings carry no numbers. They did — 1.1 through 1.3.4, defended as
+     addresses — and as a picture it was noise on every line. Deep links
+     survive on the elements' own ids, unprinted.
+   · Two faces, split by meaning. Public Sans is the printed form. Courier
+     Prime is what was entered afterwards: measured values, file names,
+     timecodes. Never mono as a costume for "technical".
+
+   Colours: the paper and the Forest Ink were pinned by the brief. On
+   2.10.2026, asked for a "more modern, more beautiful" palette, the tints became
+   clear mint instead of grey-green and the dark theme deep forest black
+   instead of grey. The paper stayed beige, on request, and so did the
+   white: fields are a warm white rather than a stark one — same ink, same
+   roles, every pair re-measured.
+   Ink is spent only on rules, section numbers and the one action per
+   section; when it covers more than about a tenth of a screen it has stopped
+   being ink and started being paint.
+   --------------------------------------------------------------------------- */
+@theme {
+  /* Light palette — crisp, high-contrast, modern studio finish. The three
+     tints are green enough to read against the near-white canvas: at
+     #f0f4f1 the start page's opening block all but vanished (14.10.2026).
+     Measured (APCA): muted ≥ Lc 60.9, prose ≥ 83, ink ≥ 72 on all three. */
+  --color-canvas: #f8faf8;
+  --color-raised: #ffffff;
+  --color-panel-soft: #e0f0e5;
+  --color-panel-mid: #d2e8d9;
+  --color-panel-strong: #c8e1cf;
+  --color-panel-cool: #e5eff3;
+  --color-ink: #0b4a22;
+  --color-ink-hover: #073517;
+  --color-on-ink: #ffffff;
+  --color-prose: #111a14;
+  --color-muted: #4e6355;
+  --color-line: #cbd7cf;
+  --color-rule: #a7bca9;
+  --color-faint: #799081;
+
+  /* The editor stage. Deliberately dark in both themes and deliberately
+     neutral: a picture judged against cream reads warm, against green reads
+     cold, and the one surface in the app whose job is to not lie about colour
+     is the one you are editing on. */
+  --color-stage: #15181a;
+  --color-stage-soft: #1d2124;
+  --color-stage-line: #515a5d;
+  --color-stage-ink: #eef1f0;
+  --color-stage-muted: #aab5b2;
+  /* The one colour on the stage, for what is the player's own — the played
+     part of the timeline, a switch that is on. Never on the picture. */
+  --color-stage-accent: #8fe0a6;
+
+  /* Elevation. Exactly one level, because exactly one kind of thing floats
+     above the sheet: the editor plate, the popover, the drop overlay. The
+     second level went with the cards it used to lift. */
+  --shadow-lift: 0 2px 6px rgb(20 35 25 / 0.06), 0 12px 30px -12px rgb(20 35 25 / 0.18);
+
+  /* Motion. Every duration in the app comes from one of these three. */
+  --ease-out: cubic-bezier(0.22, 0.72, 0.28, 1);
+  /* Exponential ease-out, not a spring. The curve this replaced ended at
+     1.32 and overshot its target, which reads as bounce — real objects
+     decelerate, they do not wobble into place. */
+  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 130ms;
+  --dur-base: 240ms;
+  --dur-slow: 420ms;
+
+  /* The printed form. */
+  --font-sans: 'Public Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* What the machine entered onto it: values, names, timecodes. */
+  --font-value: 'Courier Prime', ui-monospace, 'SF Mono', Menlo, monospace;
+  /* Headings are the form's own face, set larger. A certificate has no
+     display face, and the serif this replaced is the one every generic
+     template reaches for. */
+  --font-display: 'Public Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Courier Prime', ui-monospace, 'SF Mono', Menlo, monospace;
+  /* One word, one face. The wordmark is a brand commitment and did not change
+     with the world around it. */
+  --font-wordmark: 'Sondra Wordmark', ui-serif, Georgia, serif;
+
+  /* Type: a major third (×1.25) from a 16px body, and nothing between the
+     steps. The previous set — 10, 14, 18, 23, 40 — had three different ratios
+     in it, and in practice the app ignored it anyway: the five tokens were
+     used 17 times while hand-written sizes were used 220, including 9, 10,
+     10.5, 11, 12, 13, 13.5 and 14px all doing the same job. Sizes one pixel
+     apart are not a hierarchy, they are an unmade decision.
+
+     Three sizes carry the whole interface. `micro` is for the uppercase
+     labels only. `small` is the dense tool chrome — readouts, hints, chips —
+     where a professional tool earns its density. `body` is running prose, and
+     it is 16px because this is German: the words are long and 14px asks too
+     much of them. */
+  --text-micro: 11px;
+  --text-micro--line-height: 1.45;
+  --text-small: 13px;
+  --text-small--line-height: 1.5;
+  --text-body: 16px;
+  --text-body--line-height: 1.55;
+  --text-subheading: 20px;
+  --text-subheading--line-height: 1.35;
+  --text-heading-sm: 25px;
+  --text-heading-sm--line-height: 1.25;
+  --text-heading: 39px;
+  --text-heading--line-height: 1.15;
+  --text-heading--letter-spacing: -0.5px;
+
+  /* Rounded since 23.9.2026, at the user's request. Two steps and the pill:
+     blocks, tiles and popovers take `card`; controls take `nav`, a little
+     tighter so a button inside a block sits concentric with it. */
+  --radius-card: 16px;
+  --radius-nav: 10px;
+  --radius-pill: 999px;
+}
+
+/* --- themes ---------------------------------------------------------------
+   Light is the bare `:root` default above. Dark is declared twice: once behind
+   the media query for visitors who never touched the switch, and once behind an
+   explicit attribute so the switch wins in both directions. The media-query
+   block is guarded against an explicit light choice and comes first, so the
+   attribute rule takes precedence at equal specificity.
+   ------------------------------------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+
+    --color-canvas: #0a110d;
+    --color-raised: #111a14;
+    --color-panel-soft: #142019;
+    --color-panel-mid: #18271e;
+    --color-panel-strong: #203427;
+    --color-panel-cool: #15242a;
+    /* Ink and its backdrop swap roles: the single saturated colour has to be
+       the light one now, or headings and filled buttons would vanish. */
+    /* Measured: at #7fd394 the text on a filled button came out at APCA
+       Lc 70, under the Lc 75 body-text floor, and no amount of darkening the
+       foreground fixed it — the button colour itself was the limit. The
+       lighter #a6ecb9 gives Lc 85 there and Lc 83 as tile titles on mint. */
+    --color-ink: #a6ecb9;
+    --color-ink-hover: #c3f4d0;
+    --color-on-ink: #04100a;
+    --color-prose: #e4ede6;
+    --color-muted: #adc2b2;
+    /* Measured: the old #25302a against a #141a16 card came out at APCA Lc
+       0.0 — not "subtle", invisible. Since a hairline ring is how every
+       container in this app is separated, dark mode had no card edges at all. */
+    --color-line: #4a5e50;
+    --color-rule: #5d7364;
+    --color-faint: #8ba191;
+    --color-stage: #0d1011;
+    --color-stage-soft: #161a1c;
+    --color-stage-line: #515a5d;
+    --color-stage-ink: #eef1f0;
+    --color-stage-muted: #aab5b2;
+    --color-stage-accent: #8fe0a6;
+
+    --shadow-lift: 0 2px 6px rgb(0 0 0 / 0.55), 0 12px 30px -12px rgb(0 0 0 / 0.72);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-canvas: #0a110d;
+  --color-raised: #111a14;
+  --color-panel-soft: #142019;
+  --color-panel-mid: #18271e;
+  --color-panel-strong: #203427;
+  --color-panel-cool: #15242a;
+  --color-ink: #a6ecb9;
+  --color-ink-hover: #c3f4d0;
+  --color-on-ink: #04100a;
+  --color-prose: #e4ede6;
+  --color-muted: #adc2b2;
+  --color-line: #4a5e50;
+  --color-rule: #5d7364;
+  --color-faint: #8ba191;
+  --color-stage: #0d1011;
+  --color-stage-soft: #161a1c;
+  --color-stage-line: #515a5d;
+  --color-stage-ink: #eef1f0;
+  --color-stage-muted: #aab5b2;
+  --color-stage-accent: #8fe0a6;
+
+  --shadow-lift: 0 2px 6px rgb(0 0 0 / 0.55), 0 12px 30px -12px rgb(0 0 0 / 0.72);
+}
+
+:root {
+  color-scheme: light;
+  /* What must stay clear at each side of the window (1.2.22): the browser's safe area, or — in the Android app — the
+     camera cutout, the rounded corners and the gesture edges the app measured (`--app-edge-*`, lib/android.ts). */
+  --edge-top: max(env(safe-area-inset-top, 0px), var(--app-edge-top, 0px));
+  --edge-right: max(env(safe-area-inset-right, 0px), var(--app-edge-right, 0px));
+  --edge-bottom: max(env(safe-area-inset-bottom, 0px), var(--app-edge-bottom, 0px));
+  --edge-left: max(env(safe-area-inset-left, 0px), var(--app-edge-left, 0px));
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --color-canvas: #f8faf8;
+  --color-raised: #ffffff;
+  --color-panel-soft: #e0f0e5;
+  --color-panel-mid: #d2e8d9;
+  --color-panel-strong: #c8e1cf;
+  --color-panel-cool: #e5eff3;
+  --color-ink: #0b4a22;
+  --color-ink-hover: #073517;
+  --color-on-ink: #ffffff;
+  --color-prose: #111a14;
+  --color-muted: #4e6355;
+  --color-line: #cbd7cf;
+  --color-rule: #a7bca9;
+  --color-faint: #799081;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-prose);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* --- shared primitives ---------------------------------------------------- */
+/* The start page's one coloured field. Not a card and not lifted: a tint, as
+   every inset block here is, only with a little light in it — the stronger
+   mint gathers in the far corner where the two actions sit, so the field has
+   a direction instead of a flat fill. Both stops are panel tokens, so the
+   text on it is measured against what is actually under it (prose on
+   panel-strong: Lc 87.5 light, 89.5 dark). */
+/* A sound file has no picture: five bars of the mark move while it plays.
+   Reduced motion stops them through the global rule. */
+@keyframes sondra-eq {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+@utility eq-bar {
+  transform-origin: center;
+  animation: sondra-eq 1.1s var(--ease-out) infinite;
+}
+
+/* The player's acknowledgement: what was pressed, shown in the middle of the
+   picture for a moment, then gone. */
+@keyframes sondra-flash {
+  0% { opacity: 0; transform: scale(0.85); }
+  20% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+@utility flash-out {
+  animation: sondra-flash 620ms var(--ease-out) forwards;
+}
+
+@utility field-glow {
+  background: var(--color-panel-soft);
+}
+
+/* The sheet is the window (2.12.2026: „überall 100% width“).
+
+   It used to stop at 1280–1840px; on a 1920 desk that left a hand's width of
+   bare paper either side, and the user read it as the page not using the
+   screen. Now the column is the window, less a gutter that grows with it —
+   16px on a phone, 48px on a wide desk — so the edge never touches the glass.
+
+   What keeps a wide page readable is not a narrow column but the rules below
+   it: running text stops at 34em wherever it sits, fields keep their own
+   size, and grids gain columns rather than wider tiles. */
+@utility shell {
+  margin-inline: auto;
+  width: 100%;
+  max-width: none;
+  padding-inline: clamp(16px, 2.5vw, 48px);
+}
+
+/* Headings are the form's own face. A certificate sets its section heads in
+   the same grotesque as everything else, a little larger and a little
+   heavier, and lets the rule above them do the separating. */
+/* The three heading steps are the top three type tokens and nothing else.
+   They used to be 17, 21–25 and 27–33px, none of which appeared in the scale
+   the same file declares — a six-step system with three sizes outside it is
+   not a system. */
+@utility display-lg {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-heading);
+  line-height: 1.15;
+  letter-spacing: var(--text-heading--letter-spacing);
+  color: var(--color-ink);
+}
+
+@utility display-md {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-heading-sm);
+  line-height: var(--text-heading-sm--line-height);
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+}
+
+@utility display-sm {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+  letter-spacing: -0.005em;
+  color: var(--color-ink);
+}
+
+/* A value the machine found, rather than a word the form was printed with.
+   Measured figures, file names, timecodes — and nothing else, because mono
+   worn as a costume for "technical" is exactly the habit this world avoids. */
+@utility value {
+  font-family: var(--font-value);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+
+/* Focus ring — ink, never a browser default blue. An element that draws its
+   own ring says so with `data-own-focus`; this rule is unlayered and would
+   otherwise win over any utility and stack a second ring on top. */
+:where(a, button, input, select, textarea, [tabindex]):not([data-own-focus]):focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-panel-strong);
+  color: var(--color-ink);
+}
+
+/* Range inputs as a ruled scale with a square slug, not OS chrome. The track
+   is a printed line; the thing you drag is a tab on it. */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: ew-resize;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 1px;
+  background: color-mix(in srgb, var(--color-ink) 35%, transparent);
+}
+
+input[type='range']::-moz-range-track {
+  height: 1px;
+  background: color-mix(in srgb, var(--color-ink) 35%, transparent);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -6.5px;
+  background: var(--color-ink);
+  border: none;
+  border-radius: 999px;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-ink);
+}
+
+input[type='range']:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* The select's own arrow, drawn as two halves of a square in the theme's
+   muted ink, so it follows light and dark. */
+select.sondra-select {
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-muted) 50%),
+    linear-gradient(135deg, var(--color-muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 17px) 52%,
+    calc(100% - 12px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* Native controls inherit the theme rather than the OS palette. */
+select option {
+  background: var(--color-raised);
+  color: var(--color-prose);
+}
+
+/* Wavesurfer paints into a shadow root; keep its box from adding chrome. */
+.sondra-wave ::part(cursor) {
+  border-radius: 999px;
+}
+
+/* Zerschneiden: the cuts on the stage. Wavesurfer sets its handles' colour
+   inline, dark for a pale page — on stage black they vanished, and a cut you
+   cannot see is a cut you cannot grab. */
+.sondra-stage-wave ::part(region-handle-left) {
+  border-left-color: rgb(238 241 240 / 0.55) !important;
+}
+.sondra-stage-wave ::part(region-handle-right) {
+  border-right-color: rgb(238 241 240 / 0.55) !important;
+}
+/* The plan: where the cuts will fall, before they are made. Dashed, so it
+   never reads as a cut that is already there. */
+.sondra-stage-wave ::part(marker) {
+  border-left-style: dashed !important;
+  border-left-width: 1px !important;
+  pointer-events: none !important;
+}
+/* The timeline lies over the top 22 px of the wave; a pad's key starts under
+   it, or the „0" of the ruler and the „1" of the first pad share a spot. */
+.sondra-stage-wave ::part(region-content) {
+  display: inline-block;
+  padding: 28px 6px 0;
+  font-family: var(--font-value);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-stage-ink);
+  opacity: 0.8;
+}
+.sondra-stage-wave ::part(timeline) {
+  border-bottom: 1px solid var(--color-stage-line);
+  background: var(--color-stage-soft);
+  margin-bottom: 8px;
+}
+
+@keyframes sondra-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@utility pulse-dot {
+  animation: sondra-pulse 1.6s ease-in-out infinite;
+}
+
+/* The indeterminate bar: used when the server sends no content length. */
+@keyframes sondra-drift {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.sondra-drift {
+  animation: sondra-drift 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sondra-drift {
+    animation: none;
+    width: 100%;
+  }
+}
+
+/* --- motion ----------------------------------------------------------------
+   Motion says where something came from and that something happened — never
+   decoration. One vocabulary, and a new movement needs a new meaning:
+
+   `rise`      something new arrived: a result, a hint, a row.
+   `rise-list` a list arrived as a list; its items follow one another,
+               never more than 240 ms in all.
+   enter       a tool after a tab click, from the side of the tab row it sits
+               on (`.panel-root.rise`); the rule under the tabs glides along.
+   `drop`      a menu unfolds from the button that asked for it.
+   `dock`      what floats at the bottom edge comes up from that edge.
+   `sheet`     a phone's bottom sheet slides up; beside its button it pops.
+   dialogs     come up out of a slight squeeze over a dimming room and leave
+               faster than they came (`dialog`, `@starting-style`).
+   `pop`       a figure just calculated, or an arrival mark, lands once.
+   `sweep`     fills a bar. `pulse-dot` something really is running now.
+   `arrive`    the one exception to „opacity and transform only": the file
+               menu blinks three times when a file lands in the session.
+
+   Three durations (`--dur-fast` 130 ms feedback, `--dur-base` 240 ms state,
+   `--dur-slow` 420 ms travel) and two curves; exits are faster than
+   entrances. Entrances fill `backwards`, so once they end they hold nothing —
+   a `press` nudge or a fixed child is not captured by a finished animation.
+   Everything here is opacity and transform only, and the reduced-motion
+   block above neutralises all of it.
+   --------------------------------------------------------------------------- */
+@keyframes sondra-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sondra-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sondra-sweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Anything mounting for the first time. `--delay` staggers a list without a
+   separate class per position. */
+@utility rise {
+  animation: sondra-rise var(--dur-base) var(--ease-out) backwards;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* A tool arriving after a tab click comes from the side of the tab row it
+   sits on (`--enter-x`, set by the dashboard: ±20 px, 0 on the first load).
+   The rule under the tabs glides the same way, so both say where you went. */
+@keyframes sondra-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--enter-x, 0px), 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.panel-root.rise {
+  animation-name: sondra-enter;
+  animation-duration: 300ms;
+  animation-timing-function: var(--ease-settle);
+}
+
+/* A list that arrives as a list: its items rise one after another, 30 ms
+   apart and never more than 240 ms in all — a long list must not keep its
+   last rows waiting. Set on the container, so the items need no index; an
+   item added later rises on its own. */
+@utility rise-list {
+  & > * {
+    animation: sondra-rise var(--dur-base) var(--ease-out) backwards;
+  }
+  & > :nth-child(2) { animation-delay: 30ms; }
+  & > :nth-child(3) { animation-delay: 60ms; }
+  & > :nth-child(4) { animation-delay: 90ms; }
+  & > :nth-child(5) { animation-delay: 120ms; }
+  & > :nth-child(6) { animation-delay: 150ms; }
+  & > :nth-child(7) { animation-delay: 180ms; }
+  & > :nth-child(8) { animation-delay: 210ms; }
+  & > :nth-child(n + 9) { animation-delay: 240ms; }
+}
+
+/* A player filling the window leaves its column with `position: fixed`, and
+   an ancestor still holding its entrance animation would hold it captive: an
+   animated transform, even one that ended at none, makes that ancestor the
+   box a fixed element is placed in. */
+:root.player-fill .rise {
+  animation: none;
+}
+
+@utility pop {
+  animation: sondra-pop var(--dur-base) var(--ease-settle) backwards;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* The mark's bars sliding into place, one after another (`--delay`). Used
+   once, on the setup tile of the download dialog. */
+@keyframes sondra-bar-in {
+  from {
+    opacity: 0;
+    transform: translateX(56px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility bar-in {
+  animation: sondra-bar-in var(--dur-slow) var(--ease-settle) backwards;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* A menu unfolds from the button that asked for it: down a few pixels and
+   out of a slight squeeze, anchored at its top edge, so it reads as coming
+   from above rather than rising out of the page like new content. */
+@keyframes sondra-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility drop {
+  transform-origin: top;
+  animation: sondra-drop var(--dur-base) var(--ease-settle) backwards;
+}
+
+/* What floats at the bottom edge — the small bars, the inbox card, a
+   selection bar — docks from below, the edge it belongs to. */
+@keyframes sondra-dock {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility dock {
+  animation: sondra-dock 320ms var(--ease-settle) backwards;
+}
+
+/* A panel that is a bottom sheet on a phone slides up from the screen's
+   edge there; from `sm` on, where it hangs beside its button, it pops. */
+@keyframes sondra-sheet {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@utility sheet {
+  animation: sondra-pop var(--dur-base) var(--ease-settle) backwards;
+  @media (max-width: 639.98px) {
+    animation: sondra-sheet var(--dur-slow) var(--ease-settle) backwards;
+  }
+}
+
+/* Every modal: the sheet comes up out of a slight squeeze while the room
+   behind it dims, and leaves faster than it came. The platform's own
+   `<dialog>` keeps its focus trap and Escape; `@starting-style` and the
+   discrete `overlay`/`display` transitions give it an entrance and an exit
+   without a second element. Browsers without them just open and close. */
+dialog {
+  opacity: 0;
+  transform: translateY(10px) scale(0.985);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    overlay var(--dur-fast) allow-discrete,
+    display var(--dur-fast) allow-discrete;
+}
+
+dialog[open] {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--dur-base);
+  transition-timing-function: var(--ease-settle);
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    overlay var(--dur-fast) allow-discrete,
+    display var(--dur-fast) allow-discrete;
+}
+
+dialog[open]::backdrop {
+  opacity: 1;
+  transition-duration: var(--dur-base);
+}
+
+@starting-style {
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* Cards lie on the canvas; only the thing being dragged or hovered lifts. */
+@utility elevate-lift {
+  box-shadow: var(--shadow-lift);
+}
+
+/* A press that answers immediately. The nudge is pointer-only — a touch tap
+   already has the platform's own feedback, and a keyboard press has the focus
+   ring — but the colour transition applies everywhere. */
+@utility press {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .press:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* --- editor stage ----------------------------------------------------------
+   The checkerboard is the one place in the app where a decorative pattern
+   earns its keep: it is the only way to tell "this pixel is transparent" from
+   "this pixel is grey", and getting that wrong is how a logo ends up exported
+   with a white box behind it.
+   --------------------------------------------------------------------------- */
+@utility stage-checks {
+  background-color: var(--color-stage);
+  background-image:
+    linear-gradient(45deg, var(--color-stage-soft) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--color-stage-soft) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--color-stage-soft) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--color-stage-soft) 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}
+
+
+/* --- browser surfaces ------------------------------------------------------
+   The parts nobody draws still belong to the design. A caret, a scrollbar and
+   a text selection all ship with a default that came from the operating
+   system, and leaving them is the clearest tell that a page was assembled
+   rather than built.
+   --------------------------------------------------------------------------- */
+:root {
+  accent-color: var(--color-ink);
+  caret-color: var(--color-ink);
+  scrollbar-color: color-mix(in srgb, var(--color-ink) 35%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-ink) 28%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-ink) 48%, transparent);
+  background-clip: content-box;
+}
+
+/* Underlines sit clear of the descenders rather than through them. Layered
+   for the same reason as the measure above: a default, not a law. */
+@layer base {
+  a,
+  .underline {
+    text-underline-offset: 0.18em;
+    text-decoration-thickness: from-font;
+  }
+}
+
+/* Every figure in this app is a measurement, so figures line up by default
+   and a column of them can be read down. */
+table,
+[data-values] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- the sheet -------------------------------------------------------------
+   The document's own furniture: a ruled line, and the margin mark that says
+   whether a value has been found yet. The mark is a colour law rather than a
+   sentence — it is legible before anything is read.
+   --------------------------------------------------------------------------- */
+/* A sheet has a text column, and it does not get wider because the window
+   did. Measured after the redesign removed the cards that used to constrain
+   it: nine paragraphs ran past 90 characters, the worst at 190 — a line
+   nobody can track back to the start of.
+
+   The unit is `em`, not `ch`. A `ch` is the width of the digit zero, which is
+   wider than the average letter, so a 68ch cap measured out at 90 real
+   characters; 34em lands at about 72 whatever the size.
+
+   Wrapped in `:where()`, which is the whole difference between a default and
+   a law. Written plainly the selector sits at specificity (0,1,1) and beats
+   every `max-w-*` utility inside the shell, because utilities live in a
+   layer — the footer's own `max-w-[60ch]` was dead the moment this rule
+   landed, silently, with nothing in the markup to explain it. At zero
+   specificity any element that states its own measure still wins, and
+   `max-w-none` opts a status line out of prose treatment entirely.
+
+   And it sits in `@layer base`, which is the part that actually matters: an
+   *unlayered* rule beats every layered one whatever its specificity, so
+   `:where()` alone changed nothing and the footer's `max-w-[60ch]` stayed
+   dead. Tailwind's utilities live in a later layer; from `base` they win. */
+@layer base {
+  :where(.shell) :where(p, li, dd) {
+    max-width: 34em;
+  }
+}
+
+@utility rule {
+  border-top: 1px solid var(--color-line);
+}
+
+@utility mark {
+  display: inline-block;
+  width: 1ch;
+  font-family: var(--font-value);
+  font-size: 13px;
+  line-height: 1;
+  text-align: center;
+}
+
+/*
+ * A tool's first section opens right under the header, whose bottom rule
+ * already separates it. Its own opening rule there drew a second line 32px
+ * below the first — two rules for one boundary.
+ */
+.panel-root > :first-child > .border-t-2:first-child,
+.panel-root > :first-child > :first-child > .border-t-2:first-child,
+.panel-root > :first-child > aside > .border-t-2:first-child {
+  border-top-width: 0;
+  padding-top: 0;
+}
+
+/* Segmented choices sit inside a rounded tray; their options round a step
+   tighter so the chosen one sits concentric with it. */
+[role='radiogroup'].rounded-nav > button {
+  border-radius: 7px;
+}
+
+/* --- a file arrived in the session ------------------------------------------ */
+@keyframes sondra-arrive {
+  0%,
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    background-color: var(--color-panel-mid);
+    box-shadow: 0 0 0 2px var(--color-ink);
+  }
+}
+
+.arrive {
+  animation: sondra-arrive 0.6s ease-in-out 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No blinking; a steady mark for the same time says the same thing. */
+  .arrive {
+    animation: none;
+    background-color: var(--color-panel-mid);
+    box-shadow: 0 0 0 2px var(--color-ink);
+  }
+}
+
+/* --- theme switch ----------------------------------------------------------
+   The whole page crossfades between light and dark (`useTheme`, View
+   Transitions). Short: the old picture is frozen while it fades. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease-out);
+}
+
+/* --- long lists --------------------------------------------------------------
+   A folder of thousands of files is rendered, but what lies off screen is not
+   laid out or painted until it comes near (`content-visibility`): the nodes
+   stay, so selecting a range, Ctrl+A and the arrow keys still see every file,
+   and the box keeps the size it last had (`auto`) so the scroll bar does not
+   jump. */
+@utility cv-tile {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 210px;
+}
+
+@utility cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 38px;
+}
+
+/* --- the lock's shapes (1.3.0) ---------------------------------------------
+   The one place where a shape moves for the pleasure of it — asked for in so
+   many words: „nicht so basic … verschiedene Formen, keine Kreise, sondern
+   Squircles … animiert, so dass es satisfying ist“. A shape is a
+   `clip-path: polygon()` from `lib/shapes.ts`, every one with the same points,
+   so one turns into another (`shape-morph`). A key takes its own shape when
+   touched; a digit lands as a shape that turns into place (`pin-in`); a wrong
+   PIN shakes the row (`pin-shake`); the right one spins the shapes open
+   (`pin-open`) and the lock lifts away (`lock-away`). `--ease-spring` is the
+   only overshooting curve in Sondra, and it stays here.
+   --------------------------------------------------------------------------- */
+:root {
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.shape-morph {
+  transition:
+    clip-path 420ms var(--ease-spring),
+    transform 360ms var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+@keyframes pin-in {
+  from {
+    transform: scale(0.1) rotate(-150deg);
+    opacity: 0;
+  }
+}
+.pin-in {
+  animation: pin-in 420ms var(--ease-spring) backwards;
+}
+
+@keyframes pin-out {
+  to {
+    transform: scale(0.1) rotate(120deg);
+    opacity: 0;
+  }
+}
+.pin-out {
+  animation: pin-out 200ms var(--ease-out) forwards;
+}
+
+/* Snow (1.3.1; as elements since 1.3.2, `components/Snow.tsx`): each flake falls
+   and sways by `transform` alone (Web Animations in pixels), so the compositor
+   moves it and the page's thread has nothing to do per frame. Fainter on paper
+   than on the dark page. */
+.snow-sky {
+  contain: strict;
+  --snow-k: 0.3;
+}
+:root[data-theme='dark'] .snow-sky {
+  --snow-k: 0.55;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .snow-sky {
+    --snow-k: 0.55;
+  }
+}
+.snow-fall {
+  position: absolute;
+  top: 0;
+  transform: translate3d(0, -30px, 0);
+}
+.snow-flake {
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: calc(var(--snow-a) * var(--snow-k));
+}
+
+/* A shape arriving without turning (1.3.2): it swells into place. Uses `scale`, so a
+   still `transform` (a fixed tilt) stays as it is. */
+@keyframes shape-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.shape-in {
+  animation: shape-in 320ms var(--ease-out) backwards;
+}
+
+/* A folded release in „Was ist neu“ is drawn only when it comes near the screen. */
+@utility cv-release {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
+}
+
+/* A part of the settings comes in quietly (1.3.2: the turning `pin-in` here was
+   „mega unprofessionell“): a short fade and a few pixels up, nothing turns. */
+@keyframes part-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.part-in {
+  animation: part-in 200ms var(--ease-out) backwards;
+}
+
+@keyframes pin-shake {
+  0%, 100% { transform: none; }
+  14% { transform: translateX(-12px); }
+  30% { transform: translateX(10px); }
+  46% { transform: translateX(-7px); }
+  62% { transform: translateX(5px); }
+  78% { transform: translateX(-2px); }
+}
+.pin-shake {
+  animation: pin-shake 460ms var(--ease-out);
+}
+
+@keyframes pin-open {
+  40% { transform: scale(1.25) rotate(90deg); }
+  to { transform: scale(0.85) rotate(180deg); }
+}
+.pin-open {
+  animation: pin-open 520ms var(--ease-settle) forwards;
+  animation-delay: var(--delay, 0ms);
+}
+
+@keyframes lock-away {
+  to {
+    opacity: 0;
+    transform: scale(1.04);
+    filter: blur(6px);
+  }
+}
+.lock-away {
+  animation: lock-away 300ms var(--ease-out) 380ms forwards;
+}
+
+/* The caret in the next empty slot. */
+@keyframes pin-caret {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.15; }
+}
+.pin-caret {
+  animation: pin-caret 1.1s steps(2, jump-none) infinite;
+}
+
+/* The vibration demo (1.3.1): a ring spreads from the shape at each buzz. */
+@keyframes demo-ring {
+  from { opacity: 0.7; transform: translateX(-50%) scale(0.9); }
+  to { opacity: 0; transform: translateX(-50%) scale(2.1); }
+}
+.demo-ring {
+  animation: demo-ring 520ms var(--ease-out) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-ring {
+    animation: none;
+    opacity: 0;
+  }
+  .shape-morph {
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .pin-in,
+  .part-in,
+  .shape-in,
+  .pin-out,
+  .pin-shake,
+  .pin-open,
+  .lock-away,
+  .pin-caret {
+    animation: none;
+  }
+}

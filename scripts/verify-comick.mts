@@ -1,0 +1,478 @@
+/**
+ * The Comick tracker against a stand-in for Comick's OAuth and library API (the
+ * endpoints and fields of Mihon's tracker, which is all there is to go by):
+ * PKCE sign-in with a popup, tokens and their refresh, search, a new entry
+ * (PUT) and a moved one (PATCH), progress that never goes back, a completed
+ * title that stays completed, the 404 and 429 answers, and what is sent when.
+ *
+ *   npm run verify:comick
+ */
+
+import { createHash } from 'node:crypto'
+
+const store = new Map<string, string>()
+const g = globalThis as unknown as Record<string, unknown>
+g.localStorage = {
+  getItem: (key: string) => store.get(key) ?? null,
+  setItem: (key: string, value: string) => void store.set(key, value),
+  removeItem: (key: string) => void store.delete(key),
+}
+g.document = { baseURI: 'https://sondra.test/' }
+const opened: URL[] = []
+let popup: 'answer' | 'deny' | 'blocked' | 'close' = 'answer'
+g.window = {
+  setTimeout,
+  clearTimeout,
+  open: (address: string) => {
+    if (popup === 'blocked') return null
+    const url = new URL(address)
+    opened.push(url)
+    if (popup !== 'close') {
+      setTimeout(() => {
+        const channel = new BroadcastChannel('sondra-comick')
+        channel.postMessage(popup === 'deny' ? { state: url.searchParams.get('state'), error: 'access_denied' } : { state: url.searchParams.get('state'), code: 'code-1' })
+        channel.close()
+      }, 20)
+    }
+    return {}
+  },
+}
+
+const comick = await import('../src/lib/comick')
+const { setSeriesPrefs } = await import('../src/lib/mangaSeries')
+const { standKey } = await import('../src/lib/manga')
+const { buildLibrary } = await import('../src/lib/manga')
+comick.pace.gap = 0
+
+let failures = 0
+function check(label: string, actual: unknown, expected: unknown) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected)
+  if (!ok) failures += 1
+  console.log(`${ok ? 'ok  ' : 'FEHL'}  ${label}${ok ? '' : `  erwartet ${JSON.stringify(expected)}, war ${JSON.stringify(actual)}`}`)
+}
+
+/* -- Comick, stand-in --------------------------------------------------------------------------------- */
+
+const library = new Map<string, { status: number; progress: { number: string } | null; rating: number | null }>()
+const sent: { method: string; path: string; body: unknown; auth: string | null }[] = []
+const tokens = { access: 'acc-1', refresh: 'ref-1', challenge: '', version: 1, expired: false, limit: false, forbidScope: false }
+
+globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
+  const url = new URL(String(input))
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const headers = (init.headers ?? {}) as Record<string, string>
+  if (url.href === 'https://comick.dev/api/auth/oauth2/token') {
+    const form = new URLSearchParams(String(init.body))
+    if (form.get('resource') !== 'https://api.comick.dev/integrations/v1') return json({ error: 'invalid_target' }, 400)
+    if (form.get('grant_type') === 'authorization_code') {
+      const verifier = form.get('code_verifier') ?? ''
+      const expected = createHash('sha256').update(verifier).digest('base64url')
+      if (form.get('code') !== 'code-1' || expected !== tokens.challenge || form.get('client_secret')) return json({ error: 'invalid_grant' }, 400)
+      return json({ access_token: tokens.access, refresh_token: tokens.refresh, expires_at: Math.floor(Date.now() / 1000) + 3600, scope: tokens.forbidScope ? 'library:read' : 'library:read library:write offline_access' })
+    }
+    if (form.get('grant_type') === 'refresh_token') {
+      if (form.get('refresh_token') !== tokens.refresh) return json({ error: 'invalid_grant' }, 400)
+      tokens.version += 1
+      tokens.access = `acc-${tokens.version}`
+      return json({ access_token: tokens.access, refresh_token: tokens.refresh, expires_at: Math.floor(Date.now() / 1000) + 3600, scope: 'library:read library:write offline_access' })
+    }
+  }
+  if (url.origin === 'https://api.comick.dev' && url.pathname.startsWith('/integrations/v1')) {
+    const path = url.pathname.replace('/integrations/v1', '') + url.search
+    const body = init.body ? JSON.parse(String(init.body)) : undefined
+    sent.push({ method: init.method ?? 'GET', path, body, auth: headers.Authorization ?? null })
+    if (headers.Authorization !== `Bearer ${tokens.access}` || tokens.expired) return json({ error: 'unauthorized' }, 401)
+    if (tokens.limit) return json({ error: 'rate' }, 429)
+    if (url.pathname.endsWith('/me')) return json({ data: { id: 'u1', username: 'leser' } })
+    if (url.pathname.endsWith('/titles')) {
+      if ((url.searchParams.get('q') ?? '').length > 100) return json({ error: 'long' }, 400)
+      const q = url.searchParams.get('q') ?? ''
+      if (q === 'Tower of God') return json({ data: [{ hid: 'ToGjp001', title: 'Tower of God', year: 2010, country: 'jp' }, { hid: 'ToGkr002', title: 'Tower of God', year: 2010, country: 'kr' }] })
+      if (q === 'Frieren') return json({ data: [{ hid: 'Fr000001', title: 'Frieren: Beyond Journey’s End', year: 2020, country: 'jp' }] })
+      if (q === 'Berserk') return json({ data: [{ hid: 'Be000001', title: 'berserk!', year: 1989, country: 'jp' }] })
+      return json({ data: [{ hid: 'AbCd1234', title: 'Solo Leveling', year: 2018, country: 'kr', cover_url: 'https://c.test/1.jpg' }] })
+    }
+    const entry = /\/me\/library\/([^/]+)$/.exec(url.pathname)
+    if (entry) {
+      const hid = decodeURIComponent(entry[1])
+      if (init.method === 'PUT') {
+        if (body.progress && body.progress.number === null) return json({ error: 'bad' }, 400)
+        library.set(hid, { status: body.status, progress: body.progress ? { number: String(body.progress.number) } : null, rating: null })
+        return json({ data: { hid } })
+      }
+      if (init.method === 'PATCH') {
+        const have = library.get(hid)
+        if (!have) return json({ error: 'missing' }, 404)
+        library.set(hid, { ...have, status: body.status ?? have.status, progress: body.progress ?? have.progress, rating: body.rating ?? have.rating })
+        return json({ data: { hid } })
+      }
+      const have = library.get(hid)
+      return have ? json({ data: { hid, title: 'x', ...have } }) : json({ error: 'missing' }, 404)
+    }
+  }
+  return json({ error: 'unknown' }, 404)
+}) as typeof fetch
+
+/* -- Not set up ---------------------------------------------------------------------------------------- */
+
+check('ohne Client-ID wird nicht verbunden', await comick.connectComick(), false)
+check('… und der Satz sagt, was fehlt', comick.useComick.getState().problem?.includes('Client-ID'), true)
+check('die Weiterleitung liegt auf der eigenen Seite', comick.comickRedirectUri(), 'https://sondra.test/comick.html')
+
+/* -- Sign-in --------------------------------------------------------------------------------------------- */
+
+comick.setComickClientId('  client-xyz ')
+popup = 'blocked'
+check('ein blockiertes Fenster wird gesagt', [await comick.connectComick(), comick.useComick.getState().problem?.includes('Pop-ups')], [false, true])
+popup = 'deny'
+check('abgelehnt', [await comick.connectComick(), comick.useComick.getState().problem?.includes('abgelehnt')], [false, true])
+
+popup = 'answer'
+const pending = comick.connectComick()
+await new Promise((resolve) => setTimeout(resolve, 5))
+const asked = opened.at(-1)!
+tokens.challenge = asked.searchParams.get('code_challenge') ?? ''
+check('PKCE mit S256, ohne Secret, mit den drei Bereichen', [asked.origin + asked.pathname, asked.searchParams.get('code_challenge_method'), asked.searchParams.get('client_id'), asked.searchParams.get('scope'), asked.searchParams.get('response_type')], ['https://comick.dev/api/auth/oauth2/authorize', 'S256', 'client-xyz', 'library:read library:write offline_access', 'code'])
+check('Weiterleitung und Ressource stehen in der Anfrage', [asked.searchParams.get('redirect_uri'), asked.searchParams.get('resource')], ['https://sondra.test/comick.html', 'https://api.comick.dev/integrations/v1'])
+check('verbunden', await pending, true)
+{
+  const s = comick.useComick.getState().settings
+  check('Tokens und Name sind da', [s.access, s.refresh, s.user, comick.comickConnected()], ['acc-1', 'ref-1', 'leser', true])
+}
+
+// A grant without the write scope is refused.
+comick.disconnectComick()
+tokens.forbidScope = true
+{
+  const again = comick.connectComick()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  tokens.challenge = opened.at(-1)!.searchParams.get('code_challenge') ?? ''
+  check('ohne „Bibliothek ändern“ → abgelehnt', [await again, comick.comickConnected()], [false, false])
+}
+tokens.forbidScope = false
+{
+  const again = comick.connectComick()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  tokens.challenge = opened.at(-1)!.searchParams.get('code_challenge') ?? ''
+  check('erneut verbunden', await again, true)
+}
+
+/* -- Search, link, progress ------------------------------------------------------------------------ */
+
+check('Suche: Treffer mit Kennung, Jahr, Land', await comick.searchComick('Solo Leveling'), [{ hid: 'AbCd1234', title: 'Solo Leveling', year: 2018, country: 'kr', cover: 'https://c.test/1.jpg' }])
+check('Suche kürzt auf 100 Zeichen', (await comick.searchComick('x'.repeat(300))).length, 1)
+check('Suche: manga, 20', sent.some((r) => r.path.startsWith('/titles?') && r.path.includes('media_type=manga') && r.path.includes('limit=20')), true)
+
+const series = { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }, { title: 'Chapter 10' }, { title: 'Extra' }] }
+const stands = {
+  'solo leveling|chapter 1': { page: 9, total: 10, at: 1 },
+  'solo leveling|chapter 2': { page: 9, total: 10, at: 2 },
+  'solo leveling|chapter 10': { page: 2, total: 10, at: 3 },
+}
+void buildLibrary
+check('das höchste fertig gelesene Kapitel (nicht das begonnene)', comick.lastFinished(series as never, stands), 2)
+check('ohne Verknüpfung wird nichts gesendet', await comick.syncSeries(series as never, stands), 'unlinked')
+
+comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+check('die Verknüpfung gilt für Schreibweisen des Titels', comick.comickLinkOf('solo  LEVELING')?.hid, 'AbCd1234')
+
+sent.length = 0
+check('neuer Eintrag: „added“', await comick.syncSeries(series as never, stands), 'added')
+check('… per PUT, Status Lese ich, Kapitel als Zahl', sent.find((r) => r.method === 'PUT')?.body, { status: 1, progress: { number: 2 } })
+check('jede Anfrage trägt das Token', sent.every((r) => r.auth === 'Bearer acc-1'), true)
+check('derselbe Stand wird nicht noch einmal gesendet', await comick.syncSeries(series as never, stands), 'already')
+
+await comick.reportFinished('Solo Leveling', 'Chapter 3')
+check('ein fertig gelesenes Kapitel wird gemeldet (PATCH, Zahl als Text)', library.get('AbCd1234'), { status: 1, progress: { number: '3' }, rating: null })
+sent.length = 0
+await comick.reportFinished('Solo Leveling', 'Chapter 3')
+check('dasselbe Kapitel noch einmal: keine Anfrage', sent.length, 0)
+await comick.reportFinished('Solo Leveling', 'Chapter 2')
+check('ein älteres Kapitel: keine Anfrage', sent.length, 0)
+library.set('AbCd1234', { status: 2, progress: { number: '3' }, rating: 9 })
+await comick.reportFinished('Solo Leveling', 'Chapter 4')
+check('Abgeschlossenes bleibt abgeschlossen, die Bewertung wird nicht angefasst', [library.get('AbCd1234')?.status, library.get('AbCd1234')?.progress, sent.filter((r) => r.method === 'PATCH').map((r) => Object.keys(r.body as object))], [2, { number: '4' }, [['status', 'progress']]])
+library.set('AbCd1234', { status: 4, progress: { number: '4' }, rating: null })
+await comick.reportFinished('Solo Leveling', 'Chapter 5')
+check('Abgebrochen und weitergelesen: wieder „Lese ich“', library.get('AbCd1234')?.status, 1)
+await comick.reportFinished('Solo Leveling', 'Ohne Nummer')
+check('ein Kapitel ohne Nummer wird nicht geraten', library.get('AbCd1234')?.progress, { number: '5' })
+
+comick.setComickAuto(false)
+sent.length = 0
+await comick.reportFinished('Solo Leveling', 'Chapter 6')
+check('„automatisch“ aus: nichts geht von selbst', sent.length, 0)
+comick.setComickAuto(true)
+
+/* -- Stand and stars go along ------------------------------------------------------------------------------- */
+check('Sterne als zehn Punkte', [comick.comickRating(4), comick.comickRating(5), comick.comickRating(1), comick.comickRating(0), comick.comickRating(undefined)], [8, 10, 2, undefined, undefined])
+check('Stände wie bei Mihon: Später ist „Plan to read“', comick.COMICK_STATUS, { reading: 1, later: 5, paused: 3, done: 2, dropped: 4 })
+{
+  const shelf = { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] }
+  check('ohne Angabe: nichts gelesen heisst „Plan to read“, ohne Sterne', comick.comickMeta(shelf as never, {}), { status: 5, rating: undefined })
+  setSeriesPrefs('Solo Leveling', { status: 'paused', rating: 4 })
+  check('der gesetzte Stand und die Sterne gehen mit', comick.comickMeta(shelf as never, {}), { status: 3, rating: 8 })
+
+  library.set('AbCd1234', { status: 1, progress: { number: '6' }, rating: null })
+  sent.length = 0
+  check('Fortschritt mit Stand und Sternen: ein PATCH', await comick.reportProgress('AbCd1234', 7, { status: 3, rating: 8 }), 'updated')
+  check('… Stand „On hold“, Kapitel 7, Wertung 8', [library.get('AbCd1234')?.status, library.get('AbCd1234')?.progress, library.get('AbCd1234')?.rating], [3, { number: '7' }, 8])
+  check('… in einer einzigen Anfrage', sent.filter((r) => r.method === 'PATCH').length, 1)
+
+  sent.length = 0
+  check('derselbe Fortschritt, geänderte Sterne: nur Stand und Sterne', await comick.reportProgress('AbCd1234', 7, { status: 3, rating: 10 }), 'already')
+  check('… die Wertung wird 10, das Kapitel bleibt', [library.get('AbCd1234')?.rating, library.get('AbCd1234')?.progress], [10, { number: '7' }])
+
+  library.delete('Neu00001')
+  await comick.reportProgress('Neu00001', 2, { status: 1, rating: 6 })
+  check('neuer Eintrag mit Stand und Sternen: PUT, dann die Wertung', [library.get('Neu00001')?.status, library.get('Neu00001')?.rating], [1, 6])
+
+  // After the person changes the stars or the stand: one request once they rest.
+  sent.length = 0
+  setSeriesPrefs('Solo Leveling', { rating: 5 })
+  comick.pushComickMeta(shelf as never, {})
+  comick.pushComickMeta(shelf as never, {})
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  check('Sterne geändert: eine Anfrage (nicht eine je Klick), Wertung 10, Stand „On hold“', [sent.filter((r) => r.method === 'PATCH').length, library.get('AbCd1234')?.rating, library.get('AbCd1234')?.status], [1, 10, 3])
+
+  comick.setComickMeta(false)
+  sent.length = 0
+  setSeriesPrefs('Solo Leveling', { status: 'done' })
+  comick.pushComickMeta(shelf as never, {})
+  await comick.reportFinished('Solo Leveling', 'Chapter 8', shelf as never, {})
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  check('„Stand und Bewertung mitsenden“ aus: nur das Kapitel geht (ein gelesenes Kapitel heisst „Lese ich“), keine Wertung', [library.get('AbCd1234')?.progress, library.get('AbCd1234')?.status, sent.some((r) => (r.body as { rating?: number } | undefined)?.rating !== undefined && r.method === 'PATCH' && sent.indexOf(r) > 0)], [{ number: '8' }, 1, false])
+  comick.setComickMeta(true)
+  setSeriesPrefs('Solo Leveling', { status: undefined, rating: 0 })
+  // Back to where the checks below start from.
+  library.set('AbCd1234', { status: 1, progress: { number: '5' }, rating: null })
+  comick.unlinkComick('Solo Leveling')
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+}
+
+/* -- Signed in: the library is matched and entered by itself ------------------------------------------------------ */
+check('Treffer: nur ein Titel mit genau diesem Namen (Gross-/Kleinschreibung, Satzzeichen egal)', [comick.pickHit('berserk', [{ hid: 'a', title: 'Berserk!', year: null, country: null, cover: null }])?.hid, comick.pickHit('Frieren', [{ hid: 'f', title: 'Frieren: Beyond Journey’s End', year: null, country: null, cover: null }])], ['a', null])
+check('Treffer: bei zwei gleichnamigen gilt das Land der Art (Manhwa → kr)', comick.pickHit('Tower of God', [{ hid: 'jp', title: 'Tower of God', year: null, country: 'jp', cover: null }, { hid: 'kr', title: 'Tower of God', year: null, country: 'kr', cover: null }], 'manhwa')?.hid, 'kr')
+{
+  const shelf = [
+    { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] },
+    { title: 'Frieren', chapters: [{ title: 'Chapter 1' }] },
+    { title: 'Tower of God', chapters: [{ title: 'Chapter 1' }] },
+  ]
+  const places = { [standKey('Solo Leveling', 'Chapter 1')]: { page: 9, total: 10, at: Date.now() } }
+  comick.unlinkComick('Solo Leveling')
+  setSeriesPrefs('Tower of God', { kind: 'manhwa' })
+  library.clear()
+  sent.length = 0
+  await comick.syncComickLibrary(shelf as never, places)
+  const run = comick.useComick.getState().sync
+  check('Abgleich: drei Serien durchgesehen, zwei bei Comick neu eingetragen, eine ohne Treffer', [run.running, run.done, run.total, run.added, run.unmatched], [false, 3, 3, 2, ['Frieren']])
+  check('Abgleich: Solo Leveling zugeordnet und mit Kapitel 1 eingetragen', [comick.comickLinkOf('Solo Leveling')?.hid, library.get('AbCd1234')?.progress, library.get('AbCd1234')?.status], ['AbCd1234', { number: '1' }, 1])
+  check('Abgleich: Tower of God (Manhwa → kr), noch nichts gelesen: „Plan to read“ ohne Fortschritt', [comick.comickLinkOf('Tower of God')?.hid, library.get('ToGkr002')?.status, library.get('ToGkr002')?.progress], ['ToGkr002', 5, null])
+  check('Abgleich: Frieren bleibt ohne Zuordnung, nichts Falsches wird eingetragen', [comick.comickLinkOf('Frieren'), library.has('Fr000001')], [null, false])
+  check('Abgleich: nur lesende Anfragen und das Eintragen — kein Löschen', [...new Set(sent.map((r) => r.method))].sort(), ['GET', 'PATCH', 'PUT'].filter((m) => sent.some((r) => r.method === m)))
+
+  sent.length = 0
+  await comick.syncComickLibrary(shelf as never, places)
+  check('Zweiter Abgleich: nichts Neues, keine Anfrage (Frieren wird eine Woche nicht erneut gefragt)', sent.length, 0)
+  await comick.syncComickLibrary(shelf as never, places, { force: true })
+  check('„Jetzt abgleichen“ fragt auch nach Frieren noch einmal', sent.some((r) => r.path.startsWith('/titles?') && r.path.includes('q=Frieren')), true)
+
+  comick.setComickAutoAdd(false)
+  comick.unlinkComick('Tower of God')
+  sent.length = 0
+  await comick.syncComickLibrary(shelf as never, places)
+  check('„Meine Serien eintragen“ aus: kein Abgleich von selbst', sent.length, 0)
+  await comick.reportFinished('Tower of God', 'Chapter 1', shelf[2] as never, {})
+  check('… auch kein Zuordnen beim Lesen', [sent.length, comick.comickLinkOf('Tower of God')], [0, null])
+  comick.setComickAutoAdd(true)
+  await comick.reportFinished('Tower of God', 'Chapter 1', shelf[2] as never, {})
+  check('Eingeschaltet: ein gelesenes Kapitel einer noch nicht zugeordneten Serie ordnet sie zu und meldet es', [comick.comickLinkOf('Tower of God')?.hid, library.get('ToGkr002')?.progress], ['ToGkr002', { number: '1' }])
+  library.clear()
+  comick.unlinkComick('Solo Leveling')
+  comick.unlinkComick('Tower of God')
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+  library.set('AbCd1234', { status: 1, progress: { number: '5' }, rating: null })
+}
+
+// A token that ended: the refresh token brings a new one, once.
+{
+  const s = comick.useComick.getState().settings
+  localStorage.setItem('sondra:comick', JSON.stringify({ ...s, expiresAt: Date.now() - 1000 }))
+}
+tokens.version = 1
+// (the page reads its own copy; a refresh happens when the stored end has passed)
+comick.useComick.setState((state) => ({ settings: { ...state.settings, expiresAt: Date.now() - 1000 } }))
+await comick.reportFinished('Solo Leveling', 'Chapter 6')
+check('abgelaufenes Token: neues über das Refresh-Token', [comick.useComick.getState().settings.access, library.get('AbCd1234')?.progress], ['acc-2', { number: '6' }])
+
+// A 401 with a token that looked good: one new try.
+tokens.access = 'acc-rotated'
+await comick.reportFinished('Solo Leveling', 'Chapter 7')
+check('ein abgelehntes Token wird einmal ersetzt', library.get('AbCd1234')?.progress, { number: '7' })
+
+tokens.limit = true
+comick.useComick.setState({ problem: null })
+await comick.reportFinished('Solo Leveling', 'Chapter 8')
+check('Comick bremst: ein Satz, keine Ausnahme im Leser', comick.useComick.getState().problem?.includes('bremst'), true)
+tokens.limit = false
+
+// Withdrawn at Comick: the connection is dropped, not kept half alive.
+tokens.refresh = 'ref-other'
+comick.useComick.setState((state) => ({ settings: { ...state.settings, expiresAt: Date.now() - 1000 } }))
+await comick.reportFinished('Solo Leveling', 'Chapter 9')
+check('zurückgezogen: getrennt, mit Satz', [comick.comickConnected(), comick.useComick.getState().problem?.includes('neu verbinden')], [false, true])
+
+comick.unlinkComick('Solo Leveling')
+check('Verknüpfung lösen', comick.comickLinkOf('Solo Leveling'), null)
+
+/* -- Signing in at another browser: the code is carried over ---------------------------------------------------- */
+{
+  comick.disconnectComick()
+  tokens.forbidScope = false
+  popup = 'close' // a browser of its own: nothing comes back over a channel
+  check('der Code wird erkannt: bloss, mit Adresse, mit Leerraum', [comick.codeFromPasted('  abcdEFGH12345  ')?.code, comick.codeFromPasted('https://sondra.test/comick.html?code=xyz98765&state=comick.copy.q')?.code, comick.codeFromPasted('https://sondra.test/comick.html?state=a')], ['abcdEFGH12345', 'xyz98765', null])
+  check('… und was kein Code ist, nicht', [comick.codeFromPasted(''), comick.codeFromPasted('hallo welt'), comick.codeFromPasted('kurz')], [null, null, null])
+  check('ohne begonnene Anmeldung: ein Satz, kein Absturz', [await comick.finishComickInBrowser('code-1'), comick.useComick.getState().problem?.includes('nicht in dieser Sitzung')], [false, true])
+
+  check('der Browser wird geöffnet', await comick.startComickInBrowser(), true)
+  const asked = opened.at(-1)!
+  check('… mit dem Marker im state, PKCE und der Weiterleitung der Seite', [asked.searchParams.get('state')?.startsWith('comick.copy.'), asked.searchParams.get('code_challenge_method'), asked.searchParams.get('redirect_uri')], [true, 'S256', 'https://sondra.test/comick.html'])
+  check('Sondra wartet auf den Code', comick.useComick.getState().awaitingCode, true)
+  tokens.challenge = asked.searchParams.get('code_challenge') ?? ''
+  check('etwas, das kein Code ist, wird gesagt, die Anmeldung bleibt offen', [await comick.finishComickInBrowser('hallo welt'), comick.useComick.getState().awaitingCode], [false, true])
+  check('der Code einer anderen Anmeldung wird nicht genommen', [await comick.finishComickInBrowser('https://sondra.test/comick.html?code=code-1&state=comick.copy.fremd'), comick.comickConnected()], [false, false])
+  check('mit dem richtigen Code: verbunden, mit Name', [await comick.finishComickInBrowser(`https://sondra.test/comick.html?code=code-1&state=${asked.searchParams.get('state')}`), comick.comickConnected(), comick.useComick.getState().settings.user, comick.useComick.getState().awaitingCode], [true, true, 'leser', false])
+  check('ein Code gilt einmal: derselbe noch einmal geht nicht', [await comick.finishComickInBrowser('code-1'), comick.comickConnected()], [false, true])
+
+  comick.disconnectComick()
+  check('ein falscher Code: abgelehnt, nicht verbunden, nicht mehr wartend', [(await comick.startComickInBrowser()) && (await comick.finishComickInBrowser('falscher-code-123')), comick.comickConnected(), comick.useComick.getState().awaitingCode], [false, false, false])
+  await comick.startComickInBrowser()
+  comick.cancelComickInBrowser()
+  check('abbrechen: nichts wartet mehr', comick.useComick.getState().awaitingCode, false)
+  popup = 'answer'
+}
+
+/* -- Taking over what Comick holds -------------------------------------------------------------------------------- */
+{
+  const manga = await import('../src/lib/manga')
+  // The sign-in was withdrawn above: connect again.
+  tokens.expired = false
+  popup = 'answer'
+  {
+    const again = comick.connectComick()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    tokens.challenge = opened.at(-1)!.searchParams.get('code_challenge') ?? ''
+    check('für das Holen: wieder verbunden', await again, true)
+  }
+  const wipe = () => {
+    store.delete('sondra:lesen:stand')
+    store.delete('sondra:lesen:stand@')
+  }
+  const finished = () => series.chapters.filter((chapter) => manga.isFinished(manga.readStands()[manga.standKey(series.title, chapter.title)])).map((chapter) => chapter.title)
+  wipe()
+  setSeriesPrefs('Solo Leveling', { rating: undefined, status: undefined })
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+  library.set('AbCd1234', { status: 1, progress: { number: '2' }, rating: 8 })
+  sent.length = 0
+  check('geholt: die Kapitel bis zu dem, was Comick als gelesen hat', [await comick.pullProgress(series as never), finished()], [2, ['Chapter 1', 'Chapter 2']])
+  check('… ohne etwas zu senden', sent.filter((r) => r.method !== 'GET').length, 0)
+  check('… von Hand Markiertes bekommt das Datum 1, nichts Echtes wird verdrängt', manga.readStands()['solo leveling|chapter 1']?.at, 1)
+  check('… die Sterne kommen mit, wo hier keine gesetzt sind (8 Punkte = 4 Sterne)', (await import('../src/lib/mangaSeries')).prefsOf('Solo Leveling').rating, 4)
+  check('… und es gilt als schon gemeldet', comick.comickLinkOf('Solo Leveling')?.reported, 2)
+  check('ein zweites Mal ist nichts neu', await comick.pullProgress(series as never), 0)
+  library.set('AbCd1234', { status: 1, progress: { number: '1' }, rating: 10 })
+  check('nie rückwärts: Comick steht weiter hinten, nichts wird ungelesen', [await comick.pullProgress(series as never), finished()], [0, ['Chapter 1', 'Chapter 2']])
+  check('eine Bewertung, die hier schon da ist, bleibt', (await import('../src/lib/mangaSeries')).prefsOf('Solo Leveling').rating, 4)
+  library.set('AbCd1234', { status: 1, progress: { number: '10' }, rating: null })
+  check('ein Kapitel ohne Nummer („Extra“) wird nie geraten', [await comick.pullProgress(series as never), finished()], [1, ['Chapter 1', 'Chapter 2', 'Chapter 10']])
+  library.delete('AbCd1234')
+  check('nicht bei Comick: nichts geholt', await comick.pullProgress(series as never), 0)
+
+  // In the sync: before the push, and only when switched on.
+  wipe()
+  library.set('AbCd1234', { status: 1, progress: { number: '2' }, rating: null })
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+  comick.setComickPull(false)
+  await comick.syncComickLibrary([series] as never, manga.readStands(), { force: true })
+  check('Schalter aus: der Abgleich holt nichts', finished(), [])
+  comick.setComickPull(true)
+  sent.length = 0
+  await comick.syncComickLibrary([series] as never, manga.readStands(), { force: true })
+  check('Schalter an: der Abgleich holt und sendet nicht zurück, was Comick schon hat', [finished(), sent.filter((r) => r.method === 'PATCH' || r.method === 'PUT').length], [['Chapter 1', 'Chapter 2'], 0])
+  check('… und sagt, wie viele', comick.useComick.getState().sync.pulled, 2)
+  sent.length = 0
+  await comick.syncComickLibrary([series] as never, manga.readStands())
+  check('nicht noch einmal, solange es nicht fällig ist (6 Stunden)', sent.length, 0)
+  wipe()
+}
+
+/* -- What the app lets through ----------------------------------------------------------------------------------------- */
+{
+  const rules = await import('../desktop/comick-rules.mjs')
+  check('die App spricht nur mit Comicks zwei Hosts, über https', ['https://comick.dev/api/auth/oauth2/token', 'https://api.comick.dev/integrations/v1/me', 'http://comick.dev/x', 'https://evil.example/x', 'https://comick.dev.evil.example/x', 'https://user:pw@comick.dev/x', 'file:///etc/passwd', 'nicht-eine-adresse'].map((a) => rules.comickAddress(a)), [true, true, false, false, false, false, false, false])
+  check('die Weiterleitung ist eine https-Adresse auf …/comick.html', ['https://sondra.lizge.ch/comick.html', 'https://sondra.lizge.ch/comick.html?x=1', 'http://sondra.lizge.ch/comick.html', 'https://sondra.lizge.ch/anderes.html', 'https://u:p@sondra.lizge.ch/comick.html'].map((a) => rules.redirectBase(a)), ['https://sondra.lizge.ch/comick.html', 'https://sondra.lizge.ch/comick.html', null, null, null])
+  const base = 'https://sondra.lizge.ch/comick.html'
+  check('die Antwort wird aus der Adresse gelesen: Code und state', rules.readRedirect(`${base}?code=abc&state=comick.x`, base), { code: 'abc', state: 'comick.x', error: '' })
+  check('… ein Fehler auch', rules.readRedirect(`${base}?error=access_denied&state=comick.x`, base), { code: '', state: 'comick.x', error: 'access_denied' })
+  check('jede andere Adresse ist keine Antwort', [rules.readRedirect('https://comick.dev/login', base), rules.readRedirect('https://sondra.lizge.ch/comick.html.evil/x?code=a', base), rules.readRedirect('https://evil.example/comick.html?code=a', base)], [null, null, null])
+  check('nur diese Kopfzeilen und Verben gehen mit', [[...rules.KEPT_HEADERS].sort(), [...rules.METHODS].sort()], [['accept', 'authorization', 'content-type'], ['DELETE', 'GET', 'PATCH', 'POST', 'PUT']])
+}
+
+/* -- In the Windows app: its own window and its own requests ------------------------------------------------ */
+{
+  comick.disconnectComick()
+  const door: string[] = []
+  let signin: { url: string; redirect: string } | null = null
+  let answer: 'ok' | 'denied' | 'closed' | 'wrong-state' = 'ok'
+  let direct = 0
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    direct += 1
+    return realFetch(...args)
+  }) as typeof fetch
+  ;(globalThis as Record<string, unknown>).__sondraComickTest = async (action: string, options?: Record<string, unknown>) => {
+    door.push(action)
+    if (action === 'signin') {
+      signin = options as { url: string; redirect: string }
+      const url = new URL(signin.url)
+      // The stand-in checks the code against the challenge the page sent.
+      tokens.challenge = url.searchParams.get('code_challenge') ?? ''
+      if (answer === 'closed') return { cancelled: true }
+      if (answer === 'denied') return { state: url.searchParams.get('state'), error: 'access_denied' }
+      return { state: answer === 'wrong-state' ? 'comick.other' : url.searchParams.get('state'), code: 'code-1' }
+    }
+    if (action === 'fetch') {
+      const { url, method, headers, body } = options as { url: string; method: string; headers: Record<string, string>; body?: string }
+      const response = await realFetch(url, { method, headers, body })
+      return { status: response.status, text: await response.text() }
+    }
+    return { ok: true }
+  }
+  const connectInApp = (mode: typeof answer) => {
+    answer = mode
+    return comick.connectComick()
+  }
+  comick.setComickClientId('app-client')
+  check('in der App ist die Weiterleitung die der Website (die bei Comick eingetragene)', comick.comickRedirectUri(), 'https://sondra.lizge.ch/comick.html')
+  check('in der App: abgelehnt wird gesagt', [await connectInApp('denied'), comick.useComick.getState().problem?.includes('abgelehnt')], [false, true])
+  check('in der App: das geschlossene Fenster ist keine Fehlermeldung', [await connectInApp('closed'), comick.useComick.getState().problem], [false, null])
+  check('in der App: eine fremde Antwort (falscher state) wird nicht genommen', [await connectInApp('wrong-state'), comick.comickConnected()], [false, false])
+  signin = null
+  check('in der App: die Anmeldung gelingt', [await connectInApp('ok'), comick.comickConnected()], [true, true])
+  check('… mit dem Fenster der App, der Weiterleitung der Website und PKCE', [(signin as { redirect: string } | null)?.redirect, new URL((signin as { url: string } | null)?.url ?? 'x:/').searchParams.get('code_challenge_method')], ['https://sondra.lizge.ch/comick.html', 'S256'])
+  check('… und der Austausch des Codes und die Anfrage nach dem Namen gingen durch die App, nie die Seite selbst', [door.filter((action) => action === 'fetch').length >= 2, direct], [true, 0])
+  const before = direct
+  await comick.searchComick('Frieren')
+  check('eine Suche geht ebenfalls durch die App, nicht durch die Seite', [door.filter((action) => action === 'fetch').length >= 3, direct - before], [true, 0])
+  delete (globalThis as Record<string, unknown>).__sondraComickTest
+  globalThis.fetch = realFetch
+  comick.disconnectComick()
+}
+
+if (failures) {
+  console.error(`\n${failures} Prüfung(en) fehlgeschlagen`)
+  process.exit(1)
+}
+console.log('\nComick-Tracking: alles in Ordnung')
+process.exit(0)

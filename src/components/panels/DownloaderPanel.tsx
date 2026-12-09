@@ -1,0 +1,3990 @@
+/**
+ * Getting something in from an address.
+ *
+ * This is the only screen in Sondra that talks to a server, and it says so
+ * before it does anything — at the top, in the first sentence, not in a
+ * footnote. Everything else in the app runs in the tab; this one step cannot,
+ * because a browser is not permitted to fetch a video from a site that did not
+ * invite it, and none of them invite it.
+ *
+ * The panel used to open on the configuration for that: which instance, which
+ * key, which cookies, which of two services. All of it real and all of it
+ * necessary for the hard cases — and all of it in front of somebody who only
+ * wanted to paste a link. That panel is still here, complete, one click down
+ * under "Mehr Wege". In front of it is the case that needs nothing at all:
+ * paste, choose, download.
+ */
+
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+
+import { APP_BRIDGE, IN_DESKTOP_APP } from '../../lib/desktop'
+import { ANDROID_BRIDGE, type YtdlpInfo } from '../../lib/android'
+import { DeviceDownload, DeviceJobs, forDevice } from './DeviceDownload'
+import { sendStreamToPlayer } from '../../lib/player'
+import { sendAppNotification } from '../../lib/notifications'
+import {
+  getDownloadChimeEnabled,
+  playCompletionChime,
+  setDownloadChimeEnabled,
+  updateDownloadProgressState,
+} from '../../lib/backgroundDownload'
+import { haptic } from '../../lib/haptics'
+import { useIngestFiles } from '../../hooks/useIngest'
+import { opusArgs } from '../../lib/convert'
+import {
+  buildUrlWithEpisode,
+  deriveLinkTitle,
+  extractAddresses,
+  isAniworldUrl,
+  isHlsPlaylistText,
+  isPortalUrl,
+  isSupportedUrl,
+  parseLinkEpisodeInfo,
+  saveBytes,
+} from '../../lib/download'
+import { formatBytes, formatDuration } from '../../lib/format'
+import { offerDownloadToDrive, saveResultToDrive, useDrive } from '../../lib/googleDrive'
+import { episodeFolder, type FolderScheme } from '../../lib/storageLayout'
+import { putBytesToWebdav, refreshWebdav, useWebdav, WEBDAV_SUPPORTED, webdavAnswerProblem, webdavReady } from '../../lib/webdav'
+import { DownloadTargets, FolderSchemeField } from './DownloadTargets'
+import { PowerAfterSelect, PowerCountdown } from '../PowerAfter'
+import { PushSettingsLink } from '../PushSettings'
+import { LanguageOrder } from './LanguageOrder'
+import { getLanguageOrder, langOfKey } from '../../lib/languages'
+import type { PowerAfter } from '../../lib/power'
+import { getProjectToolState, setProjectToolState } from '../../lib/project'
+import { decodeWithBrowser } from '../../lib/audio'
+import { SPEECH_MODELS, toSpeechSamples, transcribe, toSrt } from '../../lib/transcribe'
+import { tagAudioFile } from '../../lib/tagger'
+import {
+  StudioError,
+  downloadStream,
+  filenameFor,
+  isHlsStream,
+  resolveViaService,
+  type StealthMode,
+  type StudioResult,
+  type StudioStream,
+} from '../../lib/studio'
+import { serviceConnection } from '../../lib/serviceState'
+import { kindFromMime, useSession } from '../../state/store'
+import { ArrowRight, Button, Card, Notice, Progress, Select, Toggle } from '../ui/primitives'
+import { SCENES } from '../StartArt'
+import { ChoiceRow } from '../editor/EditorShell'
+import { loadFfmpeg, runFfmpeg } from '../../lib/ffmpegClient'
+import { AdvancedDownloader } from './DownloaderAdvanced'
+import { openGetAppDialog } from '../GetApp'
+import { createZip, uniqueEntryNames } from '../../lib/zip'
+import { ZipSave } from '../ZipSave'
+import { DriveSaveButton } from '../GoogleDrive'
+import {
+  DOWNLOADER_LOOKUP_EVENT,
+  noteEpisodeLanguage,
+  setMerkItems,
+  takePendingBatchLookup,
+  takePendingLookup,
+  useMerkliste,
+  type SavedLinkItem,
+} from '../../lib/merkliste'
+import { AUDIO_QUALITY_OPTIONS, LANGUAGE_OPTIONS, VIDEO_QUALITY_OPTIONS, episodeKindOf } from './merklisteShared'
+import { EpisodePicker } from './EpisodePicker'
+
+export type AudioOutputFormat = 'original' | 'mp3' | 'wav' | 'm4a' | 'flac' | 'opus'
+
+export type VideoFilePref = 'untouched' | 'best' | '1080p' | '720p' | '480p' | '360p'
+export type VideoAdaptMode = 'stream_only' | 'reencode_lower'
+export type AudioFilePref = 'untouched' | 'high' | 'medium' | 'low' | 'lossless'
+export type DirectFilePref = 'untouched' | 'apply_media_prefs'
+export type DownloadDeliveryMode =
+  | 'session_only'
+  | 'session_and_save'
+  | 'save_only'
+  | 'drive_only'
+  | 'drive_and_save'
+  | 'webdav_only'
+  | 'drive_and_webdav'
+export type AniworldLanguagePref = 'auto' | 'ger_sub' | 'ger_dub' | 'eng_sub'
+
+export interface DownloadFilePreferences {
+  videoPref: VideoFilePref
+  videoAdaptMode: VideoAdaptMode
+  audioPref: AudioFilePref
+  directPref: DirectFilePref
+  deliveryMode: DownloadDeliveryMode
+  aniworldLanguage: AniworldLanguagePref
+  directToDisk?: boolean
+  /** How series folders are named below the target (a folder, a NAS, WebDAV). */
+  folderScheme?: FolderScheme
+}
+
+const DEFAULT_DOWNLOAD_PREFS: DownloadFilePreferences = {
+  videoPref: 'untouched',
+  videoAdaptMode: 'stream_only',
+  audioPref: 'high',
+  directPref: 'untouched',
+  deliveryMode: 'session_only',
+  aniworldLanguage: 'auto',
+  directToDisk: true,
+  folderScheme: 'sondra',
+}
+
+const DOWNLOAD_PREFS_KEY = 'sondra:download_prefs'
+
+function loadDownloadPrefs(): DownloadFilePreferences {
+  try {
+    const raw = localStorage.getItem(DOWNLOAD_PREFS_KEY)
+    if (!raw) return DEFAULT_DOWNLOAD_PREFS
+    const parsed = JSON.parse(raw) as Partial<DownloadFilePreferences>
+    return { ...DEFAULT_DOWNLOAD_PREFS, ...parsed }
+  } catch {
+    return DEFAULT_DOWNLOAD_PREFS
+  }
+}
+
+/**
+ * What a chosen delivery comes to here. The Drive modes need Drive set up, the
+ * WebDAV modes the Windows app and an address entered; a mode that cannot be
+ * had gives way to what is left of it — and to the session, as before, when
+ * nothing is.
+ */
+function deliveryOf(mode: DownloadDeliveryMode, drive: boolean, webdav: boolean): DownloadDeliveryMode {
+  switch (mode) {
+    case 'drive_only':
+      return drive ? mode : 'session_only'
+    case 'drive_and_save':
+      return drive ? mode : 'save_only'
+    case 'webdav_only':
+      return webdav ? mode : 'session_only'
+    case 'drive_and_webdav':
+      if (drive && webdav) return mode
+      return drive ? 'drive_only' : webdav ? 'webdav_only' : 'session_only'
+    default:
+      return mode
+  }
+}
+
+/** Where the file goes: Google Drive, a folder on this computer or a NAS, a WebDAV folder, the session. */
+const toDrive = (mode: DownloadDeliveryMode) => mode === 'drive_only' || mode === 'drive_and_save' || mode === 'drive_and_webdav'
+const toFolder = (mode: DownloadDeliveryMode) => mode === 'save_only' || mode === 'session_and_save' || mode === 'drive_and_save'
+const toWebdav = (mode: DownloadDeliveryMode) => mode === 'webdav_only' || mode === 'drive_and_webdav'
+const toSession = (mode: DownloadDeliveryMode) => mode === 'session_only' || mode === 'session_and_save'
+
+/** Whether the folder scheme is shown (and the select shares its row with it). */
+const needsLayoutMode = (mode: DownloadDeliveryMode) =>
+  mode === 'save_only' || mode === 'drive_and_save' || mode === 'webdav_only' || mode === 'drive_and_webdav'
+
+/** One line under the choice of delivery; says so when the chosen mode still waits for its set-up. */
+function deliveryHint(chosen: DownloadDeliveryMode, effective: DownloadDeliveryMode): string {
+  const waiting =
+    chosen !== effective && toWebdav(chosen)
+      ? ' Solange WebDAV nicht eingerichtet ist, landet der Download in der Sitzung.'
+      : ''
+  switch (chosen) {
+    case 'drive_only':
+      return 'Schickt die Datei nach Google Drive, in „Sondra/Heruntergeladen“, ohne sie in die Sitzung zu laden.'
+    case 'drive_and_save':
+      return 'Speichert die Datei im Zielordner und schickt sie nach Google Drive, ohne Sitzung.'
+    case 'webdav_only':
+      return `Sendet die Datei an Ihren WebDAV-Ordner, ohne Kopie hier und ohne Sitzung.${waiting}`
+    case 'drive_and_webdav':
+      return `Sendet die Datei an Ihren WebDAV-Ordner und nach Google Drive, ohne Sitzung.${waiting}`
+    case 'save_only':
+      return IN_DESKTOP_APP
+        ? 'Speichert die Datei sofort im Zielordner, ohne sie in die Sitzung zu laden.'
+        : 'Speichert die Datei sofort im Download-Ordner, ohne sie in die Sitzung zu laden.'
+    case 'session_and_save':
+      return 'Lädt die Datei gleichzeitig in Ihren Download-Ordner und in die aktuelle Sitzung.'
+    default:
+      return 'Legt die geladene Datei bereit für alle Werkzeuge in Sondra.'
+  }
+}
+
+function saveDownloadPrefs(prefs: DownloadFilePreferences): void {
+  try {
+    localStorage.setItem(DOWNLOAD_PREFS_KEY, JSON.stringify(prefs))
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function targetHeightForVideoPref(pref: VideoFilePref): number | null {
+  if (pref === '1080p') return 1080
+  if (pref === '720p') return 720
+  if (pref === '480p') return 480
+  if (pref === '360p') return 360
+  return null
+}
+
+function streamHeight(stream: StudioStream): number | null {
+  if (typeof stream.height === 'number' && stream.height > 0) return stream.height
+  const match = stream.label.match(/(2160|1440|1080|720|480|360|240|144)p/i)
+  return match ? Number(match[1]) : null
+}
+
+const AUDIO_FORMAT_CONFIGS: { id: AudioOutputFormat; label: string; desc: string; ext: string; mime: string }[] = [
+  { id: 'original', label: 'Original', desc: 'Gar nicht anpassen (Original-Tonspur direkt laden)', ext: 'm4a', mime: 'audio/mp4' },
+  { id: 'mp3', label: 'MP3', desc: '320 kbps (Standard)', ext: 'mp3', mime: 'audio/mpeg' },
+  { id: 'wav', label: 'WAV', desc: 'Verlustfrei (PCM)', ext: 'wav', mime: 'audio/wav' },
+  { id: 'm4a', label: 'M4A', desc: 'AAC 256k (Apple / Mobile)', ext: 'm4a', mime: 'audio/mp4' },
+  { id: 'flac', label: 'FLAC', desc: 'Verlustfrei komprimiert', ext: 'flac', mime: 'audio/flac' },
+  { id: 'opus', label: 'OPUS', desc: '160k (Kompakt & Klar)', ext: 'opus', mime: 'audio/ogg' },
+]
+
+function SettingsGearIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      className="size-[15px] shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <circle cx="10" cy="10" r="2.4" />
+      <path d="M8.03 4.76L8.34 2.58A7.6 7.6 0 0 1 11.66 2.58L11.97 4.76A5.6 5.6 0 0 1 13.55 5.67L15.59 4.86A7.6 7.6 0 0 1 17.25 7.73L15.53 9.09A5.6 5.6 0 0 1 15.53 10.91L17.25 12.27A7.6 7.6 0 0 1 15.59 15.14L13.55 14.33A5.6 5.6 0 0 1 11.97 15.24L11.66 17.42A7.6 7.6 0 0 1 8.34 17.42L8.03 15.24A5.6 5.6 0 0 1 6.45 14.33L4.41 15.14A7.6 7.6 0 0 1 2.75 12.27L4.47 10.91A5.6 5.6 0 0 1 4.47 9.09L2.75 7.73A7.6 7.6 0 0 1 4.41 4.86L6.45 5.67A5.6 5.6 0 0 1 8.03 4.76Z" />
+    </svg>
+  )
+}
+
+interface StreamGroup {
+  id: string
+  title: string
+  badge?: string
+  isAudio: boolean
+  streams: StudioStream[]
+}
+
+function groupStreams(streams: StudioStream[], videoPref: VideoFilePref = 'untouched', audioPref: AudioFilePref = 'high'): StreamGroup[] {
+  const groups = new Map<string, StreamGroup>()
+
+  for (const s of streams) {
+    const isAudioOnly = !s.hasVideo && s.hasAudio
+    if (isAudioOnly) {
+      if (!groups.has('audio')) {
+        groups.set('audio', {
+          id: 'audio',
+          title: 'Nur Ton',
+          badge: 'Audio',
+          isAudio: true,
+          streams: [],
+        })
+      }
+      groups.get('audio')!.streams.push(s)
+      continue
+    }
+
+    // Video streams
+    const resMatch = s.label.match(/(2160p|1440p|1080p|720p|480p|360p|240p|144p)/i)
+    const resKey = resMatch ? resMatch[1].toLowerCase() : s.height ? `${s.height}p` : 'video'
+    let title = resKey.toUpperCase()
+    let badge: string | undefined = undefined
+
+    if (resKey === '2160p') {
+      title = '2160p (4K UHD)'
+      badge = '4K'
+    } else if (resKey === '1440p') {
+      title = '1440p (2K QHD)'
+      badge = '2K'
+    } else if (resKey === '1080p') {
+      title = '1080p (Full HD)'
+      badge = 'Full HD'
+    } else if (resKey === '720p') {
+      title = '720p (HD)'
+      badge = 'HD'
+    } else if (resKey === '480p') {
+      title = '480p (Standard)'
+      badge = 'SD'
+    } else if (resKey === '360p') {
+      title = '360p (Kompakt)'
+    } else if (resKey === '240p') {
+      title = '240p (Niedrig)'
+    } else if (resKey === '144p') {
+      title = '144p (Minimal)'
+    } else if (resKey === 'video') {
+      title = s.label || 'Video'
+    }
+
+    if (!groups.has(resKey)) {
+      groups.set(resKey, {
+        id: resKey,
+        title,
+        badge,
+        isAudio: false,
+        streams: [],
+      })
+    }
+    groups.get(resKey)!.streams.push(s)
+  }
+
+  // Deduplicate each group:
+  // - Video resolution groups: pick ONE best stream per resolution (preferring muxed video+audio and MP4 container, then highest size)
+  // - Audio group: deduplicate identical bitrates and keep at most 3 distinct quality tiers (Beste, Mittel, Kompakt)
+  for (const group of groups.values()) {
+    if (group.isAudio) {
+      if (audioPref === 'low') {
+        group.streams.sort((a, b) => (a.bytes ?? Number.MAX_SAFE_INTEGER) - (b.bytes ?? Number.MAX_SAFE_INTEGER))
+      } else {
+        group.streams.sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0))
+      }
+      const seenBitrate = new Set<string>()
+      const uniqueAudio: StudioStream[] = []
+      for (const s of group.streams) {
+        const br = s.label.match(/(\d+\s*kbit\/s)/i)?.[1]?.replace(/\s+/g, '') ?? `${s.ext}-${s.bytes ?? s.id}`
+        if (seenBitrate.has(br)) continue
+        seenBitrate.add(br)
+        uniqueAudio.push(s)
+      }
+      if (uniqueAudio.length > 3) {
+        const midIdx = Math.floor(uniqueAudio.length / 2)
+        group.streams = [uniqueAudio[0], uniqueAudio[midIdx], uniqueAudio[uniqueAudio.length - 1]]
+      } else {
+        group.streams = uniqueAudio
+      }
+    } else {
+      group.streams.sort((a, b) => {
+        const audioDiff = (b.hasAudio ? 1 : 0) - (a.hasAudio ? 1 : 0)
+        if (audioDiff !== 0) return audioDiff
+        const mp4Diff = (b.ext.toLowerCase() === 'mp4' ? 1 : 0) - (a.ext.toLowerCase() === 'mp4' ? 1 : 0)
+        if (mp4Diff !== 0) return mp4Diff
+        return (b.bytes ?? 0) - (a.bytes ?? 0)
+      })
+      if (group.id !== 'video' && group.streams.length > 1) {
+        group.streams = [group.streams[0]]
+      }
+    }
+  }
+
+  // Order groups descending by resolution, but place preferred resolution group first if specified
+  const resOrder = ['2160p', '1440p', '1080p', '720p', '480p', '360p', '240p', '144p', 'video', 'audio']
+  const prefTarget = targetHeightForVideoPref(videoPref)
+  return Array.from(groups.values()).sort((a, b) => {
+    if (prefTarget !== null && !a.isAudio && !b.isAudio) {
+      const hA = parseInt(a.id, 10)
+      const hB = parseInt(b.id, 10)
+      if (!Number.isNaN(hA) && !Number.isNaN(hB)) {
+        const aFits = hA <= prefTarget
+        const bFits = hB <= prefTarget
+        if (aFits !== bFits) return aFits ? -1 : 1
+        if (aFits && bFits) return hB - hA
+        return hA - hB
+      }
+    }
+    const idxA = resOrder.indexOf(a.id)
+    const idxB = resOrder.indexOf(b.id)
+    return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB)
+  })
+}
+
+async function processDownloadedAudio(
+  bytes: Uint8Array,
+  inputExt: string,
+  targetFormat: AudioOutputFormat,
+  audioPref: AudioFilePref,
+  hasVideo: boolean,
+  meta: { title?: string | null; artist?: string | null; coverUrl?: string | null },
+  signal?: AbortSignal,
+  onStatus?: (status: string) => void,
+): Promise<{ bytes: Uint8Array; ext: string; mime: string }> {
+  const cleanInExt = (inputExt || 'mp4').replace(/^\./, '').toLowerCase()
+  const mimeMap: Record<string, string> = {
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    m4a: 'audio/mp4',
+    flac: 'audio/flac',
+    opus: 'audio/ogg',
+    ogg: 'audio/ogg',
+    aac: 'audio/aac',
+    webm: 'audio/webm',
+  }
+
+  // Untouched audio: if already audio-only, return 1:1 without FFmpeg re-encoding or altering bytes
+  if (targetFormat === 'original' || audioPref === 'untouched') {
+    if (!hasVideo) {
+      return { bytes, ext: cleanInExt, mime: mimeMap[cleanInExt] || 'audio/mp4' }
+    }
+    // Source has video, extract audio stream without re-encoding if container matches, otherwise AAC
+    await loadFfmpeg()
+    const inName = `dl_in_${Date.now()}.${cleanInExt}`
+    const copyExt = cleanInExt === 'webm' ? 'opus' : 'm4a'
+    const copyOut = `dl_out_${Date.now()}.${copyExt}`
+    onStatus?.('Original-Tonspur wird ohne Umrechnung herausgelöst …')
+    try {
+      const { files } = await runFfmpeg({
+        input: { [inName]: bytes },
+        output: [copyOut],
+        args: ['-i', inName, '-vn', '-c:a', 'copy', copyOut],
+        signal,
+      })
+      const copied = files[copyOut]
+      if (copied && copied.byteLength > 0) {
+        return { bytes: copied, ext: copyExt, mime: mimeMap[copyExt] || 'audio/mp4' }
+      }
+    } catch {
+      /* fallback to standard extraction below */
+    }
+  }
+
+  const effectiveFormat: Exclude<AudioOutputFormat, 'original'> =
+    targetFormat === 'original' ? 'm4a' : targetFormat
+
+  if (!hasVideo && cleanInExt === effectiveFormat && audioPref !== 'low' && audioPref !== 'medium') {
+    const tagged = await tagAudioFile(bytes, cleanInExt, meta, signal)
+    return { bytes: tagged, ext: cleanInExt, mime: mimeMap[cleanInExt] || 'audio/mp4' }
+  }
+
+  await loadFfmpeg()
+  const inName = `dl_in_${Date.now()}.${cleanInExt}`
+  const outExt = effectiveFormat
+  const outName = `dl_out_${Date.now()}.${outExt}`
+
+  const mp3Bitrate = audioPref === 'low' ? '128k' : audioPref === 'medium' ? '192k' : '320k'
+  const aacBitrate = audioPref === 'low' ? '128k' : audioPref === 'medium' ? '192k' : '256k'
+  const opusBitrate = audioPref === 'low' ? '96k' : audioPref === 'medium' ? '128k' : '160k'
+
+  const args: string[] = ['-i', inName, '-vn']
+  if (effectiveFormat === 'mp3') {
+    args.push('-b:a', mp3Bitrate)
+  } else if (effectiveFormat === 'm4a') {
+    args.push('-c:a', 'aac', '-b:a', aacBitrate)
+  } else if (effectiveFormat === 'flac') {
+    args.push('-c:a', 'flac')
+  } else if (effectiveFormat === 'opus') {
+    args.push(...opusArgs(opusBitrate))
+  } else if (effectiveFormat === 'wav') {
+    // wav default PCM
+  } else {
+    args.push('-c:a', 'aac', '-b:a', aacBitrate)
+  }
+  args.push(outName)
+
+  onStatus?.(`Tonspur wird als ${outExt.toUpperCase()} extrahiert …`)
+  const { files } = await runFfmpeg({
+    input: { [inName]: bytes },
+    output: [outName],
+    args,
+    signal,
+  })
+
+  let outBytes = files[outName]
+  if (!outBytes || outBytes.byteLength === 0) {
+    throw new Error(`Audio-Extraktion nach ${outExt.toUpperCase()} fehlgeschlagen.`)
+  }
+
+  outBytes = await tagAudioFile(outBytes, outExt, meta, signal)
+
+  return { bytes: outBytes, ext: outExt, mime: mimeMap[outExt] || 'audio/mp4' }
+}
+
+async function reencodeVideoToTargetHeight(
+  bytes: Uint8Array,
+  inputExt: string,
+  targetHeight: number,
+  signal?: AbortSignal,
+  onStatus?: (status: string) => void,
+): Promise<{ bytes: Uint8Array; ext: string; mime: string }> {
+  const cleanInExt = (inputExt || 'mp4').replace(/^\./, '').toLowerCase()
+  await loadFfmpeg()
+  const inName = `dl_vin_${Date.now()}.${cleanInExt}`
+  const outName = `dl_vout_${Date.now()}.mp4`
+  onStatus?.(`Video wird auf ${targetHeight}p angepasst …`)
+  const { files } = await runFfmpeg({
+    input: { [inName]: bytes },
+    output: [outName],
+    args: [
+      '-i',
+      inName,
+      '-vf',
+      `scale=-2:'min(${targetHeight},ih)'`,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'medium',
+      '-crf',
+      targetHeight <= 360 ? '26' : '24',
+      '-c:a',
+      'aac',
+      '-b:a',
+      targetHeight <= 360 ? '96k' : '128k',
+      '-movflags',
+      '+faststart',
+      outName,
+    ],
+    signal,
+  })
+  const outBytes = files[outName]
+  if (!outBytes || outBytes.byteLength === 0) {
+    return { bytes, ext: cleanInExt, mime: 'video/mp4' }
+  }
+  return { bytes: outBytes, ext: 'mp4', mime: 'video/mp4' }
+}
+
+function NotLocalNotice() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div role="note" className="rounded-nav bg-panel-cool px-[12px] py-[8px] ring-1 ring-inset ring-rule">
+      <div className="flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] text-small">
+        <span className="flex items-center gap-[8px] text-ink">
+          <svg viewBox="0 0 16 16" className="size-[15px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M8 1.6l6.2 10.8H1.8zM8 6.2v3.1M8 11.2h.01" />
+          </svg>
+          <span className="font-semibold">Herunterladen läuft über einen Dienst</span>
+          <span className="text-muted">· Bitte nur laden, was erlaubt ist.</span>
+        </span>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+        >
+          {open ? 'Weniger' : 'Hinweis'}
+        </button>
+      </div>
+      {open ? (
+        <ul className="mt-[8px] grid gap-x-[20px] gap-y-[6px] border-t border-line pt-[8px] text-small leading-[1.45] text-prose sm:grid-cols-3 [&_li]:max-w-none">
+          <li>
+            Die Adresse geht an einen Dienst dieser Seite. Ihre lokalen Dateien sieht er nie.
+          </li>
+          <li>
+            Gespeichert wird dort nichts; alles Weitere passiert wieder lokal im Tab.
+          </li>
+          <li className="font-semibold text-ink">
+            Ich hafte dafür absolut nicht. Laden Sie nur herunter, was Sie herunterladen dürfen. Kopierschutz wird nicht umgangen.
+          </li>
+        </ul>
+      ) : null}
+    </div>
+  )
+}
+
+/** Whether the browser believes it has a network — offline the tools work, this one cannot. */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine))
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+  return online
+}
+
+function AppNotice({ where }: { where: 'Rechner' | 'Telefon' }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div role="note" className="rounded-nav bg-panel-soft px-[12px] py-[8px] ring-1 ring-inset ring-rule">
+      <div className="flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] text-small">
+        <span className="text-prose">
+          <strong className="font-semibold text-ink">Direkt über {where === 'Telefon' ? 'dieses Telefon' : 'diesen Rechner'} (yt-dlp)</strong> · Bitte nur laden, was Sie herunterladen dürfen.
+        </span>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+        >
+          {open ? 'Weniger' : 'Hinweis'}
+        </button>
+      </div>
+      {open ? (
+        <p className="mt-[6px] border-t border-line pt-[6px] text-small leading-[1.45] text-prose">
+          Sondra fragt die Seite direkt auf {where === 'Telefon' ? 'diesem Telefon' : 'diesem Rechner'} an, ohne fremden Server dazwischen
+          {where === 'Telefon' ? ' — AniWorld und seine Hoster gehen weiter über Sondras eigenen Dienst' : ''}. Ich hafte dafür absolut nicht;
+          Kopierschutz wird nicht umgangen.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+
+interface BatchItem {
+  /** Stable for the life of the entry, whatever happens to the rows around it. */
+  id: string
+  url: string
+  titleHint?: string
+  status: 'pending' | 'resolving' | 'ready' | 'downloading' | 'done' | 'error'
+  result?: StudioResult
+  selectedStreamId?: string
+  error?: string
+  progress?: { loaded: number; total: number | null } | null
+  taken?: { name: string; bytes: Uint8Array; mime: string }
+  groupId?: string
+  groupTitle?: string
+  /** The title the list itself gave this entry (a feed's episode title). */
+  sourceTitle?: string
+}
+
+interface NetworkAdapter {
+  id: string
+  name: string
+  address: string | null
+}
+
+interface DownloadHistoryItem {
+  id: string
+  url: string
+  title: string
+  author: string
+  format: string
+  bytes?: number
+  timestamp: number
+}
+
+const HISTORY_KEY = 'sondra:download_history'
+
+function loadDownloadHistory(): DownloadHistoryItem[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveDownloadHistory(items: DownloadHistoryItem[]): void {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 20)))
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+// The Merkliste's entries live in their own store (`lib/merkliste.ts`), shared
+// with the Merkliste tab; the types are re-exported for older imports.
+export type { SavedLinkItem, SavedLinkStatus } from '../../lib/merkliste'
+
+function BookmarkIcon({ filled }: { filled?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      className="size-[15px] shrink-0"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M5 3.5h10a1 1 0 0 1 1 1v12l-6-3.6L4 16.5v-12a1 1 0 0 1 1-1Z" />
+    </svg>
+  )
+}
+
+/** One way in, as a tile: what it is, when it applies, and the one action. */
+function WayTile({
+  title,
+  hint,
+  action,
+  onClick,
+  pressed,
+}: {
+  title: string
+  hint: string
+  action: string
+  onClick: () => void
+  pressed?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={pressed}
+      className={`press group flex flex-col items-start gap-[4px] rounded-card px-[16px] py-[12px] text-left transition-colors duration-[var(--dur-fast)] ${
+        pressed ? 'bg-panel-strong' : 'bg-panel-mid hover:bg-panel-strong'
+      }`}
+    >
+      <span className="text-body font-semibold text-ink">{title}</span>
+      <span className="text-small leading-[1.5] text-prose">{hint}</span>
+      <span className="mt-auto inline-flex items-center gap-[6px] pt-[4px] text-small font-semibold text-ink">
+        {action}
+        <ArrowRight className="transition-transform duration-[var(--dur-fast)] group-hover:translate-x-[2px]" />
+      </span>
+    </button>
+  )
+}
+
+/** The start page's picture of a download, small beside the heading. */
+const DownloadArt = SCENES.downloader
+
+function FlowIcon({ children }: { children: ReactNode }) {
+  return (
+    <span className="relative z-[1] grid size-[34px] shrink-0 place-items-center rounded-pill bg-raised text-ink ring-1 ring-inset ring-line">
+      <svg viewBox="0 0 16 16" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {children}
+      </svg>
+    </span>
+  )
+}
+
+/**
+ * Where a download goes, drawn as the way it takes: the address, what
+ * resolves it, and where the file lands (2.12.2026). The middle step is on
+ * `panel-cool` exactly when it does not run on this device — the one thing
+ * that tint says. „Ändern" opens the settings at the choice of delivery.
+ */
+function DeliveryFlow({ mode, waiting, onChange }: { mode: DownloadDeliveryMode; waiting: boolean; onChange: () => void }) {
+  const local = IN_DESKTOP_APP || Boolean(ANDROID_BRIDGE)
+  const via = IN_DESKTOP_APP
+    ? { title: 'yt-dlp in dieser App', line: 'Auf diesem Rechner, ohne fremden Server' }
+    : ANDROID_BRIDGE
+      ? { title: 'yt-dlp in der App', line: 'Auf diesem Telefon; AniWorld über den Dienst dieser Seite' }
+      : { title: 'Ein Dienst dieser Seite', line: 'Löst die Adresse auf. Ihre Dateien sieht er nie' }
+  const targets: { title: string; line: string }[] = []
+  if (toSession(mode)) targets.push({ title: 'Ihre Sitzung', line: 'bereit für alle Werkzeuge' })
+  if (toFolder(mode)) targets.push({ title: IN_DESKTOP_APP ? 'Zielordner oder NAS' : 'Download-Ordner', line: 'als Datei gespeichert' })
+  if (toDrive(mode)) targets.push({ title: 'Google Drive', line: 'in „Sondra/Heruntergeladen“' })
+  if (toWebdav(mode)) targets.push({ title: 'WebDAV-Ordner', line: 'auf Ihrem NAS oder in Nextcloud' })
+  const steps = [
+    {
+      key: 'address',
+      title: 'Ihre Adresse',
+      line: 'Eingefügt, gezogen oder aus einer Liste',
+      icon: (
+        <>
+          <path d="M6.7 9.3a2.8 2.8 0 0 0 4 0l2-2a2.8 2.8 0 0 0-4-4l-.7.7" />
+          <path d="M9.3 6.7a2.8 2.8 0 0 0-4 0l-2 2a2.8 2.8 0 0 0 4 4l.7-.7" />
+        </>
+      ),
+      cool: false,
+    },
+    {
+      key: 'via',
+      title: via.title,
+      line: via.line,
+      icon: local ? (
+        <>
+          <rect x="2.5" y="3" width="11" height="7.5" rx="1.2" />
+          <path d="M5.5 13h5M8 10.5V13" />
+        </>
+      ) : (
+        <>
+          <rect x="3" y="2.5" width="10" height="4.5" rx="1" />
+          <rect x="3" y="9" width="10" height="4.5" rx="1" />
+          <path d="M5.5 4.75h.01M5.5 11.25h.01" />
+        </>
+      ),
+      cool: !local,
+    },
+    {
+      key: 'target',
+      title: targets.map((target) => target.title).join(' + '),
+      line: targets.map((target) => target.line).join(' · '),
+      icon: <path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 10.5v1.5a1.5 1.5 0 0 0 1.5 1.5h7A1.5 1.5 0 0 0 13 12v-1.5" />,
+      cool: false,
+    },
+  ]
+  return (
+    <section aria-labelledby="download-flow" className="mt-[20px] flex flex-col gap-[10px] border-t border-line pt-[16px]">
+      <div className="flex items-center justify-between gap-[12px]">
+        <h3 id="download-flow" className="text-small font-semibold text-ink">
+          Wohin die Datei geht
+        </h3>
+        <button
+          type="button"
+          onClick={onChange}
+          className="press rounded-nav text-small font-medium text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+        >
+          Ändern
+        </button>
+      </div>
+      {/* One row on a wide screen, the way the file travels from left to
+          right; stacked on a phone. */}
+      <ol className="m-0 grid max-w-none list-none grid-cols-[minmax(0,1fr)] gap-[6px] p-0 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] md:items-stretch">
+        {steps.map((step, index) => (
+          <Fragment key={step.key}>
+            {index > 0 ? (
+              <li aria-hidden className="hidden max-w-none items-center text-muted md:flex">
+                <ArrowRight />
+              </li>
+            ) : null}
+            <li
+              className={`flex max-w-none items-center gap-[12px] rounded-nav px-[10px] py-[8px] ${step.cool ? 'bg-panel-cool ring-1 ring-inset ring-rule' : 'bg-raised ring-1 ring-inset ring-line'}`}
+            >
+              <FlowIcon>{step.icon}</FlowIcon>
+              <span className="flex min-w-0 flex-col">
+                <span className="text-small font-semibold text-ink">{step.title}</span>
+                <span className="text-small leading-[1.4] text-prose">{step.line}</span>
+              </span>
+            </li>
+          </Fragment>
+        ))}
+      </ol>
+      {waiting ? (
+        <p className="text-small leading-[1.45] text-prose">Die gewählte Ablage wartet noch auf ihre Einrichtung; bis dahin gilt, was hier steht.</p>
+      ) : null}
+    </section>
+  )
+}
+
+/** Opens the setup dialog, which lives in the advanced downloader. */
+const openSetup = () => window.dispatchEvent(new CustomEvent('sondra:open-setup-dialog'))
+
+// What the address field answers to, for the line under it: the first few by
+// name, the rest a click away. It was twenty chips under the field on every
+// visit.
+const SERVICES = [
+  'YouTube',
+  'Spotify',
+  'Apple Podcasts',
+  'Mediatheken (ARD, ZDF, Arte, SRF, ORF, 3sat)',
+  'TikTok',
+  'Instagram',
+  'AniWorld / SerienStream',
+  'Threads',
+  'Twitch',
+  'SoundCloud',
+  'Bandcamp',
+  'Vimeo',
+  'Reddit',
+  'Snapchat',
+  'Patreon',
+  'Rumble',
+  'Kick',
+  'Archive.org',
+  'Podcast-RSS',
+  'direkte Dateiadressen',
+]
+const SERVICES_NAMED = 4
+/** Versions shown before „weitere Fassungen": the best of each resolution fit. */
+const STREAMS_SHOWN = 6
+
+export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
+  const addAsset = useSession((state) => state.addAsset)
+  const setPanel = useSession((state) => state.setPanel)
+  const log = useSession((state) => state.log)
+  const [waysOpen, setWaysOpen] = useState(false)
+
+  const [history, setHistory] = useState<DownloadHistoryItem[]>(loadDownloadHistory)
+
+  /**
+   * Remembers which version of an episode of a series on the Merkliste just
+   * came — so a better one that appears later can be offered. Only for what is
+   * known for sure: a series of the list, an address that names one episode, a
+   * version AniWorld reported.
+   */
+  const noteLanguage = (sourceUrl: string, found: { currentLangKey?: number }) => {
+    const code = langOfKey(found.currentLangKey)
+    const info = parseLinkEpisodeInfo(sourceUrl)
+    const matched = matchingSavedLink(sourceUrl)
+    if (code && matched && info.isEpisodicUrl && info.episode !== null) noteEpisodeLanguage(matched.id, info.season, info.episode, code, getLanguageOrder())
+  }
+
+  // „Danach“: what happens when the downloads are done. Never kept — set for this run.
+  const [powerAfter, setPowerAfter] = useState<PowerAfter>('none')
+  const [powerCountdown, setPowerCountdown] = useState<{ action: Exclude<PowerAfter, 'none'>; done: number; failed: number } | null>(null)
+  /** Downloads finished since the choice was made, counted where each one is recorded. */
+  const finishedRun = useRef(0)
+
+  const recordDownload = useCallback(
+    (targetUrl: string, title: string, author: string, format: string, byteSize?: number) => {
+      finishedRun.current += 1
+      setHistory((prev) => {
+        const filtered = prev.filter((item) => item.url !== targetUrl)
+        const newItem: DownloadHistoryItem = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          url: targetUrl,
+          title: title || 'Download',
+          author: author || '',
+          format,
+          bytes: byteSize,
+          timestamp: Date.now(),
+        }
+        const updated = [newItem, ...filtered].slice(0, 20)
+        saveDownloadHistory(updated)
+        return updated
+      })
+    },
+    [],
+  )
+
+  const [url, setUrl] = useState('')
+  const [stealthMode, setStealthMode] = useState<StealthMode>('off')
+  const stealthModeRef = useRef<StealthMode>(stealthMode)
+  stealthModeRef.current = stealthMode
+
+  const { ingest: ingestFile } = useIngestFiles()
+  const [isDragOver, setIsDragOver] = useState(false)
+  const [showServices, setShowServices] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [showAllStreams, setShowAllStreams] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const handleFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files)
+    if (list.length === 0) return
+    const textFiles = list.filter((f) => f.type.startsWith('text/') || /\.(txt|m3u|m3u8|csv|json)$/i.test(f.name))
+    const mediaFiles = list.filter((f) => !textFiles.includes(f))
+
+    if (textFiles.length > 0) {
+      const urls: string[] = []
+      for (const tf of textFiles) {
+        try {
+          const content = await tf.text()
+          // The segments of one stream are not a list of things to load.
+          if (isHlsPlaylistText(content)) {
+            log('holen', `${tf.name} ist eine HLS-Playlist, keine Liste von Links — bitte ihre Adresse einfügen`, 'warn')
+            continue
+          }
+          urls.push(...extractAddresses(content))
+        } catch {}
+      }
+      if (urls.length > 0) {
+        const unique = Array.from(new Set(urls))
+        // The field is one line; joined with line breaks the addresses ran
+        // into one another on screen.
+        setUrl(unique.join(', '))
+        log('holen', `${unique.length} ${unique.length === 1 ? 'Adresse' : 'Adressen'} aus ${textFiles[0].name} übernommen`)
+        void look(unique.join('\n'))
+      } else if (!textFiles.every((tf) => /\.m3u8$/i.test(tf.name))) {
+        setError({ code: 'url', message: `In ${textFiles[0].name} steht keine Adresse, die mit https:// beginnt.` })
+      }
+    }
+
+    if (mediaFiles.length > 0) {
+      log('holen', `${mediaFiles.length} ${mediaFiles.length === 1 ? 'Datei' : 'Dateien'} per Drag & Drop übernommen`)
+      await ingestFile(mediaFiles, 'per Drag & Drop hinzugefügt')
+    }
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragOver(false)
+
+    // A link dragged from another tab, or several: `text/uri-list` holds one
+    // per line, with comment lines in between.
+    const text = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain')
+    const dropped = text ? extractAddresses(text) : []
+    if (dropped.length > 0) {
+      setUrl(dropped.join(', '))
+      void look(dropped.join('\n'))
+      return
+    }
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      void handleFiles(e.dataTransfer.files)
+    }
+  }
+
+  const [adapters, setAdapters] = useState<NetworkAdapter[]>([])
+  const [selectedAdapter, setSelectedAdapter] = useState<string>('default')
+  const [adapterLoading, setAdapterLoading] = useState(false)
+
+  const fetchAdapters = async () => {
+    if (!IN_DESKTOP_APP) return
+    setAdapterLoading(true)
+    try {
+      const conn = serviceConnection()
+      const candidates: string[] = []
+      if (conn.endpoint) candidates.push(`${conn.endpoint.replace(/\/$/, '')}/adapters`)
+      candidates.push('/api/adapters', 'http://127.0.0.1:9000/adapters', 'http://localhost:9000/adapters')
+
+      for (const targetUrl of candidates) {
+        try {
+          const res = await fetch(targetUrl, { signal: AbortSignal.timeout(2000) })
+          if (res.ok) {
+            const data = (await res.json()) as { adapters?: NetworkAdapter[]; selected?: string }
+            if (Array.isArray(data.adapters) && data.adapters.length > 0) {
+              setAdapters(data.adapters)
+              if (data.selected) setSelectedAdapter(data.selected)
+              break
+            }
+          }
+        } catch {
+          // try next candidate
+        }
+      }
+    } finally {
+      setAdapterLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (IN_DESKTOP_APP) {
+      void fetchAdapters()
+    }
+  }, [])
+
+  const changeAdapter = async (val: string) => {
+    if (!IN_DESKTOP_APP) return
+    setSelectedAdapter(val)
+    const conn = serviceConnection()
+    const candidates: string[] = []
+    if (conn.endpoint) candidates.push(`${conn.endpoint.replace(/\/$/, '')}/adapters`)
+    candidates.push('/api/adapters', 'http://127.0.0.1:9000/adapters', 'http://localhost:9000/adapters')
+
+    let succeeded = false
+    for (const targetUrl of candidates) {
+      try {
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ bindAddress: val === 'default' ? null : val }),
+          signal: AbortSignal.timeout(2000),
+        })
+        if (res.ok) {
+          succeeded = true
+          break
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+    if (succeeded) {
+      log(
+        'netzwerk',
+        val === 'default' ? 'Netzwerk: Automatisch (Windows-Standard)' : `Netzwerk gebunden an: ${val}`,
+      )
+      const failedIds = (batchEntriesRef.current ?? []).filter((e) => e.status === 'error').map((e) => e.id)
+      if (failedIds.length > 0) {
+        const controller = new AbortController()
+        batchAbortRef.current = controller
+        void resolveAll(failedIds, controller.signal)
+      } else if (error && url.trim() && !looking) {
+        void look(url)
+      }
+    } else {
+      log('netzwerk', 'Adapter konnte nicht umgestellt werden (Dienst nicht erreichbar)', 'error')
+    }
+  }
+
+  const [looking, setLooking] = useState(false)
+  const [result, setResult] = useState<StudioResult | null>(null)
+  /** In the Android app: what yt-dlp on the phone found behind the address. */
+  const [device, setDevice] = useState<{ url: string; info: YtdlpInfo } | null>(null)
+  const [batchEntries, setBatchEntries] = useState<BatchItem[] | null>(null)
+  /** A playlist's or season's own title, as the archive's suggested name. */
+  const [batchTitle, setBatchTitle] = useState<string | null>(null)
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
+  const batchEntriesRef = useRef<BatchItem[] | null>(null)
+  batchEntriesRef.current = batchEntries
+
+  const [concurrency, setConcurrency] = useState<number>(3)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [error, setError] = useState<{ code: string; message: string } | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [downloadingStreamId, setDownloadingStreamId] = useState<string | null>(null)
+  const [progress, setProgress] = useState<{ loaded: number; total: number | null } | null>(null)
+  /** What the last „Laden“ put into the session, so it can still be saved. */
+  const [taken, setTaken] = useState<{ name: string; bytes: Uint8Array; mime: string } | null>(null)
+  const [clipboardUrl, setClipboardUrl] = useState<string | null>(null)
+  const dismissedClipboardRef = useRef<Set<string>>(new Set())
+  const [chimeEnabled, setChimeEnabledState] = useState(getDownloadChimeEnabled)
+  const [autoPlayAfterDownload, setAutoPlayAfterDownload] = useState(false)
+  const setChime = (enabled: boolean) => {
+    setChimeEnabledState(enabled)
+    setDownloadChimeEnabled(enabled)
+  }
+
+  useEffect(() => {
+    const checkClipboard = async () => {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) return
+      try {
+        // One address in what was copied, of a kind this can load — a portal
+        // or a media file. Only portals counted before, and only when the
+        // clipboard held nothing but the bare address.
+        const found = extractAddresses(await navigator.clipboard.readText())
+        const text = found.length === 1 ? found[0] : ''
+        if (text && isSupportedUrl(text) && !extractAddresses(url).includes(text) && !dismissedClipboardRef.current.has(text)) {
+          setClipboardUrl(text)
+        }
+      } catch {}
+    }
+
+    void checkClipboard()
+    window.addEventListener('focus', checkClipboard)
+    return () => window.removeEventListener('focus', checkClipboard)
+  }, [url])
+  const abortRef = useRef<AbortController | null>(null)
+  const batchAbortRef = useRef<AbortController | null>(null)
+  const resolvingMapRef = useRef<Map<string, Promise<StudioResult | null>>>(new Map())
+  const itemAbortControllers = useRef<Map<string, AbortController>>(new Map())
+  const online = useOnline()
+
+  useEffect(() => () => {
+    abortRef.current?.abort()
+    batchAbortRef.current?.abort()
+    itemAbortControllers.current.forEach((c) => c.abort())
+    itemAbortControllers.current.clear()
+  }, [])
+
+  // Synchronize background downloading state (WakeLock, dynamic tab title, taskbar progress)
+  useEffect(() => {
+    if (busy !== null) {
+      const frac = progress?.total && progress.total > 0 ? progress.loaded / progress.total : 0.25
+      updateDownloadProgressState({
+        activeCount: 1,
+        totalCount: 1,
+        fraction: frac,
+        currentName: result?.title ?? 'Download',
+      })
+      return
+    }
+
+    if (batchBusy && batchEntries && batchEntries.length > 0) {
+      const total = batchEntries.length
+      const done = batchEntries.filter((e) => e.status === 'done').length
+      const active = batchEntries.filter((e) => e.status === 'downloading')
+      let activeFrac = 0
+      if (active.length > 0) {
+        const sumFrac = active.reduce((acc, curr) => {
+          if (curr.progress?.total && curr.progress.total > 0) {
+            return acc + curr.progress.loaded / curr.progress.total
+          }
+          return acc + (curr.progress?.loaded ? 0.3 : 0)
+        }, 0)
+        activeFrac = sumFrac / total
+      }
+      const overallFrac = Math.min(1, done / total + activeFrac)
+      const currentTitle =
+        active[0]?.result?.title ||
+        active[0]?.titleHint ||
+        active[0]?.sourceTitle ||
+        active[0]?.groupTitle ||
+        batchTitle ||
+        'Stapel-Download'
+      updateDownloadProgressState({
+        activeCount: active.length || 1,
+        totalCount: total,
+        fraction: overallFrac,
+        currentName: currentTitle,
+      })
+      return
+    }
+
+    updateDownloadProgressState({
+      activeCount: 0,
+      totalCount: 0,
+      fraction: 0,
+    })
+  }, [busy, progress, batchBusy, batchEntries, result?.title, batchTitle])
+
+  // Prevent accidental tab/window close while active downloads are running
+  useEffect(() => {
+    const isDownloading = busy !== null || batchBusy || (batchEntries ?? []).some((e) => e.status === 'downloading')
+    if (!isDownloading) return
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [busy, batchBusy, batchEntries])
+
+
+  const [autoTranscribe, setAutoTranscribe] = useState(false)
+  const autoTranscribeRef = useRef(false)
+  autoTranscribeRef.current = autoTranscribe
+
+  const [filterAudioOnly, setFilterAudioOnly] = useState(false)
+  const filterAudioOnlyRef = useRef(false)
+  filterAudioOnlyRef.current = filterAudioOnly
+
+  const [targetAudioFormat, setTargetAudioFormat] = useState<AudioOutputFormat>('mp3')
+  const targetAudioFormatRef = useRef<AudioOutputFormat>('mp3')
+  targetAudioFormatRef.current = targetAudioFormat
+
+  const driveConfigured = useDrive((state) => state.configured)
+  const [filePrefs, setFilePrefs] = useState<DownloadFilePreferences>(loadDownloadPrefs)
+  const filePrefsRef = useRef<DownloadFilePreferences>(filePrefs)
+  filePrefsRef.current = filePrefs
+  const webdavConfigured = useWebdav((state) => Boolean(state.status?.configured))
+  useEffect(() => {
+    if (WEBDAV_SUPPORTED) void refreshWebdav()
+  }, [])
+  const deliveryMode = deliveryOf(filePrefs.deliveryMode, driveConfigured, WEBDAV_SUPPORTED && webdavConfigured)
+  /** What the select shows: the mode chosen, even while it still waits for its set-up. */
+  const chosenMode =
+    (toDrive(filePrefs.deliveryMode) && !driveConfigured) || (toWebdav(filePrefs.deliveryMode) && !WEBDAV_SUPPORTED)
+      ? deliveryMode
+      : filePrefs.deliveryMode
+
+  const updateFilePrefs = useCallback((patch: Partial<DownloadFilePreferences>) => {
+    setFilePrefs((prev) => {
+      const next = { ...prev, ...patch }
+      filePrefsRef.current = next
+      saveDownloadPrefs(next)
+      return next
+    })
+  }, [])
+
+  const savedLinks = useMerkliste()
+  const setSavedLinks = setMerkItems
+  const [linkSeason, setLinkSeason] = useState<number>(1)
+  const [linkEpisode, setLinkEpisode] = useState<number | null>(1)
+
+  // Sync linkSeason / linkEpisode when URL is pasted or typed and contains episodic markers
+  useEffect(() => {
+    const trimmed = url.trim()
+    if (!trimmed) return
+    const info = parseLinkEpisodeInfo(trimmed)
+    if (info.isEpisodicUrl) {
+      setLinkSeason(info.season)
+      setLinkEpisode(info.episode)
+    }
+  }, [url])
+
+  // Persist and restore with .sondra project files
+  useEffect(() => {
+    const onProjectLoaded = () => {
+      // The Merkliste restores itself from the project (lib/merkliste.ts).
+      const state = getProjectToolState<{
+        filePrefs?: Partial<DownloadFilePreferences>
+        url?: string
+        linkSeason?: number
+        linkEpisode?: number | null
+        filterAudioOnly?: boolean
+        targetAudioFormat?: AudioOutputFormat
+        autoTranscribe?: boolean
+      }>('downloader')
+      if (!state) return
+      if (state.filePrefs) updateFilePrefs(state.filePrefs)
+      if (typeof state.url === 'string') setUrl(state.url)
+      if (typeof state.linkSeason === 'number') setLinkSeason(state.linkSeason)
+      if (state.linkEpisode === null || typeof state.linkEpisode === 'number') setLinkEpisode(state.linkEpisode)
+      if (typeof state.filterAudioOnly === 'boolean') setFilterAudioOnly(state.filterAudioOnly)
+      if (state.targetAudioFormat) setTargetAudioFormat(state.targetAudioFormat)
+      if (typeof state.autoTranscribe === 'boolean') setAutoTranscribe(state.autoTranscribe)
+    }
+    window.addEventListener('sondra:project-loaded', onProjectLoaded)
+    return () => window.removeEventListener('sondra:project-loaded', onProjectLoaded)
+  }, [updateFilePrefs])
+
+  useEffect(() => {
+    setProjectToolState('downloader', {
+      filePrefs,
+      url,
+      linkSeason,
+      linkEpisode,
+      filterAudioOnly,
+      targetAudioFormat,
+      autoTranscribe,
+    })
+  }, [filePrefs, url, linkSeason, linkEpisode, filterAudioOnly, targetAudioFormat, autoTranscribe])
+
+  const matchingSavedLink = useCallback(
+    (candidateUrl: string): SavedLinkItem | undefined => {
+      const trimmed = candidateUrl.trim()
+      if (!trimmed) return undefined
+      const info = parseLinkEpisodeInfo(trimmed)
+      return savedLinks.find((item) => {
+        if (item.url.trim() === trimmed) return true
+        if (info.seriesSlug) {
+          const itemInfo = parseLinkEpisodeInfo(item.url)
+          if (itemInfo.seriesSlug && itemInfo.seriesSlug.toLowerCase() === info.seriesSlug.toLowerCase()) {
+            return true
+          }
+        }
+        return false
+      })
+    },
+    [savedLinks],
+  )
+
+  const updateSavedLink = useCallback((id: string, patch: Partial<SavedLinkItem>) => {
+    setSavedLinks((prev) => {
+      const updated = prev.map((item) => {
+        if (item.id !== id) return item
+        const nextSeason = patch.season !== undefined ? patch.season : item.season
+        const nextEpisode = patch.episode !== undefined ? patch.episode : item.episode
+        const baseUrl = patch.url !== undefined ? patch.url : item.url
+        const nextUrl =
+          patch.season !== undefined || patch.episode !== undefined
+            ? buildUrlWithEpisode(baseUrl, nextSeason, nextEpisode)
+            : baseUrl
+        return {
+          ...item,
+          ...patch,
+          season: nextSeason,
+          episode: nextEpisode,
+          url: nextUrl,
+          updatedAt: Date.now(),
+        }
+      })
+      return updated
+    })
+  }, [])
+
+  const saveOrUpdateLink = useCallback(
+    (customUrl?: string, customTitle?: string) => {
+      const rawTarget = (customUrl ?? url).trim()
+      if (!rawTarget) return
+      const normalizedUrl = /^https?:\/\//i.test(rawTarget) ? rawTarget : `https://${rawTarget}`
+      const isCurrentActive = !customUrl || customUrl.trim() === url.trim()
+      const epInfo = parseLinkEpisodeInfo(normalizedUrl)
+      const seasonToSave = isCurrentActive ? linkSeason : epInfo.season
+      const episodeToSave = isCurrentActive ? linkEpisode : epInfo.episode
+      const finalUrl = buildUrlWithEpisode(normalizedUrl, seasonToSave, episodeToSave)
+      const derivedTitle =
+        customTitle?.trim() ||
+        (isCurrentActive && (result?.title || batchTitle) ? (result?.title || batchTitle)! : deriveLinkTitle(finalUrl))
+
+      setSavedLinks((prev) => {
+        const existing = prev.find((item) => {
+          if (item.url.trim() === finalUrl || item.url.trim() === normalizedUrl) return true
+          if (epInfo.seriesSlug) {
+            const itemInfo = parseLinkEpisodeInfo(item.url)
+            if (itemInfo.seriesSlug && itemInfo.seriesSlug.toLowerCase() === epInfo.seriesSlug.toLowerCase()) {
+              return true
+            }
+          }
+          return false
+        })
+
+        if (existing) {
+          const updated = prev.map((item) =>
+            item.id === existing.id
+              ? {
+                  ...item,
+                  url: finalUrl,
+                  title: customTitle?.trim() || item.title || derivedTitle,
+                  language: filePrefsRef.current.aniworldLanguage,
+                  season: seasonToSave,
+                  episode: episodeToSave,
+                  mode: (filterAudioOnlyRef.current ? 'audio' : 'video') as 'video' | 'audio',
+                  audioFormat: targetAudioFormatRef.current,
+                  videoPref: filePrefsRef.current.videoPref,
+                  audioPref: filePrefsRef.current.audioPref,
+                  autoTranscribe: autoTranscribeRef.current,
+                  updatedAt: Date.now(),
+                }
+              : item,
+          )
+          log('holen', `Merkliste aktualisiert: ${existing.title} (S${seasonToSave}${episodeToSave ? ` E${episodeToSave}` : ' Alle'})`)
+          return updated
+        }
+
+        const newItem: SavedLinkItem = {
+          id: `saved-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          url: finalUrl,
+          title: derivedTitle,
+          language: filePrefsRef.current.aniworldLanguage,
+          season: seasonToSave,
+          episode: episodeToSave,
+          mode: filterAudioOnlyRef.current ? 'audio' : 'video',
+          audioFormat: targetAudioFormatRef.current,
+          videoPref: filePrefsRef.current.videoPref,
+          audioPref: filePrefsRef.current.audioPref,
+          autoTranscribe: autoTranscribeRef.current,
+          updatedAt: Date.now(),
+        }
+        const updated = [newItem, ...prev]
+        log('holen', `Auf die Merkliste gesetzt: ${newItem.title}`)
+        return updated
+      })
+    },
+    [url, linkSeason, linkEpisode, result?.title, batchTitle, log],
+  )
+
+  const triggerAutoTranscribe = useCallback(
+    async (assetName: string, assetBytes: Uint8Array) => {
+      log('holen', `Starte automatische Untertitel-Generierung für ${assetName}…`)
+      try {
+        const copy = new Uint8Array(assetBytes.byteLength)
+        copy.set(assetBytes)
+        const audioData = await decodeWithBrowser(copy.buffer as ArrayBuffer)
+        if (!audioData) return
+        const samples = await toSpeechSamples(audioData)
+        const segments = await transcribe(samples, {
+          model: SPEECH_MODELS[0].id,
+          language: 'auto',
+        })
+        if (segments && segments.length > 0) {
+          const srtText = toSrt(segments)
+          const stem = assetName.replace(/\.[^.]+$/, '')
+          const srtBytes = new TextEncoder().encode(srtText)
+          addAsset({
+            name: `${stem}.srt`,
+            bytes: srtBytes,
+            mime: 'application/x-subrip',
+            sizeBytes: srtBytes.byteLength,
+            kind: 'unknown',
+            audio: null,
+            durationSeconds: null,
+            origin: 'derived',
+          })
+          log('holen', `Untertitel generiert: ${stem}.srt in die Sitzung gelegt (${segments.length} Abschnitte)`)
+        }
+      } catch (err) {
+        log(
+          'holen',
+          `Untertitel-Generierung übersprungen: ${err instanceof Error ? err.message : String(err)}`,
+          'warn',
+        )
+      }
+    },
+    [addAsset, log],
+  )
+
+  // Every entry of a list has an id of its own. Addressed by position, a
+  // playlist that unfolded into its titles shifted every row after it: a
+  // result landed on whichever row now stood there, and the entries pushed
+  // down were never looked up at all.
+  const nextBatchId = useRef(0)
+  const newBatchItem = (fields: Omit<BatchItem, 'id'>): BatchItem => {
+    nextBatchId.current += 1
+    return { ...fields, id: `eintrag-${nextBatchId.current}` }
+  }
+
+  /**
+   * Changes the list at once, not on the next render. Read back right after
+   * an await, the list from the last render still said „wird gesucht", and
+   * „Laden" on an entry that had not been looked up yet only looked it up.
+   */
+  const updateBatch = (change: (list: BatchItem[]) => BatchItem[]) => {
+    const current = batchEntriesRef.current
+    if (!current) return
+    const next = change(current)
+    batchEntriesRef.current = next
+    setBatchEntries(next)
+  }
+  const replaceBatch = (list: BatchItem[] | null) => {
+    batchEntriesRef.current = list
+    setBatchEntries(list)
+  }
+  const patchEntry = (id: string, patch: Partial<BatchItem>) =>
+    updateBatch((list) => list.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)))
+  const entryById = (id: string) => batchEntriesRef.current?.find((entry) => entry.id === id)
+
+  /** The stream an entry starts with: respects the per-file-type quality and adaptation preferences. */
+  const defaultStream = (res: StudioResult) => {
+    const prefs = filePrefsRef.current
+    const audioStreams = res.streams.filter((s) => !s.hasVideo && s.hasAudio)
+    const videoWithAudio = res.streams.filter((s) => s.hasVideo && s.hasAudio)
+    const lowestVideoWithAudio = [...videoWithAudio].sort((a, b) => (streamHeight(a) ?? 9999) - (streamHeight(b) ?? 9999))[0]
+
+    if (filterAudioOnlyRef.current) {
+      if (prefs.audioPref === 'low') {
+        const smallestAudio = [...audioStreams].sort((a, b) => (a.bytes ?? 999999999) - (b.bytes ?? 999999999))[0]
+        return smallestAudio || lowestVideoWithAudio || res.streams[0]
+      }
+      const bestAudio = [...audioStreams].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0))[0]
+      return bestAudio || lowestVideoWithAudio || res.streams[0]
+    }
+
+    const targetHeight = targetHeightForVideoPref(prefs.videoPref)
+    if (!targetHeight) {
+      return videoWithAudio[0] || res.streams[0]
+    }
+
+    const candidates = videoWithAudio.length > 0 ? videoWithAudio : res.streams.filter((s) => s.hasVideo)
+    const matchingOrBelow = [...candidates]
+      .filter((s) => (streamHeight(s) ?? 0) > 0 && (streamHeight(s) ?? 0) <= targetHeight)
+      .sort((a, b) => (streamHeight(b) ?? 0) - (streamHeight(a) ?? 0))
+    if (matchingOrBelow.length > 0) return matchingOrBelow[0]
+    const lowest = [...candidates].sort((a, b) => (streamHeight(a) ?? 9999) - (streamHeight(b) ?? 9999))[0]
+    return lowest || videoWithAudio[0] || res.streams[0]
+  }
+
+  useEffect(() => {
+    updateBatch((list) =>
+      list.map((entry) => {
+        if (entry.status !== 'ready' || !entry.result) return entry
+        const best = defaultStream(entry.result)
+        return best ? { ...entry, selectedStreamId: best.id } : entry
+      }),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterAudioOnly, filePrefs.videoPref, filePrefs.audioPref])
+
+  /** Looks entries up a few at a time, as many at once as „gleichzeitig" says. */
+  const resolveAll = (ids: string[], signal?: AbortSignal) => {
+    let cursor = 0
+    const workers = Array.from({ length: Math.min(concurrency, ids.length) }, async () => {
+      while (cursor < ids.length && !signal?.aborted) {
+        const id = ids[cursor++]
+        await resolveBatchItem(id, signal)
+      }
+    })
+    return Promise.all(workers)
+  }
+
+  const look = async (overrideUrl?: string, overrideLang?: AniworldLanguagePref) => {
+    const targetSource = overrideUrl ?? url
+    const activeLang = overrideLang ?? filePrefsRef.current.aniworldLanguage
+    let targets = extractAddresses(targetSource)
+    // „youtube.com/watch?v=…" without its scheme is still meant as an address.
+    const bare = targetSource.trim()
+    if (targets.length === 0 && /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]\S*)?$/i.test(bare)) {
+      targets = [`https://${bare}`]
+    }
+    if (targets.length === 0) {
+      if (bare) {
+        setError({ code: 'url', message: 'Im Feld steht keine Adresse. Eine Adresse beginnt mit https://.' })
+      }
+      return
+    }
+
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    setLooking(true)
+    setError(null)
+    setResult(null)
+    setDevice(null)
+    setShowAllStreams(false)
+    replaceBatch(null)
+    setBatchTitle(null)
+    setTaken(null)
+
+    let timedOut = false
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, 30000)
+
+    if (targets.length === 1) {
+      try {
+        // In the Android app, as in the Windows app: yt-dlp on the device.
+        // Its first start unpacks Python and may update yt-dlp, which takes
+        // longer than the 30 seconds a website lookup gets.
+        if (forDevice(targets[0]) && ANDROID_BRIDGE) {
+          clearTimeout(timeoutTimer)
+          const info = await ANDROID_BRIDGE.ytdlpInfo(targets[0])
+          if (controller.signal.aborted) return
+          if (info && info.ok) {
+            setDevice({ url: targets[0], info })
+            log('holen', `${info.title} — yt-dlp auf dem Telefon`)
+            return
+          }
+          if (info && !info.ok) {
+            setError({ code: 'ytdlp', message: `yt-dlp auf dem Telefon: ${info.error}` })
+            return
+          }
+          // An app from before yt-dlp: the website's way, below.
+        }
+        const found = await resolveViaService(targets[0], controller.signal, {
+          language: activeLang,
+          languagePriority: getLanguageOrder(),
+        })
+        if (found.isPlaylist) {
+          log('holen', `Staffel / Playlist erkannt: ${found.title} (${found.items.length} Titel)`)
+          if (found.items.length === 0) {
+            setError({ code: 'empty', message: `„${found.title || 'Die Liste'}“ enthält keine Titel, die sich laden liessen.` })
+            return
+          }
+          const gId = targets[0]
+          const gTitle = found.title || 'Playlist'
+          const playlistItems = found.items.map((item) =>
+            newBatchItem({
+              url: item.url,
+              titleHint: item.title,
+              sourceTitle: item.title || undefined,
+              status: 'pending',
+              groupId: gId,
+              groupTitle: gTitle,
+            }),
+          )
+          replaceBatch(playlistItems)
+          setBatchTitle(found.title || null)
+          if (playlistItems.length > 3) {
+            setCollapsedGroups({ [gId]: true })
+          }
+          // Every entry is looked up in the background, a few at a time.
+          void resolveAll(
+            playlistItems.map((item) => item.id),
+            controller.signal,
+          )
+          return
+        }
+        if (!found.streams || found.streams.length === 0) {
+          setError({
+            code: 'no_streams',
+            message: 'Unter dieser Adresse wurden keine abspielbaren Datenströme gefunden.',
+          })
+          return
+        }
+        setResult(found)
+        log('holen', `${found.title} — ${found.streams.length} Spur(en) verfügbar`)
+      } catch (cause) {
+        if (timedOut) {
+          setError({
+            code: 'timeout',
+            message: 'Zeitüberschreitung: Die Adresse antwortete nicht innerhalb von 30 Sekunden.',
+          })
+          return
+        }
+        if (cause instanceof DOMException && cause.name === 'AbortError') return
+        const studio = cause instanceof StudioError ? cause : null
+        setError({
+          code: studio?.code ?? 'unknown',
+          message: studio?.message ?? (cause instanceof Error ? cause.message : String(cause)),
+        })
+        log('holen', studio?.message ?? String(cause), 'error')
+      } finally {
+        clearTimeout(timeoutTimer)
+        setLooking(false)
+      }
+      return
+    }
+
+    // Several addresses: one entry each, looked up in the background.
+    const initial = targets.map((u, i) => {
+      let host = u
+      try {
+        host = new URL(u).hostname.replace(/^www\./, '')
+      } catch {}
+      return newBatchItem({
+        url: u,
+        titleHint: `Link ${i + 1} (${host})`,
+        status: 'pending',
+        groupId: u,
+        groupTitle: `Link ${i + 1} (${host})`,
+      })
+    })
+    replaceBatch(initial)
+    setLooking(false)
+    void resolveAll(
+      initial.map((item) => item.id),
+      controller.signal,
+    )
+  }
+
+  const applyLinkSeasonEpisode = (nextSeason: number, nextEpisode: number | null, autoResolve = false) => {
+    const cleanSeason = Math.max(0, Math.floor(Number.isFinite(nextSeason) ? nextSeason : 1))
+    const cleanEpisode = nextEpisode !== null && Number.isFinite(nextEpisode) && nextEpisode >= 1 ? Math.floor(nextEpisode) : null
+    setLinkSeason(cleanSeason)
+    setLinkEpisode(cleanEpisode)
+    const currentTrimmed = url.trim()
+    if (!currentTrimmed) return
+    const nextUrl = buildUrlWithEpisode(currentTrimmed, cleanSeason, cleanEpisode)
+    if (nextUrl !== currentTrimmed) {
+      setUrl(nextUrl)
+    }
+    const matched = matchingSavedLink(currentTrimmed)
+    if (matched) {
+      updateSavedLink(matched.id, { season: cleanSeason, episode: cleanEpisode, url: nextUrl })
+    }
+    if (autoResolve || result || batchEntries) {
+      void look(nextUrl)
+    }
+  }
+
+  const openSavedLink = (item: SavedLinkItem, autoLookup = true) => {
+    const targetUrl = buildUrlWithEpisode(item.url, item.season, item.episode)
+    setUrl(targetUrl)
+    setLinkSeason(item.season)
+    setLinkEpisode(item.episode)
+    setFilterAudioOnly(item.mode === 'audio')
+    filterAudioOnlyRef.current = item.mode === 'audio'
+    setTargetAudioFormat(item.audioFormat)
+    targetAudioFormatRef.current = item.audioFormat
+    setAutoTranscribe(item.autoTranscribe)
+    autoTranscribeRef.current = item.autoTranscribe
+    updateFilePrefs({
+      aniworldLanguage: item.language,
+      videoPref: item.videoPref,
+      audioPref: item.audioPref,
+    })
+    if (autoLookup && targetUrl.trim()) {
+      void look(targetUrl, item.language)
+    }
+  }
+
+  // „Weiter" oder „Nächste Folgen laden" in der Merkliste übergibt Einträge hierher.
+  useEffect(() => {
+    const consumePending = () => {
+      const pendingBatch = takePendingBatchLookup()
+      if (pendingBatch && pendingBatch.length > 0) {
+        const first = pendingBatch[0]
+        if (first.mode) {
+          setFilterAudioOnly(first.mode === 'audio')
+          filterAudioOnlyRef.current = first.mode === 'audio'
+        }
+        if (first.audioFormat) {
+          setTargetAudioFormat(first.audioFormat)
+          targetAudioFormatRef.current = first.audioFormat
+        }
+        if (typeof first.autoTranscribe === 'boolean') {
+          setAutoTranscribe(first.autoTranscribe)
+          autoTranscribeRef.current = first.autoTranscribe
+        }
+        updateFilePrefs({
+          ...(first.language ? { aniworldLanguage: first.language } : {}),
+          ...(first.videoPref ? { videoPref: first.videoPref } : {}),
+          ...(first.audioPref ? { audioPref: first.audioPref } : {}),
+        })
+
+        const initial: BatchItem[] = pendingBatch.map((b) => ({
+          id: `batch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          url: b.url,
+          titleHint: b.title,
+          status: 'pending',
+        }))
+        setUrl(pendingBatch.map((b) => b.url).join(', '))
+        setResult(null)
+        setError(null)
+        replaceBatch(initial)
+        setLooking(false)
+        batchAbortRef.current?.abort()
+        const controller = new AbortController()
+        batchAbortRef.current = controller
+        void resolveAll(
+          initial.map((item) => item.id),
+          controller.signal,
+        )
+        return
+      }
+
+      const pending = takePendingLookup()
+      if (pending) openSavedLink(pending, Boolean(pending.url.trim()))
+    }
+
+    consumePending()
+    window.addEventListener(DOWNLOADER_LOOKUP_EVENT, consumePending)
+    return () => window.removeEventListener(DOWNLOADER_LOOKUP_EVENT, consumePending)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /**
+   * Looks one entry up. Resolves to its result, or to null when it failed or
+   * unfolded into a list of its own — whose entries then take its place and
+   * are looked up in turn.
+   */
+  const resolveBatchItem = async (id: string, signal?: AbortSignal): Promise<StudioResult | null> => {
+    const inFlight = resolvingMapRef.current.get(id)
+    if (inFlight) return inFlight
+
+    const entry = entryById(id)
+    if (!entry) return null
+    if (entry.result && (entry.status === 'ready' || entry.status === 'done')) return entry.result
+
+    const task = (async (): Promise<StudioResult | null> => {
+      patchEntry(id, { status: 'resolving', error: undefined })
+      const timeoutController = new AbortController()
+      let timedOut = false
+      const timeoutTimer = setTimeout(() => {
+        timedOut = true
+        timeoutController.abort()
+      }, 30000)
+
+      const onSignalAbort = () => timeoutController.abort()
+      signal?.addEventListener('abort', onSignalAbort)
+
+      try {
+        const res = await resolveViaService(entry.url, timeoutController.signal, {
+          language: filePrefsRef.current.aniworldLanguage,
+          languagePriority: getLanguageOrder(),
+        })
+        if (res.isPlaylist) {
+          const gId = entry.groupId || entry.url
+          const gTitle = res.title || entry.groupTitle || 'Playlist'
+          if (!res.items?.length) {
+            // It used to stay at „wird gesucht" for good.
+            patchEntry(id, { status: 'error', error: `„${gTitle}“ enthält keine Titel, die sich laden liessen.` })
+            return null
+          }
+          log('holen', `Playlist / Staffel aufgelöst: ${res.title} (${res.items.length} Titel)`)
+          const expanded = res.items.map((item) =>
+            newBatchItem({
+              url: item.url,
+              titleHint: item.title,
+              sourceTitle: item.title || undefined,
+              status: 'pending',
+              groupId: gId,
+              groupTitle: gTitle,
+            }),
+          )
+          updateBatch((list) => list.flatMap((item) => (item.id === id ? expanded : [item])))
+          if (expanded.length > 3) {
+            setCollapsedGroups((prev) => ({ ...prev, [gId]: true }))
+          }
+          void resolveAll(
+            expanded.map((item) => item.id),
+            signal,
+          )
+          return null
+        }
+        // A feed names its episodes; the file behind each is often called
+        // „default.mp3_…". Looked up as a plain file, the name in the list and
+        // on disk was that one.
+        const named = res.source === 'direct' && entry.sourceTitle ? { ...res, title: entry.sourceTitle } : res
+        const bestStream = defaultStream(named)
+        if (!named.streams || named.streams.length === 0) {
+          patchEntry(id, {
+            status: 'error',
+            error: 'Keine abspielbaren Mediendaten für diese Adresse gefunden.',
+          })
+          return null
+        }
+        patchEntry(id, { status: 'ready', result: named, selectedStreamId: bestStream?.id ?? named.streams[0]?.id })
+        log('holen', `${named.title} — bereit`)
+        return named
+      } catch (cause) {
+        if (timedOut) {
+          patchEntry(id, {
+            status: 'error',
+            error: 'Zeitüberschreitung beim Suchen der Mediendaten. Bitte erneut versuchen.',
+          })
+          return null
+        }
+        if (cause instanceof DOMException && cause.name === 'AbortError') {
+          // Cancelled, not failed: it can be asked again.
+          patchEntry(id, { status: 'pending' })
+          return null
+        }
+        const msg = cause instanceof StudioError ? cause.message : cause instanceof Error ? cause.message : String(cause)
+        patchEntry(id, { status: 'error', error: msg })
+        return null
+      } finally {
+        clearTimeout(timeoutTimer)
+        signal?.removeEventListener('abort', onSignalAbort)
+        resolvingMapRef.current.delete(id)
+      }
+    })()
+
+    resolvingMapRef.current.set(id, task)
+    return task
+  }
+
+  /**
+   * What a downloaded stream becomes in the session: converted to the chosen
+   * sound format or tagged, named, and — for a stream put together from
+   * segments — typed as the MP4 it now is rather than as its playlist.
+   */
+  const finishDownload = async (
+    bytes: Uint8Array,
+    stream: StudioStream,
+    res: StudioResult,
+    signal: AbortSignal,
+    onStatus?: (status: string) => void,
+  ) => {
+    const prefs = filePrefsRef.current
+    const assembled = isHlsStream(stream)
+    const meta = { title: res.title, artist: res.author, coverUrl: res.thumbnail }
+    let finalBytes = bytes
+    let finalExt = assembled ? 'mp4' : stream.ext
+    let finalMime = assembled ? 'video/mp4' : stream.mime
+    let finalKind = assembled ? ('video' as const) : kindFromMime(stream.mime, stream.label)
+
+    // When a direct file link is set to "Gar nicht anpassen" (untouched) and not forced into audio extraction, keep 1:1.
+    const isDirectUntouched = res.source === 'direct' && prefs.directPref === 'untouched' && !filterAudioOnlyRef.current
+
+    if (!isDirectUntouched) {
+      if (filterAudioOnlyRef.current) {
+        if (prefs.audioPref === 'untouched' && !assembled && !stream.hasVideo) {
+          finalKind = 'audio'
+        } else {
+          const targetLabel =
+            targetAudioFormatRef.current === 'original'
+              ? 'Original-Tonspur'
+              : targetAudioFormatRef.current.toUpperCase()
+          onStatus?.(`Wandle in ${targetLabel} um …`)
+          const audioRes = await processDownloadedAudio(
+            bytes,
+            finalExt,
+            targetAudioFormatRef.current,
+            prefs.audioPref,
+            assembled || stream.hasVideo,
+            meta,
+            signal,
+            onStatus,
+          )
+          finalBytes = audioRes.bytes
+          finalExt = audioRes.ext
+          finalMime = audioRes.mime
+          finalKind = 'audio'
+        }
+      } else if (!stream.hasVideo && stream.hasAudio && !assembled) {
+        if (prefs.audioPref !== 'untouched') {
+          if (prefs.audioPref === 'low' || prefs.audioPref === 'medium') {
+            const audioRes = await processDownloadedAudio(
+              bytes,
+              finalExt,
+              targetAudioFormatRef.current === 'original' ? 'mp3' : targetAudioFormatRef.current,
+              prefs.audioPref,
+              false,
+              meta,
+              signal,
+              onStatus,
+            )
+            finalBytes = audioRes.bytes
+            finalExt = audioRes.ext
+            finalMime = audioRes.mime
+            finalKind = 'audio'
+          } else {
+            finalBytes = await tagAudioFile(bytes, stream.ext, meta, signal)
+          }
+        }
+      } else if ((stream.hasVideo || assembled) && prefs.videoPref !== 'untouched' && prefs.videoPref !== 'best') {
+        const targetHeight = targetHeightForVideoPref(prefs.videoPref) ?? 0
+        const currentHeight = streamHeight(stream) ?? 0
+        if (
+          prefs.videoAdaptMode === 'reencode_lower' &&
+          targetHeight > 0 &&
+          (currentHeight === 0 || currentHeight > targetHeight)
+        ) {
+          const videoRes = await reencodeVideoToTargetHeight(finalBytes, finalExt, targetHeight, signal, onStatus)
+          finalBytes = videoRes.bytes
+          finalExt = videoRes.ext
+          finalMime = videoRes.mime
+          finalKind = 'video'
+        }
+      }
+    }
+
+    let name = filenameFor(res, assembled ? { ...stream, ext: finalExt } : { ...stream, ext: finalExt }, {
+      mode: stealthModeRef.current,
+    })
+    if (filterAudioOnlyRef.current || finalExt !== stream.ext) {
+      name = name.replace(/\.[a-zA-Z0-9]+$/, '') + `.${finalExt}`
+    }
+    return { bytes: finalBytes, ext: finalExt, mime: finalMime, kind: finalKind, name }
+  }
+
+  const [desktopDownloadDir, setDesktopDownloadDir] = useState<string>('')
+  useEffect(() => {
+    if (!IN_DESKTOP_APP || !APP_BRIDGE?.getDownloadDir) return
+    void APP_BRIDGE.getDownloadDir().then((dir) => {
+      if (dir) setDesktopDownloadDir(dir)
+    })
+  }, [])
+
+  const pickDesktopDownloadDir = async () => {
+    if (!APP_BRIDGE?.pickDownloadDir) return
+    const picked = await APP_BRIDGE.pickDownloadDir()
+    if (picked) setDesktopDownloadDir(picked)
+  }
+
+  /** The delivery in force right now, read from the refs so a long run sees a change. */
+  const currentDelivery = () => deliveryOf(filePrefsRef.current.deliveryMode, useDrive.getState().configured, webdavReady())
+
+  /**
+   * The folders below the target for one download: series, then season, named
+   * in the chosen scheme — the same for a folder, a NAS and WebDAV. Nothing
+   * for a download that belongs to no series.
+   */
+  const folderFor = (title: string | null | undefined, sourceUrl: string, fallbackSeason?: number) => {
+    // `parseLinkEpisodeInfo` says „Staffel 1“ for any address; only one that names a season counts here —
+    // a playlist or a single video is not Staffel 1 of anything.
+    const info = parseLinkEpisodeInfo(sourceUrl)
+    return episodeFolder(title, info.isEpisodicUrl ? info.season : fallbackSeason, filePrefsRef.current.folderScheme ?? 'sondra')
+  }
+
+  interface DirectSaved {
+    /** Where the copy on this computer (or NAS) lies; null when the file went to WebDAV only. */
+    savedPath: string | null
+    bytesWritten: number
+    name: string
+    ext: string
+    mime: string
+    /** The file as this app's server offers it to the page — for the step on to Drive. */
+    offeredUrl: string | null
+    webdavPath: string | null
+    delivery: DownloadDeliveryMode
+  }
+
+  /**
+   * Zero-RAM Direct-to-Disk download in the Desktop App: streams the remote file
+   * directly to disk via Node `fs.createWriteStream` (`/api/direct-save`) without
+   * allocating a full `Uint8Array` in the browser heap. The same pass sends the
+   * file on to a WebDAV folder when that is the target; a Drive target takes the
+   * file from the server afterwards (`sendDirectToDrive`).
+   */
+  const tryDirectSaveToDisk = async (
+    stream: StudioStream,
+    res: StudioResult,
+    signal: AbortSignal,
+    folder?: string,
+  ): Promise<DirectSaved | null> => {
+    const isAndroid = Boolean(ANDROID_BRIDGE?.downloadDirect)
+    if (!IN_DESKTOP_APP && !isAndroid) return null
+    if (filePrefsRef.current.directToDisk === false) return null
+    const delivery = currentDelivery()
+    // The session needs the bytes, and Drive alone is sent from them.
+    if (!(delivery === 'save_only' || delivery === 'drive_and_save' || toWebdav(delivery))) return null
+    // The Android app writes the file itself; it can send it on to neither Drive nor WebDAV.
+    if (isAndroid && delivery !== 'save_only') return null
+    if (filterAudioOnlyRef.current) return null
+    if (filePrefsRef.current.videoPref !== 'untouched' && filePrefsRef.current.videoAdaptMode === 'reencode_lower') {
+      return null
+    }
+    if (isHlsStream(stream) || (!stream.directUrl && !stream.token)) return null
+
+    const targetName = filenameFor(res, stream, { mode: stealthModeRef.current })
+
+    // On Android: Native Direct-to-Disk background download via Downloader.java (0 MB RAM)
+    if (isAndroid && ANDROID_BRIDGE?.downloadDirect && stream.directUrl) {
+      try {
+        const result = await ANDROID_BRIDGE.downloadDirect({
+          url: stream.directUrl,
+          filename: targetName,
+          mime: stream.mime,
+          subFolder: folder,
+        })
+        if (!result?.ok || !result.savedPath) return null
+        return {
+          savedPath: result.savedPath,
+          bytesWritten: result.bytesWritten ?? stream.bytes ?? 0,
+          name: targetName,
+          ext: stream.ext,
+          mime: stream.mime,
+          offeredUrl: null,
+          webdavPath: null,
+          delivery,
+        }
+      } catch {
+        return null
+      }
+    }
+
+    if (!IN_DESKTOP_APP) return null
+    const response = await fetch('/api/direct-save', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        directUrl: stream.directUrl,
+        token: stream.token,
+        targetDir: desktopDownloadDir || undefined,
+        subFolder: folder,
+        filename: targetName,
+        webdav: toWebdav(delivery),
+        // A WebDAV-only target leaves no copy here; the file lies in a temporary folder just long enough to be sent on.
+        keepLocal: !toWebdav(delivery),
+        offer: toDrive(delivery),
+      }),
+      signal,
+    })
+    const payload = (await response.json().catch(() => null)) as {
+      ok?: boolean
+      savedPath?: string | null
+      bytesWritten?: number
+      offeredUrl?: string | null
+      webdavPath?: string | null
+      error?: string
+      code?: string
+      detail?: string
+    } | null
+    if (!response.ok) {
+      // WebDAV said no: the person gets the reason, not a second download into memory.
+      if (payload?.error === 'webdav' || payload?.error === 'webdav-not-configured') {
+        throw new Error(`${webdavAnswerProblem(payload)}${payload.savedPath ? ` Die Datei liegt in ${payload.savedPath}.` : ''}`)
+      }
+      return null
+    }
+    if (!payload?.ok || (!payload.savedPath && !payload.webdavPath)) return null
+    return {
+      savedPath: payload.savedPath ?? null,
+      bytesWritten: payload.bytesWritten ?? stream.bytes ?? 0,
+      name: targetName,
+      ext: stream.ext,
+      mime: stream.mime,
+      offeredUrl: payload.offeredUrl ?? null,
+      webdavPath: payload.webdavPath ?? null,
+      delivery,
+    }
+  }
+
+  /** Where a direct save went, as a few words for the log. */
+  const whereDirect = (saved: DirectSaved) =>
+    [saved.savedPath, saved.webdavPath ? `WebDAV ${saved.webdavPath}` : null, toDrive(saved.delivery) ? 'Google Drive' : null]
+      .filter(Boolean)
+      .join(' · ')
+
+  /** The step on to Drive for a file the app's server has just written: fetched from there, sent from the page. */
+  const sendDirectToDrive = async (saved: DirectSaved, signal: AbortSignal) => {
+    if (!toDrive(saved.delivery) || !saved.offeredUrl) return
+    try {
+      const blob = await (await fetch(saved.offeredUrl, { signal })).blob()
+      saveResultToDrive({ name: saved.name, bytes: blob, mime: saved.mime, folder: 'downloads' }, { interactive: false })
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
+      log('holen', `${saved.name}: Weg zu Google Drive nicht möglich (${cause instanceof Error ? cause.message : String(cause)})`, 'error')
+    }
+  }
+
+  /**
+   * A finished download in memory to where it was meant to go: Drive, the
+   * WebDAV folder, a file, the session. Returns the sentence for what did not
+   * work — the file is then in the session instead, so the work is not lost.
+   */
+  const deliverBytes = async (
+    done: { name: string; bytes: Uint8Array; mime: string; kind: ReturnType<typeof kindFromMime> },
+    delivery: DownloadDeliveryMode,
+    folder: string,
+    signal: AbortSignal,
+    durationSeconds: StudioResult['durationSeconds'],
+  ): Promise<string | null> => {
+    let problem: string | null = null
+    if (toDrive(delivery)) saveResultToDrive({ name: done.name, bytes: done.bytes, mime: done.mime, folder: 'downloads' }, { interactive: false })
+    if (toWebdav(delivery)) {
+      try {
+        await putBytesToWebdav({ name: done.name, bytes: done.bytes, mime: done.mime, folder, signal })
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
+        problem = cause instanceof Error ? cause.message : String(cause)
+      }
+    }
+    if (toFolder(delivery)) saveBytes(done.bytes, done.name, done.mime)
+    if (toSession(delivery) || problem) {
+      addAsset({
+        name: done.name,
+        bytes: done.bytes,
+        mime: done.mime,
+        sizeBytes: done.bytes.byteLength,
+        kind: done.kind,
+        audio: null,
+        durationSeconds,
+        origin: 'download',
+      })
+    }
+    return problem
+  }
+
+  /**
+   * „Sofort abspielen“ (Direct-Stream): hands the resolved stream directly to the
+   * Player tab for instant playback without waiting for a full file download.
+   */
+  const streamNow = (stream: StudioStream, res: StudioResult, saveInBackground = false, batchId?: string) => {
+    const streamUrl = stream.directUrl || (stream.token ? `/api/stream?t=${encodeURIComponent(stream.token)}` : '')
+    if (!streamUrl) return
+    const matched = matchingSavedLink(url)
+    sendStreamToPlayer({
+      name: res.title || 'Direkt-Stream',
+      directUrl: streamUrl,
+      kind: stream.hasVideo ? 'video' : 'audio',
+      size: stream.bytes ?? 0,
+      isHls: isHlsStream(stream),
+      token: stream.token || undefined,
+      hint: matched
+        ? { series: matched.id, season: parseLinkEpisodeInfo(batchId ? (entryById(batchId)?.url ?? url) : url)?.season ?? linkSeason, episode: parseLinkEpisodeInfo(batchId ? (entryById(batchId)?.url ?? url) : url)?.episode ?? linkEpisode ?? 1 }
+        : undefined,
+    })
+    if (saveInBackground) {
+      if (batchId) void takeBatchItem(batchId)
+      else void take(stream)
+    }
+    setPanel('player')
+  }
+
+  const take = async (stream: StudioStream) => {
+    if (!result) return
+    const controller = new AbortController()
+    abortRef.current = controller
+    setDownloadingStreamId(stream.id)
+    setBusy(stream.label)
+    setError(null)
+    setTaken(null)
+    setProgress({ loaded: 0, total: stream.bytes })
+    try {
+      const matched = matchingSavedLink(url)
+      const folder = folderFor(matched?.title, url, linkSeason)
+      const directDisk = await tryDirectSaveToDisk(stream, result, controller.signal, folder)
+      if (directDisk) {
+        log('holen', `${directDisk.name} direkt gespeichert (0 MB RAM · ${formatBytes(directDisk.bytesWritten)}): ${whereDirect(directDisk)}`)
+        await sendDirectToDrive(directDisk, controller.signal)
+        recordDownload(url, result.title, result.author ?? '', directDisk.ext, directDisk.bytesWritten)
+        noteLanguage(url, result)
+        playCompletionChime()
+        haptic('success')
+        sendAppNotification({
+          title: 'Download abgeschlossen',
+          body: `${directDisk.name} (${formatBytes(directDisk.bytesWritten)}) wurde gespeichert.`,
+          kind: 'general',
+          push: 'downloads',
+          onClick: () => setPanel('player'),
+        })
+        if (autoPlayAfterDownload) setPanel('player')
+        return
+      }
+
+      const bytes = await downloadStream(stream, {
+        signal: controller.signal,
+        onProgress: setProgress,
+      })
+      const done = await finishDownload(bytes, stream, result, controller.signal, (status) => setBusy(status))
+      const delivery = currentDelivery()
+      if (toWebdav(delivery)) setBusy('Sendet an WebDAV …')
+      const problem = await deliverBytes(done, delivery, folder, controller.signal, result.durationSeconds)
+      log('holen', `${done.name} geladen (${formatBytes(done.bytes.byteLength)})`)
+      if (problem) {
+        log('holen', problem, 'error')
+        setError({ code: 'webdav', message: `${problem} Die Datei liegt stattdessen in der Sitzung.` })
+      }
+      if (!toDrive(delivery)) offerDownloadToDrive(done)
+      setTaken({ name: done.name, bytes: done.bytes, mime: done.mime })
+      recordDownload(url, result.title, result.author ?? '', done.ext, done.bytes.byteLength)
+      noteLanguage(url, result)
+      playCompletionChime()
+      haptic('success')
+      sendAppNotification({
+        title: 'Download abgeschlossen',
+        body: `${done.name} (${formatBytes(done.bytes.byteLength)}) wurde geladen.`,
+        kind: 'general',
+        push: 'downloads',
+        onClick: () => setPanel('player'),
+      })
+      if (autoPlayAfterDownload) setPanel('player')
+      if (autoTranscribeRef.current) {
+        void triggerAutoTranscribe(done.name, done.bytes)
+      }
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') return
+      const studio = cause instanceof StudioError ? cause : null
+      setError({
+        code: studio?.code ?? 'unknown',
+        message: studio?.message ?? (cause instanceof Error ? cause.message : String(cause)),
+      })
+      log('holen', studio?.message ?? String(cause), 'error')
+    } finally {
+      setBusy(null)
+      setDownloadingStreamId(null)
+      setProgress(null)
+      abortRef.current = null
+    }
+  }
+
+  const streamBatchItem = async (id: string) => {
+    let entry = entryById(id)
+    if (!entry || entry.status === 'downloading' || entry.status === 'resolving') return
+    let res = entry.status === 'ready' ? (entry.result ?? null) : null
+    if (!res) {
+      res = await resolveBatchItem(id)
+      entry = entryById(id)
+      if (!res || !entry) return
+    }
+    const stream = res.streams?.find((s) => s.id === entry!.selectedStreamId) || res.streams?.[0]
+    if (!stream) {
+      patchEntry(id, { status: 'error', error: 'Kein abspielbarer Medienstream gefunden.' })
+      return
+    }
+    streamNow(stream, res, false, id)
+  }
+
+  const takeBatchItem = async (id: string, externalSignal?: AbortSignal) => {
+    let entry = entryById(id)
+    // A second click while it runs must not start it twice.
+    if (!entry || entry.status === 'downloading') return
+
+    let res = entry.status === 'ready' ? (entry.result ?? null) : null
+    if (!res) {
+      res = await resolveBatchItem(id, externalSignal)
+      entry = entryById(id)
+      if (!res || !entry) {
+        if (entry && entry.status !== 'error') {
+          patchEntry(id, { status: 'error', error: 'Konnte Mediendaten nicht auflösen.' })
+        }
+        return
+      }
+    }
+
+    const stream = res.streams?.find((s) => s.id === entry!.selectedStreamId) || res.streams?.[0]
+    if (!stream) {
+      patchEntry(id, {
+        status: 'error',
+        error: 'Kein abspielbarer Medienstream für diese Adresse gefunden.',
+      })
+      return
+    }
+
+    const controller = externalSignal ? null : new AbortController()
+    if (controller) {
+      itemAbortControllers.current.set(id, controller)
+      abortRef.current = controller
+    }
+    const signal = externalSignal || controller!.signal
+
+    patchEntry(id, { status: 'downloading', error: undefined, progress: { loaded: 0, total: stream.bytes } })
+
+    try {
+      const matched = matchingSavedLink(entry.url)
+      const folder = folderFor(matched?.title || entry.groupTitle, entry.url)
+      const directDisk = await tryDirectSaveToDisk(stream, res, signal, folder)
+      if (directDisk) {
+        log('holen', `${directDisk.name} direkt gespeichert (0 MB RAM · ${formatBytes(directDisk.bytesWritten)}): ${whereDirect(directDisk)}`)
+        await sendDirectToDrive(directDisk, signal)
+        patchEntry(id, { status: 'done', progress: null })
+        recordDownload(entry.url, res.title, res.author ?? '', directDisk.ext, directDisk.bytesWritten)
+        noteLanguage(entry.url, res)
+        return
+      }
+
+      const bytes = await downloadStream(stream, {
+        signal,
+        onProgress: (p) => patchEntry(id, { progress: p }),
+      })
+      if (filterAudioOnlyRef.current) {
+        patchEntry(id, { progress: { loaded: bytes.byteLength, total: bytes.byteLength } })
+      }
+      const done = await finishDownload(bytes, stream, res, signal)
+      const delivery = currentDelivery()
+      const problem = await deliverBytes(done, delivery, folder, signal, res.durationSeconds)
+      log('holen', `${done.name} geladen (${formatBytes(done.bytes.byteLength)})`)
+      if (!toDrive(delivery)) offerDownloadToDrive(done)
+      if (autoTranscribeRef.current) {
+        void triggerAutoTranscribe(done.name, done.bytes)
+      }
+      if (problem) {
+        log('holen', problem, 'error')
+        patchEntry(id, {
+          status: 'error',
+          error: `${problem} Die Datei liegt stattdessen in der Sitzung.`,
+          progress: null,
+          taken: { name: done.name, bytes: done.bytes, mime: done.mime },
+        })
+      } else {
+        patchEntry(id, { status: 'done', progress: null, taken: { name: done.name, bytes: done.bytes, mime: done.mime } })
+      }
+      recordDownload(entry.url, res.title, res.author ?? '', done.ext, done.bytes.byteLength)
+      noteLanguage(entry.url, res)
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') {
+        // Cancelled: back to where it was, ready to load again.
+        patchEntry(id, { status: 'ready', progress: null })
+        return
+      }
+      const msg = cause instanceof StudioError ? cause.message : cause instanceof Error ? cause.message : String(cause)
+      patchEntry(id, { status: 'error', error: msg, progress: null })
+      log('holen', `Fehler beim Laden von ${res.title ?? entry.url}: ${msg}`, 'error')
+    } finally {
+      if (controller) {
+        itemAbortControllers.current.delete(id)
+      }
+    }
+  }
+
+  const downloadAllBatch = async () => {
+    if (!batchEntriesRef.current) return
+    const controller = new AbortController()
+    batchAbortRef.current = controller
+    setBatchBusy(true)
+    try {
+      // The queue is read as it goes, not fixed at the start: an entry that
+      // turns out to be a playlist hands its titles to the same run instead of
+      // leaving them for another click.
+      const claimed = new Set<string>()
+      const nextEntry = () =>
+        batchEntriesRef.current?.find(
+          (entry) => !claimed.has(entry.id) && entry.status !== 'done' && entry.status !== 'downloading',
+        )
+      const maxParallel = Math.max(1, Math.min(5, concurrency))
+      const workers = Array.from({ length: maxParallel }, async () => {
+        for (;;) {
+          if (controller.signal.aborted) break
+          const entry = nextEntry()
+          if (!entry) break
+          claimed.add(entry.id)
+          await takeBatchItem(entry.id, controller.signal)
+        }
+      })
+      await Promise.all(workers)
+      if (!controller.signal.aborted && batchEntriesRef.current) {
+        const doneCount = batchEntriesRef.current.filter((e) => e.status === 'done').length
+        if (doneCount > 0) {
+          playCompletionChime()
+          haptic('success')
+          sendAppNotification({
+            title: 'Batch-Download abgeschlossen',
+            body: `${doneCount} ${doneCount === 1 ? 'Folge wurde' : 'Folgen wurden'} erfolgreich heruntergeladen.`,
+            kind: 'batch',
+            push: 'downloads',
+            onClick: () => setPanel('downloader'),
+          })
+        }
+      }
+    } finally {
+      setBatchBusy(false)
+      batchAbortRef.current = null
+    }
+  }
+
+  // The run is over when nothing is loading or waiting: then the countdown starts —
+  // only with at least one download done, and never after a cancelled run (its
+  // entries go back to waiting).
+  useEffect(() => {
+    if (powerAfter === 'none' || powerCountdown || finishedRun.current === 0) return
+    const open = batchEntries?.some((e) => e.status === 'pending' || e.status === 'ready' || e.status === 'downloading' || e.status === 'resolving')
+    if (busy || batchBusy || open) return
+    setPowerCountdown({
+      action: powerAfter,
+      done: finishedRun.current,
+      failed: batchEntries?.filter((e) => e.status === 'error').length ?? 0,
+    })
+  }, [powerAfter, powerCountdown, busy, batchBusy, batchEntries])
+
+  const stopPower = () => {
+    setPowerCountdown(null)
+    setPowerAfter('none')
+    finishedRun.current = 0
+  }
+
+  const videoPrefLabel =
+    filePrefs.videoPref === 'untouched'
+      ? 'Video unverändert'
+      : filePrefs.videoPref === 'best'
+        ? 'Video beste Quali'
+        : `Video ${filePrefs.videoPref}`
+
+  const audioPrefLabel =
+    filePrefs.audioPref === 'untouched'
+      ? 'Ton unverändert'
+      : filePrefs.audioPref === 'low'
+        ? 'Ton tiefere Quali'
+        : filePrefs.audioPref === 'medium'
+          ? 'Ton Standard'
+          : filePrefs.audioPref === 'lossless'
+            ? 'Ton verlustfrei'
+            : 'Ton hohe Quali'
+
+  const isAniworldTarget =
+    isAniworldUrl(url) ||
+    result?.source === 'aniworld' ||
+    Boolean(batchEntries?.some((e) => isAniworldUrl(e.url)))
+
+  const aniworldLangSummary =
+    filePrefs.aniworldLanguage === 'ger_sub'
+      ? 'AniWorld: Ger-Sub (OmU)'
+      : filePrefs.aniworldLanguage === 'ger_dub'
+        ? 'AniWorld: Ger-Dub'
+        : filePrefs.aniworldLanguage === 'eng_sub'
+          ? 'AniWorld: Eng-Sub'
+          : 'AniWorld: Sprache Auto'
+
+  const episodeKind = episodeKindOf(url)
+
+  // The folded settings, said: what is in force without opening them.
+  const settingsSummary = [
+    videoPrefLabel,
+    audioPrefLabel,
+    filePrefs.directPref === 'untouched' ? 'Direktdateien 1:1' : 'Direktdateien anpassen',
+    ...(isAniworldTarget ? [aniworldLangSummary] : []),
+    `Dateiname ${
+      stealthMode === 'off'
+        ? 'wie das Original'
+        : stealthMode === 'standard'
+          ? 'neutral'
+          : stealthMode === 'full_security'
+            ? 'nur aus Zeichen'
+            : 'wie eine Office-Datei'
+    }`,
+    autoTranscribe ? 'mit Untertiteln' : 'ohne Untertitel',
+    ...(IN_DESKTOP_APP
+      ? [selectedAdapter === 'default' ? 'Netzwerk automatisch' : `Netzwerk ${adapters.find((a) => a.id === selectedAdapter)?.name ?? selectedAdapter}`]
+      : []),
+  ].join(' · ')
+
+  const isAnyDownloading = busy !== null || batchBusy || (batchEntries ?? []).some((e) => e.status === 'downloading')
+
+  const miniBar =
+    hidden && isAnyDownloading ? (
+      <aside
+        role="region"
+        aria-label="Laufender Download"
+        className="dock fixed inset-x-[12px] bottom-[calc(12px+var(--edge-bottom))] z-50 flex items-center gap-[12px] rounded-card bg-stage p-[10px] text-stage-ink ring-1 ring-inset ring-stage-line elevate-lift sm:bottom-[12px] sm:left-[24px] sm:right-auto sm:w-[420px]"
+      >
+        <div className="grid h-[40px] w-[40px] shrink-0 place-items-center rounded-pill bg-stage-ink text-stage animate-pulse">
+          <svg viewBox="0 0 20 20" className="size-[20px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M10 3v10M6 9l4 4 4-4M4 17h12" />
+          </svg>
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
+          <div className="flex items-center justify-between gap-[8px]">
+            <p className="truncate text-small font-semibold">
+              {batchBusy && batchEntries
+                ? `${batchEntries.filter((e) => e.status === 'done').length} von ${batchEntries.length} geladen`
+                : result?.title || 'Download läuft …'}
+            </p>
+            <span className="value shrink-0 text-micro text-stage-muted font-mono">
+              {batchBusy && batchEntries
+                ? `${Math.round(((batchEntries.filter((e) => e.status === 'done').length + (batchEntries.filter((e) => e.status === 'downloading').length > 0 ? 0.5 : 0)) / batchEntries.length) * 100)}%`
+                : progress?.total
+                  ? `${Math.round((progress.loaded / progress.total) * 100)}%`
+                  : progress?.loaded
+                    ? formatBytes(progress.loaded)
+                    : '…'}
+            </span>
+          </div>
+
+          <div className="h-[3px] w-full overflow-hidden rounded-pill bg-stage-line">
+            <div
+              className="h-full bg-stage-accent transition-[width] duration-[var(--dur-fast)]"
+              style={{
+                width:
+                  batchBusy && batchEntries
+                    ? `${Math.min(100, Math.round(((batchEntries.filter((e) => e.status === 'done').length + (batchEntries.filter((e) => e.status === 'downloading').length > 0 ? 0.5 : 0)) / batchEntries.length) * 100))}%`
+                    : progress?.total
+                      ? `${Math.min(100, Math.round((progress.loaded / progress.total) * 100))}%`
+                      : '30%',
+              }}
+            />
+          </div>
+
+          <p className="value text-micro leading-none text-stage-muted truncate">
+            {batchBusy && batchEntries
+              ? (() => {
+                  const dl = batchEntries.find((e) => e.status === 'downloading')
+                  return dl?.result?.title || dl?.titleHint || dl?.sourceTitle || dl?.groupTitle || batchTitle || 'Stapel im Hintergrund'
+                })()
+              : (busy || (progress?.loaded ? `${formatBytes(progress.loaded)} geladen` : 'Lädt im Hintergrund …'))}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-[6px] shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (batchBusy) {
+                batchAbortRef.current?.abort()
+                itemAbortControllers.current.forEach((c) => c.abort())
+                itemAbortControllers.current.clear()
+                setBatchBusy(false)
+              } else {
+                abortRef.current?.abort()
+                setBusy(null)
+              }
+            }}
+            aria-label="Download abbrechen"
+            title="Abbrechen"
+            className="press grid h-[32px] w-[32px] place-items-center rounded-pill text-stage-muted hover:text-stage-ink hover:bg-stage-soft"
+          >
+            <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M5 5l10 10M15 5L5 15" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPanel('downloader')}
+            className="press rounded-nav px-[12px] py-[8px] text-small font-medium text-stage-ink ring-1 ring-inset ring-stage-line hover:bg-stage-soft"
+          >
+            Öffnen
+          </button>
+        </div>
+      </aside>
+    ) : null
+
+  return (
+    <>
+      <PowerCountdown
+        action={powerCountdown?.action ?? null}
+        done={powerCountdown?.done ?? 0}
+        failed={powerCountdown?.failed ?? 0}
+        onCancel={stopPower}
+        onFinished={stopPower}
+      />
+      {miniBar}
+      {/* One column (3.12.2026: „nicht 2 Kacheln und Split“): the address
+          block with the way the file takes at its foot, then what it found,
+          then what was loaded last and the other ways in — one after the
+          other, each as wide as the page. */}
+      <div className={hidden ? 'hidden' : 'flex min-w-0 flex-col gap-[20px]'}>
+      <section aria-labelledby="download-title" className="rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line sm:p-[24px]">
+        <div className="mb-[16px] flex flex-wrap items-center justify-between gap-[12px]">
+          <div className="flex min-w-0 items-center gap-[16px]">
+            <span className="hidden h-[68px] w-[120px] shrink-0 sm:block" aria-hidden>
+              <DownloadArt />
+            </span>
+            <div className="flex min-w-0 flex-col gap-[4px]">
+              <h2 id="download-title" className="display-md">Ein Video oder Lied von einer Adresse</h2>
+              <p className="text-small text-prose">Link einfügen, nachsehen, Fassung wählen — die Datei landet, wo Sie es eingestellt haben.</p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={settingsOpen ? 'primary' : 'quiet'}
+            aria-expanded={settingsOpen}
+            aria-controls="download-settings"
+            title={settingsSummary}
+            onClick={() => setSettingsOpen((open) => !open)}
+          >
+            <SettingsGearIcon />
+            Einstellungen
+          </Button>
+        </div>
+
+        {IN_DESKTOP_APP ? <AppNotice where="Rechner" /> : ANDROID_BRIDGE ? <AppNotice where="Telefon" /> : <NotLocalNotice />}
+
+        {!online ? (
+          <div className="mt-[16px]">
+            <Notice tone="warn" title="Keine Internetverbindung">
+              Herunterladen braucht das Netz. Alle anderen Werkzeuge rechnen auf diesem Gerät und gehen weiter.
+            </Notice>
+          </div>
+        ) : null}
+
+        <form
+          className="mt-[16px] flex flex-col gap-[8px]"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void look()
+          }}
+        >
+          {/* The address, as a field that looks like one: its name above,
+              a white well with a visible edge, a link sign where the text
+              starts, the caret on hover. It was a transparent line inside a
+              dashed drop zone with a pill and an emoji in its corner, and
+              read as anything but a place to type. A text file of links can
+              still be dropped anywhere on it. */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault()
+              setIsDragOver(true)
+            }}
+            onDragLeave={() => setIsDragOver(false)}
+            onDrop={handleDrop}
+            className={`-mx-[8px] flex flex-col gap-[6px] rounded-card px-[8px] pb-[8px] pt-[4px] transition-colors ${
+              isDragOver ? 'bg-panel-soft ring-2 ring-inset ring-ink' : ''
+            }`}
+          >
+            <label htmlFor="download-address" className="text-small text-prose">
+              {isDragOver ? 'Loslassen, um die Links aus der Datei zu übernehmen' : 'Adresse'}
+            </label>
+            <div className="flex flex-col gap-[8px] sm:flex-row">
+              <div className="relative min-w-0 flex-1">
+                <div
+                  className={`relative flex h-[52px] w-full items-center rounded-nav border-2 border-dashed bg-raised transition-colors ${
+                    isDragOver ? 'border-ink bg-panel-soft' : 'border-rule hover:border-muted focus-within:border-ink'
+                  }`}
+                >
+                  {/* Only where the field has room for it and is still empty: on a
+                      phone it lay over the placeholder, and over any address
+                      typed in; the sentence under the field says the same. */}
+                  {url ? null : (
+                    <span className="pointer-events-none absolute right-[12px] top-[4px] hidden text-[11px] font-medium text-muted md:block">
+                      .txt / .m3u mit Links hier ablegbar
+                    </span>
+                  )}
+                  <svg
+                    aria-hidden
+                    viewBox="0 0 24 24"
+                    className="pointer-events-none absolute left-[14px] top-1/2 size-[18px] -translate-y-1/2 text-muted"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1" />
+                    <path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1" />
+                  </svg>
+                  <input
+                    id="download-address"
+                    value={url}
+                    onChange={(event) => {
+                      setUrl(event.target.value)
+                      setError(null)
+                      setResult(null)
+                      replaceBatch(null)
+                      setProgress(null)
+                    }}
+                    placeholder="Link hier einfügen"
+                    type="text"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="Adresse zum Herunterladen"
+                    aria-describedby="download-address-hint"
+                    className="value h-full w-full cursor-text rounded-nav border-0 bg-transparent pl-[42px] pr-[12px] md:pr-[210px] pt-[8px] text-body text-prose outline-none placeholder:font-sans placeholder:text-muted"
+                  />
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-[8px]">
+                <Button type="submit" disabled={looking || url.trim().length === 0} className="h-[52px] flex-1 shrink-0 py-0 sm:flex-initial">
+                  {looking ? 'Wird gesucht …' : 'Nachsehen'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="quiet"
+                  disabled={url.trim().length === 0}
+                  onClick={() => saveOrUpdateLink()}
+                  title={
+                    matchingSavedLink(url)
+                      ? 'Steht auf der Merkliste — ein Klick übernimmt den jetzigen Stand und die Einstellungen'
+                      : 'Auf die Merkliste setzen, mit Staffel, Folge und Einstellungen'
+                  }
+                  className="h-[52px] shrink-0 py-0"
+                >
+                  <BookmarkIcon filled={Boolean(matchingSavedLink(url))} />
+                  {matchingSavedLink(url) ? 'Gemerkt' : 'Merken'}
+                </Button>
+              </div>
+            </div>
+
+            {/* A link found in the clipboard, offered as a sentence under the
+                field it would fill — not as a second bordered bar above it,
+                which looked like another input. */}
+            {clipboardUrl && clipboardUrl !== url.trim() ? (
+              <div role="status" className="rise flex flex-wrap items-center gap-x-[16px] gap-y-[2px] pt-[2px] text-small">
+                <span className="flex min-w-0 max-w-full items-center gap-[8px] text-prose">
+                  <span aria-hidden className="size-[7px] shrink-0 rounded-pill bg-ink" />
+                  <span className="shrink-0">In der Zwischenablage</span>
+                  <span className="value min-w-0 truncate text-ink" title={clipboardUrl}>
+                    {clipboardUrl.replace(/^https?:\/\/(www\.)?/, '')}
+                  </span>
+                </span>
+                <span className="flex items-center gap-[16px] pl-[15px] sm:pl-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUrl(clipboardUrl)
+                      setClipboardUrl(null)
+                      void look(clipboardUrl)
+                    }}
+                    className="press rounded-nav font-semibold text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                  >
+                    Einfügen und nachsehen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dismissedClipboardRef.current.add(clipboardUrl)
+                      setClipboardUrl(null)
+                    }}
+                    className="press rounded-nav text-muted hover:text-ink"
+                  >
+                    Nicht jetzt
+                  </button>
+                </span>
+              </div>
+            ) : null}
+
+            {matchingSavedLink(url) ? (
+              <p className="flex flex-wrap items-center gap-x-[12px] text-small text-prose">
+                <span className="flex items-center gap-[8px]">
+                  <BookmarkIcon filled />
+                  Steht auf der Merkliste
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPanel('merkliste')}
+                  className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                >
+                  Zur Merkliste
+                </button>
+              </p>
+            ) : null}
+
+            <div id="download-address-hint" className="flex flex-col gap-[2px] text-small leading-[1.5] text-muted [&_p]:max-w-none">
+              {/* One line, not two: what it takes, then how to give it more
+                  than one. */}
+              <p>
+                YouTube, Spotify, Apple Podcasts, Mediatheken und {SERVICES.length - SERVICES_NAMED} weitere (
+                <button
+                  type="button"
+                  aria-expanded={showServices}
+                  onClick={() => setShowServices((open) => !open)}
+                  className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                >
+                  {showServices ? 'weniger' : 'alle zeigen'}
+                </button>
+                ). Mehrere Adressen mit Komma trennen, oder eine Textdatei mit Links (.txt, .m3u) aufs Feld ziehen
+                bzw.{' '}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                >
+                  auswählen
+                </button>
+                .
+              </p>
+              {showServices ? <p className="text-prose">{SERVICES.join(' · ')}</p> : null}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.m3u,.m3u8,.csv,.json"
+                multiple
+                hidden
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden
+                onChange={(e) => {
+                  if (e.target.files) void handleFiles(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+            </div>
+          </div>
+
+          {isPortalUrl(url) && !IN_DESKTOP_APP && !ANDROID_BRIDGE ? (
+            <p className="text-small leading-[1.5] text-prose">
+              Portalinhalte lassen sich aus dem Browser allein oft nicht oder nur in kleiner Auflösung laden; voll geht es mit der App
+              oder einer Brücke auf diesem Rechner.{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('sondra:open-setup-dialog'))
+                }}
+                className="press rounded-nav text-ink underline underline-offset-2"
+              >
+                So richten Sie es ein
+              </button>
+            </p>
+          ) : null}
+
+          {/* What to load, in one row: picture or sound, the format, the
+              quality, and whether to transcribe. The quality used to sit in a
+              tinted box with the series controls and again in the settings,
+              and the transcription switch was a chip called „Lokale KI". */}
+          <div className="mt-[4px] flex flex-col gap-[10px] border-t border-line pt-[12px]">
+            <div className="flex flex-wrap items-center gap-x-[20px] gap-y-[10px]">
+              <div className="flex flex-wrap items-center gap-[10px]">
+                <span className="text-small text-prose">Was laden</span>
+                <ChoiceRow
+                  value={filterAudioOnly ? 'audio' : 'video'}
+                  options={[
+                    { value: 'video', label: 'Video mit Ton' },
+                    { value: 'audio', label: 'Nur Ton' },
+                  ]}
+                  onChange={(value) => setFilterAudioOnly(value === 'audio')}
+                />
+                {filterAudioOnly ? (
+                  <ChoiceRow
+                    value={targetAudioFormat}
+                    options={AUDIO_FORMAT_CONFIGS.map((format) => ({ value: format.id, label: format.label, title: format.desc }))}
+                    onChange={setTargetAudioFormat}
+                  />
+                ) : null}
+              </div>
+              <label className="flex items-center gap-[10px] text-small text-prose">
+                Qualität
+                {filterAudioOnly ? (
+                  <Select
+                    value={filePrefs.audioPref}
+                    onChange={(e) => {
+                      const nextPref = e.target.value as AudioFilePref
+                      updateFilePrefs({ audioPref: nextPref })
+                      if (nextPref === 'untouched') setTargetAudioFormat('original')
+                      else if (nextPref === 'lossless' && targetAudioFormat !== 'wav' && targetAudioFormat !== 'flac') setTargetAudioFormat('flac')
+                      const matched = matchingSavedLink(url)
+                      if (matched) updateSavedLink(matched.id, { audioPref: nextPref })
+                    }}
+                    className="w-auto! py-[6px]"
+                  >
+                    {AUDIO_QUALITY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Select
+                    value={filePrefs.videoPref}
+                    onChange={(e) => {
+                      const nextPref = e.target.value as VideoFilePref
+                      updateFilePrefs({ videoPref: nextPref })
+                      const matched = matchingSavedLink(url)
+                      if (matched) updateSavedLink(matched.id, { videoPref: nextPref })
+                    }}
+                    className="w-auto! py-[6px]"
+                  >
+                    {VIDEO_QUALITY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </label>
+              <div className="w-max">
+                <Toggle
+                  label="Untertitel erstellen"
+                  checked={autoTranscribe}
+                  onChange={(next) => {
+                    setAutoTranscribe(next)
+                    log('holen', next ? 'Untertitel werden nach dem Laden auf diesem Gerät erstellt' : 'Keine Untertitel nach dem Laden')
+                  }}
+                />
+              </div>
+            </div>
+            {filterAudioOnly ? (
+              <span className="text-small leading-[1.45] text-muted">
+                {AUDIO_FORMAT_CONFIGS.find((format) => format.id === targetAudioFormat)?.desc}.{' '}
+                {filePrefs.audioPref === 'untouched' || targetAudioFormat === 'original'
+                  ? 'Die Datei wird nach Möglichkeit direkt und unverändert übernommen.'
+                  : 'Die Tonspur wird herausgelöst und in der gewählten Qualität gespeichert.'}
+              </span>
+            ) : null}
+
+            {/* Season and episode only where the address has them, as one
+                control (`EpisodePicker`), with the language beside it. */}
+            {episodeKind ? (
+              <div className="flex flex-wrap items-center gap-x-[20px] gap-y-[10px] border-t border-line pt-[10px]">
+                <span className="text-small text-prose">{episodeKind === 'list' ? 'Stelle' : 'Folge'}</span>
+                <EpisodePicker
+                  kind={episodeKind}
+                  season={linkSeason}
+                  episode={linkEpisode}
+                  merk={matchingSavedLink(url)}
+                  onChange={(season, episode, lookUp) => applyLinkSeasonEpisode(season, episode, lookUp && Boolean(url.trim()))}
+                />
+                {episodeKind === 'series' ? (
+                  <label className="flex items-center gap-[10px] text-small text-prose">
+                    Sprachfassung
+                    <Select
+                      value={filePrefs.aniworldLanguage}
+                      onChange={(event) => {
+                        const value = event.target.value as AniworldLanguagePref
+                        updateFilePrefs({ aniworldLanguage: value })
+                        const matched = matchingSavedLink(url)
+                        if (matched) updateSavedLink(matched.id, { language: value })
+                        if (result || batchEntries) void look(undefined, value)
+                      }}
+                      className="w-auto! py-[6px]"
+                    >
+                      {LANGUAGE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value} title={option.title}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* The rest, behind „Einstellungen" at the top: set once, rarely
+                changed. Fields with a line, like every form here — it was a
+                framed white box that repeated the quality, the language and
+                the transcription switch from above. */}
+            <div id="download-settings" hidden={!settingsOpen} className="rise mt-[16px] flex flex-col gap-[16px] rounded-card bg-panel-soft/50 p-[18px] sm:p-[24px] ring-1 ring-inset ring-line/60">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-[16px] gap-y-[4px] pb-[4px]">
+                <h3 className="text-body font-semibold text-ink">Download-Einstellungen</h3>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                  className="press rounded-nav text-small text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                >
+                  Fertig
+                </button>
+              </div>
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-x-[32px] gap-y-[4px] sm:grid-cols-2">
+              {filePrefs.videoPref !== 'untouched' && filePrefs.videoPref !== 'best' ? (
+                <div className="flex flex-col gap-[8px] border-t border-line pt-[10px]">
+                  <span className="text-small text-prose">Wenn es das Video nur grösser gibt</span>
+                  <ChoiceRow
+                    value={filePrefs.videoAdaptMode}
+                    options={[
+                      { value: 'stream_only', label: 'Nächstbeste Spur, nichts neu rechnen' },
+                      { value: 'reencode_lower', label: `Auf ${filePrefs.videoPref} verkleinern` },
+                    ]}
+                    onChange={(mode) => updateFilePrefs({ videoAdaptMode: mode as VideoAdaptMode })}
+                  />
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-[8px] border-t border-line pt-[10px]">
+                <label htmlFor="direct-pref-select" className="text-small text-prose">
+                  Direkte Datei-Links & andere Dateien
+                </label>
+                <Select
+                  id="direct-pref-select"
+                  value={filePrefs.directPref}
+                  onChange={(e) => updateFilePrefs({ directPref: e.target.value as DirectFilePref })}
+                >
+                  <option value="untouched">Gar nicht anpassen — immer 1:1 direkt herunterladen</option>
+                  <option value="apply_media_prefs">Obige Qualitäts- und Formatregeln auch auf Direktlinks anwenden</option>
+                </Select>
+                <span className="text-small leading-[1.45] text-muted">
+                  {filePrefs.directPref === 'untouched'
+                    ? 'Direkte Links auf .mp3-, .mp4-, .wav- oder andere Dateien werden ohne jede Anpassung heruntergeladen.'
+                    : 'Auch direkte Datei-Links werden gemäss Ihren Video- und Ton-Vorgaben angepasst.'}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-[8px] border-t border-line pt-[10px]">
+                <label htmlFor="stealth-mode-select" className="text-small text-prose">
+                  Dateiname
+                </label>
+                <Select id="stealth-mode-select" value={stealthMode} onChange={(e) => setStealthMode(e.target.value as StealthMode)}>
+                  <option value="off">Originaltitel</option>
+                  <option value="standard">Neutral (media_…)</option>
+                  <option value="full_security">Nur Zeichen (Hash)</option>
+                  <option value="teams_office">Wie eine Office-Datei</option>
+                </Select>
+                {stealthMode !== 'off' ? (
+                  <span className="text-small leading-[1.45] text-muted">
+                    Zum Beispiel{' '}
+                    <span className="value">
+                      {stealthMode === 'standard'
+                        ? 'media_7a8b9c.mp4'
+                        : stealthMode === 'full_security'
+                          ? '7a8b9c0d1e2f.mp4'
+                          : 'Teams_Meeting_Aufzeichnung_2026-10-12_A8F2.mp4'}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-[12px] border-t border-line pt-[10px] sm:col-span-2">
+                <div className={`grid grid-cols-[minmax(0,1fr)] gap-x-[32px] gap-y-[12px] ${needsLayoutMode(chosenMode) ? 'sm:grid-cols-2' : ''}`}>
+                  <div className="flex flex-col gap-[8px]">
+                    <label htmlFor="delivery-mode-select" className="text-small text-prose">
+                      Verhalten beim Herunterladen
+                    </label>
+                    <Select
+                      id="delivery-mode-select"
+                      value={chosenMode}
+                      onChange={(e) => updateFilePrefs({ deliveryMode: e.target.value as DownloadDeliveryMode })}
+                    >
+                      <option value="session_only">In die Sondra-Sitzung legen (zum Weiterbearbeiten oder Speichern)</option>
+                      <option value="session_and_save">Sofort als Datei speichern & zusätzlich in die Sitzung legen</option>
+                      <option value="save_only">
+                        {IN_DESKTOP_APP
+                          ? 'Direkt als Datei speichern — Ordner oder NAS (ohne Sitzung)'
+                          : 'Einfach direkt als Datei herunterladen (ohne Sitzung)'}
+                      </option>
+                      {driveConfigured ? (
+                        <option value="drive_only">Direkt in Google Drive speichern (ohne Sitzung)</option>
+                      ) : null}
+                      {driveConfigured && IN_DESKTOP_APP ? (
+                        <option value="drive_and_save">Google Drive + Ordner / NAS (ohne Sitzung)</option>
+                      ) : null}
+                      {WEBDAV_SUPPORTED ? <option value="webdav_only">Nur WebDAV — NAS, Nextcloud (ohne Sitzung)</option> : null}
+                      {WEBDAV_SUPPORTED && driveConfigured ? (
+                        <option value="drive_and_webdav">Google Drive + WebDAV (ohne Sitzung)</option>
+                      ) : null}
+                    </Select>
+                    <span className="text-small leading-[1.45] text-muted">{deliveryHint(chosenMode, deliveryMode)}</span>
+                    {!WEBDAV_SUPPORTED ? (
+                      <span className="text-small leading-[1.45] text-muted">WebDAV (NAS, Nextcloud) gibt es in der Windows-App.</span>
+                    ) : null}
+                  </div>
+                  <FolderSchemeField
+                    mode={chosenMode}
+                    scheme={filePrefs.folderScheme ?? 'sondra'}
+                    onScheme={(folderScheme) => updateFilePrefs({ folderScheme })}
+                  />
+                </div>
+                <DownloadTargets
+                  mode={chosenMode}
+                  folder={desktopDownloadDir}
+                  onFolder={setDesktopDownloadDir}
+                  onPickFolder={() => void pickDesktopDownloadDir()}
+                />
+              </div>
+
+              {IN_DESKTOP_APP ? (
+                <div className="flex flex-col gap-[10px] border-t border-line pt-[10px] sm:col-span-2">
+                  <Toggle
+                    label="Zero-RAM Direkt-Download auf Festplatte (0 MB RAM)"
+                    hint="Schreibt große Downloads bei „Einfach direkt als Datei herunterladen“ ohne Zwischenspeicher im Browser-RAM direkt in den Zielordner."
+                    checked={filePrefs.directToDisk ?? true}
+                    onChange={(next) => updateFilePrefs({ directToDisk: next })}
+                  />
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-[10px] border-t border-line pt-[10px] sm:col-span-2">
+                  <Toggle
+                    label="Ton bei Fertigstellung abspielen"
+                    hint="Spielt einen sanften, angenehmen Zweiklang ab, wenn ein Download oder ein ganzer Stapel fertig ist."
+                    checked={chimeEnabled}
+                    onChange={setChime}
+                  />
+                  <Toggle
+                    label="Nach Download sofort im Player abspielen"
+                    hint="Wechselt nach Abschluss des Downloads automatisch zum Player und startet die Datei."
+                    checked={autoPlayAfterDownload}
+                    onChange={setAutoPlayAfterDownload}
+                  />
+                </div>
+
+                <LanguageOrder className="border-t border-line pt-[10px] sm:col-span-2" />
+
+              <PushSettingsLink className="border-t border-line pt-[10px] sm:col-span-2" />
+
+              {IN_DESKTOP_APP ? (
+                <div className="flex flex-col gap-[8px] border-t border-line pt-[10px] sm:col-span-2">
+                  <label htmlFor="adapter-select" className="text-small text-prose">
+                    Netzwerk
+                  </label>
+                  <div className="flex flex-wrap items-center gap-[12px]">
+                    <Select
+                      id="adapter-select"
+                      value={selectedAdapter}
+                      disabled={adapterLoading || adapters.length === 0}
+                      onChange={(e) => void changeAdapter(e.target.value)}
+                      className="w-auto! min-w-[260px]"
+                    >
+                      {adapters.length === 0 ? (
+                        <option value="default">Automatisch (Windows-Standard)</option>
+                      ) : (
+                        adapters.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))
+                      )}
+                    </Select>
+                    <button
+                      type="button"
+                      onClick={() => void fetchAdapters()}
+                      disabled={adapterLoading}
+                      className="press rounded-nav text-small text-ink underline underline-offset-2 disabled:opacity-40"
+                    >
+                      {adapterLoading ? 'Sucht …' : 'Neu suchen'}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              </div>
+            </div>
+          </div>
+        </form>
+
+        <DeliveryFlow
+          mode={deliveryMode}
+          waiting={filePrefs.deliveryMode !== deliveryMode}
+          onChange={() => {
+            setSettingsOpen(true)
+            window.requestAnimationFrame(() => document.getElementById('delivery-mode-select')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+          }}
+        />
+      </section>
+
+      {error ? (
+        !IN_DESKTOP_APP &&
+        error.code !== 'ytdlp' &&
+        (isPortalUrl(url) ||
+          error.code === 'youtube.sabr' ||
+          error.code === 'no-extractor' ||
+          error.code === 'youtube.signin' ||
+          error.message.toLowerCase().includes('youtube') ||
+          error.message.toLowerCase().includes('anmeldung')) ? (
+          <Notice tone="error" title="YouTube-Download im Webbrowser blockiert">
+            <p className="leading-[1.5]">{error.message}</p>
+            <div className="mt-[10px]">
+              <p className="text-small font-semibold text-ink">Warum klappt der direkte Download hier nicht?</p>
+              <p className="mt-[2px] text-small leading-[1.5] text-prose">
+                YouTube verlangt eine Anmeldung und lässt Abrufe von Webseiten und externen Servern nicht durch.
+                Damit YouTube-Downloads funktionieren, wählen Sie einen der folgenden Wege:
+              </p>
+              <div className="mt-[10px] flex flex-wrap gap-[8px]">
+                <button
+                  type="button"
+                  onClick={openGetAppDialog}
+                  className="press inline-flex items-center gap-[6px] rounded-nav bg-ink px-[12px] py-[6px] text-small font-medium text-on-ink hover:opacity-90"
+                >
+                  Sondra Windows-App herunterladen (Empfohlen)
+                  <ArrowRight />
+                </button>
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('sondra:open-setup-dialog'))
+                  }}
+                >
+                  Lokale Brücke einrichten
+                </Button>
+              </div>
+            </div>
+          </Notice>
+        ) : (
+          <Notice tone="error" title="Hat nicht geklappt">
+            <p>{error.message}</p>
+          </Notice>
+        )
+      ) : null}
+
+      {device ? (
+        <DeviceDownload
+          url={device.url}
+          info={device.info}
+          preferAudio={filterAudioOnly}
+          maxHeight={/^(\d+)p$/.test(filePrefs.videoPref) ? Number(filePrefs.videoPref.slice(0, -1)) : 0}
+        />
+      ) : null}
+      {ANDROID_BRIDGE ? <DeviceJobs /> : null}
+
+      {result ? (
+        <Card tone="keylime" className="rise">
+          <div className="flex flex-col gap-[16px] sm:flex-row">
+            {result.thumbnail ? (
+              <img
+                src={result.thumbnail}
+                alt=""
+                className="h-[86px] w-[152px] shrink-0 rounded-nav object-cover ring-1 ring-line"
+              />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-subheading text-ink">
+                {stealthMode !== 'off'
+                  ? `[Verschleiert: ${filenameFor(result, result.streams[0], { mode: stealthMode })}]`
+                  : result.title}
+              </p>
+              {stealthMode === 'off' ? (
+                <p className="value mt-[2px] text-small text-muted">
+                  {[result.author, result.durationSeconds ? formatDuration(result.durationSeconds) : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              ) : (
+                <p className="mt-[2px] text-small text-muted">
+                  Anonymisierter Dateiname: {filenameFor(result, result.streams[0], { mode: stealthMode })}
+                </p>
+              )}
+              <p className="mt-[6px] text-small text-muted">
+                {result.source === 'service'
+                  ? serviceConnection().info?.version.includes('in Sondra')
+                    ? 'Über yt-dlp auf diesem Rechner'
+                    : 'Über den Dienst, den Sie verbunden haben'
+                  : result.source === 'provider'
+                    ? 'Über den hinterlegten Anbieter'
+                    : result.source === 'youtube'
+                    ? 'YouTube direkt'
+                    : result.source === 'aniworld'
+                    ? 'AniWorld / SerienStream direkt'
+                    : 'Direkte Datei-Adresse'}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-start gap-[8px]">
+              {/* „Merken" stands once, next to the field; here only the step
+                  on, and only where there is a next one. It showed „Nächste
+                  Folge" under a single video too. */}
+              {episodeKind && linkEpisode !== null ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => applyLinkSeasonEpisode(linkSeason, linkEpisode + 1, true)}
+                >
+                  {episodeKind === 'list' ? `Weiter mit Nr. ${linkEpisode + 1}` : linkSeason === 0 ? `Weiter mit Film ${linkEpisode + 1}` : `Weiter mit Folge ${linkEpisode + 1}`}
+                  <ArrowRight />
+                </Button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="mt-[14px] flex flex-col">
+            {(() => {
+              const hasPureAudio = result.streams.some((s) => !s.hasVideo && s.hasAudio)
+              const hasVideoStreams = result.streams.some((s) => s.hasVideo)
+              const displayedStreams = filterAudioOnly
+                ? hasPureAudio
+                  ? result.streams.filter((s) => !s.hasVideo && s.hasAudio)
+                  : result.streams
+                : hasVideoStreams
+                  ? result.streams.filter((s) => s.hasVideo)
+                  : result.streams
+
+              const groups = groupStreams(displayedStreams, filePrefs.videoPref, filePrefs.audioPref)
+              const rows = groups.flatMap((group, groupIndex) =>
+                group.streams.map((stream, streamIndex) => {
+                  const audioTierLabel =
+                    group.isAudio && group.streams.length > 1
+                      ? streamIndex === 0
+                        ? filePrefs.audioPref === 'low'
+                          ? 'Kompakt'
+                          : 'Beste Qualität'
+                        : streamIndex === group.streams.length - 1
+                          ? filePrefs.audioPref === 'low'
+                            ? 'Beste Qualität'
+                            : 'Kompakt'
+                          : 'Mittlere Qualität'
+                      : null
+                  return {
+                    group,
+                    stream,
+                    best: groupIndex === 0 && streamIndex === 0 && (groups.length > 1 || group.streams.length > 1),
+                    audioTierLabel,
+                  }
+                }),
+              )
+              const visible = showAllStreams ? rows : rows.slice(0, STREAMS_SHOWN)
+              return (
+                <>
+                  <ul className="flex flex-col divide-y divide-line border-y border-line">
+                    {visible.map(({ group, stream, best, audioTierLabel }) => {
+                      const bitrate = stream.label.match(/(\d+\s*kbit\/s)/i)?.[1] ?? null
+                      const detail = [
+                        filterAudioOnly
+                          ? targetAudioFormat === 'original' || filePrefs.audioPref === 'untouched'
+                            ? stream.ext.toUpperCase()
+                            : targetAudioFormat.toUpperCase()
+                          : stream.ext.toUpperCase(),
+                        bitrate,
+                        stream.bytes ? formatBytes(stream.bytes) : null,
+                        filterAudioOnly && !group.isAudio ? 'Ton aus dem Video' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                      return (
+                        <li key={stream.id} className="flex max-w-none flex-col sm:flex-row sm:items-center justify-between gap-[10px] py-[10px] border-t border-line/40 first:border-t-0">
+                          <div className="min-w-0">
+                            <p className="truncate text-body text-ink">
+                              {group.isAudio ? (audioTierLabel ? `Ton · ${audioTierLabel}` : 'Ton') : group.title}
+                              {best && !group.isAudio ? (
+                                <span className="text-small text-muted">{' · empfohlen'}</span>
+                              ) : null}
+                            </p>
+                            <p className="value truncate text-small text-muted">{detail}</p>
+                          </div>
+                          <div className="flex w-full sm:w-auto shrink-0 flex-wrap items-center justify-end gap-[8px] pt-[2px] sm:pt-0">
+                            {(stream.directUrl || stream.token) ? (
+                              <Button
+                                size="sm"
+                                variant="quiet"
+                                disabled={busy !== null}
+                                onClick={() => streamNow(stream, result, false)}
+                                title="Stream sofort im Tab Abspielen starten, ohne vorher die ganze Datei herunterzuladen"
+                              >
+                                Sofort abspielen
+                              </Button>
+                            ) : null}
+                            {(stream.directUrl || stream.token) ? (
+                              <Button
+                                size="sm"
+                                variant="quiet"
+                                disabled={busy !== null}
+                                onClick={() => streamNow(stream, result, true)}
+                                title="Sofort im Player starten und gleichzeitig im Hintergrund herunterladen"
+                              >
+                                Abspielen & laden
+                              </Button>
+                            ) : null}
+                            <Button
+                              size="sm"
+                              disabled={busy !== null}
+                              onClick={() => void take(stream)}
+                              className="shrink-0"
+                            >
+                              {downloadingStreamId === stream.id
+                                ? busy && busy !== stream.label
+                                  ? busy
+                                  : 'Lädt …'
+                                : busy !== null
+                                  ? 'Warten …'
+                                  : filterAudioOnly
+                                    ? targetAudioFormat === 'original' || filePrefs.audioPref === 'untouched'
+                                      ? 'Original laden'
+                                      : `${targetAudioFormat.toUpperCase()} laden`
+                                    : 'Laden'}
+                            </Button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  {rows.length > STREAMS_SHOWN ? (
+                    <button
+                      type="button"
+                      aria-expanded={showAllStreams}
+                      onClick={() => setShowAllStreams((open) => !open)}
+                      className="press flex items-center gap-[8px] self-start rounded-nav py-[10px] text-small text-ink"
+                    >
+                      <span aria-hidden className="value">
+                        {showAllStreams ? '−' : '+'}
+                      </span>
+                      {showAllStreams ? 'Weniger Fassungen' : `${rows.length - STREAMS_SHOWN} weitere Fassungen`}
+                    </button>
+                  ) : null}
+                </>
+              )
+            })()}
+          </div>
+
+          {result && !batchEntries ? (
+            <div className="mt-[12px] flex justify-end">
+              <PowerAfterSelect value={powerAfter} onChange={(next) => { setPowerAfter(next); finishedRun.current = 0 }} />
+            </div>
+          ) : null}
+
+          {taken && !busy ? (
+            <div className="rise mt-[16px] flex flex-wrap items-center gap-[12px] border-t border-line pt-[12px]" role="status">
+              <span aria-hidden className="h-[8px] w-[8px] shrink-0 rounded-pill bg-ink" />
+              <p className="min-w-0 flex-1 text-small text-ink">
+                <span className="value">{taken.name}</span>{' '}
+                {deliveryMode === 'drive_only'
+                  ? 'geht nach Google Drive, in „Sondra/Heruntergeladen“.'
+                  : deliveryMode === 'drive_and_save'
+                    ? 'wurde gespeichert und geht nach Google Drive.'
+                    : deliveryMode === 'webdav_only'
+                      ? 'wurde an Ihren WebDAV-Ordner gesendet.'
+                      : deliveryMode === 'drive_and_webdav'
+                        ? 'wurde an WebDAV gesendet und geht nach Google Drive.'
+                        : deliveryMode === 'save_only'
+                          ? 'wurde direkt als Datei heruntergeladen.'
+                          : deliveryMode === 'session_and_save'
+                            ? 'wurde gespeichert und ist in der Sitzung bereit.'
+                            : 'ist in der Sitzung — '}
+                {deliveryMode === 'session_only' ? (
+                  <span className="text-muted">oben im Dateimenü, bereit für jedes Werkzeug.</span>
+                ) : null}
+              </p>
+              <Button size="sm" variant="quiet" onClick={() => saveBytes(taken.bytes, taken.name, taken.mime)}>
+                {toFolder(deliveryMode) ? 'Nochmals speichern' : 'Auch speichern'}
+              </Button>
+              {!toDrive(deliveryMode) ? (
+                <DriveSaveButton name={taken.name} bytes={taken.bytes} mime={taken.mime} folder="downloads" />
+              ) : null}
+            </div>
+          ) : null}
+
+          {busy ? (
+            <div className="mt-[16px] flex flex-col gap-[8px]">
+              <Progress
+                value={progress?.total ? progress.loaded / progress.total : null}
+                label={
+                  busy !== null && busy !== result.streams.find((s) => s.id === downloadingStreamId)?.label
+                    ? busy
+                    : progress
+                      ? `${formatBytes(progress.loaded)}${progress.total ? ` von ${formatBytes(progress.total)}` : ''}`
+                      : 'Lädt …'
+                }
+              />
+              <button
+                type="button"
+                onClick={() => abortRef.current?.abort()}
+                className="press self-start rounded-nav text-small text-ink underline underline-offset-2"
+              >
+                Abbrechen
+              </button>
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {batchEntries ? (
+        <Card tone="keylime" className="rise">
+          <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line pb-[12px]">
+            <div>
+              <h3 className="text-subheading text-ink">{batchEntries.length} Einträge</h3>
+              <p className="mt-[2px] text-small text-muted">
+                {batchEntries.filter((e) => e.status === 'done').length} von {batchEntries.length} geladen
+                {batchEntries.filter((e) => e.status === 'error').length > 0
+                  ? ` · ${batchEntries.filter((e) => e.status === 'error').length} fehlgeschlagen`
+                  : ''}
+                {batchBusy
+                  ? ` · ${batchEntries.filter((e) => e.status === 'downloading' || e.status === 'resolving').length} aktiv, ${
+                      batchEntries.filter((e) => e.status === 'pending' || e.status === 'ready').length
+                    } wartend`
+                  : ''}
+                {stealthMode !== 'off'
+                  ? ` · Dateinamen ${
+                      stealthMode === 'standard' ? 'neutral' : stealthMode === 'full_security' ? 'nur aus Zeichen' : 'wie Office-Dateien'
+                    }`
+                  : ''}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-[8px]">
+              <Select
+                aria-label="Wie viele gleichzeitig laden"
+                value={concurrency}
+                disabled={batchBusy}
+                onChange={(e) => setConcurrency(Number(e.target.value))}
+                className="w-auto! py-[6px]"
+              >
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n} gleichzeitig
+                  </option>
+                ))}
+              </Select>
+              <PowerAfterSelect value={powerAfter} onChange={(next) => { setPowerAfter(next); finishedRun.current = 0 }} />
+              {batchBusy ? (
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => {
+                    batchAbortRef.current?.abort()
+                    abortRef.current?.abort()
+                    itemAbortControllers.current.forEach((c) => c.abort())
+                    itemAbortControllers.current.clear()
+                    setBatchBusy(false)
+                  }}
+                >
+                  Abbrechen
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                disabled={
+                  batchBusy ||
+                  !batchEntries.some((e) => e.status !== 'done' && e.status !== 'downloading')
+                }
+                onClick={() => void downloadAllBatch()}
+              >
+                {batchBusy ? 'Laden läuft …' : 'Alle herunterladen'}
+              </Button>
+            </div>
+          </div>
+
+          {/* Everything already loaded, as one archive under a name of one's
+              own — instead of a save prompt per file. */}
+          {batchEntries.filter((entry) => entry.taken).length > 1 ? (
+            <div className="border-b border-line py-[12px]">
+              <ZipSave
+                suggestion={batchTitle ?? `downloads-${new Date().toISOString().slice(0, 10)}`}
+                label={`${batchEntries.filter((entry) => entry.taken).length} geladene als ZIP speichern`}
+                variant="quiet"
+                onSave={({ file }) => {
+                  const files = uniqueEntryNames(
+                    batchEntries.flatMap((entry) => (entry.taken ? [{ name: entry.taken.name, data: entry.taken.bytes }] : [])),
+                  )
+                  saveBytes(createZip(files), file, 'application/zip')
+                  log('holen', `${files.length} Dateien als ${file} gespeichert`)
+                }}
+              />
+            </div>
+          ) : null}
+
+          {(() => {
+            const groupMap = new Map<
+              string,
+              { id: string; title: string; items: { entry: BatchItem }[] }
+            >()
+            batchEntries.forEach((entry) => {
+              const gId = entry.groupId || 'default'
+              const gTitle =
+                entry.groupTitle ||
+                (entry.titleHint && !entry.titleHint.startsWith('http')
+                  ? entry.titleHint
+                  : batchTitle || 'Downloads')
+              if (!groupMap.has(gId)) {
+                groupMap.set(gId, { id: gId, title: gTitle, items: [] })
+              }
+              groupMap.get(gId)!.items.push({ entry })
+            })
+
+            const groups = Array.from(groupMap.values())
+            // A single address is its own group of one; only a real list (a
+            // playlist, a season, a file of links) gets a heading. Folding
+            // hides what is past the third entry, so the switch for all
+            // lists appears only when more than one list has something to fold.
+            const lists = groups.filter((group) => group.items.length > 1)
+            const foldable = groups.filter((group) => group.items.length > 3).length > 1
+            const setAll = (collapsed: boolean) =>
+              setCollapsedGroups(Object.fromEntries(groups.map((group) => [group.id, collapsed])))
+
+            return (
+              <>
+                {lists.length > 1 ? (
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-[16px] gap-y-[4px] py-[10px] text-small">
+                    <span className="text-muted">Aus {lists.length} Listen</span>
+                    {foldable ? (
+                      <span className="flex items-center gap-[16px]">
+                        <button
+                          type="button"
+                          onClick={() => setAll(false)}
+                          className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
+                        >
+                          Alle ausklappen
+                        </button>
+                        <button type="button" onClick={() => setAll(true)} className="press rounded-nav text-muted hover:text-ink">
+                          Alle einklappen
+                        </button>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-col">
+                  {groups.map((group) => {
+                    const isCollapsed = collapsedGroups[group.id] ?? group.items.length > 3
+                    const doneCount = group.items.filter((i) => i.entry.status === 'done').length
+                    const errorCount = group.items.filter((i) => i.entry.status === 'error').length
+                    const activeCount = group.items.filter(
+                      (i) => i.entry.status === 'downloading' || i.entry.status === 'resolving',
+                    ).length
+                    const visibleItems = isCollapsed ? group.items.slice(0, 3) : group.items
+                    const hidden = group.items.length - visibleItems.length
+
+                    return (
+                      <section
+                        key={group.id}
+                        className={`border-t border-line first:border-t-0 ${group.items.length > 1 ? 'mt-[12px] pt-[12px] first:mt-0' : ''}`}
+                      >
+                        {/* One list per source: its name, how far it is, and
+                            the fold — set like every other heading here. */}
+                        {group.items.length > 1 && (groups.length > 1 || group.title !== 'Downloads') ? (
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-[12px] gap-y-[2px]">
+                            <h4 className="min-w-0 truncate text-body font-semibold text-ink">{group.title}</h4>
+                            {groups.length > 1 ? (
+                              <span className="value shrink-0 text-small text-muted">
+                                {doneCount} von {group.items.length} geladen
+                                {activeCount > 0 ? ` · ${activeCount} laufen` : ''}
+                                {errorCount > 0 ? ` · ${errorCount} mit Fehler` : ''}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
+
+                        {/* Items List */}
+                        <ol className="flex flex-col divide-y divide-line">
+                          {visibleItems.map(({ entry }) => {
+                            const stream =
+                              entry.result?.streams.find((s) => s.id === entry.selectedStreamId) ||
+                              entry.result?.streams[0]
+
+                            return (
+                              <li
+                                key={entry.id}
+                                className="flex max-w-none flex-col gap-[8px] py-[12px]"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                                  <div className="min-w-0 flex-1">
+                                    {entry.result ? (
+                                      <p className="truncate text-body font-medium text-ink">
+                                        {stealthMode !== 'off'
+                                          ? filenameFor(entry.result, stream || entry.result.streams[0], {
+                                              mode: stealthMode,
+                                            })
+                                          : entry.result.title}
+                                      </p>
+                                    ) : (
+                                      <p className="truncate text-body font-medium text-ink">
+                                        {entry.titleHint || entry.url}
+                                      </p>
+                                    )}
+                                    {entry.result && stealthMode === 'off' ? (
+                                      <p className="value text-small text-muted">
+                                        {[
+                                          entry.result.author,
+                                          entry.result.durationSeconds
+                                            ? formatDuration(entry.result.durationSeconds)
+                                            : null,
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </p>
+                                    ) : null}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-[8px]">
+                                    {entry.status === 'pending' ? (
+                                      <>
+                                        <span className="value text-small text-muted">Bereit</span><Button size="sm" variant="quiet" disabled={batchBusy} onClick={() => void streamBatchItem(entry.id)} title="Stream sofort ohne vorherigen Download im Player abspielen">Sofort abspielen</Button>
+                                        <Button
+                                          size="sm"
+                                          disabled={batchBusy}
+                                          onClick={() => void takeBatchItem(entry.id)}
+                                        >
+                                          Laden
+                                        </Button>
+                                      </>
+                                    ) : null}
+
+                                    {entry.status === 'resolving' ? (
+                                      <div className="flex items-center gap-[8px]">
+                                        <span className="value text-small text-muted">Wird gesucht …</span>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            resolvingMapRef.current.delete(entry.id)
+                                            patchEntry(entry.id, { status: 'pending' })
+                                          }}
+                                          className="press rounded-nav text-small text-ink underline underline-offset-2"
+                                        >
+                                          Abbrechen
+                                        </button>
+                                      </div>
+                                    ) : null}
+
+                                    {entry.status === 'ready' && entry.result ? (
+                                      <>
+                                        {(() => {
+                                          const dedupedBatchStreams = groupStreams(
+                                            entry.result.streams,
+                                            filePrefs.videoPref,
+                                            filePrefs.audioPref,
+                                          ).flatMap((g) => g.streams.map((s) => ({ group: g, stream: s })))
+                                          if (dedupedBatchStreams.length > 1) {
+                                            return (
+                                              <Select
+                                                aria-label="Fassung"
+                                                value={entry.selectedStreamId}
+                                                disabled={batchBusy}
+                                                onChange={(e) => {
+                                                  const val = e.target.value
+                                                  patchEntry(entry.id, { selectedStreamId: val })
+                                                }}
+                                                className="w-auto! max-w-[280px] py-[6px]"
+                                              >
+                                                {dedupedBatchStreams.map(({ group: g, stream: s }) => (
+                                                  <option key={s.id} value={s.id}>
+                                                    {g.isAudio ? s.label : g.title} ({s.ext.toUpperCase()}
+                                                    {s.bytes ? ` · ${formatBytes(s.bytes)}` : ''})
+                                                  </option>
+                                                ))}
+                                              </Select>
+                                            )
+                                          }
+                                          return stream ? (
+                                            <span className="value text-small text-muted">
+                                              {stream.ext.toUpperCase()}
+                                              {stream.bytes ? ` · ${formatBytes(stream.bytes)}` : ''}
+                                            </span>
+                                          ) : null
+                                        })()}
+
+                                        {stream && (stream.directUrl || stream.token) ? (
+                                          <Button
+                                            size="sm"
+                                            variant="quiet"
+                                            disabled={batchBusy}
+                                            onClick={() => streamNow(stream, entry.result!, false, entry.id)}
+                                            title="Stream sofort ohne vorherigen Download im Player abspielen"
+                                          >
+                                            Sofort abspielen
+                                          </Button>
+                                        ) : null}
+
+                                        <Button
+                                          size="sm"
+                                          disabled={batchBusy}
+                                          onClick={() => void takeBatchItem(entry.id)}
+                                        >
+                                          Laden
+                                        </Button>
+                                      </>
+                                    ) : null}
+
+                                    {entry.status === 'downloading' ? (
+                                      <div className="flex items-center gap-[8px]">
+                                        <span className="value text-small text-muted">
+                                          {entry.progress?.total
+                                            ? `${formatBytes(entry.progress.loaded)} von ${formatBytes(entry.progress.total)}`
+                                            : 'Wird geladen …'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const c = itemAbortControllers.current.get(entry.id)
+                                            c?.abort()
+                                            patchEntry(entry.id, { status: 'ready', progress: null })
+                                          }}
+                                          className="press rounded-nav text-small text-ink underline underline-offset-2"
+                                        >
+                                          Abbrechen
+                                        </button>
+                                      </div>
+                                    ) : null}
+
+                                    {entry.status === 'done' && entry.taken ? (
+                                      <div className="flex flex-wrap items-center gap-[8px]">
+                                        <span className="value text-small font-medium text-ink">
+                                          {toDrive(deliveryMode)
+                                            ? 'Nach Google Drive'
+                                            : toWebdav(deliveryMode)
+                                              ? 'An WebDAV gesendet'
+                                              : deliveryMode === 'save_only'
+                                                ? 'Gespeichert'
+                                                : 'In der Sitzung'}
+                                        </span>
+                                        <Button
+                                          size="sm"
+                                          variant="quiet"
+                                          onClick={() =>
+                                            saveBytes(entry.taken!.bytes, entry.taken!.name, entry.taken!.mime)
+                                          }
+                                        >
+                                          Speichern
+                                        </Button>
+                                        {!toDrive(deliveryMode) ? (
+                                          <DriveSaveButton
+                                            name={entry.taken.name}
+                                            bytes={entry.taken.bytes}
+                                            mime={entry.taken.mime}
+                                            folder="downloads"
+                                          />
+                                        ) : null}
+                                      </div>
+                                    ) : null}
+
+                                    {entry.status === 'error' ? (
+                                      <Button
+                                        size="sm"
+                                        variant="quiet"
+                                        disabled={batchBusy}
+                                        onClick={() => void takeBatchItem(entry.id)}
+                                      >
+                                        Erneut versuchen
+                                      </Button>
+                                    ) : null}
+                                  </div>
+                                </div>
+
+                                {entry.status === 'error' ? (
+                                  <p className="flex gap-[8px] text-small leading-[1.5] text-prose">
+                                    <span className="font-semibold text-ink" aria-hidden>
+                                      !
+                                    </span>
+                                    {entry.error}
+                                  </p>
+                                ) : null}
+
+                                {entry.status === 'downloading' && entry.progress ? (
+                                  <Progress
+                                    value={
+                                      entry.progress.total
+                                        ? entry.progress.loaded / entry.progress.total
+                                        : null
+                                    }
+                                    label={`${formatBytes(entry.progress.loaded)}${
+                                      entry.progress.total ? ` von ${formatBytes(entry.progress.total)}` : ''
+                                    }`}
+                                  />
+                                ) : null}
+                              </li>
+                            )
+                          })}
+                        </ol>
+
+                        {group.items.length > 3 ? (
+                          <div className="border-t border-line">
+                            <button
+                              type="button"
+                              aria-expanded={!isCollapsed}
+                              onClick={() => setCollapsedGroups((prev) => ({ ...prev, [group.id]: !isCollapsed }))}
+                              className="press flex items-center gap-[8px] rounded-nav py-[10px] text-left text-small text-ink"
+                            >
+                              <span aria-hidden className="value">
+                                {isCollapsed ? '+' : '−'}
+                              </span>
+                              {isCollapsed ? `${hidden} weitere zeigen` : 'Auf drei einklappen'}
+                            </button>
+                          </div>
+                        ) : null}
+                      </section>
+                    )
+                  })}
+                </div>
+              </>
+            )
+          })()}
+        </Card>
+      ) : null}
+
+        {/* Always mounted: the service connection and the setup dialog live in
+            here, and the tiles beside and the error notice reach them. */}
+        <div hidden={!waysOpen}>
+          <AdvancedDownloader url={url} />
+        </div>
+
+      {/* Download-Verlauf (Historie) */}
+      {history.length > 0 ? (
+        <section aria-labelledby="download-history" className="flex flex-col">
+          <div className="flex flex-wrap items-end justify-between gap-[8px] border-b border-line pb-[10px]">
+            <div>
+              <h3 id="download-history" className="text-subheading text-ink">Zuletzt geladen</h3>
+              <p className="mt-[2px] text-small text-prose">Die letzten {history.length} Adressen, nur auf diesem Gerät.</p>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setHistory([])
+                try {
+                  localStorage.removeItem('sondra:download_history')
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              Verlauf leeren
+            </Button>
+          </div>
+          <div className="flex flex-col divide-y divide-line">
+            {history.slice(0, 5).map((item) => (
+              <div key={item.id} className="flex flex-col gap-[8px] py-[10px] md:flex-row md:items-center md:gap-[16px]">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-small text-ink" title={item.title}>
+                    {item.title}
+                  </p>
+                  <p className="value truncate text-small text-prose">
+                    {[
+                      item.author,
+                      item.format.toUpperCase(),
+                      item.bytes ? formatBytes(item.bytes) : null,
+                      new Date(item.timestamp).toLocaleString('de-CH', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-[6px]">
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    onClick={() => {
+                      setUrl(item.url)
+                      void look(item.url)
+                    }}
+                  >
+                    Wieder nachsehen
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => saveOrUpdateLink(item.url, item.title)}
+                    title="Auf die Merkliste setzen"
+                  >
+                    <BookmarkIcon filled={Boolean(matchingSavedLink(item.url))} />
+                    Merken
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(item.url)
+                    }}
+                  >
+                    Adresse kopieren
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <section aria-labelledby="download-ways" className="flex flex-col gap-[10px]">
+        <h3 id="download-ways" className="text-subheading text-ink">Weitere Wege</h3>
+        <div className="grid gap-[8px] sm:grid-cols-3">
+          <WayTile
+            title="Datei oder Stream"
+            hint="Eine Adresse, die direkt auf eine Datei oder eine HLS-Playlist (.m3u8) zeigt. Lädt im Browser, ohne Dienst."
+            action={waysOpen ? 'Schliessen' : 'Öffnen'}
+            pressed={waysOpen}
+            onClick={() => setWaysOpen((open) => !open)}
+          />
+          <WayTile
+            title="YouTube in voller Auflösung"
+            hint={
+              IN_DESKTOP_APP
+                ? 'Läuft in dieser App über ihren eigenen Dienst — nichts einzurichten.'
+                : 'Mit der Windows-App oder einer lokalen Brücke: yt-dlp oder cobalt, mit oder ohne Node.js.'
+            }
+            action="Einrichten"
+            onClick={openSetup}
+          />
+          <WayTile
+            title="Eigener Dienst"
+            hint="Einen Server, einen Docker-Container oder eine Instanz verbinden, deren Adresse Sie haben."
+            action="Verbinden"
+            onClick={openSetup}
+          />
+        </div>
+        {IN_DESKTOP_APP ? null : (
+          <p className="text-small leading-[1.5] text-prose">
+            YouTube und geschützte Portale sperren Abrufe von Webseiten; voll gehen sie mit der{' '}
+            <button type="button" onClick={openGetAppDialog} className="press font-medium text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
+              Windows-App
+            </button>{' '}
+            oder einer Brücke auf Ihrem Rechner.
+          </p>
+        )}
+      </section>
+    </div>
+    </>
+  )
+}

@@ -1,0 +1,111 @@
+/**
+ * „Neue Kapitel“ in „Lesen“ (1.3.1): what a read of the library found that the
+ * read before did not — a chapter the Android app downloaded into
+ * „Sondra/Lesen“, one copied into the folder. Kept as a list (newest first),
+ * so it stays to look at after the read; an entry goes when it is read or
+ * cleared. Nothing is fetched for this: it is the difference of two lists of
+ * names.
+ */
+
+import { create } from 'zustand'
+import { buildLibrary, isFinished, standKey, type ReadStand, type Series } from './manga'
+import { getLesen, setLesen } from './lesenStore'
+
+export const NEW_KEY = 'sondra:lesen:neu'
+const KEPT = 400
+
+export interface NewChapter {
+  /** `standKey` of series and chapter: the same chapter found again is the same entry. */
+  key: string
+  series: string
+  chapter: string
+  number: number | null
+  /** When it was found. */
+  at: number
+}
+
+export interface NewChapterSettings {
+  /** Look for new chapters when „Lesen“ opens (a read of the source behind the library). */
+  onOpen: boolean
+  /** Only series one is reading (or plans to) count; finished and dropped ones stay quiet. */
+  onlyFollowed: boolean
+  /** In the app: also ask the kept titles of „Quellen“. */
+  sources: boolean
+}
+
+export const NEW_SETTINGS_KEY = 'sondra:lesen:neu-einstellungen'
+const DEFAULTS: NewChapterSettings = { onOpen: true, onlyFollowed: false, sources: true }
+
+function load(): NewChapter[] {
+  try {
+    const list = JSON.parse(getLesen(NEW_KEY) ?? '[]')
+    return Array.isArray(list) ? list.filter((entry): entry is NewChapter => typeof entry?.key === 'string' && typeof entry?.series === 'string').slice(0, KEPT) : []
+  } catch {
+    return []
+  }
+}
+
+function loadSettings(): NewChapterSettings {
+  try {
+    return { ...DEFAULTS, ...(JSON.parse(getLesen(NEW_SETTINGS_KEY) ?? '{}') as Partial<NewChapterSettings>) }
+  } catch {
+    return DEFAULTS
+  }
+}
+
+export const useNewChapters = create<{ list: NewChapter[]; settings: NewChapterSettings; lastCheck: number | null }>(() => ({ list: load(), settings: loadSettings(), lastCheck: null }))
+
+export const reloadNewChapters = () => useNewChapters.setState({ list: load(), settings: loadSettings() })
+
+function keep(list: NewChapter[]) {
+  const trimmed = list.slice(0, KEPT)
+  setLesen(NEW_KEY, JSON.stringify(trimmed))
+  useNewChapters.setState({ list: trimmed })
+}
+
+export function setNewChapterSettings(patch: Partial<NewChapterSettings>): void {
+  const settings = { ...useNewChapters.getState().settings, ...patch }
+  setLesen(NEW_SETTINGS_KEY, JSON.stringify(settings))
+  useNewChapters.setState({ settings })
+}
+
+/**
+ * The chapters in `after` that `before` did not have. `before` empty means the
+ * first read of a place: nothing is new then (everything would be).
+ */
+export function chaptersAdded(before: string[], after: string[], name = 'Ordner'): Series[] {
+  if (before.length === 0) return []
+  const had = new Set(buildLibrary(before, name).series.flatMap((series) => series.chapters.map((chapter) => standKey(series.title, chapter.title))))
+  return buildLibrary(after, name)
+    .series.map((series) => ({ ...series, chapters: series.chapters.filter((chapter) => !had.has(standKey(series.title, chapter.title))) }))
+    .filter((series) => series.chapters.length > 0)
+}
+
+/** Puts what a read found at the top of the list; answers how many were new to it. */
+export function noteNewChapters(found: Series[], at = Date.now()): number {
+  const list = load()
+  const known = new Set(list.map((entry) => entry.key))
+  const fresh: NewChapter[] = []
+  for (const series of found)
+    for (const chapter of series.chapters) {
+      const key = standKey(series.title, chapter.title)
+      if (known.has(key)) continue
+      known.add(key)
+      fresh.push({ key, series: series.title, chapter: chapter.title, number: chapter.number, at })
+    }
+  if (fresh.length > 0) keep([...fresh.sort((a, b) => (b.number ?? 0) - (a.number ?? 0)), ...list])
+  useNewChapters.setState({ lastCheck: at })
+  return fresh.length
+}
+
+/** What is still to read of the list: read chapters drop out of the count (and the list when it is cleared). */
+export const unreadNew = (list: NewChapter[], stands: Record<string, ReadStand>) => list.filter((entry) => !isFinished(stands[entry.key]))
+
+export function clearNewChapters(series?: string): void {
+  keep(series ? load().filter((entry) => entry.series !== series) : [])
+}
+
+/** Takes the read ones off the list. */
+export function dropReadNew(stands: Record<string, ReadStand>): void {
+  keep(unreadNew(load(), stands))
+}

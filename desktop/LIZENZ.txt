@@ -1,0 +1,71 @@
+SONDRA — DESKTOP-APP FÜR WINDOWS
+Lizenz und Haftungsausschluss
+
+1. Lokaler Betrieb
+
+Diese App läuft vollständig auf Ihrem eigenen Rechner. Sie startet einen
+kleinen Server, der ausschliesslich unter 127.0.0.1 (diesem Rechner)
+erreichbar ist, und zeigt die Oberfläche in ihrem eigenen Fenster. Ihre
+Dateien werden nicht an Sondra oder an die Herausgeberschaft von Sondra
+übertragen.
+
+Von sich aus fragt die mit dem Setup installierte App nur bei GitHub nach,
+ob es eine neue Fassung gibt (20 Sekunden nach dem Start, dann alle sechs
+Stunden), und lädt sie dann. GitHub sieht dabei Ihre IP-Adresse und die
+installierte Version. Alle anderen Verbindungen ins Internet entstehen nur,
+wenn Sie selbst etwas verlangen: eine Adresse zum Herunterladen, yt-dlp beim
+ersten Gebrauch eines Videoportals, das Spracherkennungsmodell beim ersten
+Untertitel, ein Extraktionsdienst, den Sie verbinden. Diese Verbindungen
+gehen von Ihrem Rechner aus, unter Ihrer Internetverbindung, und liegen in
+Ihrer Verantwortung. Es werden keine Nutzungsdaten, Absturzberichte oder
+Statistiken gesendet.
+
+Datenschutzerklärung: https://www.sondra.lizge.ch/datenschutz.html
+
+2. Nutzungsrecht
+
+Sie dürfen diese App unentgeltlich installieren, verwenden, kopieren und
+weitergeben, sofern diese Datei und der Ordner „lizenzen“ unverändert
+beiliegen.
+
+3. Keine Gewähr
+
+DIE APP WIRD SO BEREITGESTELLT, WIE ES IST, OHNE JEDE AUSDRÜCKLICHE
+ODER STILLSCHWEIGENDE GEWÄHR — INSBESONDERE OHNE GEWÄHR FÜR MARKTGÄNGIGKEIT,
+EIGNUNG FÜR EINEN BESTIMMTEN ZWECK, FEHLERFREIHEIT ODER UNUNTERBROCHENEN
+BETRIEB.
+
+4. Haftungsausschluss
+
+Soweit gesetzlich zulässig, haften die Herausgeberschaft und die Mitwirkenden
+von Sondra nicht für Schäden jeglicher Art, die aus der Nutzung oder der
+Unmöglichkeit der Nutzung dieser App entstehen, einschliesslich
+Datenverlust, entgangenem Gewinn und Ansprüchen Dritter.
+
+Nicht ausgeschlossen werden kann nach zwingendem Recht die Haftung für
+Vorsatz und grobe Fahrlässigkeit (Art. 100 OR) sowie, soweit anwendbar,
+nach dem Produktehaftpflichtgesetz. Dieser Absatz gilt im Übrigen so weit,
+wie das auf Sie anwendbare Recht es erlaubt.
+
+5. Ihre Verantwortung
+
+Sie allein entscheiden, welche Inhalte Sie mit dieser App laden,
+umwandeln oder bearbeiten, und Sie allein sind dafür verantwortlich, dass
+Sie dazu berechtigt sind — gegenüber Urheberinnen und Urhebern, gegenüber
+den Nutzungsbedingungen der Seiten, von denen Sie laden, und gegenüber dem
+Recht Ihres Landes. Die App umgeht keinen Kopierschutz (DRM) und ist
+nicht dafür bestimmt.
+
+6. Bestandteile Dritter
+
+Die App enthält Software Dritter unter deren eigenen Lizenzen. Die Texte
+liegen im Ordner „lizenzen“ und im Installationsordner:
+
+- Electron und Chromium (das App-Fenster) — MIT und weitere, siehe
+  LICENSE.electron.txt und LICENSES.chromium.html
+- FFmpeg / ffmpeg.wasm-Kern (app/assets/ffmpeg-core-*) — GNU GPL,
+  Version 2 oder später. Quelltext: https://github.com/ffmpegwasm/ffmpeg.wasm
+  und https://ffmpeg.org
+- ONNX Runtime Web — MIT (lizenzen/ohne-eigene-datei.txt)
+- React, Tone.js, zustand, @ffmpeg/ffmpeg — MIT
+- wavesurfer.js — BSD-3-Clause

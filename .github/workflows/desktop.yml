@@ -1,0 +1,471 @@
+# Builds the Windows installer, installs it, and starts the installed app once;
+# builds the portable .exe beside it and starts that from a folder of its own.
+#
+# A tag `v<version>`, or a manual run with "release" ticked, additionally publishes the tested installer as a GitHub
+# release — under its versioned name and as `Sondra-Setup.exe`, which the
+# website links through `releases/latest/download/Sondra-Setup.exe`. Path
+# filters are not evaluated for tag pushes, so a tag always builds.
+#
+# Built and checked twice, x64 on windows-latest and arm64 on windows-11-arm;
+# the release then carries both setups and one latest.yml for both.
+#
+# The release builds the Android app as well (android.yml, with its own
+# checks on an emulator) and carries Sondra-Android.apk beside the setups.
+# Signed with the debug key it would publish an app no later version can
+# update, so then the release stops and says which secrets are missing.
+#
+# Everything runs on Windows: an NSIS installer needs Windows to build,
+# and "the installed app opens and shows Sondra" is only worth something when
+# it was checked on Windows. The installer is kept as the artifact
+# "Sondra-Setup" — download, unpack, run Sondra-Setup-<version>.exe.
+
+name: Desktop
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths:
+      - desktop/**
+      # All of them: the build, the tiles, the UI test, the update merge.
+      - scripts/**
+      - api/**
+      - src/**
+      - public/**
+      - index.html
+      - package.json
+      - package-lock.json
+      - .github/workflows/desktop.yml
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Setup als GitHub Release v<Version aus package.json> veröffentlichen'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The same build and the same checks twice: x64 on the usual runner, and
+  # Windows on Arm on GitHub's own Arm machine, so the arm64 app is installed,
+  # started and clicked through on the hardware it is for.
+  windows:
+    name: windows-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            suffix: ''
+          - arch: arm64
+            runner: windows-11-arm
+            suffix: '-arm64'
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix desktop
+      - run: npm run typecheck
+      - run: npm run verify
+      # The Google client for Drive (Google Cloud → „Desktop-App“). Without
+      # it the app is built and says Drive is not set up.
+      # Sondra's app at Comick: only its (public) client id, which the page of the
+      # app needs for „Mit Comick anmelden“ — as on the website, where Vercel holds it.
+      - run: npm run build:desktop -- --${{ matrix.arch }}
+        env:
+          COMICK_CLIENT_ID: ${{ vars.COMICK_CLIENT_ID || secrets.COMICK_CLIENT_ID }}
+          SONDRA_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
+          SONDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          SONDRA_GOOGLE_READ_CLIENT_ID: ${{ vars.GOOGLE_READ_CLIENT_ID || secrets.GOOGLE_READ_CLIENT_ID }}
+          SONDRA_GOOGLE_READ_CLIENT_SECRET: ${{ secrets.GOOGLE_READ_CLIENT_SECRET }}
+
+      - name: Install silently and start the installed app
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release -Filter 'Sondra-Setup-*.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Kein Setup gebaut.' }
+          $installer = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          Write-Host "Setup beendet mit Code $($installer.ExitCode)"
+
+          $app = Join-Path $env:ProgramFiles 'Sondra\Sondra.exe'
+          if (-not (Test-Path $app)) {
+            # Where it went, if anywhere: every usual program folder, and what
+            # the setup wrote into the registry, in both registry views.
+            $roots = @('C:\Program Files', 'C:\Program Files (x86)', 'C:\Program Files (Arm)', (Join-Path $env:LOCALAPPDATA 'Programs')) | Where-Object { Test-Path $_ }
+            foreach ($root in $roots) {
+              Get-ChildItem -LiteralPath $root -Filter Sondra.exe -Recurse -Depth 3 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "Gefunden: $($_.FullName)" }
+            }
+            $keys = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')
+            Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Sondra*' } |
+              Select-Object PSPath, DisplayName, InstallLocation, DisplayVersion | Format-List
+            Get-ChildItem $env:TEMP -Filter 'ns*.tmp' -ErrorAction SilentlyContinue | Select-Object -First 5 | Format-Table Name, LastWriteTime
+            throw "Nicht installiert: $app fehlt (Setup-Code $($installer.ExitCode))."
+          }
+          # The machine type in the PE header: the build is what it says it is.
+          $bytes = [System.IO.File]::ReadAllBytes($app)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = '{0:X4}' -f [BitConverter]::ToUInt16($bytes, $pe + 4)
+          $expected = if ('${{ matrix.arch }}' -eq 'arm64') { 'AA64' } else { '8664' }
+          if ($machine -ne $expected) { throw "Sondra.exe ist fuer Maschine $machine gebaut, erwartet $expected." }
+          Write-Host "Sondra.exe: ${{ matrix.arch }} ($machine)"
+          if (-not (Test-Path (Join-Path $env:ProgramFiles 'Sondra\LIZENZ.txt'))) { throw 'LIZENZ.txt fehlt im Installationsordner.' }
+
+          # What the Microsoft Store looks for after a silent install: an entry
+          # in Apps & Features, machine-wide, with the reserved product name
+          # and the account's publisher name.
+          $entry = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object { $_.DisplayName -eq 'Sondra Studio' }
+          # Plain quotes only: PowerShell reads „ and “ as string delimiters.
+          if (-not $entry) { throw 'Kein Eintrag "Sondra Studio" in Apps & Features (HKLM).' }
+          if ($entry.Publisher -ne 'Lizge') { throw "Herausgeber ist '$($entry.Publisher)', erwartet 'Lizge'." }
+          if (-not $entry.QuietUninstallString) { throw 'Keine stille Deinstallation eingetragen.' }
+          if (-not $entry.InstallLocation) { throw 'InstallLocation fehlt im Eintrag.' }
+          $entry | Select-Object DisplayName, Publisher, DisplayVersion, InstallLocation, QuietUninstallString | Format-List
+
+          # Open with: Sondra listed for media files, and no default taken over.
+          $progids = Get-ItemProperty 'HKLM:\Software\Classes\.mp3\OpenWithProgids' -ErrorAction SilentlyContinue
+          if (-not ($progids.PSObject.Properties.Name -contains 'Sondra.Datei')) { throw 'Sondra fehlt unter Oeffnen mit fuer .mp3.' }
+          $command = (Get-ItemProperty 'HKLM:\Software\Classes\Sondra.Datei\shell\open\command').'(default)'
+          if ($command -notlike '*Sondra.exe*%1*') { throw "Befehl fuer Oeffnen mit: $command" }
+          $default = (Get-ItemProperty 'HKLM:\Software\Classes\.mp3' -ErrorAction SilentlyContinue).'(default)'
+          if ($default -eq 'Sondra.Datei') { throw 'Das Setup hat sich zum Standard fuer .mp3 gemacht.' }
+          Write-Host "Oeffnen mit: $command"
+
+          # The Start menu entry carries the Store's name.
+          $startMenu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
+          if (-not (Test-Path (Join-Path $startMenu 'Sondra Studio.lnk'))) { throw 'Kein Eintrag "Sondra Studio" im Startmenue.' }
+          if (Test-Path (Join-Path $startMenu 'Sondra.lnk')) { throw 'Der alte Eintrag "Sondra" steht noch im Startmenue.' }
+
+          # Twice: the second start runs against the profile the first one left
+          # behind, which is where a start that works once and then fails lives.
+          $report = Join-Path $env:RUNNER_TEMP 'smoke.json'
+          $env:SONDRA_SMOKE = $report
+          # The installer may start the app when it finishes; the test wants its own start.
+          Start-Sleep -Seconds 3
+          Get-Process Sondra -ErrorAction SilentlyContinue | Stop-Process -Force
+          foreach ($run in 1..2) {
+            Remove-Item $report -ErrorAction SilentlyContinue
+            $process = Start-Process -FilePath $app -PassThru
+            if (-not $process.WaitForExit(90000)) { $process.Kill(); throw "Start ${run}: Sondra hat sich nicht wieder beendet." }
+            if (-not (Test-Path $report)) { throw "Start ${run}: Sondra hat keinen Bericht geschrieben." }
+            $seen = Get-Content $report -Raw | ConvertFrom-Json
+            Write-Host "Start ${run}:"
+            $seen | Format-List
+            if ($seen.error) { throw "Start ${run} fehlgeschlagen: $($seen.error)" }
+            if (-not $seen.isolated) { throw "Start ${run}: Seite nicht isoliert, FFmpeg liefe nur einfädig." }
+            if ($seen.tools -lt 10) { throw "Start ${run}: nur $($seen.tools) Werkzeuge sichtbar." }
+          }
+          Write-Host 'Installiert, gestartet, Sondra im eigenen Fenster geladen.'
+
+      # The portable build, started the way it is used: copied into a folder
+      # of its own (a USB stick, say), run twice. Its data has to land beside
+      # it in Sondra-Daten, on its own port, and the page has to load.
+      - name: Start the portable build
+        shell: pwsh
+        run: |
+          $portable = Get-ChildItem release -Filter 'Sondra-Portable-*.exe' | Select-Object -First 1
+          if (-not $portable) { throw 'Keine portable Fassung gebaut.' }
+          Write-Host "Portabel: $($portable.Name), $([math]::Round($portable.Length / 1MB)) MB"
+          $stick = Join-Path $env:RUNNER_TEMP 'stick'
+          New-Item -ItemType Directory -Force $stick | Out-Null
+          $exe = Join-Path $stick $portable.Name
+          Copy-Item $portable.FullName $exe
+          $report = Join-Path $env:RUNNER_TEMP 'portable.json'
+          $env:SONDRA_SMOKE = $report
+          Get-Process Sondra -ErrorAction SilentlyContinue | Stop-Process -Force
+          foreach ($run in 1..2) {
+            Remove-Item $report -ErrorAction SilentlyContinue
+            # The launcher unpacks the app, waits for it and clears up after.
+            $process = Start-Process -FilePath $exe -PassThru
+            if (-not $process.WaitForExit(180000)) { $process.Kill(); throw "Portabel, Start ${run}: hat sich nicht wieder beendet." }
+            if (-not (Test-Path $report)) { throw "Portabel, Start ${run}: kein Bericht geschrieben." }
+            $seen = Get-Content $report -Raw | ConvertFrom-Json
+            Write-Host "Portabel, Start ${run}:"
+            $seen | Format-List
+            if ($seen.error) { throw "Portabel, Start ${run} fehlgeschlagen: $($seen.error)" }
+            if (-not $seen.isolated) { throw "Portabel, Start ${run}: Seite nicht isoliert." }
+            if ($seen.tools -lt 10) { throw "Portabel, Start ${run}: nur $($seen.tools) Werkzeuge sichtbar." }
+            $expected = Join-Path $stick 'Sondra-Daten'
+            if ($seen.userData -ne $expected) { throw "Portabel: Daten in $($seen.userData), erwartet $expected." }
+            if ($seen.url -notlike '*:47198/*') { throw "Portabel: Seite auf $($seen.url), erwartet Port 47198." }
+          }
+          $log = Join-Path $stick 'Sondra-Daten\sondra.log'
+          Get-Content $log -Tail 6
+          if (-not (Select-String -Path $log -Pattern 'portabel' -Quiet)) { throw 'Das Log weiss nichts von der portablen Fassung.' }
+          Write-Host 'Portable Fassung gestartet, Daten neben der Datei.'
+
+      # The smoke test above proves the window opens; this one opens a file
+      # and presses the buttons in every tool of the installed app.
+      - name: Click through the installed app
+        shell: pwsh
+        run: node scripts/desktop-ui-test.mjs (Join-Path $env:ProgramFiles 'Sondra\Sondra.exe') ui-shots
+
+      # The Microsoft Store takes an MSIX package and signs it itself; the
+      # unsigned setup it refuses (policy 10.2.9). The identity comes from
+      # Partner Center, set as repository variables; without them the
+      # package is built with test values, which proves the build but is not
+      # for submitting. To see that the package installs and runs, it is
+      # signed here with a throwaway certificate for this runner only.
+      - name: Build, install and start the Store package (MSIX)
+        shell: pwsh
+        env:
+          # Variables or secrets, whichever holds them: both are ordinary
+          # places to put them, and only one was read before.
+          SONDRA_STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME || secrets.STORE_IDENTITY_NAME }}
+          SONDRA_STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER || secrets.STORE_PUBLISHER }}
+          SONDRA_STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME || secrets.STORE_PUBLISHER_NAME }}
+          SONDRA_STORE_DISPLAY_NAME: ${{ vars.STORE_DISPLAY_NAME || secrets.STORE_DISPLAY_NAME }}
+          SONDRA_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
+          SONDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          SONDRA_GOOGLE_READ_CLIENT_ID: ${{ vars.GOOGLE_READ_CLIENT_ID || secrets.GOOGLE_READ_CLIENT_ID }}
+          SONDRA_GOOGLE_READ_CLIENT_SECRET: ${{ secrets.GOOGLE_READ_CLIENT_SECRET }}
+        run: |
+          node scripts/build-desktop.mjs --store --${{ matrix.arch }}
+          if ($LASTEXITCODE -ne 0) { throw 'Store-Paket nicht gebaut.' }
+          $package = Get-ChildItem release -Filter 'Sondra-Store-*.appx' | Select-Object -First 1
+          if (-not $package) { throw 'Kein .appx in release/.' }
+          Write-Host "Paket: $($package.Name), $([math]::Round($package.Length / 1MB)) MB"
+
+          # What the Store will read: identity and what the app opens.
+          $unpacked = Join-Path $env:RUNNER_TEMP 'appx'
+          Copy-Item $package.FullName "$unpacked.zip"
+          Expand-Archive "$unpacked.zip" $unpacked -Force
+          [xml]$manifest = Get-Content (Join-Path $unpacked 'AppxManifest.xml')
+          $identity = $manifest.Package.Identity
+          Write-Host "Identity: $($identity.Name) · $($identity.Publisher) · $($identity.Version)"
+          $types = Select-String -Path (Join-Path $unpacked 'AppxManifest.xml') -Pattern 'FileType>' | Measure-Object
+          if ($types.Count -lt 10) { throw "Nur $($types.Count) Dateiarten im Manifest." }
+          Write-Host "Dateiarten im Manifest: $($types.Count)"
+
+          # Sign with a certificate made for this run, trust it, install.
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $identity.Publisher -KeyUsage DigitalSignature `
+            -FriendlyName 'Sondra CI' -CertStoreLocation 'Cert:\CurrentUser\My' `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $pfx = Join-Path $env:RUNNER_TEMP 'ci.pfx'
+          $password = ConvertTo-SecureString -String 'ci' -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $password | Out-Null
+          Import-PfxCertificate -FilePath $pfx -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' -Password $password | Out-Null
+          $tools = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter signtool.exe
+          $signtool = $tools | Where-Object { $_.FullName -match '\\${{ matrix.arch }}\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { $signtool = $tools | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1 }
+          $signed = Join-Path $env:RUNNER_TEMP 'Sondra-Test.appx'
+          Copy-Item $package.FullName $signed
+          & $signtool.FullName sign /fd SHA256 /a /f $pfx /p ci $signed
+          if ($LASTEXITCODE -ne 0) { throw 'Testsignatur fehlgeschlagen.' }
+
+          Add-AppxPackage -Path $signed
+          $installed = Get-AppxPackage -Name $identity.Name
+          if (-not $installed) { throw 'Paket ist nicht installiert.' }
+          Write-Host "Installiert: $($installed.PackageFullName)"
+
+          # Start it the way the start menu does and read its own log.
+          Get-Process Sondra -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Process "shell:AppsFolder\$($installed.PackageFamilyName)!Sondra"
+          $log = Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)\LocalCache\Roaming\Sondra\sondra.log"
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Get-Date) -lt $deadline) {
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'Geladen:' -Quiet)) { break }
+            Start-Sleep -Seconds 2
+          }
+          if (-not (Test-Path $log)) {
+            $log = Join-Path $env:APPDATA 'Sondra\sondra.log'
+          }
+          Get-Content $log -Tail 12
+          if (-not (Select-String -Path $log -Pattern 'Microsoft Store' -Quiet)) { throw 'Die App weiss nicht, dass sie aus dem Store kommt.' }
+          if (-not (Select-String -Path $log -Pattern 'Geladen:' -Quiet)) { throw 'Das Store-Paket hat die Oberfläche nicht geladen.' }
+          Get-Process Sondra -ErrorAction SilentlyContinue | Stop-Process -Force
+          Remove-AppxPackage -Package $installed.PackageFullName
+          Write-Host 'Store-Paket gebaut, installiert, gestartet.'
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Sondra-Store-MSIX${{ matrix.suffix }}
+          path: release/Sondra-Store-*.appx
+          retention-days: 30
+
+      - name: Show the app's log
+        if: always()
+        shell: pwsh
+        run: Get-Content (Join-Path $env:APPDATA 'Sondra\sondra.log') -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: Bildschirmfotos${{ matrix.suffix }}
+          path: ui-shots
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Sondra-Setup${{ matrix.suffix }}
+          path: |
+            release/Sondra-Setup-*.exe
+            release/Sondra-Setup-*.exe.blockmap
+            release/Sondra-Portable-*.exe
+            release/latest.yml
+          retention-days: 30
+
+  # The Android app, for the release only: built, checked and kept as the
+  # artifact „Sondra-Android“ by its own workflow.
+  android:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+    permissions:
+      contents: write
+
+  # All builds passed: one release with both setups, one latest.yml that
+  # lists both (x64 first; the updater picks its own architecture), and the
+  # Android app.
+  release:
+    needs: [windows, android]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    runs-on: ubuntu-latest
+    permissions:
+      # Write only here; nothing else pushes.
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: Sondra-Setup
+          path: release
+      - uses: actions/download-artifact@v5
+        with:
+          name: Sondra-Setup-arm64
+          path: release-arm64
+      - uses: actions/download-artifact@v5
+        with:
+          name: Sondra-Android
+          path: release-android
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_DEBUG_KEY: ${{ needs.android.outputs.debug }}
+          ANDROID_VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) {
+            throw "Tag $env:GITHUB_REF_NAME passt nicht zur Version $version in package.json."
+          }
+          # A published release is left as it is: its files are what was
+          # published, and a rerun must not fail on it. A draft is what an
+          # earlier attempt left when an upload broke off; it is finished here.
+          $existing = $null
+          $view = gh release view $tag --json isDraft,assets 2>$null
+          if ($LASTEXITCODE -eq 0) { $existing = $view | ConvertFrom-Json }
+          if ($existing -and -not $existing.isDraft) {
+            if (@($existing.assets.name) -contains 'latest.yml') {
+              Write-Host "Release $tag gibt es schon, bleibt unverändert."
+              exit 0
+            }
+            # Published without the setups (v1.1.15 went out with only the
+            # APK): a draft again, finished below and published anew. Until
+            # then „latest“ is the release before, whose files are all there.
+            gh release edit $tag --draft=true
+            if ($LASTEXITCODE -ne 0) { throw "$tag liess sich nicht zum Entwurf machen." }
+          }
+          # The Android app: signed with the app's own key, of this version.
+          if ($env:ANDROID_DEBUG_KEY -ne 'false') {
+            throw 'Die Android-App ist nicht mit dem eigenen Schlüssel signiert: in GitHub (Settings → Secrets and variables → Actions) fehlen ANDROID_KEYSTORE_BASE64 und ANDROID_KEYSTORE_PASSWORD. Mit dem Debug-Schlüssel liesse sich keine spätere Fassung über diese installieren.'
+          }
+          if ($env:ANDROID_VERSION -ne $version) { throw "Android-App $env:ANDROID_VERSION passt nicht zu $version." }
+          $apk = Get-ChildItem release-android -Filter "Sondra-Android-$version.apk" | Select-Object -First 1
+          if (-not $apk) { throw 'Die Android-App fehlt.' }
+          Copy-Item $apk.FullName release-android/Sondra-Android.apk
+          # One APK per processor, smaller than the universal one: the app's
+          # own updater picks the one for its device.
+          $abiApks = @()
+          foreach ($abi in 'arm64-v8a', 'armeabi-v7a', 'x86_64') {
+            $split = Get-ChildItem release-android -Filter "Sondra-Android-$version-$abi.apk" | Select-Object -First 1
+            if (-not $split) { throw "Die Android-App für $abi fehlt." }
+            Copy-Item $split.FullName "release-android/Sondra-Android-$abi.apk"
+            $abiApks += "release-android/Sondra-Android-$abi.apk"
+          }
+
+          $setup = Get-ChildItem release -Filter "Sondra-Setup-$version.exe" | Select-Object -First 1
+          $armSetup = Get-ChildItem release-arm64 -Filter "Sondra-Setup-arm64-$version.exe" | Select-Object -First 1
+          if (-not $setup -or -not $armSetup) { throw 'Ein Setup fehlt (x64 oder arm64).' }
+          Copy-Item $setup.FullName release/Sondra-Setup.exe
+          Copy-Item $armSetup.FullName release/Sondra-Setup-arm64.exe
+          # The portable build, also under a fixed name for the website's link.
+          $portable = Get-ChildItem release -Filter "Sondra-Portable-$version.exe" | Select-Object -First 1
+          $armPortable = Get-ChildItem release-arm64 -Filter "Sondra-Portable-arm64-$version.exe" | Select-Object -First 1
+          if (-not $portable -or -not $armPortable) { throw 'Eine portable Fassung fehlt (x64 oder arm64).' }
+          Copy-Item $portable.FullName release/Sondra-Portable.exe
+          Copy-Item $armPortable.FullName release/Sondra-Portable-arm64.exe
+          node scripts/merge-update-info.mjs release/latest.yml release-arm64/latest.yml release/latest.yml
+          if ($LASTEXITCODE -ne 0) { throw 'latest.yml nicht zusammengefuehrt.' }
+
+          # What this version brought, from the same list the app shows.
+          # Read here rather than from node's output, whose umlauts the
+          # console code page would mangle.
+          $entry = (Get-Content src/changelog.json -Raw -Encoding utf8 | ConvertFrom-Json).versions | Where-Object { $_.version -eq $version } | Select-Object -First 1
+          if (-not $entry -or -not $entry.items) { throw "src/changelog.json hat keinen Eintrag für $version." }
+          $changes = ($entry.items | ForEach-Object { "- $_" }) -join "`n"
+
+          $notes = @"
+          Sondra $version — für Windows und Android.
+
+          **Neu in $version**
+
+          $changes
+
+          **Installieren:** Sondra-Setup.exe herunterladen und ausführen — auf Windows-Rechnern mit Arm-Prozessor (z. B. Snapdragon) Sondra-Setup-arm64.exe. Sondra installiert sich für alle Benutzer unter „Programme“ (eine Windows-Abfrage) und legt einen Eintrag im Startmenü und eine Verknüpfung auf dem Desktop an.
+
+          **Stille Installation:** ``Sondra-Setup-$version.exe /S``
+
+          **Ohne Installation:** Sondra-Portable.exe (Arm: Sondra-Portable-arm64.exe) startet ohne Setup und ohne Windows-Abfrage, auch vom USB-Stick. Die Daten liegen daneben im Ordner „Sondra-Daten“; nichts kommt ins Startmenü oder in die Registrierung. Die portable Fassung ersetzt sich nicht selbst — Sondra zeigt oben an, wenn eine neue erschienen ist.
+
+          **Aktualisieren:** Ab 1.0.7 sucht Sondra selbst nach neuen Fassungen, lädt sie im Hintergrund und fragt, ob sie jetzt neu starten soll.
+
+          **Android:** Sondra-Android.apk auf dem Telefon öffnen und installieren (ab Android 7). Android fragt beim ersten Mal, ob der Browser Apps installieren darf. Eine neue Fassung installiert sich über die alte; Merkliste und Ordner kommen über Google Drive mit.
+
+          Setup und portable Fassung sind nicht signiert. Windows SmartScreen kann beim ersten Start warnen („Weitere Informationen“ → „Trotzdem ausführen“), und die intelligente App-Steuerung blockiert unsignierte Programme ganz.
+
+          Datenschutz: https://www.sondra.lizge.ch/datenschutz.html
+          "@
+          # On a manual run the tag does not exist yet; --target creates it on
+          # exactly the commit that was just built and tested.
+          # latest.yml is what the installed app's updater reads; it names the
+          # versioned installer and its SHA-512. The blockmap lets the updater
+          # fetch only the parts that changed.
+          $extra = @("$($setup.FullName).blockmap", "$($armSetup.FullName).blockmap") | Where-Object { Test-Path $_ }
+          if (-not (Test-Path 'release/latest.yml')) { throw 'latest.yml fehlt: ohne sie findet die App kein Update.' }
+
+          # A draft first, the files one by one, published only when all are
+          # there: an installed app never sees a release whose setup is
+          # missing. One upload of a gigabyte at once broke off with HTTP 408
+          # (1.1.9, first attempt) and took the whole release with it; each
+          # file now gets four tries. latest.yml goes last.
+          if (-not $existing) {
+            gh release create $tag --draft --target $env:GITHUB_SHA --title "Sondra $version" --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw "Entwurf für $tag nicht angelegt." }
+          }
+          $files = @($setup.FullName, 'release/Sondra-Setup.exe', $armSetup.FullName, 'release/Sondra-Setup-arm64.exe',
+            $portable.FullName, 'release/Sondra-Portable.exe', $armPortable.FullName, 'release/Sondra-Portable-arm64.exe',
+            $apk.FullName, 'release-android/Sondra-Android.apk') + $abiApks + $extra + @('release/latest.yml')
+          foreach ($file in $files) {
+            $done = $false
+            foreach ($try in 1..4) {
+              gh release upload $tag $file --clobber
+              if ($LASTEXITCODE -eq 0) { $done = $true; break }
+              Write-Host "Hochladen von $(Split-Path $file -Leaf) gescheitert (Versuch $try), gleich noch einmal."
+              Start-Sleep -Seconds (10 * $try)
+            }
+            if (-not $done) { throw "$(Split-Path $file -Leaf) liess sich nicht hochladen; der Entwurf $tag bleibt, ein neuer Lauf macht ihn fertig." }
+          }
+          gh release edit $tag --draft=false --title "Sondra $version" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw "$tag liess sich nicht veröffentlichen." }
+          Write-Host "Release $tag mit $($files.Count) Dateien veröffentlicht."

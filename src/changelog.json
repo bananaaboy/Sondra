@@ -1,0 +1,522 @@
+{
+  "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
+  "versions": [
+    {
+      "version": "1.3.1",
+      "date": "2026-12-09",
+      "items": [
+        "Galerie auf allen Geräten: Bilder, die Sie im Leser aufnehmen, liegen in Google Drive unter „Sondra/Dateien/Bilder“ — und jetzt zeigt der Ordner „Screenshots“ sie auf jedem Gerät mit demselben Konto. Löschen nimmt ein Bild auch aus Drive (in Drives Papierkorb).",
+        "„Lesen“ liest „Sondra/Lesen“ in Google Drive von selbst, sobald Drive verbunden ist. Die Bibliothek steht sofort da und wird dahinter neu gelesen.",
+        "Neue Kapitel: „Neue Kapitel suchen“ liest alles noch einmal, ohne die Bibliothek auszublenden, und fügt nur hinzu, was neu ist. Unter „Neue Kapitel“ steht eine Liste, welche Kapitel seit wann dazukamen, mit „Lesen“ je Kapitel — in der App auch die neuen Kapitel aus „Quellen“.",
+        "Zoomen mit zwei Fingern: Im Leser vergrössern Sie Seiten und Streifen am Handy direkt mit zwei Fingern. Das Bild folgt den Fingern ohne Ruckeln, was zwischen ihnen liegt, bleibt dort, und eine Anzeige sagt, wie weit gezoomt ist. Über 400 % hinaus federt es zurück, nahe 100 % rastet es ein; zweimal tippen vergrössert oder geht zurück, „+“, „−“ und „0“ gleiten.",
+        "Computer und Handy lesen getrennt: Was Sie im Leser umstellen, gilt nur für das Gerät, auf dem Sie es tun. Unter Einstellungen → Lesen legen Sie für Manga, Manhwa und Comic fest, wie eine neue Serie beginnt — je für Computer und Handy. Sondra erkennt die Art am Namen, an der Quelle oder an der Form der Seiten.",
+        "Laden aus dem Leser: Lesen Sie ein Kapitel online aus einer Quelle, lädt „Laden“ oben im Leser dieses, die nächsten oder alles Ungelesene — dorthin, wo „Speichern“ es hinlegt. Gelesen wird dabei weiter.",
+        "PIN auf allen Geräten: Unter PIN-Schutz wählen Sie, ob der PIN nur auf diesem Gerät gilt oder auf allen Geräten Ihres Google-Kontos. Ein anderes Gerät bietet ihn dann zum Übernehmen an; ändern oder entfernen Sie ihn irgendwo, gilt das überall.",
+        "Geräteverwaltung: Einstellungen → Geräte zeigt dieses und Ihre anderen Geräte — wann sie offen waren und ob ein PIN sie schützt. Umbenennen, aus der Liste nehmen und den PIN einstellen geht von dort.",
+        "Die Einstellungen sind neu, im Stil der PIN-Sperre: jeder Teil hat seine eigene Form, am Computer links als Leiste, am Handy als Liste. Das Bild oben neigt sich zum Zeiger, gibt beim Drücken nach und antwortet auf jede Wahl — gedreht wird nichts.",
+        "Vibration ausprobieren: Unter Einstellungen → Darstellung laufen drei kleine Szenen — Hüpfen, Drehen, Einrasten —, und das Handy vibriert genau im Takt dazu.",
+        "„Was ist neu“ ist übersichtlicher: oben Ihre Fassung, eine Suche, eine Pille je Reihe von Fassungen; die zwei neuesten sind offen, die älteren zeigen ihren ersten Punkt.",
+        "Im Dezember schneit es leise in Sondra. Unter Einstellungen → Darstellung lässt sich der Schnee ausschalten oder immer zeigen; wer weniger Bewegung eingestellt hat, bekommt keinen."
+      ]
+    },
+    {
+      "version": "1.3.0",
+      "date": "2026-12-06",
+      "items": [
+        "Die PIN-Sperre ist neu: Am Computer tippen Sie den PIN einfach auf der Tastatur in grosse Felder, links wechselt ein Bild aus Formen mit jeder Ziffer. Am Handy sind die Tasten weiche Quadrate, die beim Drücken ihre eigene Form annehmen — Blume, Kleeblatt, Stern. Ein falscher PIN schüttelt die Reihe, der richtige dreht die Formen auf, und die Sperre hebt sich weg.",
+        "Zoom im Player: Mit Strg und dem Mausrad, zwei Fingern oder den Tasten + und − vergrössern Sie ein Video bis auf das Fünffache; vergrössert ziehen Sie das Bild mit der Maus oder dem Finger. „0“ oder „Zurücksetzen“ zeigt wieder alles. Dieselben Knöpfe stehen im Zahnrad unter „Bild“.",
+        "Der Player öffnet viel mehr Formate: dazu gehören MTS und M2TS von Kameras, VOB von DVDs, WTV, RMVB, OGV, MXF, DV, MJPEG und rohes H.264/H.265, beim Ton APE, WavPack, TTA, DSF und weitere. Was der Browser nicht selbst spielt, rechnet Sondra vorher passend um.",
+        "Ein Video ohne Ton bekam manchmal eine leere Tonspur in der Auswahl angezeigt — das ist behoben.",
+        "Beim Lesen aus Google Drive öffnete sich nach einer Stunde immer wieder kurz das Anmeldefenster von Google und schloss sich von selbst. Sondra erneuert die Anmeldung jetzt still im Hintergrund; das Fenster von Google kommt nur noch, wenn Sie selbst auf „Anmelden“ klicken."
+      ]
+    },
+    {
+      "version": "1.2.23",
+      "date": "2026-12-06",
+      "items": [
+        "Einstellungen an einem Ort: Das Zahnrad oben rechts (und „Einstellungen“ in der Fusszeile) öffnet ein Fenster mit Erscheinungsbild, Vibration, Google Drive, PIN-Schutz, der Seitenleiste und dem Vollbild des Lesers, „Beim Minimieren pausieren“, dem Klang nach einem Download, der Sitzung und den Meldungen aufs Handy. Alles steht weiter auch dort, wo es wirkt.",
+        "Vibration auf dem Handy: Ein kurzes Antippen bei jeder Taste des PIN-Felds, ein deutliches Zeichen bei einem falschen PIN und beim Entsperren, bei Schaltern, beim Ziehen über die Seiten im Leser, beim langen Drücken im Ordner, bei +1 in Merkliste und „Lesen“, beim Doppeltippen im Player und wenn ein Download fertig ist. In der Android-App spürt man die Rückmeldung des Handys selbst; abschalten lässt sie sich in den Einstellungen.",
+        "Den PIN-Schutz gibt es jetzt auch direkt in den Einstellungen, nicht nur unter „Mehr“ in Merkliste und „Lesen“."
+      ]
+    },
+    {
+      "version": "1.2.22",
+      "date": "2026-12-06",
+      "items": [
+        "Die Seitenleiste im Leser geht wieder: Ziehen Sie mit dem Finger oder der Maus über das Seitenband, die Seite unter dem Finger steht daneben, und die Leiste bleibt dabei stehen. Auch die Pfeiltasten, Bild auf/ab, Pos1 und Ende bewegen sie.",
+        "Die Seitenleiste darf auch an der Seite stehen: In den Leseeinstellungen wählen Sie „Unten“, „Links“ oder „Rechts“ — eine Wahl für dieses Gerät, für alle Serien.",
+        "„Vollbild beim Öffnen“: Wer will, liest jedes Kapitel gleich im Vollbild. Die Einstellung steht in den Leseeinstellungen und gilt für dieses Gerät.",
+        "Die PIN-Sperre ist neu gestaltet: Punkte und ein rundes Tastenfeld wie am Handy, Sondra öffnet bei der letzten Ziffer ohne weiteren Knopf. Ein langes Passwort geht weiter.",
+        "Mit dem Fingerabdruck entsperren: In der Android-App unter „PIN-Schutz …“ einschalten — dann fragt Sondra beim Start nach dem Finger, der PIN bleibt als Weg daneben. Kommt auf dem Handy ein neuer Fingerabdruck dazu, gilt wieder nur der PIN. Im Browser geht es über einen Passkey des Geräts, wo der Browser das kann.",
+        "Sondra erkennt in der Android-App die Ränder Ihres Handys — Kamera-Aussparung, runde Ecken, die Gestenleiste — und hält Leser, Player, Leisten und die Sperre davon frei."
+      ]
+    },
+    {
+      "version": "1.2.21",
+      "date": "2026-12-06",
+      "items": [
+        "PIN-Schutz: Unter „Mehr“ in der Merkliste oder in „Lesen“ → „PIN-Schutz …“ legen Sie einen PIN oder ein Passwort fest. Merkliste, „Lesen“, Kalender, die Stellen im Player und was Sie heruntergeladen haben liegen dann verschlüsselt auf diesem Gerät, und Sondra öffnet sie erst nach dem PIN. Er bleibt auf dem Gerät, kein Server kennt ihn. Auf Wunsch sperrt Sondra nach fünf Minuten im Hintergrund wieder.",
+        "Lesen in der Android-App blendet alles aus: Statusleiste und Navigationsleiste verschwinden, solange der Leser offen ist, und die Leiste des Lesers geht weg, sobald Sie lesen. Ein Tipp in die Mitte holt sie zurück, ein Wischen vom Rand die Statusleiste.",
+        "Am Ende eines Kapitels einfach weiterscrollen: Im Streifen hängt das nächste Kapitel schon darunter, ohne Knopf. Das gelesene Kapitel gilt als gelesen, sobald das nächste beginnt.",
+        "Im Vollbild dreht sich der Bildschirm in der Android-App nicht mehr von selbst, er bleibt, wie Sie das Handy halten. Nur ein Film im Querformat stellt sich im Player weiter quer, wie bisher."
+      ]
+    },
+    {
+      "version": "1.2.20",
+      "date": "2026-12-06",
+      "items": [
+        "AniWorld und SerienStream laden wieder: angepasst an die neue Seite (neue Adressen, Episodenlisten, Hoster-Links und Filemoon), auch für die Merkliste und die Online-Prüfung.",
+        "Eine Adresse genügt: Fügen Sie in der Android-App unter „Lesen“ → „Quellen“ die Adresse eines Titels oder Kapitels ins Suchfeld ein — Sondra findet ihn über die installierte Erweiterung dieser Seite und öffnet ihn zum Lesen, direkt aus der Quelle, ohne etwas zu laden. Die Adresse eines Kapitels öffnet genau dieses Kapitel.",
+        "Aus dem Browser teilen: „Teilen“ → „In Sondra lesen“ schickt die Seite, die Sie gerade ansehen, an Sondra, und der Titel öffnet sich.",
+        "Bis zu acht Kapitel gleichzeitig laden (unter „Speichern“ → „Kapitel gleichzeitig“, bisher vier).",
+        "Gemerkte Titel stehen in der Android-App jetzt auch in der Bibliothek von „Lesen“, unter „Gemerkt aus „Quellen““ — gelesen wird direkt aus der Quelle, auf dem Handy liegt davon nichts. Auf der Website und in der Windows-App zeigt die Bibliothek weiter nur, was geladen ist.",
+        "Was Sie im Leser umstellen (Ansicht, Richtung, Breite, Einpassen), gilt für die Serie, die Sie gerade lesen, nicht für alle — der Leser sagt das jetzt („Nur diese Serie“), und ein Klick setzt die Serie auf die Vorgabe zurück."
+      ]
+    },
+    {
+      "version": "1.2.19",
+      "date": "2026-12-05",
+      "items": [
+        "Geladene Kapitel löschen, einzeln oder viele auf einmal: Auf der Seite eines Titels öffnet der Stand eines Kapitels („✓ Auf dem Handy“, „✓ In Drive“, „✓ Handy und Drive“) ein Menü mit „Löschen …“; unter „Mehr“ → „Kapitel auswählen“ wählen Sie mehrere (auch mit Strg und Umschalt) und löschen, laden oder markieren sie zusammen. Sie entscheiden, ob vom Handy, aus Google Drive oder von beiden. In Drive geht es in den Papierkorb und lässt sich dort 30 Tage zurückholen. Was gelesen ist, bleibt gelesen.",
+        "„Bibliothek aktualisieren“ unter „Speichern“ prüft, ob stimmt, was Sondra über Ihre Kapitel weiss: Steht ein Kapitel „auf dem Handy“, obwohl die Datei weg ist, wird das berichtigt — und es lässt sich wieder laden. Was in Drive liegt, ohne dass Sondra es wusste, wird übernommen; was dort fehlt, nicht mehr als „in Drive“ gezeigt.",
+        "Ein einzelnes Kapitel lässt sich mit „In Drive nachsehen“ prüfen, und jeder Titel prüft sich beim Öffnen einmal selbst.",
+        "Schneller laden: bis zu zehn Seiten je Kapitel gleichzeitig (unter „Speichern“ → „Seiten je Kapitel“). Bisher liess die App je Server nur fünf Anfragen zugleich zu — wer mehrere Kapitel auf einmal lud, bekam die Seiten fast einzeln, egal was eingestellt war. Jetzt gilt, was Sie wählen, soweit die Quelle selbst es zulässt (manche begrenzen ihre Anfragen)."
+      ]
+    },
+    {
+      "version": "1.2.18",
+      "date": "2026-12-05",
+      "items": [
+        "„Nur Google Drive“ heisst jetzt wirklich: nichts auf dem Handy. Die Android-App lädt ein Kapitel direkt nach „Sondra/Lesen“ in Drive; es erscheint nie in „Download“, auch nicht kurz. Sie braucht dafür nur Ihre Drive-Anmeldung; läuft deren Stunde ab, erneuert die App sie selbst, damit eine lange Reihe von Kapiteln auch mit gesperrtem Handy weiterläuft.",
+        "„Nur Google Drive“ ist die Vorgabe: Ist Drive nicht angemeldet oder nimmt nichts an, lädt Sondra dort nichts — das Kapitel wartet bzw. sagt, warum es nicht ging, und landet nicht stattdessen auf dem Handy. Wer Kapitel auf dem Handy will, wählt „Handy und Drive“ oder „Nur Handy“."
+      ]
+    },
+    {
+      "version": "1.2.17",
+      "date": "2026-12-05",
+      "items": [
+        "Neue Kapitel werden von selbst gesucht: In der Android-App schaut Sondra kurz nach dem Start und danach alle drei Stunden bei allen gemerkten Titeln nach, ob es neue Kapitel gibt. Was neu ist, steht als „n neu“ auf dem Titel und kommt als Meldung aufs Handy.",
+        "Die Speicherwahl gilt jetzt wirklich: Bei „Nur Handy“ geht nichts mehr nach Drive, auch wenn die App einmal nicht antwortet. Wer „Nur Google Drive“ wählt, dem nimmt Sondra auch früher geladene Kapitel vom Handy, sobald sie in Drive liegen. Lässt Android ein Kapitel nicht löschen, sagt Sondra es, statt es still liegen zu lassen.",
+        "„Lesen“ → „Mehr“: „Aus Google Drive („Sondra/Lesen“)“ liest den Ordner, den die App in Ihrem Drive angelegt hat, mit Ihrer Drive-Anmeldung — es fragt nach keiner ID mehr. Der Eintrag, der eine eigene Client-ID verlangte, ist weg, solange kein Lesezugang eingerichtet ist.",
+        "„Nach neuen Kapiteln suchen“ zählt nicht mehr doppelt, wenn man öfter sucht."
+      ]
+    },
+    {
+      "version": "1.2.16",
+      "date": "2026-12-05",
+      "items": [
+        "Quellen in der Android-App: Sie wählen, wohin geladene Kapitel gehen — „Nur Google Drive“ (neu der Standard), „Handy und Drive“ oder „Nur Handy“. Bei „Nur Drive“ wird ein Kapitel erst vom Handy entfernt, wenn es ganz in Drive liegt; „Lesen“ liest es dann von dort. Ohne Drive-Anmeldung bleibt alles auf dem Handy, und was Sie früher geladen haben, bleibt in jedem Fall liegen.",
+        "Mehrere Kapitel und Seiten gleichzeitig laden: bis zu vier Kapitel und acht Seiten je Kapitel, einstellbar unter „Speichern“.",
+        "Eine Speichergrenze für Kapitel auf dem Handy (1 bis 20 GB). Ist sie erreicht, hält das Laden an — Sondra löscht nichts von selbst; „Vom Handy entfernen, was in Drive liegt“ macht auf Wunsch Platz.",
+        "Im Leser wird gegen Ende eines Kapitels schon das nächste geladen, damit es sofort da ist, und ein neues Kapitel beginnt oben statt dort, wo das vorige endete."
+      ]
+    },
+    {
+      "version": "1.2.15",
+      "date": "2026-12-04",
+      "items": [
+        "Kapitel aus „Quellen“ laden und lesen sich wieder bei Anbietern, die mit „Refresh the chapter list“ abbrachen: Sondra gibt jetzt die eigene Notiz der Quelle zu jedem Kapitel mit zurück, die neuere Erweiterungen verlangen."
+      ]
+    },
+    {
+      "version": "1.2.14",
+      "date": "2026-12-04",
+      "items": [
+        "Der Ordner für Kapitel aus „Quellen“ heisst jetzt „Lesen“: auf dem Handy „Download/Sondra/Lesen“, in Google Drive „Sondra/Lesen“. Was schon in „Mihon“ lag, zieht beim ersten Start von selbst um; leere alte Ordner auf dem Handy können Sie danach löschen.",
+        "Scheitert ein Kapitel beim Laden, steht jetzt der Grund da — keine Verbindung, Zeitüberschreitung, kein Platz zum Speichern oder ein Fehler der Quelle — statt nur „Die Quelle meldete einen Fehler“.",
+        "Ein geladenes Kapitel öffnet sich auch von der Seite eines Titels aus; vorher fand „Lesen“ es dort nicht.",
+        "Kapitel, die in Drive doppelt verschachtelt abgelegt wurden, zählen wieder zu ihrer Serie, statt als zweite Serie zu erscheinen."
+      ]
+    },
+    {
+      "version": "1.2.13",
+      "date": "2026-12-04",
+      "items": [
+        "Quellen in der Android-App laden zuverlässiger: Sondra läuft beim Laden im Vordergrund weiter (mit einer Meldung, die Kapitel und Seiten zeigt und „Abbrechen“ hat), auch wenn das Handy weggelegt wird. Scheitert ein Kapitel, steht der Grund unten in der Leiste, und „Erneut versuchen“ lädt es noch einmal.",
+        "Titel merken, ohne etwas herunterzuladen: „Merken“ auf einem Titel legt ihn unter „Gemerkt“ ab, und „Lesen“ öffnet ein Kapitel direkt aus der Quelle, Seite für Seite. Was Sie so lesen, zählt in „Lesen“ genauso wie ein geladenes Kapitel; „Nach neuen Kapiteln suchen“ zeigt, wo etwas dazukam.",
+        "Ein Anbieter ist eine Kachel, egal in wie vielen Sprachen es ihn gibt; die Sprache wählen Sie auf seiner Seite. Unter „Sprachen: … Ändern“ legen Sie fest, welche Sprachen Quellen, Erweiterungen und Suche überhaupt zeigen — zum Beispiel nur Englisch.",
+        "Eine Suche für alle Quellen: oben einen Titel eintippen, und Sondra fragt jede Quelle in Ihren Sprachen und zeigt, wo es ihn gibt.",
+        "„Migrieren …“ unter „Mehr“, auf einem Titel in den Quellen und auf einer Serie in der Bibliothek: eine andere Quelle für dieselbe Geschichte wählen, und Gelesenes (nach Kapitelnummer), Sterne, Notiz und Cover gehen mit.",
+        "„Quellen“ ist aufgeräumt: „Quellen“ mit Gemerktem und Ihren Anbietern, „Erweiterungen“ mit Stores, Installieren und „Alle aktualisieren“.",
+        "Ein Kapitel, das Sie fertig gelesen haben, bleibt gelesen, auch wenn Sie es noch einmal öffnen und vorne wieder schliessen — wie in Mihon."
+      ]
+    },
+    {
+      "version": "1.2.12",
+      "date": "2026-12-04",
+      "items": [
+        "Neu in der Android-App: „Quellen“ in „Lesen“. Tragen Sie dieselbe Store-Adresse ein wie in Mihon unter „Erweiterungs-Repos“, installieren Sie Erweiterungen, suchen Sie Titel und laden Sie Kapitel direkt aufs Handy — einzeln oder alle auf einmal. Sondra bringt keine Quellen mit; vor dem Hinzufügen steht der Schlüssel des Stores da, und nur damit signierte Erweiterungen laufen.",
+        "Die Kapitel liegen in „Download/Sondra/Mihon“, so wie Mihon sie ablegt, und „Lesen“ öffnet sie mit „Auf diesem Handy geladen“. Ist Google Drive verbunden, gehen sie auch nach „Sondra/Mihon“ — dort liest „Lesen“ sie auf der Website und in der Windows-App, ohne zweite Anmeldung.",
+        "Der Leser hat eine eigene Form bekommen: schwebende Leisten in den Farben von Sondra, unten das Kapitel als Band aus Seiten, am Computer rechts eine Schiene mit Ansicht, Richtung, Breite und Zoom, auf dem Handy ein Blatt mit denselben Einstellungen.",
+        "Mehrere Serien auf einmal bearbeiten, in der Merkliste wie in „Lesen“: mit Strg/⌘ oder Umschalt anklicken (oder „Mehrere auswählen“), dann unten Stand, Bewertung oder Schlagwort für alle setzen.",
+        "„Lesen“ ist schneller: die Bibliothek steht nach dem Neuladen sofort da und wird dahinter auf neue Kapitel geprüft, und Titelbilder werden einmal klein gemacht und behalten.",
+        "Der Kalender ist wieder ein eigener Reiter neben der Merkliste, und das Menü „Mehr“ einer Serie wird nicht mehr abgeschnitten."
+      ]
+    },
+    {
+      "version": "1.2.11",
+      "date": "2026-12-03",
+      "items": [
+        "Die Galerie ist neu: Bilder behalten ihre Form statt zugeschnitten zu werden, stehen nach Tag (oder Unterordner) gruppiert, lassen sich suchen, ordnen und in zwei Grössen zeigen. Bilder können Sie einfach auf die Seite ziehen, und mit „Auswählen“ nehmen Sie mehrere auf einmal — als ZIP speichern, verschieben oder löschen.",
+        "Der Betrachter der Galerie hat grosse Pfeile auf dem Bild, zeigt ein Bild mit einem Klick in Originalgrösse und blättert auf dem Handy mit einem Wisch.",
+        "„Lesen“ bleibt geladen: Wer in einen anderen Reiter wechselt und zurückkommt, sieht die Bibliothek sofort, ohne dass der Ordner neu gelesen wird — wie in der Merkliste.",
+        "„Herunterladen“ steht wieder in einer Spalte: Adresse und Einstellungen oben, darunter als eine Zeile, welchen Weg die Datei nimmt, dann Verlauf und weitere Wege.",
+        "Das Fenster „App herunterladen“ ist neu gestaltet: ein Bild des Geräts, die drei wichtigsten Gründe und ein grosser Knopf; die anderen Wege und die Schritte für Android als Kacheln darunter.",
+        "Auf der Startseite ist die Reihe „Heute weiterschauen“ weg, damit die neuen Kacheln gleich sichtbar sind. Die Kachel „Merkliste“ nennt die Serie, bei der Sie stehen, und öffnet sie mit einem Klick."
+      ]
+    },
+    {
+      "version": "1.2.10",
+      "date": "2026-12-02",
+      "items": [
+        "Sondra nutzt jetzt die ganze Breite des Fensters — auf jeder Seite. Der grosse leere Rand links und rechts ist weg; mehr Platz heisst mehr Kacheln nebeneinander, eine zweite Spalte oder Kapitel in mehreren Spalten.",
+        "Merkliste und „Lesen“ neu gestaltet: Oben stehen die Zahlen (am Schauen, Folgen gesehen, Sehzeit, noch offen). Was Sie gerade schauen oder lesen, steht als breite Karte mit grossem Poster, Fortschritt und den Knöpfen „Abspielen“ bzw. „Weiterlesen“ und „+1“. Alles andere steht in einem Regal, jeder Stand mit einer eigenen Trennkarte.",
+        "Die Seite einer Serie ist neu: das Cover gross vor einem weichen Hintergrund aus demselben Bild, daneben die wichtigsten Zahlen. In der Merkliste stehen Staffeln und „Bis wohin?“ nebeneinander, in „Lesen“ die Kapitel in zwei oder drei Spalten.",
+        "Die Startseite hat Bilder bekommen: ein Studio-Bild beim Einstieg, eigene Bilder für Merkliste, Lesen, Abspielen, Ordner, Herunterladen und Kalender, und „Heute weiterschauen“ zeigt, wie weit Sie in der Staffel sind. Alles in den Farben von Sondra, hell wie dunkel.",
+        "„Herunterladen“ neu aufgebaut: links Adresse und Ergebnis, rechts als Bild, welchen Weg die Datei nimmt — Ihre Adresse, wer sie auflöst (ein Dienst der Seite oder yt-dlp in der App) und wo sie landet (Sitzung, Ordner, Drive, WebDAV). Darunter, was Sie zuletzt geladen haben, und die weiteren Wege, jetzt immer offen.",
+        "Weniger Reiter: Merkliste und Kalender sowie Geräte und Handy spiegeln stehen jetzt je unter einem Reiter; oben auf der Seite wechseln Sie zwischen den beiden Ansichten. Galerie, Abspielen und Ordner bleiben eigene Reiter. Jede Ansicht behält ihre Adresse, Lesezeichen und Links gehen weiter."
+      ]
+    },
+    {
+      "version": "1.2.9",
+      "date": "2026-12-02",
+      "items": [
+        "Behoben: In „Lesen“ gingen Sterne, Notizen, Cover und Einstellungen nach einem Neustart verloren, wenn der Speicher des Browsers voll war und Drive verbunden ist. Beim Start glich Sondra mit Drive ab und sicherte die Datenbank, bevor „Lesen“ seine eigenen Daten gelesen hatte — ältere Werte aus Drive überschrieben dann die neueren. Jetzt liest Sondra zuerst alles, was es auf dem Gerät hat, führt es Serie für Serie zusammen (das Neuere gewinnt), und erst danach wird abgeglichen und gesichert.",
+        "„Speichern“ in „Lesen“ hängt nicht mehr, wenn Drive nicht erreichbar ist: Das Speichern auf dem Gerät meldet sich sofort, der Abgleich mit Drive läuft dahinter und sagt, ob er geklappt hat.",
+        "Eine Sicherung in „Lesen“ einlesen geht jetzt wie in der Merkliste: zusammengeführt — was später geändert wurde, gewinnt, nichts von hier geht verloren —, und direkt danach steht „Rückgängig“.",
+        "Geräte, auf denen noch Sondra 1.2.7 läuft, bleiben beim Abgleich über Drive dabei: Was sie für „Lesen“ in ihrer eigenen Datei halten, wird weiter mitgeführt. Beim Wechsel auf die neue gemeinsame Datenbank geht so nichts verloren, auch keine als ungelesen markierten Kapitel.",
+        "Behoben: Nach „Speichern“ in „Lesen“ verrutschte die Kopfzeile — die Zeile „Gespeichert um …“ schob „Mehr“ und die anderen Knöpfe auf eigene Zeilen. Sie steht jetzt darunter, die Knöpfe bleiben, wo sie sind.",
+        "Behoben: Das Update der Android-App blieb bei „100 %“ stehen, wenn die Meldung „fertig“ der App nicht ankam. Die Seite fragt jetzt selbst nach, zeigt bei 100 % „wird geprüft …“ und sagt, wenn Android zuerst die Erlaubnis zum Installieren braucht. Wer die APK im Browser lädt: Chrome hält sie bei 100 %, bis man „Trotzdem herunterladen“ tippt — das steht jetzt unter „App herunterladen“."
+      ]
+    },
+    {
+      "version": "1.2.8",
+      "date": "2026-12-02",
+      "items": [
+        "Neu: „Lesen“ hat einen Knopf „Speichern“ — in der Kopfzeile und im Bearbeiten-Fenster. Gespeichert wird weiter schon beim Ändern; der Knopf schreibt alles sofort und sagt, wohin: „Gespeichert um 14:32 · auf diesem Gerät · in Drive“. Ging etwas nicht, steht es da.",
+        "„Lesen“ und die Merkliste teilen sich jetzt eine SQLite-Datenbank — auf dem Gerät (Sondra.sqlite) und in Google Drive (Sondra-Merkliste.sqlite). Cover (auch aus einer Datei), Sterne, Stand, Notizen, Schlagwörter, Art, Ansicht und die Stelle in jedem Kapitel stehen darin wie die Einträge der Merkliste. Selbst wenn der Speicher des Browsers geleert wird, kommt alles aus der Datenbank zurück.",
+        "Die Sicherung in „Lesen“ ist jetzt diese SQLite-Datenbank. Ältere Sicherungen als JSON lassen sich weiter einlesen.",
+        "Neu: die Galerie ist ein eigener Reiter. Fügen Sie so viele Ordner dieses Geräts hinzu, wie Sie wollen — jeder wird ein Reiter, mit allen Bildern auch in Unterordnern. „Bilder hinzufügen“ legt einzelne Bilder hinein; „Screenshots“ aus dem Leser ist immer dabei.",
+        "Neu: Bilder aus der Galerie als Cover. Im Betrachter macht „Als Cover verwenden“ ein Bild zum Cover einer Serie in „Lesen“ oder auf der Merkliste; im Cover-Feld beider Reiter holt „Aus der Galerie“ eines von dort."
+      ]
+    },
+    {
+      "version": "1.2.7",
+      "date": "2026-12-01",
+      "items": [
+        "Neu im Leser: Bilder aufnehmen. „Bild“ zieht einen Ausschnitt über die Seite auf (im Streifen für Manhwa ist das der einzige Weg), „Ganze Seite“ nimmt die Seite oder die Doppelseite ganz auf. Gezeichnet wird aus den Bildpunkten der Seite selbst, nicht vom Bildschirm — Zoom macht nichts unscharf. Die Aufnahme liegt in der Galerie; ist Drive für „Lesen“ verbunden, geht sie zusätzlich nach Sondra/Dateien/Bilder.",
+        "Neu: die Galerie in „Lesen“. Jeder Ordner ist ein Reiter, „Screenshots“ ist von Anfang an da. Eigene Ordner legen Sie selbst an (oder fügen einen Ordner dieses Geräts hinzu, wo der Browser das kann); im Betrachter blättern Sie, speichern auf dem Gerät oder in Drive, verschieben und löschen Bilder.",
+        "Neu: „Lesen“ gleicht sich über Google Drive ab — wie die Merkliste. Lesestände, Bewertung, Cover, Notizen, Schlagwörter, Stand und Einstellungen je Serie liegen in einer Datei in Ihrem Drive und kommen auf jedes Gerät desselben Kontos; bei Streit gewinnt die spätere Änderung. Der Schalter steht im Drive-Fenster. Noch nicht gegen echtes Google erprobt.",
+        "Neu: CBR- und PDF-Dateien lesen Sie jetzt wie CBZ. Sondra erkennt das Format an den ersten Bytes, nicht am Namen (ein „.cbr“ ist oft ein ZIP). Die Bibliotheken dafür werden erst geladen, wenn Sie ein solches Kapitel öffnen. Nur 7z, CB7 und EPUB bleiben ungelesen; die Seite zählt sie.",
+        "Neu bei Comick: „Von Comick holen“ markiert hier, was dort schon als gelesen steht — nur vorwärts, nie etwas zurück.",
+        "Neu bei Comick: Anmeldung über den Systembrowser. Comick öffnet sich im normalen Browser, zeigt dort einen Code, den Sie in Sondra einfügen. Das ist der Weg für die Android-App und überall, wo ein eingebettetes Fenster nicht geht. Noch nicht gegen das echte Comick erprobt."
+      ]
+    },
+    {
+      "version": "1.2.6",
+      "date": "2026-12-01",
+      "items": [
+        "Neu: „Lesen“ ist aufgebaut wie die Merkliste. Poster oder Liste, Pillen nach Stand (Am Lesen, Neu, Gelesen …), Suche, Ordnung und „Mehr“; Cover sind scharf gezeichnet und lassen sich wie dort zuschneiden. Je Serie stellen Sie Name, Art (Manga, Manhwa, Comic), Ansicht, Cover, Notiz und Schlagwörter ein, vergeben 1 bis 5 Sterne und setzen den Stand selbst — Sondra rät nur, solange Sie nichts gesetzt haben.",
+        "Neu: Kapitel heissen „Kapitel 12“ — die Nummer kommt aus dem Dateinamen. Gelesen markieren Sie von Hand: je Kapitel, „bis hier“ oder alle. Dazu Verlauf, Zufällige Serie, Statistiken und eine Sicherung als Datei. Der Reiter öffnet den gemerkten Ordner von selbst.",
+        "Neu im Leser: Zoom mit dem Mausrad (im Streifen mit Strg), mit „+“ und „−“, Doppelklick und zwei Fingern — vergrössern und verkleinern. Schmal, Mittel und Breit unterscheiden sich jetzt auch auf einem breiten Monitor. Die Leiste ist in beiden Themen lesbar und steht auch am Handy von Anfang an oben.",
+        "Neu: Comick-Tracking wie bei Mihon. Sondra gleicht Ihre Serien von selbst mit Comick ab (nur ein Titel mit genau dem Namen zählt) und trägt Stand, Bewertung und gelesene Kapitel ein. Auf jeder Serienseite öffnet „Tracking“ die Suche, in der Sie den richtigen Manga oder Manhwa von Hand wählen; er steht gleich in Ihrer Comick-Bibliothek. Das Ganze ist noch nicht gegen das echte Comick erprobt.",
+        "Neu: Die Windows-App meldet sich bei Comick in einem eigenen Fenster an (mit E-Mail und Passwort; ein Google-Login ist dort nicht möglich) und spricht von sich aus mit Comick. Im Browser öffnet sich weiter das Anmeldefenster der Seite.",
+        "Behoben: In „Lesen“ ging Gespeichertes verloren — Seite im Kapitel, Sterne, Cover, Einstellungen je Serie. Die Lesestelle wird jetzt mit jeder Seite sofort gespeichert, und alles Übrige liegt zusätzlich in einer zweiten Ablage (in der App als Datei), auch wenn der Speicher des Browsers voll ist."
+      ]
+    },
+    {
+      "version": "1.2.5",
+      "date": "2026-12-01",
+      "items": [
+        "Neu: der Reiter „Lesen“ für Manga, Manhwa und Comics. Er ist leer, bis Sie einen Ordner wählen; es gibt keine eingebauten Quellen. Sondra liest, was Mihon schreibt (downloads, local — CBZ-Dateien und Ordner voller Bilder), als Bibliothek mit Titelbildern, Streifen für Manhwa, Einzel- und Doppelseite, „Von rechts“ für Manga und dem Lesestand je Kapitel.",
+        "Neu: Lesen aus Google Drive. Das ist ein eigener Zugang, der nur lesen darf; die Anmeldung in der Kopfzeile bleibt, wie sie ist. Sondra sagt vorher, was es braucht. Die Seiten werden einzeln geholt, nicht der ganze Ordner.",
+        "Neu: „Aus Mihon übernehmen“ markiert die Kapitel als gelesen, die in einer Mihon-Sicherung (autobackup) als gelesen stehen. Das Format ist noch an keiner echten Sicherung geprüft; erkennt Sondra Ihre nicht, steht das auf der Seite.",
+        "Neu: Comick. Mit einer eigenen Comick-App (Client-ID) meldet Sondra fertig gelesene Kapitel an Ihre Comick-Bibliothek — nur vorwärts, nur für Serien, die Sie mit einem Comick-Titel verknüpft haben, und nur im Browser."
+      ]
+    },
+    {
+      "version": "1.2.4",
+      "date": "2026-11-27",
+      "items": [
+        "Neu: der Reiter „Kalender“. Die Woche auf einen Blick: wann Ihre Serien laufen (den Sendetag tragen Sie im Kalender ein) und was Sie sich selbst eintragen — mit Datum, Uhrzeit, Ende, Wiederholung, Notiz und Erinnerung. Erinnerungen kommen, solange Sondra offen ist; Ihre Einträge liegen auf diesem Gerät und werden noch nicht mit anderen abgeglichen.",
+        "Neu in der Windows-App: Meldungen aufs Handy über ntfy, Telegram oder Pushover — wenn ein Download fertig ist, eine neue Folge erscheint oder ein Termin ansteht. Den Dienst wählen Sie selbst; Token und Schlüssel bleiben verschlüsselt auf diesem Computer.",
+        "Neu in der Windows-App: „Danach herunterfahren“ — Herunterfahren oder Ruhezustand, wenn die Downloads fertig sind. Eine Minute Zeit zum Abbrechen; die Wahl gilt nur für diesen Durchgang.",
+        "Neu: die Sprach-Reihenfolge. Sie legen fest, welche Fassung zuerst kommt (Deutsch, Deutsch untertitelt, Englisch untertitelt); fehlt eine Folge in der ersten, nimmt Sondra die nächste. Sondra merkt sich, in welcher Fassung jede Folge kam, und sagt es auf der Serienseite, wenn später eine bessere erscheint. Die schon geladene Datei bleibt, wo sie ist; die neue laden Sie mit einem Klick.",
+        "Herunterladen speichert jetzt, wohin Sie wollen: in einen Ordner oder auf ein NAS (auch ein eingetippter Pfad wie \\\\NAS\\Medien\\Anime), in Google Drive und in einen Ordner zugleich, an einen WebDAV-Server (NAS, Nextcloud) oder an WebDAV und Drive zugleich. WebDAV gibt es in der Windows-App; Adresse, Zielpfad und Benutzer tragen Sie selbst ein, nichts ist vorgegeben, und das Passwort bleibt verschlüsselt auf diesem Computer.",
+        "Neu: die Ordnerstruktur wählen. „Sondra“ legt Serie / Staffel 1 an, „Jellyfin & Plex“ Serie / Season 01 — für Ordner, NAS und WebDAV gleich, damit ein Medienserver den Ordner so lesen kann.",
+        "Behoben: In der Windows-App schrieb „Direkt als Datei speichern“ große Downloads bisher über den Arbeitsspeicher statt direkt auf die Festplatte. Jetzt geht es wie gedacht direkt.",
+        "Sicherer: Der lokale Server der App nimmt Schreib- und Sendeaufträge nur noch von Sondra selbst an, nicht von anderen Webseiten im Browser.",
+        "Die Einstellungen des Herunterladens sind aufgeräumt: Verhalten und Ordnerstruktur stehen nebeneinander, der Zielordner direkt bei der Wahl."
+      ]
+    },
+    {
+      "version": "1.2.3",
+      "date": "2026-11-18",
+      "items": [
+        "Die Reiterleiste ist kürzer: neun Einträge statt neunzehn. Start, Merkliste, Ordner, Abspielen, Herunterladen und Geräte stehen wie bisher einzeln, die Werkzeuge in drei Gruppen — Bearbeiten, Ton und Aufnehmen. Der Knopf einer Gruppe nennt das gewählte Werkzeug („Ton · Mischen“). Kein Werkzeug ist weggefallen, jedes hat seine Adresse behalten.",
+        "Neu: „Handy spiegeln“ zeigt den Bildschirm Ihres Android-Handys in der Seite — und auf einen Klick in einem eigenen Fenster des Computers, das Sie überall auf dem Bildschirm hinstellen können, ohne Adressleiste. Maus und Tastatur dieses Computers steuern das Handy: Klicken tippt, Rechtsklick ist Zurück, Mittelklick ist Start, und jede Taste geht als USB-Tastatur (UHID, wie scrcpy --keyboard=uhid) ans Handy, sobald Sie ins Fenster klicken. Der Ton des Handys läuft mit, ab Android 11. Die Seite erklärt in fünf Schritten, wie das Handy vorbereitet wird, und sagt bei Problemen, woran es liegt. Das Bild läuft nur über das USB-Kabel, nichts wird hochgeladen. Gedacht für Edge, Chrome und die Windows-App und noch neu — melden Sie, wenn Ihr Handy sich nicht verbinden lässt.",
+        "Handy spiegeln nutzt scrcpy von Genymobile (Apache-2.0) und Tango ADB (MIT); beide stehen mit ihren Lizenztexten auf der Seite „Lizenz“."
+      ]
+    },
+    {
+      "version": "1.2.2",
+      "date": "2026-11-14",
+      "items": [
+        "Serien einfacher: „Serie hinzufügen“ ist jetzt ein einziges Feld. Sie tippen den Namen und sagen, wie weit Sie sind — Staffeln, Folgenzahl, Cover und Tags sind nur noch ein Klick „Mehr Angaben“ entfernt und werden nie verlangt.",
+        "Der Ordner erkennt Serien selbst: Sondra liest die Dateinamen und fragt „3 Serien erkannt“ — ein Klick legt sie auf die Merkliste, bei der ersten Folge, die im Ordner liegt. „Nicht fragen“ merkt sich Ihre Antwort.",
+        "In Google Drive ordnet ein Klick auf „Einordnen“ lose Folgen in Sondra/Serien/Titel/Staffel ein. Das Fenster „In Staffel einordnen“ brauchen Sie dafür nicht mehr.",
+        "Die Startseite zeigt oben „Heute weiterschauen“: Ihre drei zuletzt geschauten Serien mit Poster und Folge, ein Klick öffnet die Serie.",
+        "Die Merkliste ist aufgeräumt: oben stehen nur noch Suche, „Serie hinzufügen“ und „Mehr“. Verlauf, Würfeln, Statistiken, Teilen, Ansicht und Ordnung liegen im Menü. Eine leere Merkliste fragt „Welche Serien schauen Sie?“ statt eines Formulars.",
+        "Die Seite einer Serie hat einen Weg nach vorn: „Folge 3 abspielen“. Laden, Online nach Neuem suchen und Empfehlen stehen hinter „Mehr“.",
+        "Die Reiter folgen dem, was man tut: Start, Merkliste, Ordner, Abspielen, Herunterladen, Geräte — danach die Werkzeuge."
+      ]
+    },
+    {
+      "version": "1.2.1",
+      "date": "2026-11-08",
+      "items": [
+        "Abspielen auf dem Handy: Die Steuerung bleibt jetzt stehen, wo Sie sie brauchen. Ein Tipp ins Bild blendet sie ein oder aus — er schluckt sie nicht mehr gleich wieder —, und sie hält auf einem Touchscreen etwas länger.",
+        "Ordner auf dem Handy: Ein Tipp auf eine Datei spielt sie ab, langes Drücken wählt sie aus, und jeder weitere Tipp wählt mit. Oben steht nur noch eine Zeile mit Suche und „Ansicht“; Art, Ordnung und die anderen Ordner liegen in einem Blatt von unten.",
+        "Ordner: Folgen stehen unter ihrer Serie aus der Merkliste, mit Staffel, „5 hier · 2 von 12 gesehen“ und einem Balken. Neue Pillen „Ungesehen“ und „Neu“ zeigen, was noch zu schauen ist und was seit Ihrem letzten Besuch dazukam.",
+        "Ordner: Sondra merkt sich die Ansicht je Ordner — Art, Sortierung, Kacheln oder Liste, „Nach Serie“, „Ungesehen“. Die zuletzt geöffneten Ordner stehen unter „Zuletzt“ zur Wahl; gelesen wird auch jetzt nichts, ohne dass Sie es anklicken.",
+        "Ordner: Ein gemerkter Ordner, den es nicht mehr gibt, lässt die Seite nicht mehr ohne Ende neu lesen.",
+        "Geräte: Setzen Sie eine abgebrochene Übertragung fort, geht das neue Angebot nicht mehr verloren, wenn der Empfänger den Abbruch erst spät bemerkt."
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "date": "2026-10-30",
+      "items": [
+        "Merkliste teilen, neu gemacht: Sie wählen, was mitgeht (Am Schauen ist vorgewählt), und „Empfehlen“ auf der Seite einer Serie teilt genau diese eine. Alles steckt im Link selbst — nichts wird hochgeladen, kein Dienst gefragt.",
+        "Bilder im Link: auf Wunsch ein kleines Poster je Serie, in drei Grössen von „Winzig“ (rund 52 Zeichen je Bild) bis „Gross“. Das Fenster zeigt vorher, was die Bilder an Länge kosten.",
+        "Kurze Links: ein neues, dichtes Format, und eine lange Liste kommt in Teilen, die sich in jeder Reihenfolge zusammensetzen. Dazu „Als Text kopieren“ für alle ohne Sondra und ein QR-Code, den das andere Telefon mit der Kamera liest.",
+        "Neuer Dateityp „.sondra-liste“ mit dem Sondra-Logo: ein Doppelklick bzw. „Öffnen mit Sondra“ öffnet die Liste — in der Windows-App (auch aus dem Microsoft Store), in der Android-App und in der installierten Web-App.",
+        "Empfangen vergleicht statt nur hinzuzufügen: „Beide haben 5 · nur bei Ihnen 12 · nur bei Mia 8“. Die fehlenden wählen Sie mit Bild aus, wie dort oder als „Später“.",
+        "Merkliste: Jahresrückblick in den Statistiken — Folgen, Sehzeit, stärkster Monat, längste Serie von Tagen und die fünf meistgeschauten Serien.",
+        "Ordner: Der Papierkorb von Sondra lässt sich ansehen — mit Name, Herkunft und Datum —, Dateien lassen sich zurücklegen oder nach einer zweiten Frage endgültig löschen. In Google Drive zeigt dasselbe Fenster Drives eigenen Papierkorb.",
+        "Ordner: Eine Untertitel-Datei neben dem Film geht beim Abspielen von selbst mit; gibt es keine, erzeugt Sondra sie auf Wunsch im Browser (Ton und Film verlassen das Gerät nicht). Sehr lange Ordner laufen flüssiger.",
+        "Geräte: Text und Links, Filme auf einem anderen Gerät abspielen, ganze Ordner senden, nach einem Abbruch fortsetzen und ein eigener Server für Geräte in verschiedenen Netzen.",
+        "Neu: „Beim Minimieren pausieren“ unter Zahnrad → Wiedergabe. Dazu mehr Bewegung an Reitern, Menüs und Dialogen.",
+        "Android: eine APK je Prozessor neben der universellen — kleiner zu laden, und die App wählt beim Update die passende selbst."
+      ]
+    },
+    {
+      "version": "1.1.22",
+      "date": "2026-10-29",
+      "items": [
+        "Herunterladen: Direkte Unterstützung für MovieFlix, 9anime und AnimeKaizen mit Episoden-Playlists und Video-Streams.",
+        "Google Drive: Freigegebene Ordner und Dateien werden direkt erkannt und ohne Google-Login mit maximaler Geschwindigkeit geladen (inklusive automatischer Bestätigung bei grossen Dateien).",
+        "9anime: Direkte Video-Streams (MP4) im Player und für den Download auflösbar.",
+        "AnimeKaizen: Serien-Seiten werden als vollständige Episoden-Playlist mit Staffeln aufgelöst und lassen sich direkt herunterladen.",
+        "MovieFlix: Filminformationen, TMDB-Metadaten und offizielle Trailer direkt integriert."
+      ]
+    },
+    {
+      "version": "1.1.21",
+      "date": "2026-10-28",
+      "items": [
+        "Geräte: Dateien direkt zwischen Ihren eigenen Geräten — Handy, Laptop, Rechner. Sie finden sich über Ihr Google-Konto, die Dateien gehen direkt und verschlüsselt hinüber, und das andere Gerät fragt vorher.",
+        "„An Gerät“ neben jedem „In Drive“: ein Ergebnis mit einem Klick auf ein anderes Gerät.",
+        "Jedes verbundene Gerät ist eindeutig und kann von keinem anderen überschrieben oder nachgeahmt werden: eigener Schlüssel, signierte Einträge, eindeutige Namen.",
+        "Sind die Geräte nicht im selben Netz, auf Wunsch über Google Drive — die Dateien werden danach dort gelöscht.",
+        "Android: Updates lädt die App selbst, mit Fortschritt, und öffnet danach den Installer — nicht mehr über den Browser, wo Chrome bei 99 % auf „Trotzdem herunterladen“ wartete."
+      ]
+    },
+    {
+      "version": "1.1.20",
+      "date": "2026-10-28",
+      "items": [
+        "Android: Herunterladen wie in der Windows-App — yt-dlp läuft auf dem Telefon, für YouTube und alle anderen Portale in voller Auflösung bis 2160p oder nur als Ton, mit Fortschritt in der Benachrichtigung, nach Downloads/Sondra.",
+        "Android: startet auf der Startseite statt der Merkliste und lädt beim Start nur noch das Nötige — rund 0,7 statt 34 MB, spürbar schneller.",
+        "Android: eigener Updater in der App, Player für das Telefon, grosse Dateien direkt auf den Speicher statt in den Arbeitsspeicher.",
+        "Neue Startseite: ein Einstieg, „Filme und Serien“ mit „Weiter: …“, Werkzeuge nach Gruppen — halb so lang auf dem Handy.",
+        "„Was ist neu“: dieser Verlauf, auf der Website und in beiden Apps (ein Klick auf die Versionsnummer).",
+        "„App herunterladen“ neu gestaltet: Windows und Android klar getrennt, das passende zuerst.",
+        "Merkliste: „+1“ reagiert auf dem Telefon rund dreimal schneller."
+      ]
+    },
+    {
+      "version": "1.1.19",
+      "date": "2026-10-26",
+      "items": [
+        "Herunterladen im Hintergrund: läuft weiter, während Sie andere Werkzeuge benutzen, mit kleiner Leiste unten.",
+        "Bildschirm bleibt beim Laden wach, abgebrochene Downloads setzen fort, ein Ton meldet „fertig“."
+      ]
+    },
+    {
+      "version": "1.1.18",
+      "date": "2026-10-26",
+      "items": [
+        "Abspielen direkt vom Stream, ohne erst herunterzuladen; die nächste Folge wird vorgeladen.",
+        "Ordner: Vorschau beim Auswählen, neu gestaltete Kacheln.",
+        "Merkliste mit AniList abgleichen.",
+        "Sprache verbessern mit KI im Mikrofon-Werkzeug; FFmpeg nutzt die Grafikkarte, wo es geht."
+      ]
+    },
+    {
+      "version": "1.1.17",
+      "date": "2026-10-26",
+      "items": [
+        "Merkliste zusätzlich als SQLite-Datenbank gespeichert.",
+        "Google Drive lädt beim Start von selbst.",
+        "Sehr grosse Videos spielen direkt, ohne Umweg über den Arbeitsspeicher."
+      ]
+    },
+    {
+      "version": "1.1.16",
+      "date": "2026-10-25",
+      "items": [
+        "Merkliste: Rechner „Bis wohin?“ — wie viele Folgen und wie viel Zeit bis zu einem gewählten Punkt, an welchem Tag Sie dort sind, und was es dafür am Tag braucht.",
+        "Merkliste: Ziel merken, mit „vor/hinter dem Plan“.",
+        "Merkliste: neue Stände „Pausiert“ und „Abgebrochen“, Ansicht als Liste, Sortierung „Am wenigsten übrig“.",
+        "„In Staffel einordnen“ neu gestaltet: Poster, Zielordner, Folgenstreifen, doppelte Nummern werden gemeldet."
+      ]
+    },
+    {
+      "version": "1.1.15",
+      "date": "2026-10-23",
+      "items": [
+        "Android-App im offiziellen Release und auf der Website.",
+        "Anmeldung bei Google Drive in der Android-App über den Browser.",
+        "In Drive speichern direkt aus jedem Werkzeug, ohne Umweg über die Sitzung.",
+        "Reiterleiste auch auf der Startseite."
+      ]
+    },
+    {
+      "version": "1.1.14",
+      "date": "2026-10-22",
+      "items": [
+        "Android: eine eigene App statt der Website in Chrome.",
+        "Google-Anmeldung bleibt auf der Website bestehen; das Secret liegt nur noch auf dem Server."
+      ]
+    },
+    {
+      "version": "1.1.13",
+      "date": "2026-10-22",
+      "items": [
+        "Erste Android-App, Merkliste und Ordner über Google Drive.",
+        "Ordner aus Drive: Folgen in Serie und Staffel einordnen."
+      ]
+    },
+    {
+      "version": "1.1.12",
+      "date": "2026-10-22",
+      "items": [
+        "Neue Seite „Ordner“: Dateien eines Ordners als Kacheln, auswählen, abspielen, weiterschauen.",
+        "Doppelte Dateien finden.",
+        "Merkliste über Google Drive auf allen Geräten gleich; Ordner aus Drive ansehen und abspielen."
+      ]
+    },
+    {
+      "version": "1.1.11",
+      "date": "2026-10-22",
+      "items": [
+        "Player erkennt den Vorspann am Ton und überspringt ihn genau.",
+        "Lesezeichen im Player, als Kapitel kopierbar.",
+        "Dateien der Sitzung umbenennen."
+      ]
+    },
+    {
+      "version": "1.1.10",
+      "date": "2026-10-21",
+      "items": [
+        "Google Drive: Projekte, Dateien, Downloads und Merkliste geordnet in einen Ordner.",
+        "Vorspann überspringen, „Nächste Folge“ und Schlaf-Timer im Player."
+      ]
+    },
+    {
+      "version": "1.1.9",
+      "date": "2026-10-21",
+      "items": [
+        "Portable Windows-App ohne Installation.",
+        "Player hakt gesehene Folgen in der Merkliste ab.",
+        "Vorlagen fürs Umwandeln: WhatsApp, Instagram Reel, Hörbuch, E-Mail.",
+        "Neue Folgen melden (Windows-App); Reiter, die nicht passen, unter „Mehr“."
+      ]
+    },
+    {
+      "version": "1.1.5",
+      "date": "2026-10-21",
+      "items": [
+        "Merkliste: Tags, Verlauf, Statistik, Zufallsauswahl, Folgenlängen, Discord-Status.",
+        "Merkliste mit Anytype abgleichen (Windows-App)."
+      ]
+    },
+    {
+      "version": "1.1.2",
+      "date": "2026-10-20",
+      "items": [
+        "Merkliste als eigener Reiter: Serien und Staffeln als Poster, Teile, Export und Import.",
+        "Staffel und Folge im Herunterladen als ein Wähler."
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-10-19",
+      "items": [
+        "Herunterladen: gemerkte Links, Staffel und Folge wechseln, Sprachfassung wählen."
+      ]
+    },
+    {
+      "version": "1.0.22",
+      "date": "2026-10-16",
+      "items": [
+        "Projektdateien (.sondra) speichern und laden, rückgängig und wiederholen.",
+        "Herunterladen: HLS-Streams zusammensetzen, Spotify, Einstellungen für Dateitypen."
+      ]
+    },
+    {
+      "version": "1.0.19",
+      "date": "2026-10-14",
+      "items": [
+        "Ton und Zerschneiden als Studio; Pads und Pattern als ein Rack.",
+        "Umwandeln liefert verlässlich eine Datei."
+      ]
+    },
+    {
+      "version": "1.0.15",
+      "date": "2026-10-12",
+      "items": [
+        "Warteschlange beim Herunterladen, mehrere Links auf einmal, Netzwerkadapter wählbar.",
+        "Visualizer, Equalizer-Vorlagen und Tempo-Messung im Player."
+      ]
+    },
+    {
+      "version": "1.0.13",
+      "date": "2026-10-01",
+      "items": [
+        "Neues Werkzeug „Abspielen“: Videos und Musik ansehen, auch grosse Filme und fremde Formate.",
+        "Frischere Farben; Windows-App für Arm-Rechner."
+      ]
+    },
+    {
+      "version": "1.0.12",
+      "date": "2026-09-24",
+      "items": [
+        "Bildschirm aufnehmen, Stimme und Musik mischen, Klicks entfernen.",
+        "Sondra im Microsoft Store."
+      ]
+    },
+    {
+      "version": "1.0.8",
+      "date": "2026-09-23",
+      "items": [
+        "Die Windows-App aktualisiert sich selbst."
+      ]
+    },
+    {
+      "version": "1.0.3",
+      "date": "2026-09-23",
+      "items": [
+        "Beat bauen im Step-Sequencer, Mikrofon-Werkzeug, viele neue Schritte im Ton- und Video-Editor."
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-09-11",
+      "items": [
+        "Erste Fassung: Ton, Video und Bilder bearbeiten, umwandeln, Spuren trennen, Lautstärke, Tonart — alles auf dem eigenen Gerät."
+      ]
+    }
+  ]
+}
