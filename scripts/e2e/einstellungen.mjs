@@ -28,6 +28,23 @@ check('Das Fenster hat Darstellung, Drive, PIN, Geräte, Lesen, Abspielen und �
 check('Am Computer steht gleich „Darstellung“ daneben, mit dem Bild aus Formen', (await sheet.locator('[data-settings-part="darstellung"]').count()) === 1 && (await sheet.locator('[data-settings-part] header .shape-morph').count()) === 3)
 check('Ohne Handy: Vibration ist ein Satz, kein Schalter', (await sheet.getByRole('switch', { name: 'Vibration' }).count()) === 0 && (await sheet.getByText('kann nicht vibrieren').count()) === 1)
 const nav = (id) => sheet.locator(`[data-settings-nav="${id}"]`).click()
+// The picture plays along (1.3.1: „die Animation soll besser und interaktiv sein“) — and never turns.
+const art = sheet.locator('[data-part-art]')
+const artBox = await art.boundingBox()
+await page.mouse.move(artBox.x + artBox.width / 2 + 240, artBox.y + artBox.height / 2 + 120)
+await page.waitForTimeout(100)
+const lean = await art.evaluate((node) => Number(node.style.getPropertyValue('--lean-x')))
+check('Das Bild neigt sich zum Zeiger', lean > 0.5, String(lean))
+const stepBefore = Number(await art.getAttribute('data-part-art'))
+await art.scrollIntoViewIfNeeded()
+const pressAt = await art.boundingBox()
+await page.mouse.move(pressAt.x + pressAt.width / 2, pressAt.y + pressAt.height / 2)
+await page.mouse.down()
+await page.mouse.up()
+await page.waitForTimeout(100)
+check('Gedrückt, nimmt es die nächste Form an', Number(await art.getAttribute('data-part-art')) === stepBefore + 1)
+const turned = await sheet.locator('[data-part-art] .shape-morph').evaluateAll((nodes) => nodes.some((node) => /rotate/.test(node.style.transform)))
+check('Die Formen drehen sich nicht', !turned)
 
 // Snow (1.3.1): in December by default, „Aus“ takes it away, „Immer“ brings it back.
 const december = await page.evaluate(() => new Date().getMonth() === 11)

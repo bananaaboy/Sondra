@@ -22,7 +22,7 @@ import type { ReaderSettings } from '../lib/mangaMemory'
 import { KIND_LABEL, PRESETS_BUILT_IN, setKindPreset, useKindPresets, type SeriesKind } from '../lib/mangaSeries'
 import { hasWindowEvents, setPauseOnMinimize, usePauseOnMinimize } from '../lib/pauseOnMinimize'
 import { readerHand, setReaderDevice, useReaderDevice, type BandPlace, type Hand } from '../lib/readerDevice'
-import { shapePath, type ShapeName } from '../lib/shapes'
+import { ART_STEPS, shapePath, type ShapeName } from '../lib/shapes'
 import { lessMotion, setSnow, snowing, useSnow, type SnowChoice } from '../lib/snow'
 import type { ThemeChoice } from '../lib/theme'
 import { vaultSettings } from '../lib/vault'
@@ -115,38 +115,122 @@ const PARTS: PartInfo[] = [
 
 const partOf = (id: string | null | undefined): PartInfo | null => PARTS.find((part) => part.id === id) ?? null
 
-/** A small shape with the part's sign: filled in ink and in the part's own shape when chosen. */
+/** A small shape with the part's sign: in ink and the part's own shape when chosen; pointed at, it takes that shape too. */
 function PartMark({ part, on, size = 34 }: { part: PartInfo; on: boolean; size?: number }) {
+  const rest = shapePath(on ? part.shapes[0] : 'squircle')
   return (
     <span aria-hidden className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
       <span
-        className={`shape-morph absolute inset-0 ${on ? 'bg-ink' : 'bg-panel-mid'}`}
-        style={{ clipPath: shapePath(on ? part.shapes[0] : 'squircle') } as CSSProperties}
+        className={`shape-morph absolute inset-0 [clip-path:var(--mark-rest)] group-hover:[clip-path:var(--mark-hover)] group-hover:scale-[1.06] group-active:scale-90 ${on ? 'bg-ink' : 'bg-panel-mid'}`}
+        style={{ '--mark-rest': rest, '--mark-hover': shapePath(part.shapes[0]) } as CSSProperties}
       />
-      <svg viewBox="0 0 24 24" width={size * 0.56} height={size * 0.56} className={`relative ${on ? 'text-on-ink' : 'text-ink'}`}>
+      <svg viewBox="0 0 24 24" width={size * 0.56} height={size * 0.56} className={`relative transition-transform duration-200 group-active:scale-90 ${on ? 'text-on-ink' : 'text-ink'}`}>
         {part.glyph}
       </svg>
     </span>
   )
 }
 
-/** The picture at the top of a part: three shapes like the lock's, changing into the part's own (no turning: 1.3.1). */
-function PartArt({ part, size }: { part: PartInfo; size: number }) {
+/**
+ * The picture at the top of a part: three shapes like the lock's, in the part's own (no turning: 1.3.1, „die
+ * Drehanimation gefällt mir nicht“). It plays along instead: the layers lean towards the pointer, each by its depth;
+ * pressed, they give way and spring back in the next shape; every choice made below gives it a beat.
+ */
+function PartArt({ part, size, beat }: { part: PartInfo; size: number; beat: number }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [step, setStep] = useState(0)
+  const [pressed, setPressed] = useState(false)
+  const holding = useRef(false)
+  const [bump, setBump] = useState(false)
+  const seen = useRef(beat)
+  // A choice below: a short swell, and the inner shape moves on.
+  useEffect(() => {
+    if (seen.current === beat) return undefined
+    seen.current = beat
+    setStep((value) => value + 1)
+    setBump(true)
+    const timer = window.setTimeout(() => setBump(false), 170)
+    return () => window.clearTimeout(timer)
+  }, [beat])
+  // The pointer anywhere in the window: the layers lean towards it (not with reduced motion, not with a finger).
+  useEffect(() => {
+    const node = box.current
+    const area = node?.closest('[data-settings]')
+    if (!node || !area || lessMotion()) return undefined
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
+      const r = node.getBoundingClientRect()
+      const clamp = (v: number) => Math.max(-1, Math.min(1, v))
+      node.style.setProperty('--lean-x', String(clamp((event.clientX - (r.left + r.width / 2)) / 320)))
+      node.style.setProperty('--lean-y', String(clamp((event.clientY - (r.top + r.height / 2)) / 320)))
+    }
+    const onLeave = () => {
+      node.style.setProperty('--lean-x', '0')
+      node.style.setProperty('--lean-y', '0')
+    }
+    area.addEventListener('pointermove', onMove as EventListener)
+    area.addEventListener('pointerleave', onLeave)
+    return () => {
+      area.removeEventListener('pointermove', onMove as EventListener)
+      area.removeEventListener('pointerleave', onLeave)
+    }
+  }, [])
+  const shapes: ShapeName[] = [part.shapes[0], step % 2 ? ART_STEPS[(step + 3) % ART_STEPS.length] : part.shapes[1], step ? ART_STEPS[step % ART_STEPS.length] : part.shapes[2]]
   const layers = [
-    { scale: 1, tint: 'bg-panel-soft' },
-    { scale: 0.72, tint: 'bg-panel-mid' },
-    { scale: 0.46, tint: 'bg-ink' },
+    { scale: 1, depth: 3, tint: 'bg-panel-soft' },
+    { scale: 0.72, depth: 7, tint: 'bg-panel-mid' },
+    { scale: 0.46, depth: 12, tint: 'bg-ink' },
   ]
+  const squeeze = pressed ? 0.88 : bump ? 1.08 : 1
   return (
-    <span aria-hidden className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+    <span
+      ref={box}
+      aria-hidden
+      data-part-art={step}
+      className="relative grid shrink-0 cursor-pointer touch-manipulation select-none place-items-center"
+      style={{ width: size, height: size, '--lean-x': '0', '--lean-y': '0' } as CSSProperties}
+      onPointerDown={() => {
+        holding.current = true
+        setPressed(true)
+        haptic('tap')
+      }}
+      onPointerUp={() => {
+        if (!holding.current) return
+        holding.current = false
+        setPressed(false)
+        setStep((value) => value + 1)
+      }}
+      onPointerLeave={() => {
+        holding.current = false
+        setPressed(false)
+      }}
+      onPointerCancel={() => {
+        holding.current = false
+        setPressed(false)
+      }}
+    >
       {layers.map((layer, index) => (
         <span
           key={index}
           className={`shape-morph absolute ${layer.tint}`}
-          style={{ width: size * layer.scale, height: size * layer.scale, clipPath: shapePath(part.shapes[index]) } as CSSProperties}
+          style={
+            {
+              width: size * layer.scale,
+              height: size * layer.scale,
+              clipPath: shapePath(shapes[index]),
+              transform: `translate(calc(var(--lean-x) * ${layer.depth}px), calc(var(--lean-y) * ${layer.depth}px)) scale(${index === 0 ? squeeze : 1 + (squeeze - 1) * (1 + index * 0.4)})`,
+              transitionDelay: `${index * 30}ms`,
+            } as CSSProperties
+          }
         />
       ))}
-      <svg viewBox="0 0 24 24" width={size * 0.24} height={size * 0.24} className="relative text-on-ink">
+      <svg
+        viewBox="0 0 24 24"
+        width={size * 0.24}
+        height={size * 0.24}
+        className="relative text-on-ink transition-transform duration-300 ease-[var(--ease-spring)] motion-reduce:transition-none"
+        style={{ transform: `translate(calc(var(--lean-x) * 14px), calc(var(--lean-y) * 14px)) scale(${squeeze})` }}
+      >
         {part.glyph}
       </svg>
     </span>
@@ -648,6 +732,8 @@ export default function SettingsDialog({
 }) {
   const wide = useWide()
   const [chosen, setChosen] = useState<PartId | null>(null)
+  /** Choices made in the shown part: its picture plays along. */
+  const [beat, setBeat] = useState(0)
   const body = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -726,7 +812,7 @@ export default function SettingsDialog({
             onClick={() => go(entry.id)}
             aria-current={on ? 'page' : undefined}
             data-settings-nav={entry.id}
-            className={`press flex items-center gap-[12px] rounded-card px-[10px] py-[8px] text-left transition-colors duration-200 ${on ? 'bg-panel-soft' : 'hover:bg-panel-soft/70'}`}
+            className={`press group flex items-center gap-[12px] rounded-card px-[10px] py-[8px] text-left transition-colors duration-200 ${on ? 'bg-panel-soft' : 'hover:bg-panel-soft/70'}`}
           >
             <PartMark part={entry} on={on} />
             <span className="flex min-w-0 flex-col">
@@ -755,7 +841,7 @@ export default function SettingsDialog({
         </button>
       )}
       <header className="flex items-center gap-[16px]">
-        <PartArt part={part} size={wide ? 76 : 60} />
+        <PartArt part={part} size={wide ? 76 : 60} beat={beat} />
         <div className="flex min-w-0 flex-col gap-[2px]">
           <h3 id={`einstellungen-${part.id}`} className="m-0 text-[20px] font-semibold leading-tight text-ink">
             {part.title}
@@ -763,7 +849,15 @@ export default function SettingsDialog({
           <p className="m-0 text-small text-prose">{part.line}</p>
         </div>
       </header>
-      {content(part.id)}
+      <div
+        className="flex min-w-0 flex-col gap-[18px]"
+        onClickCapture={(event) => {
+          // Every choice made in a part gives its picture a beat.
+          if ((event.target as HTMLElement).closest('button, input, [role="radio"], [role="switch"]')) setBeat((value) => value + 1)
+        }}
+      >
+        {content(part.id)}
+      </div>
     </section>
   ) : null
 

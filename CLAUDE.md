@@ -1594,8 +1594,21 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   sie bleibt stehen und bekommt dazu, was neu ist. **Neue Kapitel** (`lib/newChapters.ts`,
   `reader/NewChapters.tsx`, `sondra:lesen:neu`): was ein Lesen mehr fand als das vorige (`chaptersAdded`), steht
   als Liste „Neue Kapitel“ (Knopf mit Zahl unter „Lesen“, `data-new-chapters`) mit Serie, Kapitel und wann;
-  gelesen fällt es heraus. **Leser:** zwei Finger zoomen auch im Streifen und in der Seite, die Stufe steht als
-  Pille („250 %“). **Einstellungen je Hand** (`Hand` = `desk`/`phone` in `lib/readerDevice.ts`): was eine neue
+  gelesen fällt es heraus. **Zoom im Leser** (`lib/readerZoom.ts`): zwei Finger zoomen Streifen und Seite, die
+  Stufe steht als Pille („250 %“). **Was gezeichnet wird, folgt der Hand direkt** — ein Transform am Element
+  (`column` im Streifen, `pageLayer` in Seiten), keine Darstellung durch React dazwischen; React erfährt den Zoom erst
+  beim Loslassen (`commit`: im Streifen Breite und Scroll in einem Zug, `flushSync`, die Seite unter der Hand bleibt,
+  wo sie gezeichnet war). Vorher änderte jede Bewegung die Breite der Spalte, jedes Bild wurde neu gesetzt und der
+  Scroll kam ein Bild später nach — „sehr verbuggt“. Zwei Finger ziehen das Bild auch mit (die Mitte zwischen ihnen),
+  über 25 %/400 % hinaus mit Widerstand und beim Loslassen zurückfedernd, nahe 100 % rastet es ein; ein Zug mit einem
+  Finger am vergrösserten Bild läuft kurz nach. Hat der Browser schon zu scrollen begonnen (`cancelable` falsch),
+  zoomen die Finger nur. Zweimal tippen (Streifen und Seite, in der Seite nicht auf den Rändern zum Blättern)
+  vergrössert oder geht auf 100 % zurück. „+“, „−“, „0“ und ein Doppelklick gleiten (220 ms, Kurve wie
+  `--ease-settle`, nicht bei weniger Bewegung); das Mausrad und die Finger gleiten nie. Szenario „lesen-neu“ (Anker
+  unter den Fingern, Bild wächst schon während der Geste, kein Transform bleibt hängen, Federn bei 400 %, Seite:
+  zoomen und mitziehen, kein Umblättern, Doppeltipp). Die Formen in den Einstellungen **drehen sich nicht mehr**
+  (Wunsch vom 9.12.2026); sie neigen sich zum Zeiger, geben beim Drücken nach, und jede Wahl im Teil gibt dem Bild
+  einen Schlag (`PartArt`, `beat`). **Einstellungen je Hand** (`Hand` = `desk`/`phone` in `lib/readerDevice.ts`): was eine neue
   Serie bekommt, steht je Art und je Hand (`PRESETS_BUILT_IN`, eigene in `sondra:lesen:arten`), unter
   Einstellungen → Lesen → „So beginnt eine neue Serie“; eine Serie, deren Art Sondra erkannte
   (`kindFromPages`, ab zwei Seiten, gemerkt in `sondra:lesen:arten-erkannt`), beginnt so. **„Laden“ im Leser**
@@ -1613,8 +1626,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `sondra:schnee`: Dezember — die Vorgabe —, Immer, Aus): ein Canvas über allem, das keinen Klick fängt, ruht im
   Hintergrund und bei ruhiger Bewegung. **„Was ist neu“** neu gestaltet (`WhatsNew.tsx`): Kopf mit den Formen,
   Suche, Pillen je Linie, die zwei neuesten offen, ältere gefaltet. **Nicht gelaufen:** gegen echtes Google
-  Drive (Galerie, PIN über Geräte, „Sondra/Lesen“), auf einem Telefon (Pinch in einem echten WebView,
-  Vibrationen gespürt), „Laden“ im Leser gegen echte Erweiterungen.
+  Drive (Galerie, PIN über Geräte, „Sondra/Lesen“), auf einem Telefon (Pinch nur per CDP nachgestellt, nie in einem
+  echten WebView; Vibrationen gespürt), „Laden“ im Leser gegen echte Erweiterungen.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
