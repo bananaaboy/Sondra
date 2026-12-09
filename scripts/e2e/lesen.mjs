@@ -267,7 +267,11 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   check('Escape schliesst den Leser', (await dialog(page).count()) === 0)
   const stand = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'))
   check('Der Stand liegt je Kapitel im Speicher', Object.keys(stand).some((k) => k === 'berserk|chapter 1') && stand['berserk|chapter 1'].total === 3, JSON.stringify(stand))
-  const chapterRow = (await page.locator('ol li').first().textContent()) ?? ''
+  let chapterRow = ''
+  for (let i = 0; i < 20 && !/Seite \d von 3/.test(chapterRow); i += 1) {
+    if (i) await page.waitForTimeout(150)
+    chapterRow = (await page.locator('ol li').first().textContent()) ?? ''
+  }
   check('Die Kapitelzeile nennt die Seite', /Seite \d von 3/.test(chapterRow), chapterRow)
   await page.getByRole('button', { name: /^Weiterlesen: Kapitel 1/ }).click()
   await dialog(page).waitFor()

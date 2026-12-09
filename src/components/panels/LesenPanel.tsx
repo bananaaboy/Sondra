@@ -448,8 +448,9 @@ function LesenLibrary({
         const last = readLastSource()
         if (QUELLEN_HERE && last === 'phone') return void (await readPhone())
         // „Sondra/Lesen“ in Drive is where „Lesen“ reads by itself (1.3.1: „automatisch immer von Google Drive
-        // Sondra/Lesen“) — unless another place was chosen on purpose and can still be read.
-        if ((last === 'mihon' || last === null) && driveReadable()) return void (await readMihon(false))
+        // Sondra/Lesen“) — unless another place was chosen on purpose and can still be read. A folder on this
+        // device that is remembered without a source (kept before the source was) counts as chosen.
+        if ((last === 'mihon' || (last === null && handle === null)) && driveReadable()) return void (await readMihon(false))
         const folder = rememberedDriveFolder()
         const wantsDrive = folder !== null && (last === 'drive' || handle === null)
         if (wantsDrive && folder) {
