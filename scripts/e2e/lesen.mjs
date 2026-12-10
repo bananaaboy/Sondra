@@ -5,6 +5,16 @@ import { deflateSync, gzipSync } from 'node:zlib'
 
 import { BASE, FOLDER, OUT, check, create as driveCreate, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
 import { makePdf } from '../pdf-fixture.mjs'
+
+/** The chapter rows' names, without the day the file came (`data-chapter-date`, 1.3.2). */
+const chapterNames = (page) =>
+  page.locator('ol li > button:first-child').evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const copy = button.cloneNode(true)
+      copy.querySelectorAll('[data-chapter-date]').forEach((date) => date.remove())
+      return copy.textContent ?? ''
+    }),
+  )
 import { makeRar5 } from '../rar-fixture.mjs'
 
 /* -- Fixtures: real PNGs and a real CBZ, made here -------------------------------------------------- */
@@ -196,7 +206,8 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
 
   /* -- A series ------------------------------------------------------------------------------------------ */
   await page.getByRole('button', { name: /Berserk/ }).first().click()
-  const rows = await page.locator('ol li > button:first-child').allTextContents()
+  const rows = await chapterNames(page)
+  check('Jedes Kapitel aus dem Ordner sagt, seit wann es da ist', (await page.locator('ol li [data-chapter-date]').count()) === 3)
   check('Kapitel natürlich sortiert (1, 2, 10), als „Kapitel n“', rows.map((r) => r.replace(/\s+/g, ' ').trim()).join('|') === 'Kapitel 1|Kapitel 2|Kapitel 10', rows.join('|'))
   check('„Lesen: Kapitel 1“ führt', (await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).count()) === 1)
 
@@ -282,7 +293,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   /* -- A CBZ ----------------------------------------------------------------------------------------------------------- */
   await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
-  const cbzRows = ((await page.locator('ol li > button:first-child').allTextContents()) ?? []).map((r) => r.replace(/\s+/g, ' ').trim())
+  const cbzRows = (await chapterNames(page)).map((r) => r.replace(/\s+/g, ' ').trim())
   check('CBZ: Kapitel ohne Scanlator-Vorsatz, als „Kapitel n“', cbzRows.join('|') === 'Kapitel 1|Kapitel 2', cbzRows.join('|'))
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()
