@@ -13,6 +13,7 @@
  * address is followed all the same, only without the loading.
  */
 
+import { PAGE_GLYPHS, ShapeArt, ShapeMark, stateShape } from '../ShapeArt'
 import { MAIN, merkView, setShown, useActiveProfile, useCoversShown, useMerkView } from '../../lib/profiles'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
@@ -762,13 +763,16 @@ export function MerklistePanel() {
     <div className="flex flex-col gap-[32px]">
       <header className="flex flex-col gap-[20px]">
         <div className="flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
-          <div className="min-w-0">
-            <h2 className="display-md">Merkliste</h2>
-            <p className="mt-[4px] text-body text-prose">
-              {items.length === 0
-                ? 'Serien, Staffeln und Listen, die Sie schauen — mit dem, was Sie schon gesehen haben.'
-                : 'Was Sie schauen, wie weit Sie sind und was als Nächstes kommt.'}
-            </p>
+          <div className="flex min-w-0 items-center gap-[16px]">
+            <ShapeArt shapes={['cookie9', 'squircle', 'flower']} glyph={PAGE_GLYPHS.merkliste} />
+            <div className="min-w-0">
+              <h2 className="display-md">Merkliste</h2>
+              <p className="mt-[4px] text-body text-prose">
+                {items.length === 0
+                  ? 'Serien, Staffeln und Listen, die Sie schauen — mit dem, was Sie schon gesehen haben.'
+                  : 'Was Sie schauen, wie weit Sie sind und was als Nächstes kommt.'}
+              </p>
+            </div>
           </div>
           <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">
             {items.length > 5 ? (
@@ -995,7 +999,8 @@ export function MerklistePanel() {
       ) : view === 'liste' ? (
         groups.map((group) => (
           <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
-            <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
+            <h3 className="flex items-center gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
+              <ShapeMark shape={stateShape(group.value)} tint={(["reading", "watching"] as string[]).includes(group.value) ? "bg-ink" : "bg-panel-mid"} />
               {group.label}
               <span className="value text-small text-muted">{group.entries.length}</span>
             </h3>
@@ -1014,7 +1019,8 @@ export function MerklistePanel() {
             .filter((group) => group.value === 'watching')
             .map((group) => (
               <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
-                <h3 className="flex items-baseline gap-[10px] text-subheading text-ink">
+                <h3 className="flex items-center gap-[10px] text-subheading text-ink">
+                  <ShapeMark shape={stateShape(group.value)} tint={(["reading", "watching"] as string[]).includes(group.value) ? "bg-ink" : "bg-panel-mid"} />
                   {group.label}
                   <span className="value text-small text-muted">{group.entries.length}</span>
                 </h3>
