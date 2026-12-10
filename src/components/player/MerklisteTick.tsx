@@ -7,10 +7,11 @@
  * plays.
  */
 
+import { useMerkView } from '../../lib/profiles'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { alreadySeen, matchEpisode, matchHint, seenEpisode, SEEN_AT, type EpisodeHint } from '../../lib/episodeMatch'
-import { requestOpenSeries, setMerkItems, updateMerkItem, useMerkliste, type SavedLinkItem } from '../../lib/merkliste'
+import { requestOpenSeries, updateMerkItem, type SavedLinkItem } from '../../lib/merkliste'
 import { useSession } from '../../state/store'
 
 const linkClass = 'text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink'
@@ -29,7 +30,7 @@ export function MerklisteTick({
   duration: number
   enabled: boolean
 }) {
-  const items = useMerkliste()
+  const items = useMerkView()
   const setPanel = useSession((state) => state.setPanel)
   const match = useMemo(() => (enabled ? (matchHint(hint, items) ?? matchEpisode(name, items)) : null), [enabled, hint, name, items])
   const key = match ? `${name}|${match.item.id}|${match.season}|${match.episode}` : null
@@ -66,7 +67,9 @@ export function MerklisteTick({
   const undo = () => {
     if (!ticked) return
     // Counted as changed now, or the copy in Anytype would bring the tick back.
-    setMerkItems((current) => current.map((entry) => (entry.id === ticked.before.id ? { ...ticked.before, updatedAt: Date.now() } : entry)))
+    // Through `updateMerkItem`: a profile with progress of its own gets its own state back (lib/profiles.ts).
+    const { seasons, season, episode, status, history } = ticked.before
+    updateMerkItem(ticked.before.id, { seasons, season, episode, status, history })
     setTicked({ ...ticked, undone: true })
   }
 

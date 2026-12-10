@@ -15,6 +15,7 @@
  * paste, choose, download.
  */
 
+import { useMerkView } from '../../lib/profiles'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -81,10 +82,11 @@ import { DriveSaveButton } from '../GoogleDrive'
 import {
   DOWNLOADER_LOOKUP_EVENT,
   noteEpisodeLanguage,
+  noteMerkAdded,
+  updateMerkItem,
   setMerkItems,
   takePendingBatchLookup,
   takePendingLookup,
-  useMerkliste,
   type SavedLinkItem,
 } from '../../lib/merkliste'
 import { AUDIO_QUALITY_OPTIONS, LANGUAGE_OPTIONS, VIDEO_QUALITY_OPTIONS, episodeKindOf } from './merklisteShared'
@@ -1218,7 +1220,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     })
   }, [])
 
-  const savedLinks = useMerkliste()
+  const savedLinks = useMerkView()
   const setSavedLinks = setMerkItems
   const [linkSeason, setLinkSeason] = useState<number>(1)
   const [linkEpisode, setLinkEpisode] = useState<number | null>(1)
@@ -1292,26 +1294,16 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   )
 
   const updateSavedLink = useCallback((id: string, patch: Partial<SavedLinkItem>) => {
-    setSavedLinks((prev) => {
-      const updated = prev.map((item) => {
-        if (item.id !== id) return item
-        const nextSeason = patch.season !== undefined ? patch.season : item.season
-        const nextEpisode = patch.episode !== undefined ? patch.episode : item.episode
-        const baseUrl = patch.url !== undefined ? patch.url : item.url
-        const nextUrl =
-          patch.season !== undefined || patch.episode !== undefined
-            ? buildUrlWithEpisode(baseUrl, nextSeason, nextEpisode)
-            : baseUrl
-        return {
-          ...item,
-          ...patch,
-          season: nextSeason,
-          episode: nextEpisode,
-          url: nextUrl,
-          updatedAt: Date.now(),
-        }
-      })
-      return updated
+    // Through `updateMerkItem`: a profile with progress of its own takes the season and episode (lib/profiles.ts).
+    updateMerkItem(id, (item) => {
+      const nextSeason = patch.season !== undefined ? patch.season : item.season
+      const nextEpisode = patch.episode !== undefined ? patch.episode : item.episode
+      const baseUrl = patch.url !== undefined ? patch.url : item.url
+      const nextUrl =
+        patch.season !== undefined || patch.episode !== undefined
+          ? buildUrlWithEpisode(baseUrl, nextSeason, nextEpisode)
+          : baseUrl
+      return { ...patch, season: nextSeason, episode: nextEpisode, url: nextUrl }
     })
   }, [])
 
@@ -1380,6 +1372,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         }
         const updated = [newItem, ...prev]
         log('holen', `Auf die Merkliste gesetzt: ${newItem.title}`)
+        window.setTimeout(() => noteMerkAdded([newItem.id]), 0)
         return updated
       })
     },

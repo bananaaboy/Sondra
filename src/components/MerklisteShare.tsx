@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { saveBytes } from '../lib/download'
-import { createMerkItem, merkItems, setMerkItems, useMerkliste, type SavedLinkItem, type SavedLinkStatus } from '../lib/merkliste'
+import { createMerkItem, merkItems, noteMerkAdded, setMerkItems, useMerkliste, type SavedLinkItem, type SavedLinkStatus } from '../lib/merkliste'
 import {
   compareShared,
   entryFromShared,
@@ -602,6 +602,7 @@ export function SharedListDialog() {
                   onClick={() => {
                     const made = taking.map((item) => createMerkItem(entryFromShared(item, how)))
                     setMerkItems(() => [...merkItems(), ...made])
+                    noteMerkAdded(made.map((item) => item.id))
                     setAdded(made.length)
                   }}
                 >

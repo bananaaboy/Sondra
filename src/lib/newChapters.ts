@@ -8,14 +8,14 @@
  */
 
 import { create } from 'zustand'
-import { buildLibrary, isFinished, standKey, type ReadStand, type Series } from './manga'
+import { buildLibrary, chapterKey, currentStandPrefix, isFinished, type ReadStand, type Series } from './manga'
 import { getLesen, setLesen } from './lesenStore'
 
 export const NEW_KEY = 'sondra:lesen:neu'
 const KEPT = 400
 
 export interface NewChapter {
-  /** `standKey` of series and chapter: the same chapter found again is the same entry. */
+  /** `chapterKey` of series and chapter: the same chapter found again is the same entry (in every profile). */
   key: string
   series: string
   chapter: string
@@ -75,9 +75,9 @@ export function setNewChapterSettings(patch: Partial<NewChapterSettings>): void 
  */
 export function chaptersAdded(before: string[], after: string[], name = 'Ordner'): Series[] {
   if (before.length === 0) return []
-  const had = new Set(buildLibrary(before, name).series.flatMap((series) => series.chapters.map((chapter) => standKey(series.title, chapter.title))))
+  const had = new Set(buildLibrary(before, name).series.flatMap((series) => series.chapters.map((chapter) => chapterKey(series.title, chapter.title))))
   return buildLibrary(after, name)
-    .series.map((series) => ({ ...series, chapters: series.chapters.filter((chapter) => !had.has(standKey(series.title, chapter.title))) }))
+    .series.map((series) => ({ ...series, chapters: series.chapters.filter((chapter) => !had.has(chapterKey(series.title, chapter.title))) }))
     .filter((series) => series.chapters.length > 0)
 }
 
@@ -88,7 +88,7 @@ export function noteNewChapters(found: Series[], at = Date.now()): number {
   const fresh: NewChapter[] = []
   for (const series of found)
     for (const chapter of series.chapters) {
-      const key = standKey(series.title, chapter.title)
+      const key = chapterKey(series.title, chapter.title)
       if (known.has(key)) continue
       known.add(key)
       fresh.push({ key, series: series.title, chapter: chapter.title, number: chapter.number, at })
@@ -99,7 +99,8 @@ export function noteNewChapters(found: Series[], at = Date.now()): number {
 }
 
 /** What is still to read of the list: read chapters drop out of the count (and the list when it is cleared). */
-export const unreadNew = (list: NewChapter[], stands: Record<string, ReadStand>) => list.filter((entry) => !isFinished(stands[entry.key]))
+/** What is still unread of the list — by the stands of the profile in use. */
+export const unreadNew = (list: NewChapter[], stands: Record<string, ReadStand>) => list.filter((entry) => !isFinished(stands[currentStandPrefix() + entry.key]))
 
 export function clearNewChapters(series?: string): void {
   keep(series ? load().filter((entry) => entry.series !== series) : [])

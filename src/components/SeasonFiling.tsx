@@ -15,6 +15,7 @@
  * a bonus clip took „Folge 1“ beside S02E01 without a word.
  */
 
+import { useMerkView } from '../lib/profiles'
 import { useMemo, useState } from 'react'
 
 import { guessEpisode, normalTitle } from '../lib/episodeMatch'
@@ -25,9 +26,9 @@ import {
   seasonName,
   seasonProgress,
   seasonsOf,
+  noteMerkAdded,
   setMerkItems,
   updateMerkItem,
-  useMerkliste,
   type MerkSeason,
   type SavedLinkItem,
 } from '../lib/merkliste'
@@ -115,7 +116,7 @@ export function SeasonFilingDialog({
   /** Where they went, how many, and the folder inside the scan to show. */
   onFiled: (where: string, count: number, dir: string) => void
 }) {
-  const items = useMerkliste()
+  const items = useMerkView()
   const sorted = useMemo(() => [...files].sort((a, b) => collator.compare(a.name, b.name)), [files])
   const [start] = useState(() => firstGuess(sorted, items))
   const [name, setName] = useState(start.name)
@@ -183,6 +184,7 @@ export function SeasonFilingDialog({
         })
         const added = series
         setMerkItems((current) => [...current, added])
+        noteMerkAdded([added.id])
       } else if (!seasonsOf(series).some((entry) => entry.number === season)) {
         updateMerkItem(series.id, (item) => ({
           seasons: [...seasonsOf(item), { number: season, episodes: null, watched: [] }].sort((a, b) => a.number - b.number),

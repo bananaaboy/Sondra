@@ -12,11 +12,12 @@
  * travels with the list and through Drive like any other.
  */
 
+import { useMerkView } from '../lib/profiles'
 import { useEffect, useMemo, useState } from 'react'
 
 import '../lib/galleryDrive'
 import { listFolders, listItems, SCREENSHOTS, type GalleryFolder, type GalleryItem } from '../lib/gallery'
-import { coverFromFile, updateMerkItem, useMerkliste } from '../lib/merkliste'
+import { coverFromFile, updateMerkItem } from '../lib/merkliste'
 import { displayName, lesenTitles, prefsOf, setSeriesPrefs, useSeriesPrefs } from '../lib/mangaSeries'
 import { seriesKey } from '../lib/manga'
 import { GalleryThumb } from './GalleryThumb'
@@ -114,7 +115,7 @@ export function GalleryPicker({ open, onClose, onPick }: { open: boolean; onClos
 
 /** Where a picture of the gallery can become the cover: a series of „Lesen“ or an entry of the Merkliste. */
 export function CoverTarget({ item, open, onClose, onDone }: { item: GalleryItem; open: boolean; onClose: () => void; onDone: (text: string) => void }) {
-  const merk = useMerkliste()
+  const merk = useMerkView()
   const prefsMap = useSeriesPrefs((state) => state.map)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)

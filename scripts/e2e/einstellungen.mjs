@@ -150,7 +150,7 @@ const buzzes = () => phone.evaluate(() => window.__haptics.slice())
 await phone.locator('header [data-settings-button]').click()
 const phoneSheet = phone.locator('[data-settings]')
 await phoneSheet.waitFor()
-check('Am Handy steht zuerst die Liste der Teile, kein Teil offen', (await phoneSheet.locator('[data-settings-nav]').count()) === 7 && (await phoneSheet.locator('[data-settings-part]').count()) === 0)
+check('Am Handy steht zuerst die Liste der Teile, kein Teil offen', (await phoneSheet.locator('[data-settings-nav]').count()) === 8 && (await phoneSheet.locator('[data-settings-part]').count()) === 0)
 await phone.screenshot({ path: `${OUT}einstellungen-handy.png` })
 const phoneNav = async (id) => {
   if (await phoneSheet.locator('[data-settings-back]').count()) await phoneSheet.locator('[data-settings-back]').click()

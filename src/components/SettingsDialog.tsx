@@ -29,6 +29,7 @@ import { vaultSettings } from '../lib/vault'
 import { APP_VERSION } from '../lib/version'
 import { DeviceGlyph } from './DeviceSend'
 import { openGetAppDialog } from './GetApp'
+import { ProfileSettings } from './Profiles'
 import { PinSettings } from './PinDialog'
 import { PushSettingsLink } from './PushSettings'
 import { VibrationDemo } from './VibrationDemo'
@@ -37,7 +38,7 @@ import { Button, Dialog, TextInput, Toggle } from './ui/primitives'
 
 /* -- The parts and their shapes ------------------------------------------------------------------------------------ */
 
-type PartId = 'darstellung' | 'drive' | 'pin' | 'geraete' | 'lesen' | 'abspielen' | 'ueber'
+type PartId = 'darstellung' | 'drive' | 'profile' | 'pin' | 'geraete' | 'lesen' | 'abspielen' | 'ueber'
 
 interface PartInfo {
   id: PartId
@@ -64,6 +65,18 @@ const PARTS: PartInfo[] = [
     line: 'Abgleich zwischen Ihren Geräten',
     shapes: ['cookie7', 'squircle', 'cookie4'],
     glyph: <path d="M7 18h10.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.7-1.3A4 4 0 0 0 7 18z" {...stroke} />,
+  },
+  {
+    id: 'profile',
+    title: 'Profile',
+    line: 'Was Merkliste und „Lesen“ zeigen, je Profil',
+    shapes: ['cookie9', 'circle', 'clover'],
+    glyph: (
+      <g {...stroke}>
+        <circle cx="9" cy="9" r="3.2" />
+        <path d="M3.8 19a5.2 5.2 0 0 1 10.4 0M15.5 6.2a3 3 0 0 1 0 5.6M17.5 14.5a4.8 4.8 0 0 1 2.7 4.5" />
+      </g>
+    ),
   },
   {
     id: 'pin',
@@ -769,6 +782,8 @@ export default function SettingsDialog({
         return <LookPart themeChoice={themeChoice} onThemeChange={onThemeChange} />
       case 'drive':
         return <DrivePart onLeave={onClose} />
+      case 'profile':
+        return <ProfileSettings />
       case 'pin':
         return <PinSettings open={open && current === 'pin'} />
       case 'geraete':

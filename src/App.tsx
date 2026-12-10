@@ -22,6 +22,7 @@ import { ANDROID_BRIDGE } from './lib/android'
 import { initDevices } from './lib/devices'
 import { initPauseOnMinimize } from './lib/pauseOnMinimize'
 import { startSondraDb } from './lib/sondraDb'
+import { watchProfiles } from './lib/profilesDrive'
 
 export default function App() {
   const { choice, resolved, setChoice } = useTheme()
@@ -35,6 +36,8 @@ export default function App() {
   useEffect(() => watchCalendarReminders(), [])
   // The one database of this device (Merkliste and „Lesen“ in `Sondra.sqlite`), kept in step from the start.
   useEffect(() => startSondraDb(), [])
+  // The profiles of Merkliste and „Lesen“ (1.3.2), in step with Drive.
+  useEffect(() => watchProfiles(), [])
   // New chapters of kept titles in „Quellen“, looked for by themselves (Android app only; the module loads there alone).
   useEffect(() => {
     if (!ANDROID_BRIDGE) return

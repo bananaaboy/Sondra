@@ -80,6 +80,8 @@ const EXACT = new Set([
   'sondra:geteilt:teile',
   'sondra:drive:token',
   'sondra:comick',
+  // The profiles: their names and which series each hides (1.3.2).
+  'sondra:profile',
 ])
 const PREFIXES = ['sondra:lesen:', 'sondra:comick:']
 

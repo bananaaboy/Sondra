@@ -8,6 +8,7 @@
  * boxed but the entries; days are told apart by a line and the air between.
  */
 
+import { useMerkView } from '../../lib/profiles'
 import { useEffect, useMemo, useState } from 'react'
 
 import {
@@ -31,7 +32,7 @@ import {
   type Repeat,
 } from '../../lib/calendar'
 import { positionLabel, episodeKindOf } from '../../lib/merkRows'
-import { requestOpenSeries, updateMerkItem, useMerkliste, type SavedLinkItem } from '../../lib/merkliste'
+import { requestOpenSeries, updateMerkItem, type SavedLinkItem } from '../../lib/merkliste'
 import { useSession } from '../../state/store'
 import { ChoiceRow } from '../editor/EditorShell'
 import { requestNotificationPermission } from '../../lib/notifications'
@@ -296,7 +297,7 @@ function EntryDialog({ draft, onClose, series, onOpenSeries }: { draft: Draft | 
 export function CalendarPanel() {
   const events = useCalendar((state) => state.events)
   const saveFailed = useCalendar((state) => state.saveFailed)
-  const list = useMerkliste()
+  const list = useMerkView()
   const setPanel = useSession((state) => state.setPanel)
   const today = useToday()
   const [start, setStart] = useState(() => weekStart(todayYmd()))

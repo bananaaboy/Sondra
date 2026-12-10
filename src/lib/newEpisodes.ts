@@ -13,8 +13,9 @@
  * Merkliste (`sondra:neue_folgen`).
  */
 
+import { merkView } from './profiles'
 import { APP_BRIDGE } from './desktop'
-import { checkLanguageUpgrades, checkOnlineUpdates, merkItems, requestOpenSeries, type OnlineAvailableInfo, type SavedLinkItem } from './merkliste'
+import { checkLanguageUpgrades, checkOnlineUpdates, requestOpenSeries, type OnlineAvailableInfo, type SavedLinkItem } from './merkliste'
 import { getLanguageOrder, LANG_LABELS, upgradeWhere } from './languages'
 import { isAniworldUrl } from './download'
 import { sendPush } from './push'
@@ -125,11 +126,11 @@ export async function checkNewEpisodes(open: (id: string) => void): Promise<numb
   let count = 0
   try {
     const seen = told()
-    for (const [index, item] of watchedOnAniworld(merkItems()).entries()) {
+    for (const [index, item] of watchedOnAniworld(merkView()).entries()) {
       if (index > 0) await new Promise((resolve) => setTimeout(resolve, PAUSE_MS))
       if (!newEpisodesOn()) break
       // The entry as it stands now — a sync may have changed it meanwhile.
-      const current = merkItems().find((entry) => entry.id === item.id)
+      const current = merkView().find((entry) => entry.id === item.id)
       if (!current) continue
       const before = current.onlineAvailable
       // Once a day, a few episodes: is a better version of one already loaded out now?

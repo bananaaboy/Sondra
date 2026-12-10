@@ -13,6 +13,7 @@
  * address is followed all the same, only without the loading.
  */
 
+import { MAIN, merkView, setShown, useActiveProfile, useCoversShown, useMerkView } from '../../lib/profiles'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import {
@@ -59,9 +60,9 @@ import {
   takeOnlineNews,
   type OnlineNews,
   itemProgress,
-  merkItems,
   markRange,
   importMerkliste,
+  noteMerkAdded,
   noteRemoved,
   partName,
   partOfEpisode,
@@ -87,7 +88,6 @@ import {
   toggleWatched,
   undoWatchHistory,
   updateMerkItem,
-  useMerkliste,
   watchedUpTo,
   withParts,
   withSeason,
@@ -123,6 +123,8 @@ import { useSession } from '../../state/store'
 import { ChoiceRow } from '../editor/EditorShell'
 import { CoverField, CoverWithFormat, Group, ratioOf } from '../CoverField'
 import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
+import { ProfileBulk, ProfileSwitch } from '../Profiles'
+import { openSettings } from '../Settings'
 import { PinDialog } from '../PinDialog'
 import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, Stars, ViewChoice } from '../MerkParts'
 import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
@@ -452,14 +454,16 @@ function FolderPill() {
 /* -------------------------------------------------------------------------- */
 
 export function MerklistePanel() {
-  const items = useMerkliste()
+  const items = useMerkView()
   const setPanel = useSession((state) => state.setPanel)
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   const [season, setSeason] = useState<{ id: string; number: number; part: number } | null>(null)
-  const [removed, setRemoved] = useState<{ item: SavedLinkItem; index: number } | null>(null)
-  const [removedMany, setRemovedMany] = useState<{ item: SavedLinkItem; index: number }[] | null>(null)
+  /** `hid`: in a profile other than the main, „Entfernen“ takes a series out of the profile, not off the list. */
+  const [removed, setRemoved] = useState<{ item: SavedLinkItem; index: number; hid?: string } | null>(null)
+  const [removedMany, setRemovedMany] = useState<{ item: SavedLinkItem; index: number; hid?: string }[] | null>(null)
+  const profile = useActiveProfile()
   const [anytypeOpen, setAnytypeOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -654,6 +658,15 @@ export function MerklistePanel() {
   // One write for all of them; each changed series counts as changed now, so a
   // copy elsewhere (Drive, Anytype) does not win the next round with the old state.
   const changeChosen = (change: (item: SavedLinkItem) => Partial<SavedLinkItem> | null) => {
+    if (profile.id !== MAIN && profile.merk.state === 'own') {
+      // A profile with progress of its own: each change through `updateMerkItem`, which hands progress to the profile.
+      for (const item of items) {
+        if (!pick.chosen.has(item.id)) continue
+        const patch = change(item)
+        if (patch) updateMerkItem(item.id, patch)
+      }
+      return
+    }
     const now = Date.now()
     setMerkItems((current) =>
       current.map((item) => {
@@ -665,9 +678,14 @@ export function MerklistePanel() {
   }
   const removeChosen = () => {
     const gone = items.map((item, index) => ({ item, index })).filter(({ item }) => pick.chosen.has(item.id))
-    for (const { item } of gone) noteRemoved(item.id)
-    setMerkItems((current) => current.filter((entry) => !pick.chosen.has(entry.id)))
-    setRemovedMany(gone)
+    if (profile.id !== MAIN) {
+      setShown(profile.id, 'merk', gone.map(({ item }) => item.id), false)
+      setRemovedMany(gone.map((entry) => ({ ...entry, hid: profile.id })))
+    } else {
+      for (const { item } of gone) noteRemoved(item.id)
+      setMerkItems((current) => current.filter((entry) => !pick.chosen.has(entry.id)))
+      setRemovedMany(gone)
+    }
     setRemoved(null)
     pick.stop()
   }
@@ -677,11 +695,18 @@ export function MerklistePanel() {
   const seasonItem = season ? (items.find((item) => item.id === season.id) ?? null) : null
 
   const remove = (item: SavedLinkItem) => {
+    setEditing(null)
+    setSeason(null)
+    if (profile.id !== MAIN) {
+      // Out of this profile only; the main and the other profiles keep it.
+      setShown(profile.id, 'merk', [item.id], false)
+      setRemoved({ item, index: items.findIndex((entry) => entry.id === item.id), hid: profile.id })
+      if (openId === item.id) closeSeries()
+      return
+    }
     setRemoved({ item, index: items.findIndex((entry) => entry.id === item.id) })
     // Remembered, so the copy in Anytype does not bring it back.
     noteRemoved(item.id)
-    setEditing(null)
-    setSeason(null)
     setMerkItems((current) => current.filter((entry) => entry.id !== item.id))
     if (openId === item.id) closeSeries()
   }
@@ -756,6 +781,7 @@ export function MerklistePanel() {
                 className="min-w-0 flex-1 font-sans sm:w-[220px] sm:flex-none"
               />
             ) : null}
+            <ProfileSwitch />
             <Button type="button" size="sm" onClick={() => setAdding(true)}>
               Serie hinzufügen
             </Button>
@@ -766,6 +792,7 @@ export function MerklistePanel() {
                 <MenuItem onClick={() => setStatsOpen(true)}>Statistiken</MenuItem>
                 <MenuItem onClick={() => setSharing(true)}>Liste teilen</MenuItem>
                 <MenuItem onClick={() => setPinOpen(true)}>PIN-Schutz …</MenuItem>
+                <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
                 {items.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}
                 {items.length > 1 ? (
                   <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
@@ -836,12 +863,14 @@ export function MerklistePanel() {
         {removedMany ? (
           <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
             <span>
-              {removedMany.length} {removedMany.length === 1 ? 'Serie ist' : 'Serien sind'} von der Merkliste.
+              {removedMany.length} {removedMany.length === 1 ? 'Serie ist' : 'Serien sind'} {removedMany[0]?.hid ? `nicht mehr in „${profile.name}“` : 'von der Merkliste'}.
             </span>
             <button
               type="button"
               onClick={() => {
-                for (const { item, index } of removedMany) restoreMerkItem(item, index)
+                const hid = removedMany[0]?.hid
+                if (hid) setShown(hid, 'merk', removedMany.map(({ item }) => item.id), true, false)
+                else for (const { item, index } of removedMany) restoreMerkItem(item, index)
                 setRemovedMany(null)
               }}
               className={`${linkClass} font-semibold`}
@@ -852,11 +881,12 @@ export function MerklistePanel() {
         ) : null}
         {removed ? (
           <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
-            <span>„{removed.item.title}“ ist von der Merkliste.</span>
+            <span>„{removed.item.title}“ ist {removed.hid ? `nicht mehr in „${profile.name}“` : 'von der Merkliste'}.</span>
             <button
               type="button"
               onClick={() => {
-                restoreMerkItem(removed.item, removed.index)
+                if (removed.hid) setShown(removed.hid, 'merk', [removed.item.id], true, false)
+                else restoreMerkItem(removed.item, removed.index)
                 setRemoved(null)
               }}
               className={`${linkClass} font-semibold`}
@@ -1062,6 +1092,7 @@ export function MerklistePanel() {
         }
         onRemove={removeChosen}
         removeLabel="von der Merkliste nehmen"
+        extra={<ProfileBulk part="merk" ids={[...pick.chosen]} />}
       />
 
       <Transfer items={items} link={anytypeLink} onAnytype={() => setAnytypeOpen(true)} />
@@ -1954,7 +1985,7 @@ function SeriesRow({ item, onOpen, isFocused, chosen = false }: { item: SavedLin
   const progress = itemProgress(item)
   const cover = seriesCover(item)
   const [broken, setBroken] = useState<string | null>(null)
-  const poster = cover && cover.src !== broken ? cover : null
+  const poster = useCoversShown() && cover && cover.src !== broken ? cover : null
   const done = caughtUp(seasonsOf(item))
   const stand = standLabel(item)
   const canAdvance = !done && item.episode !== null
@@ -2074,7 +2105,7 @@ function WatchingCard({
   const progress = itemProgress(item)
   const cover = seriesCover(item)
   const [broken, setBroken] = useState<string | null>(null)
-  const poster = cover && cover.src !== broken ? cover : null
+  const poster = useCoversShown() && cover && cover.src !== broken ? cover : null
   const done = caughtUp(seasonsOf(item))
   const canAdvance = !done && item.episode !== null
   const inFolder = useEpisodesInFolder(item.id)
@@ -2164,7 +2195,7 @@ function SeriesTile({
   const news = onlineNews(item)
   const cover = seriesCover(item)
   const [broken, setBroken] = useState<string | null>(null)
-  const poster = cover && cover.src !== broken ? cover : null
+  const poster = useCoversShown() && cover && cover.src !== broken ? cover : null
   const count = seasonsOf(item).filter((season) => season.number > 0).length
   const done = caughtUp(seasonsOf(item))
   const stand = standLabel(item)
@@ -2329,7 +2360,7 @@ function SeriesPage({
   const kind = episodeKindOf(item.url) ?? 'series'
   const cover = seriesCover(item)
   const [broken, setBroken] = useState<string | null>(null)
-  const poster = cover && cover.src !== broken ? cover : null
+  const poster = useCoversShown() && cover && cover.src !== broken ? cover : null
   const last = whenLabel(item.lastOpenedAt)
   const hasUrl = Boolean(item.url.trim())
   const seasonCount = seasons.filter((season) => season.number > 0).length
@@ -2412,7 +2443,7 @@ function SeriesPage({
 
   return (
     <div className="flex flex-col gap-[28px]">
-      {recommending ? <ShareDialog items={merkItems()} preselect={[item.id]} onClose={() => setRecommending(false)} /> : null}
+      {recommending ? <ShareDialog items={merkView()} preselect={[item.id]} onClose={() => setRecommending(false)} /> : null}
       {batchModalOpen && activeSeason ? (
         <BatchDownloadModal
           item={item}
@@ -2700,7 +2731,7 @@ function SeasonTile({
   const split = (season.parts?.length ?? 0) > 1
   // An address that does not answer leaves the number, not a broken image.
   const [broken, setBroken] = useState<string | null>(null)
-  const poster = cover && cover.src !== broken ? cover : null
+  const poster = useCoversShown() && cover && cover.src !== broken ? cover : null
   return (
     <button
       type="button"
@@ -3320,7 +3351,7 @@ function ShuffleDialog({
   const progress = itemProgress(item)
   const stand = standLabel(item)
   const cover = seriesCover(item)
-  const poster = cover && cover.src ? cover : null
+  const poster = useCoversShown() && cover && cover.src ? cover : null
   const hasUrl = Boolean(item.url?.trim())
   const canAdvance = !caughtUp(seasonsOf(item)) && item.episode !== null
 
@@ -4679,6 +4710,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       ...(cleanTags.length > 0 ? { tags: cleanTags } : {}),
     })
     setMerkItems((current) => [item, ...current])
+    noteMerkAdded([item.id])
     reset()
     onClose()
   }

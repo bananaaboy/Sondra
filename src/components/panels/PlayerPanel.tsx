@@ -18,6 +18,7 @@
  * same way, while the film keeps playing.
  */
 
+import { merkView, useMerkView } from '../../lib/profiles'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 
 import { useIngestFiles } from '../../hooks/useIngest'
@@ -83,7 +84,7 @@ import { useSession, type Asset } from '../../state/store'
 import { ANDROID_BRIDGE } from '../../lib/android'
 import { APP_BRIDGE, updateDiscordPresence } from '../../lib/desktop'
 import { matchEpisode, matchHint } from '../../lib/episodeMatch'
-import { INTROS_KEPT, OPENING_MAX, OPENING_MIN, merkItems, updateMerkItem, useMerkliste } from '../../lib/merkliste'
+import { INTROS_KEPT, OPENING_MAX, OPENING_MIN, updateMerkItem } from '../../lib/merkliste'
 import { haptic } from '../../lib/haptics'
 import { decodeHead, findIntro, keepIntro, keptIntro, learnIntro, printTag, type FoundIntro } from '../../lib/introDetect'
 import { EqualizerDrawer } from '../player/EqualizerDrawer'
@@ -588,7 +589,7 @@ const newId = () => `p${Date.now().toString(36)}${(nextId++).toString(36)}`
 /* -------------------------------------------------------------------------- */
 
 function CoverPickerModal({ image, onClose }: { image: string; onClose: () => void }) {
-  const list = merkItems()
+  const list = merkView()
   const [selectedId, setSelectedId] = useState<string>(() => list[0]?.id ?? '')
   const [saved, setSaved] = useState(false)
 
@@ -653,7 +654,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
   const [settings, setSettings] = useState<PlayerSettings>(rememberedSettings)
   // The series the file is on the Merkliste, if any: its opening is its own.
-  const merk = useMerkliste()
+  const merk = useMerkView()
   const series = useMemo(
     () => (current ? (matchHint(current.remote?.hint ?? current.hint, merk) ?? matchEpisode(current.name, merk)) : null),
     [current?.name, current?.remote?.hint, current?.hint, merk],

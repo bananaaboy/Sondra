@@ -6,8 +6,9 @@
  * The website and the Windows app never show this: there the list of kept titles may arrive (it travels with
  * „Lesen“), but nothing can read from a source there.
  */
+import { shows, useActiveProfile, useCoversShown } from '../../../lib/profiles'
 import { useEffect, useMemo, useState } from 'react'
-import { isFinished, readStands, seriesKey } from '../../../lib/manga'
+import { currentStandPrefix, isFinished, readStands, seriesKey } from '../../../lib/manga'
 import { displayName, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { pictureUrl } from '../../../lib/quellen'
 import { reloadBooks, useBooks, type QBook } from '../../../lib/quellenLibrary'
@@ -23,11 +24,15 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
       .catch(() => undefined)
   }, [])
   const prefsMap = useSeriesPrefs((state) => state.map)
+  const profile = useActiveProfile()
   // Read once per render of the list: what was read to the end, by title.
   const readBy = useMemo(() => {
     const counts = new Map<string, number>()
-    for (const [key, stand] of Object.entries(readStands())) {
-      if (!isFinished(stand)) continue
+    const prefix = currentStandPrefix()
+    for (const [whole, stand] of Object.entries(readStands())) {
+      // Only the stands of the profile in use (its own, or the shared ones).
+      if (!isFinished(stand) || !whole.startsWith(prefix) || (!prefix && whole.startsWith('@'))) continue
+      const key = whole.slice(prefix.length)
       const title = key.slice(0, key.indexOf('|'))
       counts.set(title, (counts.get(title) ?? 0) + 1)
     }
@@ -37,7 +42,7 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
   }, [books, prefsMap])
   const needle = query.trim().toLowerCase()
   const shown = books
-    .filter((book) => !exclude.has(seriesKey(book.title)))
+    .filter((book) => !exclude.has(seriesKey(book.title)) && shows(profile.lesen, seriesKey(book.title)))
     .filter((book) => !needle || `${book.title} ${displayName(book.title, prefsMap[seriesKey(book.title)] ?? {})} ${book.sourceName}`.toLowerCase().includes(needle))
   if (shown.length === 0) return null
   return (
@@ -74,7 +79,9 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
 /** The series' own cover when one was set in „Lesen“, else the source's picture, else the name. */
 function Cover({ book, cover, frame, mark }: { book: QBook; cover: string | null; frame?: Parameters<typeof CoverImage>[0]['frame']; mark: string | null }) {
   const [failed, setFailed] = useState(false)
-  const src = pictureUrl(book.source, book.thumbnail)
+  const quiet = !useCoversShown()
+  const src = quiet ? null : pictureUrl(book.source, book.thumbnail)
+  if (quiet) cover = null
   return (
     <span className="relative block aspect-[2/3] w-full overflow-hidden rounded-card bg-panel-mid">
       {cover ? (

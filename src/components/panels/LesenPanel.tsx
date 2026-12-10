@@ -8,6 +8,7 @@
  * (`lib/manga.ts`). The reader itself is `reader/MangaReader.tsx`.
  */
 
+import { shows, useActiveProfile } from '../../lib/profiles'
 import { PinDialog } from '../PinDialog'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -20,6 +21,8 @@ import { readLastSource, readView, rememberLastSource, rememberMangaFolder, reme
 import { Figures, MenuItem, MoreMenu, ShelfDivider, ViewChoice } from '../MerkParts'
 import { comickConnected, pushComickMeta, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
 import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
+import { ProfileBulk, ProfileSwitch } from '../Profiles'
+import { openSettings } from '../Settings'
 import { keepScan, keptScan, sameNames, scanKey } from '../../lib/mangaCache'
 import { lesenReady } from '../../lib/sondraDb'
 import { SaveLesen, SaveLesenLine } from './reader/SaveLesen'
@@ -202,7 +205,17 @@ function LesenLibrary({
     if (!reading) setStands(readStands())
   }, [reading])
 
-  const library = useMemo(() => (root ? buildLibrary(root.paths, root.name) : null), [root])
+  const fullLibrary = useMemo(() => (root ? buildLibrary(root.paths, root.name) : null), [root])
+  // What the profile in use shows (1.3.2): a series it hides is not there for anything on this page.
+  const profile = useActiveProfile()
+  const library = useMemo(
+    () => (fullLibrary && profile.lesen.mode !== 'all' ? { ...fullLibrary, series: fullLibrary.series.filter((series) => shows(profile.lesen, seriesKey(series.title))) } : fullLibrary),
+    [fullLibrary, profile],
+  )
+  // The stands of another profile: read again when the profile changes.
+  useEffect(() => {
+    setStands(readStands())
+  }, [profile.id, profile.lesen.state])
   // The names of the series, for the gallery's „Als Cover verwenden“ (the library is not loaded there).
   useEffect(() => {
     if (library && library.series.length > 0) rememberLesenTitles(library.series.map((series) => series.title))
@@ -533,6 +546,7 @@ function LesenLibrary({
   const onlyFollowed = useNewChapters((state) => state.settings.onlyFollowed)
   const seriesByKey = new Map(all.map((series) => [seriesKey(series.title), series]))
   const newShown = newList.filter((entry) => {
+    if (!shows(profile.lesen, seriesKey(entry.series))) return false
     if (!onlyFollowed) return true
     const series = seriesByKey.get(seriesKey(entry.series))
     return !series || (stateOf(series) !== 'done' && stateOf(series) !== 'dropped')
@@ -620,6 +634,7 @@ function LesenLibrary({
                     {folderButtons}
                   </>
                 ) : null}
+                <ProfileSwitch />
                 <SaveLesen place="header" />
                 <MoreMenu>
                   {root && library && library.series.length > 0 ? (
@@ -639,6 +654,7 @@ function LesenLibrary({
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
                     <MenuItem onClick={() => setDialog('pin')}>PIN-Schutz …</MenuItem>
+                    <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
                   </div>
                   {all.length > 1 ? (
                     <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
@@ -911,6 +927,7 @@ function LesenLibrary({
                 }
                 extra={
                   <>
+                    <ProfileBulk part="lesen" hide ids={(fullLibrary?.series ?? []).filter((series) => pick.chosen.has(series.id)).map((series) => seriesKey(series.title))} />
                     <Select
                       aria-label="Art der ausgewählten setzen"
                       value=""
@@ -955,7 +972,7 @@ function LesenLibrary({
 
           {onBook && !busy ? (
             <Suspense fallback={null}>
-              <KeptBooks exclude={new Set((library?.series ?? []).map((series) => seriesKey(series.title)))} query={query} onOpen={onBook} />
+              <KeptBooks exclude={new Set((fullLibrary?.series ?? []).map((series) => seriesKey(series.title)))} query={query} onOpen={onBook} />
             </Suspense>
           ) : null}
         </>

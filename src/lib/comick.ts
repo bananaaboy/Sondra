@@ -24,7 +24,7 @@
 import { create } from 'zustand'
 
 import { getLesen, setLesen } from './lesenStore'
-import { chapterNumber, isFinished, markChapters, readStands, standKey, unreadCount, type ReadStand, type Series } from './manga'
+import { chapterKey, chapterNumber, isFinished, markChapters, readStands, standKey, unreadCount, type ReadStand, type Series } from './manga'
 import { prefsOf, setSeriesPrefs, statusFor, type ReadStatus, type SeriesKind } from './mangaSeries'
 
 export const COMICK = {
@@ -217,7 +217,7 @@ async function comickFetch(url: string, init: { method?: string; headers?: Recor
 }
 
 /** Titles compare without case, accents and punctuation, as the reader's places do. */
-export const linkKey = (title: string) => standKey(title, '').replace(/\|$/, '')
+export const linkKey = (title: string) => chapterKey(title, '').replace(/\|$/, '')
 export const comickLinkOf = (title: string): ComickLink | null => state().links[linkKey(title)] ?? null
 
 export function linkComick(title: string, hit: { hid: string; title: string }) {
