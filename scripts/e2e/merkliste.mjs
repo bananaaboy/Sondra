@@ -6,10 +6,12 @@ const browser = await launch()
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
 const year = new Date().getFullYear()
 const at = (y, m, d) => new Date(y, m - 1, d, 12).getTime()
+// Fixed times: three separate `Date.now()` could fall a millisecond apart and reorder „Zuletzt“ (Nana before Frieren).
+const seededAt = Date.now()
 const items = [
-  { id: 'c', title: 'Nachholen', url: '', season: 1, episode: 1, status: 'later', updatedAt: Date.now() },
+  { id: 'c', title: 'Nachholen', url: '', season: 1, episode: 1, status: 'later', updatedAt: seededAt },
   {
-    id: 'a', title: 'Frieren', url: '', season: 1, episode: 5, status: 'watching', updatedAt: Date.now(), episodeDuration: 25,
+    id: 'a', title: 'Frieren', url: '', season: 1, episode: 5, status: 'watching', updatedAt: seededAt, episodeDuration: 25,
     history: [
       { id: '1', season: 1, episode: 1, at: at(year, 3, 1) },
       { id: '2', season: 1, episode: 2, at: at(year, 3, 2) },
@@ -18,7 +20,7 @@ const items = [
     ],
   },
   {
-    id: 'b', title: 'Nana', url: '', season: 1, episode: 3, status: 'watching', updatedAt: Date.now(), episodeDuration: 20,
+    id: 'b', title: 'Nana', url: '', season: 1, episode: 3, status: 'watching', updatedAt: seededAt - 1000, episodeDuration: 20,
     history: [{ id: '5', season: 1, episode: 1, at: at(year, 3, 3) }, { id: '6', season: 1, episode: 2, at: at(year, 7, 20) }],
   },
 ]
