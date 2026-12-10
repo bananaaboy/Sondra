@@ -14,6 +14,7 @@
  *    search looks through everything.
  */
 
+import { useMerkView } from '../lib/profiles'
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/shallow'
@@ -22,7 +23,7 @@ import { useFilePicker, useIngestFiles, useProjectPicker } from '../hooks/useIng
 import { GROUP_LABEL, START_FILTERS as FILTERS, actionsFor, searchActions, startGroups, type ToolAction, type ToolGroup } from '../lib/actions'
 import { itemsOn, todayYmd, useCalendar } from '../lib/calendar'
 import { formatBytes, formatDuration } from '../lib/format'
-import { requestOpenSeries, useMerkliste } from '../lib/merkliste'
+import { requestOpenSeries } from '../lib/merkliste'
 import { stagger } from '../lib/motion'
 import { saveProjectFile } from '../lib/project'
 import { KIND_LABEL, useActiveAsset, useSession, type PanelId } from '../state/store'
@@ -236,7 +237,7 @@ function WayIn({
  */
 function MediaTiles() {
   const setPanel = useSession((state) => state.setPanel)
-  const list = useMerkliste()
+  const list = useMerkView()
   const watching = list
     .filter((item) => (item.status ?? 'watching') === 'watching')
     .sort((a, b) => (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt))

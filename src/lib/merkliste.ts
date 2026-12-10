@@ -553,7 +553,46 @@ export function merkSaveFailed(): boolean {
   return !lastSaveOk
 }
 
+/**
+ * Profiles (`lib/profiles.ts`) with progress of their own take the progress part of a change into their overlay and
+ * hand back what still belongs to the list. Set once at load; without it every change goes to the list.
+ */
+type ProgressRouter = (id: string, item: SavedLinkItem, patch: Partial<SavedLinkItem>) => Partial<SavedLinkItem>
+let progressRouter: ProgressRouter | null = null
+export function setProgressRouter(router: ProgressRouter): void {
+  progressRouter = router
+}
+
+/** Series added by a person (not by a sync round): the profile in use shows them (`lib/profiles.ts`). */
+export function noteMerkAdded(ids: string[]): void {
+  if (ids.length && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sondra:merk-hinzu', { detail: ids }))
+}
+
 export function updateMerkItem(id: string, patch: Partial<SavedLinkItem> | ((item: SavedLinkItem) => Partial<SavedLinkItem>)): boolean {
+  if (progressRouter) {
+    const item = items.find((entry) => entry.id === id)
+    if (!item) return lastSaveOk
+    const router = progressRouter
+    const asked = typeof patch === 'function' ? patch(viewOf(item)) : patch
+    const rest = router(id, item, asked)
+    if (rest !== asked) {
+      // The profile took the progress: the list gets the rest (if any), and every reader hears of it.
+      if (Object.keys(rest).length) return updateListItem(id, rest)
+      listeners.forEach((listener) => listener())
+      return lastSaveOk
+    }
+    return updateListItem(id, asked)
+  }
+  return updateListItem(id, patch)
+}
+
+/** How a profile shows an item (set with the router): the patch function sees what the person sees. */
+let viewOf: (item: SavedLinkItem) => SavedLinkItem = (item) => item
+export function setItemView(view: (item: SavedLinkItem) => SavedLinkItem): void {
+  viewOf = view
+}
+
+function updateListItem(id: string, patch: Partial<SavedLinkItem> | ((item: SavedLinkItem) => Partial<SavedLinkItem>)): boolean {
   let syncedEntry: {
     title: string
     season: number

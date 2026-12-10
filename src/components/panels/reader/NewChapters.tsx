@@ -6,7 +6,7 @@
  * too (when, which series).
  */
 
-import { chapterLabel, isFinished, seriesKey, type ReadStand, type Series } from '../../../lib/manga'
+import { chapterLabel, currentStandPrefix, isFinished, seriesKey, type ReadStand, type Series } from '../../../lib/manga'
 import { clearNewChapters, dropReadNew, setNewChapterSettings, useNewChapters, type NewChapter } from '../../../lib/newChapters'
 import { useBookCheck, useBooks, type QBook } from '../../../lib/quellenLibrary'
 import { Button, Toggle } from '../../ui/primitives'
@@ -55,7 +55,7 @@ export function NewChaptersDialog({
   const groups = new Map<string, NewChapter[]>()
   for (const entry of entries) groups.set(seriesKey(entry.series), [...(groups.get(seriesKey(entry.series)) ?? []), entry])
   const ordered = [...groups.values()].sort((a, b) => Math.max(...b.map((e) => e.at)) - Math.max(...a.map((e) => e.at)))
-  const readCount = entries.filter((entry) => isFinished(stands[entry.key])).length
+  const readCount = entries.filter((entry) => isFinished(stands[currentStandPrefix() + entry.key])).length
 
   return (
     <div className="flex flex-col gap-[20px]" data-new-chapters-list>
@@ -76,7 +76,7 @@ export function NewChaptersDialog({
         <ul className="m-0 flex list-none flex-col gap-[18px] p-0">
           {ordered.map((group) => {
             const entry = byKey.get(seriesKey(group[0].series))
-            const unread = group.filter((item) => !isFinished(stands[item.key])).length
+            const unread = group.filter((item) => !isFinished(stands[currentStandPrefix() + item.key])).length
             return (
               <li key={group[0].series} className="flex max-w-none flex-col gap-[8px] border-t border-line pt-[14px]">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-[12px] gap-y-[4px]">
@@ -96,7 +96,7 @@ export function NewChaptersDialog({
                     .sort((a, b) => (b.number ?? 0) - (a.number ?? 0))
                     .map((item) => {
                       const index = entry ? entry.chapters.findIndex((chapter) => seriesKey(chapter.title) === seriesKey(item.chapter)) : -1
-                      const done = isFinished(stands[item.key])
+                      const done = isFinished(stands[currentStandPrefix() + item.key])
                       const label = index >= 0 && entry ? chapterLabel(entry.chapters[index], index).label : item.chapter
                       return (
                         <li key={item.key} className="flex max-w-none items-center gap-[10px] rounded-nav px-[8px] py-[6px] hover:bg-panel-soft">

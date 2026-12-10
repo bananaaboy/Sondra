@@ -15,6 +15,7 @@
  * the other devices.
  */
 
+import { merkView, useMerkView } from './profiles'
 import { subtitlesBeside } from './subtitleFiles'
 import { useMemo } from 'react'
 import { create } from 'zustand'
@@ -36,7 +37,7 @@ import {
   type FolderScan,
 } from './folder'
 import { driveReadable, onDriveAutoLoad, readDriveFile, readDriveTree } from './googleDrive'
-import { merkItems, useMerkliste, type SavedLinkItem } from './merkliste'
+import { type SavedLinkItem } from './merkliste'
 import { sendToPlayer, type RemoteMedia } from './player'
 import { clearThumbnails } from './thumbnails'
 import { useSession } from '../state/store'
@@ -203,7 +204,7 @@ function forPlayer(file: FolderFile): File | RemoteMedia | null {
   if (file.file) return file.file
   if (file.drive) {
     // Filed in Drive or lying in a season's folder: the player knows which episode, whatever the name.
-    const match = matchFile(file, merkItems())
+    const match = matchFile(file, merkView())
     const hint = match ? { series: match.item.id, season: match.season, episode: match.episode } : undefined
     return { kind: 'drive', id: file.drive.id, name: file.name, size: file.size, type: file.drive.mime, hint }
   }
@@ -261,13 +262,13 @@ function episodesBySeries(scan: FolderScan | null, items: SavedLinkItem[]): Map<
 /** The episodes of one series that lie in the folder, in order; empty without a folder. */
 export function useEpisodesInFolder(seriesId: string): FolderEpisode[] {
   const scan = useFolder((state) => state.scan)
-  const items = useMerkliste()
+  const items = useMerkView()
   return useMemo(() => episodesBySeries(scan, items).get(seriesId) ?? EMPTY, [scan, items, seriesId])
 }
 
 /** How many series of the list have episodes in the folder. */
 export function useSeriesInFolderCount(): number {
   const scan = useFolder((state) => state.scan)
-  const items = useMerkliste()
+  const items = useMerkView()
   return useMemo(() => episodesBySeries(scan, items).size, [scan, items])
 }

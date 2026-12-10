@@ -7,6 +7,7 @@
  * over-sharpened), with the part and the shape chosen in `CoverField`.
  */
 
+import { useCoversShown } from '../../../lib/profiles'
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -122,7 +123,7 @@ export function SeriesTile({ root, series, stands, onOpen, onMark }: { root: Man
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
   const [holder, cover] = useCover(root, series, prefs)
   const [broken, setBroken] = useState<string | null>(null)
-  const poster = cover && cover !== broken ? cover : null
+  const poster = useCoversShown() && cover && cover !== broken ? cover : null
   const next = nextChapter(series, stands)
   const nextIndex = next ? series.chapters.indexOf(next) : 0
   const stand = next ? stands[standKey(series.title, next.title)] : undefined
@@ -231,7 +232,7 @@ export function ReadingCard({
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
   const [holder, cover] = useCover(root, series, prefs)
   const [broken, setBroken] = useState<string | null>(null)
-  const poster = cover && cover !== broken ? cover : null
+  const poster = useCoversShown() && cover && cover !== broken ? cover : null
   const next = nextChapter(series, stands)
   const nextIndex = next ? series.chapters.indexOf(next) : 0
   const stand = next ? stands[standKey(series.title, next.title)] : undefined
@@ -297,6 +298,7 @@ export function SeriesRow({
 }) {
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
   const [holder, cover] = useCover(root, series, prefs)
+  const shownCovers = useCoversShown()
   const next = nextChapter(series, stands)
   const nextIndex = next ? series.chapters.indexOf(next) : 0
   const stand = next ? stands[standKey(series.title, next.title)] : undefined
@@ -316,7 +318,7 @@ export function SeriesRow({
         className="relative block w-[44px] shrink-0 overflow-hidden rounded-nav bg-panel-mid"
         style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
       >
-        {cover ? <CoverImage src={cover} frame={prefs.coverFrame} /> : null}
+        {cover && shownCovers ? <CoverImage src={cover} frame={prefs.coverFrame} /> : null}
       </button>
       <button type="button" onClick={onOpen} className="press flex min-w-0 flex-1 flex-col gap-[3px] text-left">
         <span className="flex min-w-0 items-center gap-[8px]">
@@ -596,7 +598,7 @@ export function SeriesPage({
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
   const [holder, cover, auto] = useCover(root, series, prefs)
   const [broken, setBroken] = useState<string | null>(null)
-  const poster = cover && cover !== broken ? cover : null
+  const poster = useCoversShown() && cover && cover !== broken ? cover : null
   const [editing, setEditing] = useState(false)
   const [tracking, setTracking] = useState(false)
   const trackLink = useComick((state) => state.links[linkKey(series.title)])

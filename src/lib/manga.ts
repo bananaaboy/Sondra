@@ -396,7 +396,21 @@ const norm = (text: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
-export const standKey = (seriesTitle: string, chapterTitle: string) => `${norm(seriesTitle)}|${norm(chapterTitle)}`
+/** The chapter itself, whoever reads it: the same in every profile (Comick, „Neue Kapitel“). */
+export const chapterKey = (seriesTitle: string, chapterTitle: string) => `${norm(seriesTitle)}|${norm(chapterTitle)}`
+/**
+ * Where a reading stand is kept: the chapter, under the prefix of a profile with its own progress (`lib/profiles.ts`
+ * sets it; the shared stands have none). The one place a stand key is made.
+ */
+let standPrefix: () => string = () => ''
+export function setStandPrefix(prefix: () => string): void {
+  standPrefix = prefix
+}
+export const standKey = (seriesTitle: string, chapterTitle: string) => `${standPrefix()}${chapterKey(seriesTitle, chapterTitle)}`
+/** The prefix the stands of the profile in use carry ('' for the shared ones). */
+export const currentStandPrefix = (): string => standPrefix()
+/** The shared stand key of a profile's own one, or null when it is not one. */
+export const profileOfStand = (key: string): string | null => (key.startsWith('@') ? key.slice(1, key.indexOf('@', 1)) : null)
 
 export function readStands(): Record<string, ReadStand> {
   try {

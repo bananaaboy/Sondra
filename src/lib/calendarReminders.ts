@@ -8,10 +8,10 @@
  * read out the whole night.
  */
 
+import { merkView } from './profiles'
 import { create } from 'zustand'
 
 import { dueReminders, rememberReminders, toldReminders, useCalendar, type DueReminder } from './calendar'
-import { merkItems } from './merkliste'
 import { sendAppNotification } from './notifications'
 
 const EVERY_MS = 30_000
@@ -26,7 +26,7 @@ export function dismissReminder(key: string): void {
 
 /** One round; returns what was told. */
 export function remindNow(now: Date = new Date()): DueReminder[] {
-  const due = dueReminders(now, useCalendar.getState().events, merkItems(), toldReminders(now.getTime()))
+  const due = dueReminders(now, useCalendar.getState().events, merkView(), toldReminders(now.getTime()))
   if (due.length === 0) return []
   rememberReminders(due.map((entry) => entry.key), now.getTime())
   useReminderLines.setState((state) => ({

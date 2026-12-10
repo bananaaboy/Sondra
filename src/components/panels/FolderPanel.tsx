@@ -23,6 +23,7 @@
  * every film — and without deleting.
  */
 
+import { useMerkView } from '../../lib/profiles'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 
 import { createPortal } from 'react-dom'
@@ -67,7 +68,7 @@ import { FolderBin } from './FolderBin'
 import { FolderSubtitles } from './FolderSubtitles'
 import { DriveIcon } from '../GoogleDrive'
 import { SeasonFilingDialog } from '../SeasonFiling'
-import { createMerkItem, requestOpenSeries, setMerkItems, useMerkliste } from '../../lib/merkliste'
+import { createMerkItem, noteMerkAdded, requestOpenSeries, setMerkItems, useMerkliste } from '../../lib/merkliste'
 import { thumbnailFor, type Thumbnail } from '../../lib/thumbnails'
 import { createZip, uniqueEntryNames } from '../../lib/zip'
 import { useIngestFiles } from '../../hooks/useIngest'
@@ -600,7 +601,7 @@ function RecentMenu({ folders, onOpen }: { folders: DirectoryHandle[]; onOpen: (
  * number the files. What the names do not make clear stays where it is.
  */
 function FilingOffer({ files, onDone }: { files: FolderFile[]; onDone: (where: string, count: number) => void }) {
-  const merk = useMerkliste()
+  const merk = useMerkView()
   const groups = useMemo(() => unfiledEpisodes(files, merk), [files, merk])
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -685,6 +686,7 @@ function NewSeriesOffer({ files }: { files: FolderFile[] }) {
   const add = (list: FoundSeries[]) => {
     const created = list.map((series) => createMerkItem(seriesToMerkItem(series)))
     setMerkItems((current) => [...created, ...current])
+    noteMerkAdded(created.map((item) => item.id))
     setAdded(created.map((item) => ({ id: item.id, title: item.title })))
   }
   const ignore = (series: FoundSeries) => {
@@ -820,7 +822,7 @@ function FolderSheet({ title, onClose, children }: { title: string; onClose: () 
 /* -------------------------------------------------------------------------- */
 
 function ContinueRow({ files, onPlay }: { files: FolderFile[]; onPlay: (queue: FolderEpisode[]) => void }) {
-  const merk = useMerkliste()
+  const merk = useMerkView()
   const setPanel = useSession((state) => state.setPanel)
   const series = useMemo(() => folderSeries(files, merk), [files, merk])
   if (series.length === 0) return null
@@ -976,7 +978,7 @@ export function FolderPanel() {
   const setPanel = useSession((state) => state.setPanel)
   const log = useSession((state) => state.log)
   const { ingest } = useIngestFiles()
-  const merk = useMerkliste()
+  const merk = useMerkView()
   const drive = useDrive((state) => driveLinked(state))
   const driveConfigured = useDrive((state) => state.configured)
   const fromDrive = scan?.source === 'drive'
