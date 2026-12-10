@@ -15,6 +15,7 @@
  * paste, choose, download.
  */
 
+import { PAGE_GLYPHS, ShapeArt, ShapeMark } from '../ShapeArt'
 import { useMerkView } from '../../lib/profiles'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -71,7 +72,6 @@ import {
 import { serviceConnection } from '../../lib/serviceState'
 import { kindFromMime, useSession } from '../../state/store'
 import { ArrowRight, Button, Card, Notice, Progress, Select, Toggle } from '../ui/primitives'
-import { SCENES } from '../StartArt'
 import { ChoiceRow } from '../editor/EditorShell'
 import { loadFfmpeg, runFfmpeg } from '../../lib/ffmpegClient'
 import { AdvancedDownloader } from './DownloaderAdvanced'
@@ -713,9 +713,6 @@ function WayTile({
     </button>
   )
 }
-
-/** The start page's picture of a download, small beside the heading. */
-const DownloadArt = SCENES.downloader
 
 function FlowIcon({ children }: { children: ReactNode }) {
   return (
@@ -2575,9 +2572,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       <section aria-labelledby="download-title" className="rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line sm:p-[24px]">
         <div className="mb-[16px] flex flex-wrap items-center justify-between gap-[12px]">
           <div className="flex min-w-0 items-center gap-[16px]">
-            <span className="hidden h-[68px] w-[120px] shrink-0 sm:block" aria-hidden>
-              <DownloadArt />
-            </span>
+            <ShapeArt shapes={['cookie7', 'clover', 'circle']} glyph={PAGE_GLYPHS.herunterladen} />
             <div className="flex min-w-0 flex-col gap-[4px]">
               <h2 id="download-title" className="display-md">Ein Video oder Lied von einer Adresse</h2>
               <p className="text-small text-prose">Link einfügen, nachsehen, Fassung wählen — die Datei landet, wo Sie es eingestellt haben.</p>
@@ -3445,7 +3440,10 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         <Card tone="keylime" className="rise">
           <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line pb-[12px]">
             <div>
-              <h3 className="text-subheading text-ink">{batchEntries.length} Einträge</h3>
+              <h3 className="flex items-center gap-[10px] text-subheading text-ink">
+                <ShapeMark shape="cookie7" tint={batchBusy ? "bg-ink" : "bg-panel-mid"} />
+                {batchEntries.length} Einträge
+              </h3>
               <p className="mt-[2px] text-small text-muted">
                 {batchEntries.filter((e) => e.status === 'done').length} von {batchEntries.length} geladen
                 {batchEntries.filter((e) => e.status === 'error').length > 0
@@ -3863,7 +3861,10 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         <section aria-labelledby="download-history" className="flex flex-col">
           <div className="flex flex-wrap items-end justify-between gap-[8px] border-b border-line pb-[10px]">
             <div>
-              <h3 id="download-history" className="text-subheading text-ink">Zuletzt geladen</h3>
+              <h3 id="download-history" className="flex items-center gap-[10px] text-subheading text-ink">
+                <ShapeMark shape="squircle" />
+                Zuletzt geladen
+              </h3>
               <p className="mt-[2px] text-small text-prose">Die letzten {history.length} Adressen, nur auf diesem Gerät.</p>
             </div>
             <Button
@@ -3941,7 +3942,10 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       ) : null}
 
       <section aria-labelledby="download-ways" className="flex flex-col gap-[10px]">
-        <h3 id="download-ways" className="text-subheading text-ink">Weitere Wege</h3>
+        <h3 id="download-ways" className="flex items-center gap-[10px] text-subheading text-ink">
+          <ShapeMark shape="clover" />
+          Weitere Wege
+        </h3>
         <div className="grid gap-[8px] sm:grid-cols-3">
           <WayTile
             title="Datei oder Stream"

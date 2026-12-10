@@ -4,6 +4,7 @@
  * poster that is only a name.
  */
 
+import { ShapeMark, stateShape } from './ShapeArt'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -276,9 +277,9 @@ export function StatusGlyph({ status, className = 'size-[16px]' }: { status: She
 export function ShelfDivider({ label, count, status }: { label: string; count: number; status: ShelfStatus }) {
   return (
     <h3 className="m-0 flex min-h-[148px] flex-col justify-between self-stretch rounded-card bg-panel-soft p-[14px] text-ink ring-1 ring-inset ring-line">
-      <span className="grid size-[34px] place-items-center rounded-pill bg-raised ring-1 ring-inset ring-line">
+      <ShapeMark shape={stateShape(status)} tint={status === 'watching' || status === 'reading' ? 'bg-ink text-on-ink' : 'bg-panel-mid'} className={`size-[38px] ${status === 'watching' || status === 'reading' ? 'text-on-ink' : 'text-ink'}`}>
         <StatusGlyph status={status} />
-      </span>
+      </ShapeMark>
       <span className="flex flex-col gap-[2px]">
         <span className="value text-heading-sm font-semibold leading-none">{count}</span>
         <span className="text-body font-semibold">{label}</span>
