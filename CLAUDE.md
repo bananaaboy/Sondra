@@ -1561,7 +1561,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   60 Punkten im selben Winkel (gleiten in jedem Browser ineinander, `d:` täte es in Safari nicht), die Form liegt auf
   einem inneren Span (der Fokusring bleibt). Falsch schüttelt, richtig dreht die Formen auf und hebt die Sperre weg,
   dann erst `onOpen` (650 ms; ohne Bewegung sofort). Die Feder (`--ease-spring`) gibt es nur hier (DESIGN.md, „Die
-  Formen der Sperre“). Szenario „sperre“ (Felder am Schreibtisch, Tastenfeld schmal, Polygone mit 60 Punkten).
+  Formen der Sperre“); seit 1.3.2 stehen die Formen auch als stilles Zeichen in Merkliste, „Lesen“ und
+  Herunterladen (DESIGN.md, „Wo die Formen sonst stehen“). Szenario „sperre“ (Felder am Schreibtisch, Tastenfeld schmal, Polygone mit 60 Punkten).
 - **Einstellungen** (6.12.2026, 1.2.23: „Einstellungen, wo nicht Tab sind … Google Drive, PIN und so weiter“;
   `components/Settings.tsx`): ein Fenster, **kein Reiter** — das Zahnrad rechts in der Kopfzeile
   (`SettingsButton`, `data-settings-button`, hält das Fenster; `SettingsDialog.tsx` wird erst beim ersten Öffnen
@@ -1628,6 +1629,38 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Suche, Pillen je Linie, die zwei neuesten offen, ältere gefaltet. **Nicht gelaufen:** gegen echtes Google
   Drive (Galerie, PIN über Geräte, „Sondra/Lesen“), auf einem Telefon (Pinch nur per CDP nachgestellt, nie in einem
   echten WebView; Vibrationen gespürt), „Laden“ im Leser gegen echte Erweiterungen.
+- **1.3.2** (10.12.2026; Szenarien „profile“, „lesen-neu“, „einstellungen“): **Profile** (`lib/profiles.ts`,
+  `lib/profilesDrive.ts`, `components/Profiles.tsx`; Wunsch: „Profile für Lesen und Merkliste … falls du Mangas hast, wo
+  du in der Schule nicht lesen kannst … 1 Main, wo nie gelöscht werden kann … separater Lesezustand oder gleich wie
+  Main … mehrere auswählen, hinzufügen und entfernen“). **Ein Profil ist eine Ansicht, keine zweite Liste:** je Teil
+  (`merk`, `lesen`) ein `scope` `{mode: all | only | except, ids, state: main | own}`. Die Liste selbst bleibt ganz
+  (Abgleich, Export, Anytype sehen alles); was gezeigt wird, geht durch `merkView`/`useMerkView` (Merkliste,
+  Startseite, Kalender, Ordner, Player-Haken, neue Folgen, Galerie-Cover, Einordnen) bzw. `shows(profile.lesen, …)`
+  (Bibliothek, Gemerktes, neue Kapitel; Verlauf, Statistik und Würfeln rechnen über die gefilterte Bibliothek).
+  **Eigener Stand:** in der Merkliste eine Auflage je Profil über `updateMerkItem` (beim Umstellen mit dem Stand des
+  Hauptprofils gefüllt), in „Lesen“ ein Vorsatz `@<id>@` vor dem Schlüssel der Stände (`standPrefix`). Gespeichert in
+  `sondra:profile` (unter dem PIN) und in Drive `Sondra/Profile/Sondra-Profile.json` — die Serien dort nur mit Kennung,
+  nie mit Namen; zusammengeführt je Profil nach `updatedAt`. **Welches gilt, ist Sache des Geräts**
+  (`sondra:profil:aktiv`), ein neues Gerät beginnt im Hauptprofil. Das Hauptprofil zeigt immer alles und lässt sich
+  nicht löschen; wird ein Profil gelöscht, das gerade gilt, geht das Gerät ins Hauptprofil. **„Nur mit PIN zum
+  Hauptprofil“** (nur mit PIN): in einem anderen Profil verlangt **jeder** Wechsel den PIN (`unlock`), und die
+  Einstellungen zeigen dort nur die Profile zum Wechseln (`useProfilesLocked`, `data-profile-locked`) — kein „Alles“,
+  keine Auswahl, kein Löschen, kein neues Profil, und in der Auswahl der Seite kein „Zu Profil“, nur „Aus … nehmen“;
+  sonst holte jede dieser Handlungen die versteckten Serien ohne PIN zurück. **Grenze, gesagt:** die Datei in Drive ist
+  nicht unterschrieben; wer das Konto hat, kann sie ändern. **Mehrere auf einmal:** `ProfileBulk` in der Leiste von
+  `BulkEdit` beider Seiten; in den Einstellungen `SeriesPicker` mit Häkchen. **Die Häkchen sind Knöpfe mit
+  `role="checkbox"`, keine `<input type=checkbox>`:** im Fenster der Einstellungen (`onClickCapture` für den Schlag des
+  Bildes) kam `onChange` eines echten Kästchens nie an. Je Profil „Cover zeigen“ (`useCoversShown`, aus = Name auf der
+  Kachel). **Datum je Kapitel** (`lib/chapterDates.ts`): „hinzugefügt heute“, „hinzugefügt 3. Dez.“ — die Zeit der
+  Datei (Drive `modifiedTime`, `lastModified` auf dem Gerät, `QKept.at` aus „Quellen“), nie als Erscheinungstag
+  ausgegeben; gemerkt in `sondra-lesen-cache` (Version 2, `dates`), ein gemerkter Scan ohne Daten wird neu gelesen.
+  **Formen** (`ShapeArt`, `ShapeMark`) im Kopf von Merkliste, „Lesen“, Herunterladen und an ihren Überschriften, still.
+  **Einstellungen** wechseln ihre Teile ohne Drehung (`part-in`). **Schneller:** der Schnee zeichnet über WAAPI auf dem
+  Compositor (Leerlauf am gedrosselten Handy 45 % → 0,4 % Rechenzeit, Scrollen 59 % → rund 16 %), die Bilder der
+  Einstellungen rechnen nur sichtbar. Merkliste und „Lesen“ mit 200 Einträgen: gemessen gleich schnell wie 1.3.1 (das
+  Scrollen kostet Malen der Kacheln, nicht die Formen — ohne Schatten, `clip-path` und Animationen gleich). Die Sperre
+  ist nicht gemessen. **Nicht gelaufen:** gegen echtes Google Drive (Profile über Geräte), auf einem Telefon, die
+  Kapitel-Daten aus einem echten Geräte-Ordner.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

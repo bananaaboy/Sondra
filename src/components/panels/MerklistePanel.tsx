@@ -1098,7 +1098,7 @@ export function MerklistePanel() {
         }
         onRemove={removeChosen}
         removeLabel="von der Merkliste nehmen"
-        extra={<ProfileBulk part="merk" ids={[...pick.chosen]} />}
+        extra={<ProfileBulk part="merk" hide ids={[...pick.chosen]} />}
       />
 
       <Transfer items={items} link={anytypeLink} onAnytype={() => setAnytypeOpen(true)} />
@@ -3337,6 +3337,7 @@ function ShuffleDialog({
 }) {
   const [currentId, setCurrentId] = useState<string | null>(null)
   const openHere = useOpenHere()
+  const coversShown = useCoversShown()
 
   useEffect(() => {
     if (open) {
@@ -3357,7 +3358,7 @@ function ShuffleDialog({
   const progress = itemProgress(item)
   const stand = standLabel(item)
   const cover = seriesCover(item)
-  const poster = useCoversShown() && cover && cover.src ? cover : null
+  const poster = coversShown && cover && cover.src ? cover : null
   const hasUrl = Boolean(item.url?.trim())
   const canAdvance = !caughtUp(seasonsOf(item)) && item.episode !== null
 

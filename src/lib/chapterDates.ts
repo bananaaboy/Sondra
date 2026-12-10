@@ -84,5 +84,14 @@ export function chapterDay(ms: number, now = Date.now()): string {
   return new Date(ms).getFullYear() === new Date(now).getFullYear() ? SHORT.format(ms) : LONG.format(ms)
 }
 
+/**
+ * What a chapter row says: when the file came, said as that — a hundred chapters downloaded today all say
+ * „hinzugefügt heute“, which must not read as the day they came out.
+ */
+export function chapterAdded(ms: number, now = Date.now()): string {
+  const day = chapterDay(ms, now)
+  return `hinzugefügt ${day === 'Heute' || day === 'Gestern' ? day.toLowerCase() : day}`
+}
+
 /** For a tooltip: the whole date and time. */
 export const chapterWhen = (ms: number): string => FULL.format(ms)

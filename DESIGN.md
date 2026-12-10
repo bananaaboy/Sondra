@@ -582,10 +582,23 @@ als `clip-path: polygon()` aus `lib/shapes.ts` — Squircle, Keks mit vier bis
 neun Buckeln, Kleeblatt, Blume, Stern, Edelstein —, jede mit 60 Punkten im
 selben Winkel, damit eine in die andere übergeht. Eine Taste ruht als Squircle
 und nimmt beim Zeigen und Drücken ihre eigene Form; jede Ziffer landet als
-eine Form; das Bild links (am Schreibtisch) wechselt mit jeder Ziffer. Sonst
-nirgends: der Rest der Seite bleibt bei `rounded-card`/`-nav`/`-pill`. Die
+eine Form; das Bild links (am Schreibtisch) wechselt mit jeder Ziffer. Die
 Form liegt auf einem inneren Span, nie auf dem Knopf — `clip-path` schnitte
 den Fokusring mit ab.
+
+**Wo die Formen sonst stehen** (seit 1.3.1 und 1.3.2): in den Einstellungen und
+„Was ist neu“ (je Teil ein Bild aus drei Formen), und seit dem 10.12.2026 als
+**stilles Zeichen** in Merkliste, „Lesen“ und Herunterladen (`components/ShapeArt.tsx`:
+`ShapeArt` im Kopf der Seite, drei Formen mit einem Symbol, kommen einmal an;
+`ShapeMark` vor Gruppen- und Abschnittsüberschriften, je Stand eine eigene Form;
+die Profile tragen eine Form als Marke). Dort bewegen sie sich nicht — kein
+Morphen, kein Drehen, kein Neigen: ein statischer `clip-path` kostet beim
+Scrollen nichts, und eine Seite voller Kacheln ist kein Ort für Bewegung. Die
+Feder (`--ease-spring`) und das Ineinandergleiten bleiben der Sperre. Die
+Flächen der Seite (Blöcke, Kacheln, Knöpfe) bleiben bei
+`rounded-card`/`-nav`/`-pill`; Formen sind Zeichen, nie Behälter. Die
+Einstellungen wechseln ihre Teile ohne Drehung (`part-in`: einblenden, 8 px
+hoch; am 10.12.2026 „mega unprofessionell“ genannt).
 
 **Die Zwei-Stärken-Regel.** Es gibt genau zwei Linien: die Haarlinie der
 Tabelle und die schwerere Linie, die einen Abschnitt eröffnet. Beide sind eigene Farbtokens und
