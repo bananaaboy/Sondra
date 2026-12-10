@@ -225,9 +225,16 @@ function LesenLibrary({
     if (library && library.series.length > 0) rememberLesenTitles(library.series.map((series) => series.title))
   }, [library])
 
+  // Every read (and „Anderer Ordner“) takes a new number; a read that finishes after a newer one began
+  // leaves the library alone — otherwise a slow re-read behind the cached names brought the old folder
+  // back after „Anderer Ordner“ was pressed.
+  const readGen = useRef(0)
+  const current = (gen: number) => gen === readGen.current
+
   // The names of last time stand at once (`mangaCache`); the place is read again behind them, and the
   // library changes only when that finds other files (4.12.2026: „braucht immer seine Zeit“).
   const read = async (handle: DirectoryHandle) => {
+    const gen = ++readGen.current
     setProblem(null)
     try {
       if (!(await allowed(handle, 'read', true))) {
@@ -236,6 +243,7 @@ function LesenLibrary({
       }
       const key = scanKey('device', handle.name)
       const cached = await keptScan(key)
+      if (!current(gen)) return
       if (cached && cached.paths.length > 0) {
         setRoot(deviceRoot(handle, cached.paths, cached.truncated))
         setSource('device')
@@ -251,7 +259,7 @@ function LesenLibrary({
       })
       keepScan(key, { paths: scanned.paths, truncated: scanned.truncated })
       noteNewChapters(chaptersAdded(cached?.paths ?? [], scanned.paths, scanned.name))
-      if (!cached || !sameNames(cached.paths, scanned.paths)) {
+      if (current(gen) && (!cached || !sameNames(cached.paths, scanned.paths))) {
         setRoot(scanned)
         setSource('device')
         if (!cached) setOpenId(null)
@@ -265,10 +273,12 @@ function LesenLibrary({
   }
 
   const readDrive = async (folder: DriveFolderChoice) => {
+    const gen = ++readGen.current
     setProblem(null)
     const key = scanKey('drive', folder.id)
     try {
       const cached = await keptScan(key)
+      if (!current(gen)) return
       if (cached?.drive && cached.paths.length > 0) {
         const files = new Map(Object.entries(cached.drive).map(([path, [id, size, modified]]) => [path, { id, size, modified }]))
         setRoot(driveRoot(folder, files, cached.truncated))
@@ -284,7 +294,7 @@ function LesenLibrary({
       })
       keepScan(key, { paths: scanned.paths, truncated: scanned.truncated, drive: scanned.driveIds })
       noteNewChapters(chaptersAdded(cached?.paths ?? [], scanned.paths, scanned.name))
-      if (!cached?.drive || !sameNames(cached.paths, scanned.paths) || !datedScan(cached.drive)) {
+      if (current(gen) && (!cached?.drive || !sameNames(cached.paths, scanned.paths) || !datedScan(cached.drive))) {
         setRoot(scanned)
         setSource('drive')
         if (!cached?.drive) setOpenId(null)
@@ -299,10 +309,13 @@ function LesenLibrary({
 
   /** What Sondra downloaded onto this phone through „Quellen“ (Android app only). */
   const readPhone = async () => {
+    const gen = ++readGen.current
     setProblem(null)
     setBusy('Liest, was auf dem Handy liegt …')
     try {
-      setRoot(await phoneRoot())
+      const phone = await phoneRoot()
+      if (!current(gen)) return
+      setRoot(phone)
       // Chapters finished while „Quellen“ was closed reach Drive now (when it is linked and switched on).
       void sendPhoneChaptersToDrive().catch(() => undefined)
       setSource('phone')
@@ -319,6 +332,7 @@ function LesenLibrary({
    * last time stand at once, „Sondra/Lesen“ is read behind them and only what is new is added (1.3.1).
    */
   const readMihon = async (fromClick = true) => {
+    const gen = ++readGen.current
     setProblem(null)
     // The sign-in of the header („Drive anmelden“), from this click — the popup has to open within it.
     if (!driveReadable() && !(fromClick && (await connectDrive()))) {
@@ -326,6 +340,7 @@ function LesenLibrary({
       return
     }
     const cached = await keptScan(MIHON_SCAN).catch(() => undefined)
+    if (!current(gen)) return
     const fromCache = Boolean(cached?.drive && cached.paths.length > 0)
     if (cached?.drive && fromCache) {
       const files = new Map(Object.entries(cached.drive).map(([path, [id, size, modified]]) => [path, { id, size, modified }]))
@@ -340,7 +355,7 @@ function LesenLibrary({
       const scan = await mihonDriveScan(fromCache ? undefined : (names) => setBusy(`Liest „Sondra/Lesen“ in Drive … ${names.toLocaleString('de-DE')} Dateien`))
       keepScan(MIHON_SCAN, { paths: scan.root.paths, truncated: scan.root.truncated, drive: scan.ids })
       noteNewChapters(chaptersAdded(cached?.paths ?? [], scan.root.paths, scan.root.name))
-      if (!fromCache || !sameNames(cached!.paths, scan.root.paths) || !datedScan(cached!.drive)) {
+      if (current(gen) && (!fromCache || !sameNames(cached!.paths, scan.root.paths) || !datedScan(cached!.drive))) {
         setRoot(scan.root)
         setSource('mihon')
         if (!fromCache) setOpenId(null)
@@ -363,6 +378,7 @@ function LesenLibrary({
     setProblem(null)
     setRefreshNote(null)
     setRefreshing(true)
+    const gen = readGen.current
     const before = root.paths
     // In the app the kept titles of „Quellen“ are asked as well (behind, they take longer).
     if (QUELLEN_HERE && useNewChapters.getState().settings.sources) void checkBooks().catch(() => undefined)
@@ -391,6 +407,7 @@ function LesenLibrary({
         setRefreshNote('Diesen Ordner kann Sondra nicht neu lesen — wählen Sie ihn noch einmal.')
         return
       }
+      if (!current(gen)) return
       const fresh = noteNewChapters(chaptersAdded(before, next.paths, next.name))
       if (!sameNames(before, next.paths)) setRoot(next)
       setRefreshNote(fresh > 0 ? `${fresh} neue ${fresh === 1 ? 'Kapitel' : 'Kapitel'} gefunden.` : 'Nichts Neues — alles ist auf dem Stand.')
@@ -429,6 +446,7 @@ function LesenLibrary({
 
   const fromList = (list: FileList | null) => {
     if (!list || list.length === 0) return
+    readGen.current++
     setProblem(null)
     setRoot(mangaFromFileList(list))
     setSource('device')
@@ -570,7 +588,7 @@ function LesenLibrary({
 
   const folderButtons = (
     <>
-      <Button size="sm" disabled={busy !== null} onClick={() => (source === 'device' ? void choose() : setRoot(null))}>
+      <Button size="sm" disabled={busy !== null} onClick={() => (source === 'device' ? void choose() : (readGen.current++, setRoot(null)))}>
         {root ? (source === 'drive' ? 'Anderer Ordner' : 'Anderer Ordner') : 'Ordner wählen'}
       </Button>
     </>
