@@ -2,6 +2,20 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.2",
+      "date": "2026-12-10",
+      "items": [
+        "Profile für Merkliste und „Lesen“: Legen Sie unter Einstellungen → Profile weitere Profile an, etwa „Schule“, und bestimmen Sie für jedes, was es zeigt — alles, nur Gewähltes oder alles ausser bestimmten Serien — und ob es denselben Stand wie das Hauptprofil hat oder einen eigenen. Gewechselt wird oben in Merkliste und „Lesen“. Es braucht kein Konto: die Profile reisen mit Google Drive auf Ihre anderen Geräte, welches gilt, wählt jedes Gerät selbst.",
+        "Das Hauptprofil lässt sich nie löschen. Mit „Nur mit PIN zum Hauptprofil“ kommt man aus einem anderen Profil nur mit dem PIN zurück, und solange lassen sich die Profile dort auch nicht ändern oder löschen.",
+        "Mehrere auf einmal: Wählen Sie in Merkliste oder „Lesen“ mehrere Serien (Strg/⌘ oder Umschalt + Klick) und legen Sie sie mit „Zu Profil“ in ein anderes Profil oder nehmen Sie sie mit „Aus … nehmen“ aus dem jetzigen. In den Einstellungen holen Sie Serien mit Häkchen aus dem Hauptprofil.",
+        "Je Profil lässt sich auch „Cover zeigen“ abschalten — dann steht auf der Kachel nur der Name.",
+        "„Lesen“ sagt bei jedem Kapitel, seit wann es da ist („hinzugefügt gestern“, „hinzugefügt 3. Dez.“) — aus Drive, aus dem Ordner auf dem Gerät und aus „Quellen“.",
+        "Merkliste, „Lesen“ und Herunterladen tragen jetzt die Formen der Einstellungen und der Sperre: ein Bild im Kopf, Formen an den Überschriften und an den Gruppen.",
+        "Die Einstellungen wechseln ruhiger zwischen ihren Teilen: kein Hereindrehen mehr, nur ein kurzes Einblenden.",
+        "Schneller: der Schnee läuft auf der Grafikkarte (im Leerlauf von rund 45 % auf unter 1 % Rechenzeit gemessen, beim Scrollen von 59 % auf etwa 16 %), und die Bilder der Einstellungen rechnen nur, solange sie zu sehen sind."
+      ]
+    },
+    {
       "version": "1.3.1",
       "date": "2026-12-09",
       "items": [

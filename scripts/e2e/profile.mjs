@@ -240,6 +240,55 @@ check('Ein zweites Gerät bekommt die Profile über Drive', (await phone.page.lo
 check('… und beginnt im Hauptprofil — welches gilt, wählt jedes Gerät', /Hauptprofil/.test(await phone.page.locator('[data-profile-switch]').innerText().catch(() => '')))
 await phone.context.close()
 
+/* -- „Nur mit PIN zum Hauptprofil“: shut in „Schule“, nothing about the profiles can be changed --------------------- */
+await openProfiles(laptop)
+await laptop.sheet.locator('[data-settings-nav="pin"]').click()
+await laptop.sheet.getByRole('button', { name: 'PIN festlegen' }).click()
+for (const digit of '2580') await laptop.sheet.getByRole('button', { name: digit, exact: true }).click()
+await laptop.sheet.getByRole('button', { name: 'Weiter' }).click()
+for (const digit of '2580') await laptop.sheet.getByRole('button', { name: digit, exact: true }).click()
+await laptop.sheet.getByText('PIN festgelegt').waitFor({ timeout: 20_000 })
+await laptop.sheet.locator('[data-settings-nav="profile"]').click()
+// Still in „Schule“ and no guard yet: the editor is whole. Guard the main, then go back into „Schule“.
+await laptop.sheet.locator('[data-profile-row="main"]').click()
+await laptop.sheet.getByRole('switch', { name: /Nur mit PIN zum Hauptprofil/ }).click()
+await laptop.sheet.locator('[data-profile-locked]').waitFor({ timeout: 5_000 })
+check('Mit PIN geschützt: in „Schule“ zeigen die Einstellungen nur noch die Profile zum Wechseln', (await laptop.sheet.locator('[data-profile-locked]').count()) === 1)
+check('… kein Löschen, keine Wahl, was es zeigt, keine Auswahl der Serien, kein neues Profil',
+  (await laptop.sheet.locator('[data-profile-delete]').count()) === 0 &&
+  (await laptop.sheet.getByRole('radio', { name: 'Alles' }).count()) === 0 &&
+  (await laptop.sheet.locator('[data-profile-pick]').count()) === 0 &&
+  (await laptop.sheet.locator('[data-profile-new]').count()) === 0)
+await laptop.sheet.locator('[data-profile-choice="main"]').click()
+const pinAsk = laptop.page.locator('[data-profile-pin]')
+await pinAsk.waitFor({ timeout: 5_000 })
+check('Zum Hauptprofil fragt der PIN', (await pinAsk.count()) === 1)
+await pinAsk.getByRole('textbox', { name: 'PIN' }).fill('1111')
+await pinAsk.getByRole('button', { name: 'Wechseln' }).click()
+await pinAsk.getByText('Der PIN stimmt nicht').waitFor({ timeout: 10_000 })
+await pinAsk.getByRole('button', { name: 'Abbrechen' }).click()
+await pinAsk.waitFor({ state: 'hidden', timeout: 5_000 })
+check('… ein falscher PIN lässt das Gerät in „Schule“', /Schule/.test(await laptop.page.evaluate(() => JSON.stringify(localStorage.getItem('sondra:profil:aktiv')))) || (await laptop.sheet.locator('[data-profile-locked]').count()) === 1)
+await closeSettings(laptop)
+// A hash, not a reload: with a PIN set, a reload would stand before the lock screen.
+await laptop.page.evaluate(() => (location.hash = '#merkliste'))
+await laptop.page.waitForTimeout(600)
+await laptop.panel.getByText('Geheim').first().click({ modifiers: [modifier] })
+await laptop.panel.getByText('Beta').first().click({ modifiers: [modifier] })
+const lockedBulk = laptop.page.locator('[data-profile-bulk]')
+await lockedBulk.waitFor({ timeout: 5_000 }).catch(() => undefined)
+check('… und in der Auswahl gibt es „Zu Profil“ nicht, nur „Aus „Schule“ nehmen“', (await lockedBulk.getByRole('button', { name: 'Zu Profil' }).count()) === 0 && (await lockedBulk.locator('[data-profile-hide]').count()) === 1, await lockedBulk.innerText().catch(() => '-'))
+await laptop.page.keyboard.press('Escape')
+await laptop.page.locator('[data-profile-switch]').getByRole('button').first().click()
+await laptop.page.locator('[data-closes][data-profile-choice="main"]').click()
+await pinAsk.waitFor({ timeout: 5_000 })
+await pinAsk.getByRole('textbox', { name: 'PIN' }).fill('2580')
+await pinAsk.getByRole('button', { name: 'Wechseln' }).click()
+await pinAsk.waitFor({ state: 'hidden', timeout: 20_000 })
+check('Mit dem richtigen PIN ist das Gerät wieder im Hauptprofil, „Geheim“ inbegriffen', /Geheim/.test(await titles(laptop.panel)))
+await laptop.page.evaluate(() => (location.hash = '#lesen'))
+await laptop.page.waitForTimeout(600)
+
 /* -- Delete „Schule“: the device goes back to the main, the list stays whole ----------------------------------------- */
 await openProfiles(laptop)
 await laptop.sheet.locator('[data-profile-row]').filter({ hasText: 'Schule' }).click()

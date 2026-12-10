@@ -38,14 +38,30 @@ export function ProfileMark({ shape, on = false, size = 18 }: { shape: ShapeName
 
 /* -- Switching ---------------------------------------------------------------------------------------------------- */
 
-/** Switch to a profile; the main one asks for the PIN when it is guarded and a PIN is set. */
+/**
+ * Whether this device is shut in a side profile: the main one is guarded, a PIN is set, and another profile is in use.
+ * Then the profiles can be switched only with the PIN, and nothing about them can be changed here — otherwise
+ * „Alles“, ticking every series, or deleting „Schule“ would bring the hidden series back without it.
+ */
+function lockedNow(): boolean {
+  const { file, active } = useProfiles.getState()
+  const main = file.profiles.find((profile) => profile.id === MAIN)
+  return Boolean(main?.guarded) && vaultSet() && active !== MAIN
+}
+export function useProfilesLocked(): boolean {
+  const guarded = useProfiles((state) => Boolean(state.file.profiles.find((profile) => profile.id === MAIN)?.guarded))
+  const active = useProfiles((state) => state.active)
+  return guarded && active !== MAIN && vaultSet()
+}
+
+/** Switch to a profile; while shut in a side profile (`lockedNow`) any other one asks for the PIN first. */
 function useSwitch(): { go: (profile: Profile) => void; asking: Profile | null; dialog: ReactElement | null } {
   const [asking, setAsking] = useState<Profile | null>(null)
   const [pin, setPin] = useState('')
   const [wrong, setWrong] = useState(false)
   const [busy, setBusy] = useState(false)
   const go = (profile: Profile) => {
-    if (profile.id === MAIN && profile.guarded && vaultSet() && useProfiles.getState().active !== MAIN) {
+    if (lockedNow() && profile.id !== useProfiles.getState().active) {
       setPin('')
       setWrong(false)
       setAsking(profile)
@@ -78,7 +94,7 @@ function useSwitch(): { go: (profile: Profile) => void; asking: Profile | null; 
         }}
         data-profile-pin
       >
-        <p className="m-0 text-small text-prose">Das Hauptprofil ist mit dem PIN geschützt.</p>
+        <p className="m-0 text-small text-prose">Die Profile sind mit dem PIN geschützt: ohne ihn bleibt dieses Gerät im Profil, das es gerade verwendet.</p>
         <TextInput type="password" autoFocus autoComplete="off" value={pin} onChange={(event) => setPin(event.target.value)} aria-label="PIN" placeholder="PIN" />
         {wrong ? <p className="m-0 text-small text-ink">! Der PIN stimmt nicht.</p> : null}
         <div className="flex justify-end gap-[8px]">
@@ -100,6 +116,7 @@ export function ProfileSwitch() {
   const list = useProfiles((state) => state.file.profiles)
   const active = useActiveProfile()
   const { go, dialog } = useSwitch()
+  const locked = useProfilesLocked()
   // With only the main there is nothing to switch to: one way to make a second one, in „Mehr“ of the page.
   if (list.length < 2) return null
   return (
@@ -129,9 +146,11 @@ export function ProfileSwitch() {
               {profile.id === MAIN ? <span className="text-micro text-prose">Haupt</span> : null}
             </button>
           ))}
-          <div className="mt-[4px] border-t border-line pt-[4px]">
-            <MenuItem onClick={() => openSettings('profile')}>Profile verwalten …</MenuItem>
-          </div>
+          {locked ? null : (
+            <div className="mt-[4px] border-t border-line pt-[4px]">
+              <MenuItem onClick={() => openSettings('profile')}>Profile verwalten …</MenuItem>
+            </div>
+          )}
         </MoreMenu>
       </span>
       {dialog}
@@ -145,7 +164,10 @@ export function ProfileSwitch() {
 export function ProfileBulk({ part, ids, hide = false }: { part: ProfilePart; ids: string[]; hide?: boolean }) {
   const list = useProfiles((state) => state.file.profiles)
   const active = useActiveProfile()
-  const others = list.filter((profile) => profile.id !== MAIN && profile.id !== active.id)
+  const locked = useProfilesLocked()
+  // Shut in a side profile, series may leave it but not go anywhere: putting them into another profile could be the
+  // way round the PIN.
+  const others = locked ? [] : list.filter((profile) => profile.id !== MAIN && profile.id !== active.id)
   const [done, setDone] = useState<string | null>(null)
   const canHide = hide && active.id !== MAIN
   if (!others.length && !canHide) return null
@@ -373,7 +395,37 @@ export function ProfileSettings() {
   const [editing, setEditing] = useState<string>(active.id)
   const [asking, setAsking] = useState(false)
   const { go, dialog } = useSwitch()
+  const locked = useProfilesLocked()
   const profile = list.find((entry) => entry.id === editing) ?? list[0]
+  if (locked) {
+    return (
+      <div className="flex flex-col gap-[14px]" data-profile-settings data-profile-locked>
+        <p className="m-0 text-small text-prose">
+          Dieses Gerät verwendet „{active.name}“, und die Profile sind mit dem PIN geschützt. Ändern lassen sie sich erst wieder im Hauptprofil; wechseln geht mit dem PIN.
+        </p>
+        <ul className="m-0 flex list-none flex-col gap-[2px] p-0" aria-label="Profile">
+          {list.map((entry) => (
+            <li key={entry.id} className="max-w-none">
+              <button
+                type="button"
+                onClick={() => (entry.id === active.id ? undefined : go(entry))}
+                aria-current={entry.id === active.id ? 'true' : undefined}
+                data-profile-choice={entry.id}
+                className={`press flex w-full items-center gap-[12px] rounded-card px-[10px] py-[8px] text-left ${entry.id === active.id ? 'bg-panel-soft' : 'hover:bg-panel-soft/70'}`}
+              >
+                <ProfileMark shape={entry.shape} on={entry.id === active.id} size={26} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-small font-semibold text-ink">{entry.name}</span>
+                  <span className="truncate text-small text-prose">{entry.id === active.id ? 'Auf diesem Gerät' : 'Wechseln mit PIN'}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {dialog}
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-[18px]" data-profile-settings>
       <div className="flex flex-col gap-[12px]">

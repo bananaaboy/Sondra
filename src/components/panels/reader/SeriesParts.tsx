@@ -7,7 +7,7 @@
  * over-sharpened), with the part and the shape chosen in `CoverField`.
  */
 
-import { chapterDay, chapterWhen, useChapterDates } from '../../../lib/chapterDates'
+import { chapterAdded, chapterWhen, useChapterDates } from '../../../lib/chapterDates'
 import { useCoversShown } from '../../../lib/profiles'
 import { useEffect, useRef, useState } from 'react'
 
@@ -736,8 +736,8 @@ export function SeriesPage({
                         {sub}
                         {sub && dates[chapter.id] ? ' · ' : null}
                         {dates[chapter.id] ? (
-                          <time dateTime={new Date(dates[chapter.id]).toISOString()} title={`Hierher gelegt: ${chapterWhen(dates[chapter.id])}`} data-chapter-date>
-                            {chapterDay(dates[chapter.id])}
+                          <time dateTime={new Date(dates[chapter.id]).toISOString()} title={`Die Datei kam am ${chapterWhen(dates[chapter.id])} — nicht unbedingt der Tag, an dem das Kapitel erschien.`} data-chapter-date>
+                            {chapterAdded(dates[chapter.id])}
                           </time>
                         ) : null}
                       </span>
