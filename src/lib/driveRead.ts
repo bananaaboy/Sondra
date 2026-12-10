@@ -501,11 +501,16 @@ async function failure(response: Response): Promise<ReadError> {
   return new ReadError('failed', detail)
 }
 
+/** A file in Drive as kept: id, size and — from 1.3.2 — when it was put there. */
+export type DriveIdEntry = [string, number] | [string, number, number]
+
 export interface DriveEntry {
   id: string
   name: string
   folder: boolean
   size: number
+  /** Drive's `modifiedTime` (ms): for a chapter, when it was put there. */
+  modified?: number
 }
 
 /** The children of a folder (`root` for „Meine Ablage“), folders and files, every page. */
@@ -516,7 +521,7 @@ export async function listChildren(parent: string, signal?: AbortSignal): Promis
     const url = new URL(`${API}/files`)
     url.search = new URLSearchParams({
       q: `'${parent.replace(/'/g, "\\'")}' in parents and trashed = false`,
-      fields: 'nextPageToken,files(id,name,mimeType,size,shortcutDetails(targetId,targetMimeType))',
+      fields: 'nextPageToken,files(id,name,mimeType,size,modifiedTime,shortcutDetails(targetId,targetMimeType))',
       pageSize: '1000',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
@@ -526,14 +531,15 @@ export async function listChildren(parent: string, signal?: AbortSignal): Promis
     if (!response.ok) throw await failure(response)
     const body = (await response.json()) as {
       nextPageToken?: string
-      files?: { id: string; name: string; mimeType: string; size?: string; shortcutDetails?: { targetId?: string; targetMimeType?: string } }[]
+      files?: { id: string; name: string; mimeType: string; size?: string; modifiedTime?: string; shortcutDetails?: { targetId?: string; targetMimeType?: string } }[]
     }
     for (const file of body.files ?? []) {
       // A shortcut to a folder is walked as that folder; one to a file as the file.
       const target = file.mimeType === 'application/vnd.google-apps.shortcut' ? file.shortcutDetails : undefined
       const mime = target?.targetMimeType ?? file.mimeType
       if (mime.startsWith('application/vnd.google-apps.') && mime !== FOLDER_MIME) continue
-      out.push({ id: target?.targetId ?? file.id, name: file.name, folder: mime === FOLDER_MIME, size: Number(file.size) || 0 })
+      const modified = Date.parse(file.modifiedTime ?? '')
+      out.push({ id: target?.targetId ?? file.id, name: file.name, folder: mime === FOLDER_MIME, size: Number(file.size) || 0, ...(modified > 0 ? { modified } : {}) })
     }
     page = body.nextPageToken ?? ''
   } while (page)
@@ -666,7 +672,7 @@ export async function scanDriveFolder(
 }
 
 /** A Drive folder whose names (and ids) are known — just read, or kept from last time. */
-export function driveRoot(folder: DriveFolderChoice, files: Map<string, Pick<DriveEntry, 'id' | 'size'>>, truncated: boolean): MangaRoot {
+export function driveRoot(folder: DriveFolderChoice, files: Map<string, Pick<DriveEntry, 'id' | 'size' | 'modified'>>, truncated: boolean): MangaRoot {
   const whole = new Map<string, Promise<Blob>>()
   const media = (id: string) => `${API}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`
 
@@ -717,6 +723,7 @@ export function driveRoot(folder: DriveFolderChoice, files: Map<string, Pick<Dri
     }
   }
 
-  const driveIds = Object.fromEntries([...files].map(([path, entry]) => [path, [entry.id, entry.size] as [string, number]]))
-  return { name: folder.name, id: `drive:${folder.id}`, paths: [...files.keys()], truncated, byteSource, blob, driveIds }
+  const driveIds = Object.fromEntries([...files].map(([path, entry]) => [path, (entry.modified ? [entry.id, entry.size, entry.modified] : [entry.id, entry.size]) as DriveIdEntry]))
+  const times = Object.fromEntries([...files].filter(([, entry]) => entry.modified).map(([path, entry]) => [path, entry.modified as number]))
+  return { name: folder.name, id: `drive:${folder.id}`, paths: [...files.keys()], truncated, byteSource, blob, driveIds, times }
 }

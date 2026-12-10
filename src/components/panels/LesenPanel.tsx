@@ -65,6 +65,9 @@ let keptPart: 'library' | 'quellen' = 'library'
  * „Quellen“ — extension stores as in Mihon, chapters downloaded onto the phone.
  * Elsewhere it is the library alone.
  */
+/** A kept Drive scan from before 1.3.2 has no dates; the fresh one replaces it even with the same names. */
+const datedScan = (drive: Record<string, unknown[]> | undefined): boolean => !drive || Object.values(drive).some((entry) => entry.length > 2)
+
 export function LesenPanel() {
   const [part, setPart] = useState<'library' | 'quellen'>(() => (QUELLEN_HERE ? (usePendingAddress.getState().url ? 'quellen' : keptPart) : 'library'))
   // A link shared with Sondra (1.2.20) is opened by „Quellen“, whichever half was open.
@@ -266,7 +269,7 @@ function LesenLibrary({
     try {
       const cached = await keptScan(key)
       if (cached?.drive && cached.paths.length > 0) {
-        const files = new Map(Object.entries(cached.drive).map(([path, [id, size]]) => [path, { id, size }]))
+        const files = new Map(Object.entries(cached.drive).map(([path, [id, size, modified]]) => [path, { id, size, modified }]))
         setRoot(driveRoot(folder, files, cached.truncated))
         setSource('drive')
         setOpenId(null)
@@ -280,7 +283,7 @@ function LesenLibrary({
       })
       keepScan(key, { paths: scanned.paths, truncated: scanned.truncated, drive: scanned.driveIds })
       noteNewChapters(chaptersAdded(cached?.paths ?? [], scanned.paths, scanned.name))
-      if (!cached?.drive || !sameNames(cached.paths, scanned.paths)) {
+      if (!cached?.drive || !sameNames(cached.paths, scanned.paths) || !datedScan(cached.drive)) {
         setRoot(scanned)
         setSource('drive')
         if (!cached?.drive) setOpenId(null)
@@ -324,7 +327,7 @@ function LesenLibrary({
     const cached = await keptScan(MIHON_SCAN).catch(() => undefined)
     const fromCache = Boolean(cached?.drive && cached.paths.length > 0)
     if (cached?.drive && fromCache) {
-      const files = new Map(Object.entries(cached.drive).map(([path, [id, size]]) => [path, { id, size }]))
+      const files = new Map(Object.entries(cached.drive).map(([path, [id, size, modified]]) => [path, { id, size, modified }]))
       setRoot(mihonRootFrom(files, cached.truncated))
       setSource('mihon')
       setOpenId(null)
@@ -336,7 +339,7 @@ function LesenLibrary({
       const scan = await mihonDriveScan(fromCache ? undefined : (names) => setBusy(`Liest „Sondra/Lesen“ in Drive … ${names.toLocaleString('de-DE')} Dateien`))
       keepScan(MIHON_SCAN, { paths: scan.root.paths, truncated: scan.root.truncated, drive: scan.ids })
       noteNewChapters(chaptersAdded(cached?.paths ?? [], scan.root.paths, scan.root.name))
-      if (!fromCache || !sameNames(cached!.paths, scan.root.paths)) {
+      if (!fromCache || !sameNames(cached!.paths, scan.root.paths) || !datedScan(cached!.drive)) {
         setRoot(scan.root)
         setSource('mihon')
         if (!fromCache) setOpenId(null)

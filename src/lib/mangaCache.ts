@@ -18,6 +18,8 @@
 const DB = 'sondra-lesen-cache'
 const SCANS = 'scans'
 const COVERS = 'covers'
+/** When each chapter of a series was put there, asked of the device once (1.3.2). */
+const DATES = 'dates'
 /** Covers kept on the device; the oldest go first. */
 const COVERS_KEPT = 1500
 
@@ -25,7 +27,7 @@ export interface KeptScan {
   paths: string[]
   truncated: boolean
   /** Drive: path → [file id, size]. */
-  drive?: Record<string, [string, number]>
+  drive?: Record<string, [string, number] | [string, number, number]>
   at: number
 }
 
@@ -33,10 +35,13 @@ let opening: Promise<IDBDatabase | null> | null = null
 function db(): Promise<IDBDatabase | null> {
   opening ??= new Promise((resolve) => {
     try {
-      const request = indexedDB.open(DB, 1)
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore(SCANS)
-        request.result.createObjectStore(COVERS)
+      const request = indexedDB.open(DB, 2)
+      request.onupgradeneeded = (event) => {
+        if (event.oldVersion < 1) {
+          request.result.createObjectStore(SCANS)
+          request.result.createObjectStore(COVERS)
+        }
+        if (event.oldVersion < 2) request.result.createObjectStore(DATES)
       }
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => resolve(null)
@@ -77,6 +82,12 @@ async function put(store: string, key: string, value: unknown): Promise<void> {
     }
   })
 }
+
+/* -- When chapters were put there ------------------------------------------------------------------------ */
+
+/** Path → ms for one series of a place, as asked before. */
+export const keptDates = (key: string) => get<Record<string, number>>(DATES, key)
+export const keepDates = (key: string, dates: Record<string, number>) => put(DATES, key, dates)
 
 /* -- The names of a place --------------------------------------------------------------------------------- */
 
