@@ -406,6 +406,7 @@ export async function phoneRoot(): Promise<MangaRoot> {
     id: 'phone:mihon',
     paths: [...sizes.keys()],
     truncated: false,
+    times: Object.fromEntries(files.filter((file) => file.at > 0).map((file) => [keptPath(file.path), file.at])),
     blob: async (path) => (inDrive.has(path) ? (await driveRoot()).blob(path) : (await fetched(path)).blob()),
     byteSource: async (path) => {
       if (inDrive.has(path)) return (await driveRoot()).byteSource(path)

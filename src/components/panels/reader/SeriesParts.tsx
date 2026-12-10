@@ -7,6 +7,7 @@
  * over-sharpened), with the part and the shape chosen in `CoverField`.
  */
 
+import { chapterDay, chapterWhen, useChapterDates } from '../../../lib/chapterDates'
 import { useCoversShown } from '../../../lib/profiles'
 import { useEffect, useRef, useState } from 'react'
 
@@ -597,6 +598,7 @@ export function SeriesPage({
 }) {
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
   const [holder, cover, auto] = useCover(root, series, prefs)
+  const dates = useChapterDates(root, series)
   const [broken, setBroken] = useState<string | null>(null)
   const poster = useCoversShown() && cover && cover !== broken ? cover : null
   const [editing, setEditing] = useState(false)
@@ -729,7 +731,17 @@ export function SeriesPage({
                   <span className={`size-[8px] shrink-0 rounded-pill ${finished ? 'bg-ink' : chapterStand ? 'ring-2 ring-inset ring-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className={`truncate text-small ${finished ? 'text-muted' : 'font-medium text-ink'}`}>{label}</span>
-                    {sub ? <span className="truncate text-micro text-muted">{sub}</span> : null}
+                    {sub || dates[chapter.id] ? (
+                      <span className="truncate text-micro text-muted">
+                        {sub}
+                        {sub && dates[chapter.id] ? ' · ' : null}
+                        {dates[chapter.id] ? (
+                          <time dateTime={new Date(dates[chapter.id]).toISOString()} title={`Hierher gelegt: ${chapterWhen(dates[chapter.id])}`} data-chapter-date>
+                            {chapterDay(dates[chapter.id])}
+                          </time>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="value shrink-0 text-micro text-muted">{finished ? 'gelesen' : chapterStand ? `Seite ${chapterStand.page + 1} von ${chapterStand.total}` : ''}</span>
                 </button>

@@ -36,7 +36,7 @@ export interface MangaRoot {
   /** Which place this is (`device:Name`, `drive:<id>`): kept covers and names belong to it. */
   id?: string
   /** Drive: path → [file id, size], so the names can be kept and used again without a walk. */
-  driveIds?: Record<string, [string, number]>
+  driveIds?: Record<string, [string, number] | [string, number, number]>
   /** Every file below the place, `/` between the parts. */
   paths: string[]
   /** Stopped at `MANGA_SCAN_LIMIT` names. */
@@ -52,6 +52,10 @@ export interface MangaRoot {
   keep?(chapters: Chapter[]): Promise<number>
   /** A file whole — a page image. */
   blob(path: string): Promise<Blob>
+  /** When each file was put there (ms), where the listing says it — Drive, „Quellen“, a picked folder (1.3.2). */
+  times?: Record<string, number>
+  /** The same, asked one file at a time where the listing does not say it — a folder on the device. */
+  timeOf?(path: string): Promise<number | null>
 }
 
 export interface Chapter {
@@ -351,7 +355,15 @@ export function deviceRoot(root: DirectoryHandle, paths: string[], truncated: bo
     }
     return (await dir.getFileHandle(path.slice(at + 1))).getFile()
   }
-  return { name: root.name, id: `device:${root.name}`, paths, truncated, byteSource: async (path) => blobSource(await file(path)), blob: file }
+  return {
+    name: root.name,
+    id: `device:${root.name}`,
+    paths,
+    truncated,
+    byteSource: async (path) => blobSource(await file(path)),
+    blob: file,
+    timeOf: async (path) => (await file(path)).lastModified || null,
+  }
 }
 
 /** A folder from the file picker (`webkitdirectory`, the Android app): every file is already in hand. */
@@ -370,6 +382,7 @@ export function mangaFromFileList(list: ArrayLike<File>): MangaRoot {
     truncated: all.length > MANGA_SCAN_LIMIT,
     byteSource: async (path) => blobSource(byPath.get(path) as File),
     blob: async (path) => byPath.get(path) as File,
+    times: Object.fromEntries([...byPath].filter(([, file]) => file.lastModified > 0).map(([path, file]) => [path, file.lastModified])),
   }
 }
 

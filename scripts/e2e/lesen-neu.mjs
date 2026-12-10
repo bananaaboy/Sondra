@@ -127,6 +127,10 @@ await desk.page.keyboard.press('Escape')
 
 /* -- A manhwa opens as a strip ------------------------------------------------------------------------------------ */
 await tile.click()
+// Each chapter says when it came (1.3.2): from Drive's listing, nothing fetched for it.
+const dated = panel.locator('[data-chapter-date]').first()
+await dated.waitFor({ timeout: 10_000 }).catch(() => undefined)
+check('Jedes Kapitel sagt, von wann es ist (aus Drive)', (await panel.locator('[data-chapter-date]').count()) === 2 && /Heute/.test(await dated.innerText().catch(() => '')), await dated.innerText().catch(() => 'kein Datum'))
 await panel.getByRole('button', { name: /Lesen: Kapitel 1|Weiterlesen/ }).first().click({ timeout: 10_000 })
 const reader = desk.page.locator('[data-reader]')
 await reader.waitFor({ timeout: 10_000 })

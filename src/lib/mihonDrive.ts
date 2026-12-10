@@ -252,16 +252,21 @@ export async function mihonDriveRoot(onProgress?: (files: number) => void): Prom
 }
 
 /** „Sondra/Lesen“ read, with the Drive id and size of each path — for the names kept for next time (`mangaCache`). */
-export async function mihonDriveScan(onProgress?: (files: number) => void): Promise<{ root: MangaRoot; ids: Record<string, [string, number]> }> {
+export async function mihonDriveScan(onProgress?: (files: number) => void): Promise<{ root: MangaRoot; ids: Record<string, [string, number] | [string, number, number]> }> {
   await fromOldFolder()
   const { files, truncated } = await readDriveTree({ under: MIHON_IN_DRIVE, onProgress })
-  const byPath = new Map([...mihonDrivePaths(files)].map(([path, file]) => [path, { id: file.id, size: file.size }]))
-  const ids = Object.fromEntries([...byPath].map(([path, file]) => [path, [file.id, file.size ?? 0] as [string, number]]))
+  const byPath = new Map(
+    [...mihonDrivePaths(files)].map(([path, file]) => {
+      const modified = Date.parse(file.modifiedTime ?? '')
+      return [path, { id: file.id, size: file.size, ...(modified > 0 ? { modified } : {}) }]
+    }),
+  )
+  const ids = Object.fromEntries([...byPath].map(([path, file]) => [path, (file.modified ? [file.id, file.size ?? 0, file.modified] : [file.id, file.size ?? 0]) as [string, number] | [string, number, number]]))
   return { root: mihonRootFrom(byPath, truncated), ids }
 }
 
 /** The library from the names alone (kept from last time): the bytes come from Drive when a chapter is opened. */
-export function mihonRootFrom(byPath: Map<string, { id: string; size: number | null }>, truncated: boolean): MangaRoot {
+export function mihonRootFrom(byPath: Map<string, { id: string; size: number | null; modified?: number }>, truncated: boolean): MangaRoot {
   const whole = new Map<string, Promise<Blob>>()
   const blob = (path: string): Promise<Blob> => {
     const file = byPath.get(path)
@@ -280,6 +285,7 @@ export function mihonRootFrom(byPath: Map<string, { id: string; size: number | n
     id: 'drive:sondra-mihon',
     paths: [...byPath.keys()],
     truncated,
+    times: Object.fromEntries([...byPath].filter(([, file]) => file.modified).map(([path, file]) => [path, file.modified as number])),
     blob,
     byteSource: async (path) => {
       const file = byPath.get(path)
