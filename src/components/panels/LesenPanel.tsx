@@ -11,7 +11,7 @@
 import { PAGE_GLYPHS, ShapeArt, ShapeMark, stateShape } from '../ShapeArt'
 import { shows, useActiveProfile } from '../../lib/profiles'
 import { PinDialog } from '../PinDialog'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { haptic } from '../../lib/haptics'
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
@@ -524,7 +524,8 @@ function LesenLibrary({
 
   const opened = library?.series.find((series) => series.id === openId) ?? null
 
-  useEffect(() => {
+  // Before the first paint of the library: it must not flash before the series that was open comes back.
+  useLayoutEffect(() => {
     const want = restoring.current
     if (!want || !library) return
     restoring.current = null
