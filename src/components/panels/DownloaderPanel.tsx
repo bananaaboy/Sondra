@@ -172,10 +172,6 @@ const toFolder = (mode: DownloadDeliveryMode) => mode === 'save_only' || mode ==
 const toWebdav = (mode: DownloadDeliveryMode) => mode === 'webdav_only' || mode === 'drive_and_webdav'
 const toSession = (mode: DownloadDeliveryMode) => mode === 'session_only' || mode === 'session_and_save'
 
-/** Whether the folder scheme is shown (and the select shares its row with it). */
-const needsLayoutMode = (mode: DownloadDeliveryMode) =>
-  mode === 'save_only' || mode === 'drive_and_save' || mode === 'webdav_only' || mode === 'drive_and_webdav'
-
 /** One line under the choice of delivery; says so when the chosen mode still waits for its set-up. */
 function deliveryHint(chosen: DownloadDeliveryMode, effective: DownloadDeliveryMode): string {
   const waiting =
@@ -200,6 +196,29 @@ function deliveryHint(chosen: DownloadDeliveryMode, effective: DownloadDeliveryM
     default:
       return 'Legt die geladene Datei bereit für alle Werkzeuge in Sondra.'
   }
+}
+
+/** The parts of „Einstellungen“ (1.3.3: „die Einstellungen von Herunterladen sind sehr cluttered“): one at a time. */
+type SettingsPart = 'ziel' | 'datei' | 'sprache' | 'danach' | 'rechner'
+const SETTINGS_PARTS: { value: SettingsPart; label: string }[] = [
+  { value: 'ziel', label: 'Wohin' },
+  { value: 'datei', label: 'Datei' },
+  { value: 'sprache', label: 'Sprache' },
+  { value: 'danach', label: 'Danach' },
+  { value: 'rechner', label: 'Rechner' },
+]
+
+/** Where a download can go here, each with its name and a few words; the chosen one says more. */
+function deliveryOptions(driveConfigured: boolean): { value: DownloadDeliveryMode; label: string; short: string }[] {
+  return [
+    { value: 'session_only', label: 'In die Sitzung', short: 'Zum Weiterbearbeiten in Sondra.' },
+    { value: 'session_and_save', label: 'Sitzung und Datei', short: 'Gespeichert und zugleich in der Sitzung.' },
+    { value: 'save_only', label: IN_DESKTOP_APP ? 'Als Datei — Ordner oder NAS' : 'Als Datei', short: 'Ohne Sitzung, direkt gespeichert.' },
+    ...(driveConfigured ? [{ value: 'drive_only' as const, label: 'In Google Drive', short: 'Nach „Sondra/Heruntergeladen“, ohne Sitzung.' }] : []),
+    ...(driveConfigured && IN_DESKTOP_APP ? [{ value: 'drive_and_save' as const, label: 'Google Drive und Ordner', short: 'Beides, ohne Sitzung.' }] : []),
+    ...(WEBDAV_SUPPORTED ? [{ value: 'webdav_only' as const, label: 'Nur WebDAV', short: 'NAS oder Nextcloud, ohne Sitzung.' }] : []),
+    ...(WEBDAV_SUPPORTED && driveConfigured ? [{ value: 'drive_and_webdav' as const, label: 'Google Drive und WebDAV', short: 'Beides, ohne Sitzung.' }] : []),
+  ]
 }
 
 function saveDownloadPrefs(prefs: DownloadFilePreferences): void {
@@ -914,6 +933,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const [isDragOver, setIsDragOver] = useState(false)
   const [showServices, setShowServices] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsPart, setSettingsPart] = useState<SettingsPart>('ziel')
   const [showAllStreams, setShowAllStreams] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -2937,188 +2957,157 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 changed. Fields with a line, like every form here — it was a
                 framed white box that repeated the quality, the language and
                 the transcription switch from above. */}
-            <div id="download-settings" hidden={!settingsOpen} className="rise mt-[16px] flex flex-col gap-[16px] rounded-card bg-panel-soft/50 p-[18px] sm:p-[24px] ring-1 ring-inset ring-line/60">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-[16px] gap-y-[4px] pb-[4px]">
-                <h3 className="text-body font-semibold text-ink">Download-Einstellungen</h3>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(false)}
-                  className="press rounded-nav text-small text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
-                >
+            <div id="download-settings" hidden={!settingsOpen} className="rise mt-[16px] flex flex-col gap-[18px] rounded-card bg-canvas p-[16px] sm:p-[22px]" data-download-settings>
+              <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[10px]">
+                <div role="tablist" aria-label="Einstellungen zum Herunterladen" className="flex flex-wrap gap-[6px]">
+                  {SETTINGS_PARTS.filter((part) => part.value !== 'rechner' || IN_DESKTOP_APP).map((part) => (
+                    <button
+                      key={part.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={settingsPart === part.value}
+                      onClick={() => setSettingsPart(part.value)}
+                      className={`press rounded-pill px-[12px] py-[5px] text-small transition-colors ${settingsPart === part.value ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'}`}
+                    >
+                      {part.label}
+                    </button>
+                  ))}
+                </div>
+                <Button type="button" size="sm" variant="quiet" onClick={() => setSettingsOpen(false)}>
                   Fertig
-                </button>
+                </Button>
               </div>
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-x-[32px] gap-y-[4px] sm:grid-cols-2">
-              {filePrefs.videoPref !== 'untouched' && filePrefs.videoPref !== 'best' ? (
-                <div className="flex flex-col gap-[8px] border-t border-line pt-[10px]">
-                  <span className="text-small text-prose">Wenn es das Video nur grösser gibt</span>
-                  <ChoiceRow
-                    value={filePrefs.videoAdaptMode}
-                    options={[
-                      { value: 'stream_only', label: 'Nächstbeste Spur, nichts neu rechnen' },
-                      { value: 'reencode_lower', label: `Auf ${filePrefs.videoPref} verkleinern` },
-                    ]}
-                    onChange={(mode) => updateFilePrefs({ videoAdaptMode: mode as VideoAdaptMode })}
-                  />
+
+              {settingsPart === 'ziel' ? (
+                <div role="tabpanel" className="part-in flex flex-col gap-[16px]">
+                  <div className="flex flex-col gap-[6px]">
+                    <span className="text-body font-semibold text-ink">Wohin die Datei geht</span>
+                    <div role="radiogroup" aria-label="Verhalten beim Herunterladen" id="delivery-mode-select" className="flex flex-col">
+                      {deliveryOptions(driveConfigured).map((choice) => {
+                        const on = chosenMode === choice.value
+                        return (
+                          <button
+                            key={choice.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={on}
+                            onClick={() => updateFilePrefs({ deliveryMode: choice.value })}
+                            className={`press flex items-start gap-[12px] rounded-card px-[10px] py-[9px] text-left transition-colors ${on ? 'bg-panel-soft' : 'hover:bg-panel-soft/60'}`}
+                          >
+                            <span aria-hidden className={`mt-[4px] grid size-[16px] shrink-0 place-items-center rounded-pill ring-2 ring-inset ${on ? 'ring-ink' : 'ring-rule'}`}>
+                              {on ? <span className="size-[8px] rounded-pill bg-ink" /> : null}
+                            </span>
+                            <span className="flex min-w-0 flex-col gap-[1px]">
+                              <span className={`text-body text-ink ${on ? 'font-semibold' : ''}`}>{choice.label}</span>
+                              <span className="text-small text-prose">{on ? deliveryHint(chosenMode, deliveryMode) : choice.short}</span>
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {!WEBDAV_SUPPORTED ? <span className="px-[10px] text-small text-prose">WebDAV (NAS, Nextcloud) gibt es in der Windows-App.</span> : null}
+                  </div>
+                  <FolderSchemeField mode={chosenMode} scheme={filePrefs.folderScheme ?? 'sondra'} onScheme={(folderScheme) => updateFilePrefs({ folderScheme })} />
+                  <DownloadTargets mode={chosenMode} folder={desktopDownloadDir} onFolder={setDesktopDownloadDir} onPickFolder={() => void pickDesktopDownloadDir()} />
                 </div>
               ) : null}
 
-              <div className="flex flex-col gap-[8px] border-t border-line pt-[10px]">
-                <label htmlFor="direct-pref-select" className="text-small text-prose">
-                  Direkte Datei-Links & andere Dateien
-                </label>
-                <Select
-                  id="direct-pref-select"
-                  value={filePrefs.directPref}
-                  onChange={(e) => updateFilePrefs({ directPref: e.target.value as DirectFilePref })}
-                >
-                  <option value="untouched">Gar nicht anpassen — immer 1:1 direkt herunterladen</option>
-                  <option value="apply_media_prefs">Obige Qualitäts- und Formatregeln auch auf Direktlinks anwenden</option>
-                </Select>
-                <span className="text-small leading-[1.45] text-muted">
-                  {filePrefs.directPref === 'untouched'
-                    ? 'Direkte Links auf .mp3-, .mp4-, .wav- oder andere Dateien werden ohne jede Anpassung heruntergeladen.'
-                    : 'Auch direkte Datei-Links werden gemäss Ihren Video- und Ton-Vorgaben angepasst.'}
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-[8px] border-t border-line pt-[10px]">
-                <label htmlFor="stealth-mode-select" className="text-small text-prose">
-                  Dateiname
-                </label>
-                <Select id="stealth-mode-select" value={stealthMode} onChange={(e) => setStealthMode(e.target.value as StealthMode)}>
-                  <option value="off">Originaltitel</option>
-                  <option value="standard">Neutral (media_…)</option>
-                  <option value="full_security">Nur Zeichen (Hash)</option>
-                  <option value="teams_office">Wie eine Office-Datei</option>
-                </Select>
-                {stealthMode !== 'off' ? (
-                  <span className="text-small leading-[1.45] text-muted">
-                    Zum Beispiel{' '}
-                    <span className="value">
-                      {stealthMode === 'standard'
-                        ? 'media_7a8b9c.mp4'
-                        : stealthMode === 'full_security'
-                          ? '7a8b9c0d1e2f.mp4'
-                          : 'Teams_Meeting_Aufzeichnung_2026-10-12_A8F2.mp4'}
-                    </span>
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="flex flex-col gap-[12px] border-t border-line pt-[10px] sm:col-span-2">
-                <div className={`grid grid-cols-[minmax(0,1fr)] gap-x-[32px] gap-y-[12px] ${needsLayoutMode(chosenMode) ? 'sm:grid-cols-2' : ''}`}>
+              {settingsPart === 'datei' ? (
+                <div role="tabpanel" className="part-in grid grid-cols-[minmax(0,1fr)] gap-x-[32px] gap-y-[16px] sm:grid-cols-2">
                   <div className="flex flex-col gap-[8px]">
-                    <label htmlFor="delivery-mode-select" className="text-small text-prose">
-                      Verhalten beim Herunterladen
-                    </label>
-                    <Select
-                      id="delivery-mode-select"
-                      value={chosenMode}
-                      onChange={(e) => updateFilePrefs({ deliveryMode: e.target.value as DownloadDeliveryMode })}
-                    >
-                      <option value="session_only">In die Sondra-Sitzung legen (zum Weiterbearbeiten oder Speichern)</option>
-                      <option value="session_and_save">Sofort als Datei speichern & zusätzlich in die Sitzung legen</option>
-                      <option value="save_only">
-                        {IN_DESKTOP_APP
-                          ? 'Direkt als Datei speichern — Ordner oder NAS (ohne Sitzung)'
-                          : 'Einfach direkt als Datei herunterladen (ohne Sitzung)'}
-                      </option>
-                      {driveConfigured ? (
-                        <option value="drive_only">Direkt in Google Drive speichern (ohne Sitzung)</option>
-                      ) : null}
-                      {driveConfigured && IN_DESKTOP_APP ? (
-                        <option value="drive_and_save">Google Drive + Ordner / NAS (ohne Sitzung)</option>
-                      ) : null}
-                      {WEBDAV_SUPPORTED ? <option value="webdav_only">Nur WebDAV — NAS, Nextcloud (ohne Sitzung)</option> : null}
-                      {WEBDAV_SUPPORTED && driveConfigured ? (
-                        <option value="drive_and_webdav">Google Drive + WebDAV (ohne Sitzung)</option>
-                      ) : null}
-                    </Select>
-                    <span className="text-small leading-[1.45] text-muted">{deliveryHint(chosenMode, deliveryMode)}</span>
-                    {!WEBDAV_SUPPORTED ? (
-                      <span className="text-small leading-[1.45] text-muted">WebDAV (NAS, Nextcloud) gibt es in der Windows-App.</span>
-                    ) : null}
+                    <span className="text-body font-semibold text-ink">Dateiname</span>
+                    <ChoiceRow
+                      value={stealthMode}
+                      options={[
+                        { value: 'off', label: 'Originaltitel' },
+                        { value: 'standard', label: 'Neutral' },
+                        { value: 'full_security', label: 'Nur Zeichen' },
+                        { value: 'teams_office', label: 'Wie Office' },
+                      ]}
+                      onChange={(mode) => setStealthMode(mode as StealthMode)}
+                    />
+                    <span className="text-small text-prose">
+                      Zum Beispiel{' '}
+                      <span className="value">
+                        {stealthMode === 'off' ? 'Titel des Videos.mp4' : stealthMode === 'standard' ? 'media_7a8b9c.mp4' : stealthMode === 'full_security' ? '7a8b9c0d1e2f.mp4' : 'Teams_Meeting_Aufzeichnung_2026-10-12_A8F2.mp4'}
+                      </span>
+                    </span>
                   </div>
-                  <FolderSchemeField
-                    mode={chosenMode}
-                    scheme={filePrefs.folderScheme ?? 'sondra'}
-                    onScheme={(folderScheme) => updateFilePrefs({ folderScheme })}
-                  />
+                  <div className="flex flex-col gap-[8px]">
+                    <span className="text-body font-semibold text-ink">Direkte Datei-Links</span>
+                    <ChoiceRow
+                      value={filePrefs.directPref}
+                      options={[
+                        { value: 'untouched', label: '1:1 laden' },
+                        { value: 'apply_media_prefs', label: 'Wie Videos anpassen' },
+                      ]}
+                      onChange={(pref) => updateFilePrefs({ directPref: pref as DirectFilePref })}
+                    />
+                    <span className="text-small text-prose">
+                      {filePrefs.directPref === 'untouched' ? 'Eine .mp3, .mp4 oder .wav kommt so, wie sie ist.' : 'Auch direkte Links folgen Ihren Vorgaben für Bild und Ton.'}
+                    </span>
+                  </div>
+                  {filePrefs.videoPref !== 'untouched' && filePrefs.videoPref !== 'best' ? (
+                    <div className="flex flex-col gap-[8px] sm:col-span-2">
+                      <span className="text-body font-semibold text-ink">Wenn es das Video nur grösser gibt</span>
+                      <ChoiceRow
+                        value={filePrefs.videoAdaptMode}
+                        options={[
+                          { value: 'stream_only', label: 'Nächstbeste Spur, nichts neu rechnen' },
+                          { value: 'reencode_lower', label: `Auf ${filePrefs.videoPref} verkleinern` },
+                        ]}
+                        onChange={(mode) => updateFilePrefs({ videoAdaptMode: mode as VideoAdaptMode })}
+                      />
+                    </div>
+                  ) : null}
                 </div>
-                <DownloadTargets
-                  mode={chosenMode}
-                  folder={desktopDownloadDir}
-                  onFolder={setDesktopDownloadDir}
-                  onPickFolder={() => void pickDesktopDownloadDir()}
-                />
-              </div>
+              ) : null}
 
-              {IN_DESKTOP_APP ? (
-                <div className="flex flex-col gap-[10px] border-t border-line pt-[10px] sm:col-span-2">
+              {settingsPart === 'sprache' ? (
+                <div role="tabpanel" className="part-in">
+                  <LanguageOrder />
+                </div>
+              ) : null}
+
+              {settingsPart === 'danach' ? (
+                <div role="tabpanel" className="part-in flex flex-col gap-[12px]">
+                  <Toggle label="Klang, wenn es fertig ist" hint="Ein leiser Zweiklang, wenn ein Download oder ein ganzer Stapel fertig ist." checked={chimeEnabled} onChange={setChime} />
+                  <Toggle label="Gleich im Player abspielen" hint="Nach dem Download wechselt Sondra in den Player und startet die Datei." checked={autoPlayAfterDownload} onChange={setAutoPlayAfterDownload} />
+                  <PushSettingsLink className="border-t border-line pt-[12px]" />
+                </div>
+              ) : null}
+
+              {settingsPart === 'rechner' && IN_DESKTOP_APP ? (
+                <div role="tabpanel" className="part-in flex flex-col gap-[14px]">
                   <Toggle
-                    label="Zero-RAM Direkt-Download auf Festplatte (0 MB RAM)"
-                    hint="Schreibt große Downloads bei „Einfach direkt als Datei herunterladen“ ohne Zwischenspeicher im Browser-RAM direkt in den Zielordner."
+                    label="Direkt auf die Festplatte"
+                    hint="Grosse Downloads gehen ohne Umweg über den Speicher der Seite in den Zielordner."
                     checked={filePrefs.directToDisk ?? true}
                     onChange={(next) => updateFilePrefs({ directToDisk: next })}
                   />
-                </div>
-              ) : null}
-
-              <div className="flex flex-col gap-[10px] border-t border-line pt-[10px] sm:col-span-2">
-                  <Toggle
-                    label="Ton bei Fertigstellung abspielen"
-                    hint="Spielt einen sanften, angenehmen Zweiklang ab, wenn ein Download oder ein ganzer Stapel fertig ist."
-                    checked={chimeEnabled}
-                    onChange={setChime}
-                  />
-                  <Toggle
-                    label="Nach Download sofort im Player abspielen"
-                    hint="Wechselt nach Abschluss des Downloads automatisch zum Player und startet die Datei."
-                    checked={autoPlayAfterDownload}
-                    onChange={setAutoPlayAfterDownload}
-                  />
-                </div>
-
-                <LanguageOrder className="border-t border-line pt-[10px] sm:col-span-2" />
-
-              <PushSettingsLink className="border-t border-line pt-[10px] sm:col-span-2" />
-
-              {IN_DESKTOP_APP ? (
-                <div className="flex flex-col gap-[8px] border-t border-line pt-[10px] sm:col-span-2">
-                  <label htmlFor="adapter-select" className="text-small text-prose">
-                    Netzwerk
-                  </label>
-                  <div className="flex flex-wrap items-center gap-[12px]">
-                    <Select
-                      id="adapter-select"
-                      value={selectedAdapter}
-                      disabled={adapterLoading || adapters.length === 0}
-                      onChange={(e) => void changeAdapter(e.target.value)}
-                      className="w-auto! min-w-[260px]"
-                    >
-                      {adapters.length === 0 ? (
-                        <option value="default">Automatisch (Windows-Standard)</option>
-                      ) : (
-                        adapters.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name}
-                          </option>
-                        ))
-                      )}
-                    </Select>
-                    <button
-                      type="button"
-                      onClick={() => void fetchAdapters()}
-                      disabled={adapterLoading}
-                      className="press rounded-nav text-small text-ink underline underline-offset-2 disabled:opacity-40"
-                    >
-                      {adapterLoading ? 'Sucht …' : 'Neu suchen'}
-                    </button>
+                  <div className="flex flex-col gap-[8px] border-t border-line pt-[12px]">
+                    <label htmlFor="adapter-select" className="text-body font-semibold text-ink">
+                      Netzwerk
+                    </label>
+                    <div className="flex flex-wrap items-center gap-[12px]">
+                      <Select id="adapter-select" value={selectedAdapter} disabled={adapterLoading || adapters.length === 0} onChange={(e) => void changeAdapter(e.target.value)} className="w-auto! min-w-[260px]">
+                        {adapters.length === 0 ? (
+                          <option value="default">Automatisch (Windows-Standard)</option>
+                        ) : (
+                          adapters.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))
+                        )}
+                      </Select>
+                      <button type="button" onClick={() => void fetchAdapters()} disabled={adapterLoading} className="press rounded-nav text-small text-ink underline underline-offset-2 disabled:opacity-40">
+                        {adapterLoading ? 'Sucht …' : 'Neu suchen'}
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : null}
-              </div>
             </div>
           </div>
         </form>
@@ -3128,6 +3117,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           waiting={filePrefs.deliveryMode !== deliveryMode}
           onChange={() => {
             setSettingsOpen(true)
+            setSettingsPart('ziel')
             window.requestAnimationFrame(() => document.getElementById('delivery-mode-select')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
           }}
         />

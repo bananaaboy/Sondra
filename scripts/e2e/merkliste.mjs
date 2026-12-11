@@ -306,6 +306,58 @@ await broken.close()
   await bulk.close()
 }
 
+/* -- 1.3.3: the archive — a rule of this device and by hand; nothing is deleted ------------------------------------ */
+{
+  const arch = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+  const old = seededAt - 40 * 86_400_000
+  const seed = [
+    ...items,
+    { id: 'd', title: 'Mob Psycho', url: '', season: 1, episode: 12, status: 'done', updatedAt: old, lastOpenedAt: old },
+  ]
+  await arch.addInitScript((seed) => {
+    if (sessionStorage.getItem('seeded')) return
+    sessionStorage.setItem('seeded', '1')
+    localStorage.setItem('sondra:saved_links', JSON.stringify(seed))
+  }, seed)
+  const desk = await arch.newPage()
+  desk.on('pageerror', (e) => {
+    if (!harmless(e)) errors.push(String(e))
+  })
+  await desk.goto(`${BASE}#merkliste`)
+  const panel = desk.locator('[role="tabpanel"]')
+  await panel.getByText('Mob Psycho').first().waitFor({ timeout: 15_000 })
+  check('Archiv: ohne Regel steht die fertige Serie in der Liste, keine Pille „Archiv“', (await panel.locator('[data-pill="archive"]').count()) === 0)
+  await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await desk.getByRole('button', { name: 'Archiv …' }).click()
+  const rules = desk.locator('[data-archive-rules="merk"]')
+  await rules.waitFor()
+  await rules.getByRole('radiogroup', { name: 'Fertig geschaut' }).getByRole('radio', { name: 'Nach 30 Tagen' }).click()
+  await rules.getByText('1 Serie im Archiv.').waitFor({ timeout: 5000 }).catch(() => undefined)
+  check('Archiv: „Fertig seit 30 Tagen“ nimmt die fertige Serie ins Archiv (und sagt es)', /1 Serie im Archiv/.test(await rules.innerText()), await rules.innerText())
+  check('… die Regel gilt auf diesem Gerät', JSON.parse((await desk.evaluate(() => localStorage.getItem('sondra:archiv'))) ?? '{}').merk?.done === 30)
+  await rules.getByRole('button', { name: 'Archiv zeigen' }).click()
+  await panel.locator('[data-archive-note]').waitFor({ timeout: 5000 })
+  check('Archiv: die Pille zeigt nur das Archivierte', (await panel.getByText('Mob Psycho').count()) >= 1 && (await panel.getByText('Frieren', { exact: true }).count()) === 0)
+  await panel.locator('[data-pill="all"]').click()
+  check('Archiv: unter „Alle“ steht sie nicht mehr', (await panel.getByText('Mob Psycho').count()) === 0 && (await panel.getByText('Frieren', { exact: true }).count()) >= 1)
+  check('… und gelöscht ist nichts', (await desk.evaluate(() => JSON.parse(localStorage.getItem('sondra:saved_links') ?? '[]').length)) === 4)
+  // By hand: Frieren into the archive from its page, then taken out again.
+  await panel.getByText('Frieren', { exact: true }).first().click()
+  await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await desk.getByRole('button', { name: 'Archivieren' }).click()
+  await panel.locator('[data-archived]').waitFor({ timeout: 5000 })
+  check('Archiv von Hand: die Serienseite sagt „Im Archiv — von Hand archiviert“', /von Hand archiviert/.test(await panel.locator('[data-archived]').innerText()))
+  await panel.locator('[data-archived]').getByRole('button', { name: 'Zurückholen' }).click()
+  await panel.locator('[data-archived]').waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined)
+  check('… „Zurückholen“ holt sie zurück', (await panel.locator('[data-archived]').count()) === 0)
+  // The head: one tinted block with the figures as words (1.3.3), no row of big numbers.
+  await desk.goBack().catch(() => undefined)
+  await panel.locator('[data-page-head]').waitFor({ timeout: 5000 })
+  check('Der Kopf: ein getönter Block mit den Zahlen als Zeile', /am Schauen/.test(await panel.locator('[data-page-facts]').innerText()))
+  await desk.screenshot({ path: `${OUT}merkliste-kopf.png` })
+  await arch.close()
+}
+
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join(' | '))
 await browser.close()
 finish()

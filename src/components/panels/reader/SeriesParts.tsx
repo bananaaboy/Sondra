@@ -7,6 +7,7 @@
  * over-sharpened), with the part and the shape chosen in `CoverField`.
  */
 
+import { archivedBy, REASON_TEXT, useArchiveRules } from '../../../lib/archive'
 import { chapterAdded, chapterWhen, useChapterDates } from '../../../lib/chapterDates'
 import { useCoversShown } from '../../../lib/profiles'
 import { useEffect, useRef, useState } from 'react'
@@ -115,6 +116,19 @@ export function useCover(root: MangaRoot, series: Series, prefs: SeriesPrefs): [
     }
   }, [root, series, prefs.cover, key, source])
   return [holder, prefs.cover ?? auto, auto]
+}
+
+/** A small picture of a series for lists („Neue Kapitel“): the same cover as its tile, made when it comes near the screen. */
+export function SeriesThumb({ root, series, className = 'w-[46px]' }: { root: MangaRoot; series: Series; className?: string }) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const [holder, cover] = useCover(root, series, prefs)
+  const [broken, setBroken] = useState<string | null>(null)
+  const shown = useCoversShown() && cover && cover !== broken ? cover : null
+  return (
+    <span ref={holder as React.RefObject<HTMLSpanElement>} aria-hidden className={`relative block shrink-0 overflow-hidden rounded-[8px] ${shown ? 'bg-stage' : 'bg-panel-mid'} ${className}`} style={{ aspectRatio: '5 / 7' }}>
+      {shown ? <CoverImage src={shown} frame={prefs.coverFrame} onError={() => setBroken(shown)} /> : <span className="absolute inset-0 flex items-center justify-center text-small font-semibold text-prose">{displayName(series.title, prefs).slice(0, 1)}</span>}
+    </span>
+  )
 }
 
 /** The tile's shape: manga volumes (5:7) unless the series is set to a poster. */
@@ -621,9 +635,20 @@ export function SeriesPage({
     series.chapters.length,
     series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
   )
+  const archiveRules = useArchiveRules((state) => state.lesen)
+  const lastRead = Math.max(0, ...series.chapters.map((chapter) => stands[standKey(series.title, chapter.title)]?.at ?? 0))
+  const archived = archivedBy({ status, activity: Math.max(lastRead, prefs.updatedAt ?? 0), mark: prefs.archive }, archiveRules)
 
   return (
     <div className="flex flex-col gap-[28px]">
+      {archived ? (
+        <p className="m-0 flex flex-wrap items-center gap-x-[10px] text-small text-prose" data-archived>
+          Im Archiv — {REASON_TEXT[archived]}.
+          <button type="button" onClick={() => setSeriesPrefs(series.title, { archive: { state: 'out', at: Date.now() } })} className="press font-semibold text-ink underline underline-offset-[3px]">
+            Zurückholen
+          </button>
+        </p>
+      ) : null}
       <SeriesStage backdrop={poster ? <CoverImage src={poster} frame={prefs.coverFrame} /> : null}>
         <button type="button" onClick={onBack} className="press inline-flex items-center gap-[6px] rounded-nav text-small text-ink hover:underline">
           <svg viewBox="0 0 16 16" aria-hidden className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -697,6 +722,7 @@ export function SeriesPage({
                 <MenuItem onClick={() => mark(series.chapters, true)}>Alle als gelesen markieren</MenuItem>
                 <MenuItem onClick={() => mark(series.chapters, false)}>Alle als ungelesen markieren</MenuItem>
                 {onMigrate ? <MenuItem onClick={onMigrate}>Migrieren …</MenuItem> : null}
+                <MenuItem onClick={() => setSeriesPrefs(series.title, { archive: { state: archived ? 'out' : 'in', at: Date.now() } })}>{archived ? 'Aus dem Archiv holen' : 'Archivieren'}</MenuItem>
               </MoreMenu>
             </div>
           </div>

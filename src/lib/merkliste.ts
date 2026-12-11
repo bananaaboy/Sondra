@@ -12,6 +12,7 @@
  * nothing saved before is lost, and mirrored into project files.
  */
 
+import { normalizeMark, type ArchiveMark } from './archive'
 import { useSyncExternalStore } from 'react'
 
 import { buildUrlWithEpisode, deriveLinkTitle, isAniworldUrl, parseLinkEpisodeInfo } from './download'
@@ -192,6 +193,8 @@ export interface SavedLinkItem {
   goal?: MerkGoal
   /** The day of the week the series is broadcast, for the Kalender; entered by the person, never guessed. */
   airing?: Airing
+  /** 1.3.3: put into the archive or taken out of it by hand (`lib/archive.ts`); the rules need no mark. */
+  archive?: ArchiveMark
   /** The version each episode was loaded in, `season:episode` → code (see `lib/languages.ts`). */
   langs?: EpisodeLanguages
   /** Episodes for which a better version is out than the one loaded — offered, never swapped in. */
@@ -327,6 +330,7 @@ function normalize(raw: Partial<SavedLinkItem>): SavedLinkItem {
     ...(raw.durations && typeof raw.durations === 'object' ? { durations: raw.durations } : {}),
     ...(normalizeGoal(raw.goal) ? { goal: normalizeGoal(raw.goal) } : {}),
     ...(normalizeAiring(raw.airing) ? { airing: normalizeAiring(raw.airing) } : {}),
+    ...(normalizeMark(raw.archive) ? { archive: normalizeMark(raw.archive) } : {}),
     ...(normalizeLangs(raw.langs) ? { langs: normalizeLangs(raw.langs) } : {}),
     ...(normalizeUpgrades(raw.upgrades) ? { upgrades: normalizeUpgrades(raw.upgrades) } : {}),
     ...(typeof raw.upgradeCheckedAt === 'number' ? { upgradeCheckedAt: raw.upgradeCheckedAt } : {}),

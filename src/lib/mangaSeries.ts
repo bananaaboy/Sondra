@@ -9,6 +9,7 @@
  * the Merkliste's; a failed write is reported, not swallowed.
  */
 
+import type { ArchiveMark } from './archive'
 import { create } from 'zustand'
 
 import type { CoverFrame, TileFormat } from './merkliste'
@@ -52,6 +53,8 @@ export interface SeriesPrefs {
   tags?: string[]
   /** When it was last changed — the newest wins when two devices meet (`lesenMerge.ts`). */
   updatedAt?: number
+  /** 1.3.3: put into the archive or taken out by hand (`lib/archive.ts`); travels in `extra_json`. */
+  archive?: ArchiveMark
 }
 
 const KEY = 'sondra:lesen:serien'

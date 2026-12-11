@@ -1032,6 +1032,13 @@ for (const version of [undefined, '1.2.16']) {
   if (version === undefined) {
     check('Von selbst gesucht: ein neues Kapitel gefunden', first?.fresh === 1 && first?.chapters === 2, JSON.stringify(first))
     check('… und als Meldung auf dem Handy', notices.length === 1 && notices[0].title === 'Sternenpfad: ein neues Kapitel', JSON.stringify(notices))
+    // 1.3.3: as Mihon — the new chapter goes to the download queue by itself, and stands in „Neue Kapitel“.
+    await page.waitForFunction(() => window.__quellen.jobs?.length > 0, null, { timeout: 8_000 }).catch(() => undefined)
+    const jobs = await page.evaluate(() => window.__quellen.jobs.map((job) => job.chapter))
+    check('Neues Kapitel von selbst in die Schlange (nur das neue)', JSON.stringify(jobs) === JSON.stringify(['Kapitel 3']), JSON.stringify(jobs))
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('sondra:lesen:neu') ?? '[]').length > 0, null, { timeout: 5_000 }).catch(() => undefined)
+    const listed = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:neu') ?? '[]'))
+    check('… und in „Neue Kapitel“ mit Datum der Quelle und Bild', listed.length === 1 && listed[0].chapter === 'Kapitel 3' && listed[0].queued === true && listed[0].date === Date.UTC(2026, 10, 3) && listed[0].book?.url === '/m/1', JSON.stringify(listed))
     // The manual check after it: still one new, not two (until 1.2.17 each round added it again).
     await page.goto(`${BASE}#lesen`)
     const panel = page.locator('[role="tabpanel"]')
