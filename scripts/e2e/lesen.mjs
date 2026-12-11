@@ -211,6 +211,13 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   check('Kapitel natürlich sortiert (1, 2, 10), als „Kapitel n“', rows.map((r) => r.replace(/\s+/g, ' ').trim()).join('|') === 'Kapitel 1|Kapitel 2|Kapitel 10', rows.join('|'))
   check('„Lesen: Kapitel 1“ führt', (await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).count()) === 1)
 
+  /* -- Where one left (1.3.3): away to another tab and back, the series is open again -------------------------- */
+  await page.evaluate(() => (location.hash = '#merkliste'))
+  await page.locator('[role="tabpanel"].panel-root').getByRole('heading', { name: 'Merkliste' }).first().waitFor({ timeout: 10_000 }).catch(() => undefined)
+  await page.evaluate(() => (location.hash = '#lesen'))
+  await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).waitFor({ timeout: 10_000 }).catch(() => undefined)
+  check('Zurück in „Lesen“: die Serie, die offen war, ist wieder offen', (await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).count()) === 1)
+
   /* -- The reader: strip ------------------------------------------------------------------------------------ */
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()
@@ -542,6 +549,11 @@ async function saveKeepsHeader(page, label) {
     await page.goto(`${BASE}#lesen`)
     await page.reload()
     await page.getByText(/„Mihon“ in Google Drive/).waitFor({ timeout: 20_000 })
+    // The place is kept: the series that was open comes back open, its way back leads to the library.
+    await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).waitFor({ timeout: 20_000 })
+    check('Drive: nach dem Neuladen steht die zuletzt offene Serie wieder da', (await page.getByRole('heading', { name: /Solo Leveling/ }).count()) >= 1)
+    await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
+    await page.getByRole('button', { name: /Berserk/ }).first().waitFor({ timeout: 10_000 })
     check('Drive: nach dem Neuladen öffnet sich der Ordner von selbst', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1)
     await page.getByRole('button', { name: 'Anderer Ordner', exact: true }).click()
     await page.getByRole('button', { name: 'Anderer Ordner in Google Drive …' }).click()

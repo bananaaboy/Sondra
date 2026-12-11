@@ -65,7 +65,7 @@ export const GOOGLE_API = {
 }
 
 const FOLDER_TYPE = 'application/vnd.google-apps.folder'
-const FILE_FIELDS = 'id,name,size,modifiedTime,mimeType'
+const FILE_FIELDS = 'id,name,size,modifiedTime,mimeType,md5Checksum'
 /** Up to this, one request; above it, a resumable upload in pieces. */
 const SIMPLE_LIMIT = 5 * 1024 * 1024
 /** A piece of a resumable upload; Drive wants a multiple of 256 KiB. */
@@ -83,6 +83,8 @@ export interface DriveFile {
   trashedTime?: string
   /** Sondra's own notes on the file, private to it: which episode it was filed as. */
   appProperties?: Record<string, string>
+  /** Drive's checksum of the bytes (binary files only): two files with the same one are the same picture. */
+  md5Checksum?: string
 }
 
 export interface PutOptions {
@@ -131,6 +133,7 @@ function asFile(raw: Record<string, unknown>): DriveFile {
     ...(Array.isArray(raw.parents) ? { parents: raw.parents.map(String) } : {}),
     ...(typeof raw.trashedTime === 'string' ? { trashedTime: raw.trashedTime } : {}),
     ...(raw.appProperties && typeof raw.appProperties === 'object' ? { appProperties: raw.appProperties as Record<string, string> } : {}),
+    ...(typeof raw.md5Checksum === 'string' && raw.md5Checksum ? { md5Checksum: raw.md5Checksum } : {}),
   }
 }
 

@@ -66,6 +66,8 @@ const MODES: { id: ReadMode; label: string; title: string }[] = [
  * „Schmal“, „Mittel“ and „Breit“ differ on a wide monitor too. One cap for all
  * three made „Mittel“ and „Breit“ the same column on anything wider than 1400 px.
  */
+/** A finger is the hand here: the strip stays on a layer of its own, ready for two fingers (promoting a tall strip when they land cost the first frames). */
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 const stripWidth = (width: number) => `min(${width}%, ${Math.round(width * 14)}px)`
 
 /** The pages the spread at `index` shows; a cover and a wide page stand alone. */
@@ -265,16 +267,35 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     }
     return live.current
   }
-  const draw = () => {
+  // A hand writes the view as often as the screen asks for it, not as often as the fingers report (120–240 times
+  // a second on a phone): the moves are gathered and drawn once a frame (1.3.3: „der Handy-Zoom ist nicht smooth“).
+  const drawFrame = useRef(0)
+  const lastPercent = useRef(0)
+  const paint = () => {
+    drawFrame.current = 0
     const view = live.current
     if (!view) return
     if (modeRef.current === 'strip') {
-      if (column.current) column.current.style.transform = `translate(${view.t.x}px, ${view.t.y}px) scale(${view.z / view.base})`
-    } else if (pageLayer.current) pageLayer.current.style.transform = `translate(${view.t.x}px, ${view.t.y}px) scale(${view.z})`
-    tellZoom(view.z)
+      if (column.current) column.current.style.transform = `translate3d(${view.t.x}px, ${view.t.y}px, 0) scale(${view.z / view.base})`
+    } else if (pageLayer.current) pageLayer.current.style.transform = `translate3d(${view.t.x}px, ${view.t.y}px, 0) scale(${view.z})`
+    const percent = Math.round(view.z * 100)
+    if (percent !== lastPercent.current || !shownRef.current) {
+      lastPercent.current = percent
+      tellZoom(view.z)
+    }
   }
+  /** Draws now (a glide is in a frame already) or with the next frame (a hand). */
+  const draw = (now = false) => {
+    if (now) {
+      cancelAnimationFrame(drawFrame.current)
+      paint()
+    } else if (!drawFrame.current) drawFrame.current = requestAnimationFrame(paint)
+  }
+  useEffect(() => () => cancelAnimationFrame(drawFrame.current), [])
   /** Lets go of what is drawn without keeping it (a new chapter, another way of reading). */
   const dropLive = () => {
+    cancelAnimationFrame(drawFrame.current)
+    drawFrame.current = 0
     cancelAnimationFrame(glideFrame.current)
     window.clearTimeout(wheelIdle.current)
     live.current = null
@@ -282,13 +303,15 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     panTrack.current = null
     if (column.current) {
       column.current.style.transform = ''
-      column.current.style.willChange = ''
+      if (!COARSE) column.current.style.willChange = ''
     }
   }
   /** Hands the view to React: the zoom (in pages the offset too) exactly as drawn, nothing moving on the screen. */
   const commit = () => {
     const view = live.current
     if (!view) return
+    cancelAnimationFrame(drawFrame.current)
+    drawFrame.current = 0
     cancelAnimationFrame(glideFrame.current)
     window.clearTimeout(wheelIdle.current)
     live.current = null
@@ -309,7 +332,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       zoomRef.current = z
       flushSync(() => setZoomState(z))
       el.style.transform = ''
-      el.style.willChange = ''
+      if (!COARSE) el.style.willChange = ''
       const after = hold.getBoundingClientRect()
       box.scrollLeft += after.left + fx * after.width - view.anchor.x
       box.scrollTop += after.top + fy * after.height - view.anchor.y
@@ -355,7 +378,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       const shift = offsetAround(from.t, from.z, zEnd, point, o)
       view.z = z
       view.t = { x: around.x + (tEnd.x - shift.x) * p, y: around.y + (tEnd.y - shift.y) * p }
-      draw()
+      draw(true)
       if (p < 1) glideFrame.current = requestAnimationFrame(step)
       else commit()
     }
@@ -649,6 +672,9 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       touchSeen.current = Date.now()
       if (event.touches.length === 1) tapStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, at: Date.now(), multi: false }
       if (event.touches.length !== 2) return
+      // The second finger: the gesture is the reader's from here — held before the browser starts a scroll of its own,
+      // which would leave every later move uncancelable and the picture jumping between scroll and zoom.
+      if (event.cancelable) event.preventDefault()
       if (tapStart.current) tapStart.current.multi = true
       const view = beginLive()
       if (!view) return
@@ -700,7 +726,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     const onStart = (event: TouchEvent) => stripTouch.current.start(event)
     const onMove = (event: TouchEvent) => stripTouch.current.move(event)
     const onEnd = (event: TouchEvent) => stripTouch.current.end(event)
-    box.addEventListener('touchstart', onStart, { passive: true })
+    box.addEventListener('touchstart', onStart, { passive: false })
     box.addEventListener('touchmove', onMove, { passive: false })
     box.addEventListener('touchend', onEnd, { passive: true })
     box.addEventListener('touchcancel', onEnd, { passive: true })
@@ -960,7 +986,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       onTouchStart={() => (touched.current = Date.now())}
       onWheel={() => (touched.current = Date.now())}
     >
-      <div ref={column} className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})` }}>
+      <div ref={column} className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})`, willChange: COARSE ? 'transform' : undefined }}>
         {/* One road: the chapters read before, this one, the next — each under its own key, so going on moves nothing. */}
         {[...above.map((seg) => ({ seg, role: 'above' as const })), { seg: { chapter, index: chapterIndex, slots } as Segment, role: 'here' as const }, ...(below ? [{ seg: below, role: 'below' as const }] : [])].map(
           ({ seg, role }, order) => (
@@ -1122,7 +1148,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       <div
         ref={pageLayer}
         className={`flex h-full w-full items-center justify-center ${settings.rtl && settings.mode === 'double' ? 'flex-row-reverse' : ''}`}
-        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '50% 50%' }}
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '50% 50%', willChange: COARSE ? 'transform' : undefined }}
       >
         {shown.map((index) => (
           <div key={index} className={`flex min-h-0 items-center justify-center ${settings.fit === 'width' ? 'h-full w-full overflow-y-auto' : 'h-full'}`}>
