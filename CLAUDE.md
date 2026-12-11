@@ -1661,7 +1661,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Scrollen kostet Malen der Kacheln, nicht die Formen — ohne Schatten, `clip-path` und Animationen gleich). Die Sperre
   ist nicht gemessen. **Nicht gelaufen:** gegen echtes Google Drive (Profile über Geräte), auf einem Telefon, die
   Kapitel-Daten aus einem echten Geräte-Ordner.
-- **1.3.3** (11.12.2026; Szenarien „lesen“, „lesen-neu“, „quellen“, „merkliste“, „einstellungen“):
+- **1.3.3** (11.12.2026; Szenarien „lesen“ (Archiv von Hand, nach dem Neuladen, Zurückholen), „lesen-neu“, „quellen“ (nichts doppelt in der Schlange), „merkliste“, „einstellungen“; `verify:lesen-drive`: Archiv und Sendetag in `extra_json` der Merkliste):
   **Galerie ohne Kopien** (`lib/galleryDrive.ts`, `lib/md5.ts`): ein Bild, das hier und in Drive lag, stand zweimal da;
   jetzt wird am Inhalt verglichen (Drives `md5Checksum` gegen die MD5 der Bytes hier, `oneOfEach`), und eine Runde
   legt Doppelte zusammen. **Leser-Zoom am Handy** (`MangaReader.tsx`): jede Fingerbewegung wird höchstens einmal je
@@ -1677,7 +1677,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Runde: die Meldung „neues Kapitel“ wartet nicht auf die Schlange. **Archiv** (`lib/archive.ts`,
   `components/ArchiveRules.tsx`, `sondra:archiv` unter dem PIN): je Teil (`merk`, `lesen`) Regeln — fertig nach n
   Tagen (oder sofort), abgebrochen nach n Tagen, nicht angefasst seit n Tagen; `archive: {state: in|out, at}` an der
-  Serie (Merkliste: am Eintrag, reist mit JSON und Anytype, **nicht** in der SQLite-Tabelle mit festen Spalten;
+  Serie (Merkliste: am Eintrag, reist mit JSON, Anytype und — seit 1.3.3 auch der Sendetag `airing`, der dort bis dahin fehlte — in `merkliste_items.extra_json`, der letzten Spalte, damit ältere Dateien und Leser nicht verrutschen;
   „Lesen“: in `SeriesPrefs`, in SQLite über `extra_json`). Von Hand archiviert gilt immer; „Zurückholen“ setzt
   `out`, und eine Regel greift erst wieder, wenn danach etwas geschah (`archivedBy`). Archiviertes bleibt gespeichert
   und im Abgleich, steht nur nicht in der Liste, sondern unter der Pille „Archiv“. **Kopf und Leiste neu** (DESIGN.md,
