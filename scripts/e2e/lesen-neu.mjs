@@ -83,6 +83,11 @@ const series = folder('Drachenweg', at)
 driveCreate({ name: 'Chapter 1.cbz', mimeType: 'application/octet-stream', parents: [series] }, zip(strip(6)))
 const pictures = folder('Bilder', folder('Dateien', sondra))
 driveCreate({ name: 'Drachenweg - Kapitel 1 - Seite 2.png', mimeType: 'image/png', parents: [pictures] }, png(320, 200, [30, 120, 80]))
+// Copies of the same picture (1.3.3: „von jedem Bild eine Kopie“): the same bytes under another name count once.
+const copies = [
+  driveCreate({ name: 'Drachenweg - Kapitel 1 - Seite 2 (2).png', mimeType: 'image/png', parents: [pictures] }, png(320, 200, [30, 120, 80])).id,
+  driveCreate({ name: 'Kopie vom Drachen.png', mimeType: 'image/png', parents: [pictures] }, png(320, 200, [30, 120, 80])).id,
+]
 
 const browser = await launch()
 const errors = []
@@ -254,6 +259,13 @@ await gallery.getByText('Drachenweg - Kapitel 1 - Seite 2', { exact: false }).fi
 // The picture's bytes come from Drive when its tile is in view — a moment after its name.
 await gallery.locator('img').first().waitFor({ timeout: 10_000 }).catch(() => undefined)
 check('Ein Bildschirmfoto in „Sondra/Dateien/Bilder“ steht in „Screenshots“ auch auf diesem Gerät', (await gallery.locator('img').count()) > 0 && (await gallery.getByText('Drachenweg - Kapitel 1 - Seite 2', { exact: false }).count()) > 0)
+const tiles = await gallery.getByRole('button', { name: /Drachen/ }).count()
+check('Kopien desselben Bildes in Drive stehen nur einmal in „Screenshots“', (await gallery.getByText(/Kopie vom Drachen|Seite 2 \(2\)/).count()) === 0, String(tiles))
+check('… und die Kopien gehen in Drives Papierkorb, das Original bleibt', copies.every((id) => driveFiles.get(id)?.trashed) && [...driveFiles.values()].some((file) => file.name === 'Drachenweg - Kapitel 1 - Seite 2.png' && !file.trashed))
+await other.page.reload()
+await gallery.getByText('Drachenweg - Kapitel 1 - Seite 2', { exact: false }).first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+await other.page.waitForTimeout(1500)
+check('Nach dem Neuladen bleibt es bei einem Bild', (await gallery.getByText(/Kopie vom Drachen|Seite 2 \(2\)/).count()) === 0)
 await other.page.screenshot({ path: `${OUT}galerie-drive.png` })
 await other.context.close()
 

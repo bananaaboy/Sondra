@@ -15,6 +15,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 import { haptic } from '../../lib/haptics'
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
+import { keepLesenPlace, lastReadIndex, lesenPlace, type LesenPlace } from '../../lib/lesenPlace'
 import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../lib/manga'
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
@@ -159,6 +160,13 @@ function LesenLibrary({
     start: number
   } | null>(null)
   const [stands, setStands] = useState(readStands)
+
+  // Where „Lesen“ was left (1.3.3: „genau an der Stelle, wo man aufgehört hat“): the series, the reader, the scroll —
+  // back once the library stands. Until then nothing here is written over it.
+  const restoring = useRef<LesenPlace | null>(lesenPlace())
+  const restoredOpen = useRef(false)
+  const openRef = useRef<string | null>(null)
+  const readingOpen = useRef(false)
   const [view, setView] = useState(readView)
   /** Opening the folder from last time: until that is settled the empty page would flash. */
   const [starting, setStarting] = useState(true)
@@ -513,6 +521,57 @@ function LesenLibrary({
   }, [driveConnected, starting])
 
   const opened = library?.series.find((series) => series.id === openId) ?? null
+
+  useEffect(() => {
+    const want = restoring.current
+    if (!want || !library) return
+    restoring.current = null
+    const find = (id: string | null) => (id ? library.series.find((series) => series.id === id) : undefined)
+    const series = find(want.openId)
+    const read = find(want.reading)
+    if (series) {
+      restoredOpen.current = true
+      setOpenId(series.id)
+    }
+    if (read) setReading({ series: read, start: lastReadIndex(read.chapters, (title) => stands[standKey(read.title, title)]?.at ?? 0) })
+    const y = series ? want.seriesScroll : want.libraryScroll
+    if (y > 0) requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo({ top: y })))
+    // Once, when the library first stands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [library])
+  // A series opened by hand starts at its top; back in the library, the library is where it was.
+  useEffect(() => {
+    const before = openRef.current
+    openRef.current = openId
+    if (restoring.current || before === openId) return
+    if (restoredOpen.current) {
+      restoredOpen.current = false
+      return
+    }
+    if (openId) {
+      keepLesenPlace({ openId, seriesScroll: 0 }, true)
+      window.scrollTo({ top: 0 })
+    } else {
+      const y = lesenPlace().libraryScroll
+      keepLesenPlace({ openId: null }, true)
+      requestAnimationFrame(() => window.scrollTo({ top: y }))
+    }
+  }, [openId])
+  useEffect(() => {
+    readingOpen.current = reading !== null
+    if (!restoring.current) keepLesenPlace({ reading: reading?.series.id ?? null }, true)
+  }, [reading])
+  useEffect(() => {
+    const onScroll = () => {
+      if (restoring.current || readingOpen.current) return
+      keepLesenPlace(openRef.current ? { seriesScroll: window.scrollY } : { libraryScroll: window.scrollY })
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      keepLesenPlace({}, true)
+    }
+  }, [])
   const needle = query.trim().toLowerCase()
   const lastAt = (series: Series) => Math.max(0, ...series.chapters.map((chapter) => stands[standKey(series.title, chapter.title)]?.at ?? 0))
   const named = (series: Series) => displayName(series.title, prefsMap[seriesKey(series.title)] ?? {})

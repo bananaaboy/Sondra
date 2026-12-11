@@ -50,6 +50,7 @@ function meta(file) {
     name: file.name,
     mimeType: file.mimeType,
     size: file.bytes ? String(file.bytes.length) : undefined,
+    md5Checksum: file.bytes ? createHash('md5').update(file.bytes).digest('hex') : undefined,
     modifiedTime: file.modifiedTime,
     trashedTime: file.trashed ? file.trashedTime : undefined,
     createdTime: file.createdTime,

@@ -82,6 +82,8 @@ const EXACT = new Set([
   'sondra:comick',
   // The profiles: their names and which series each hides (1.3.2).
   'sondra:profile',
+  // Where „Lesen“ was left (1.3.3): the series names itself in its id.
+  'sondra:lesestelle',
 ])
 const PREFIXES = ['sondra:lesen:', 'sondra:comick:']
 
