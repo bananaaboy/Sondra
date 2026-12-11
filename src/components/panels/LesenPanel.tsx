@@ -719,14 +719,17 @@ function LesenLibrary({
                       </svg>
                       <span className="sr-only xl:not-sr-only">{refreshing ? 'Sucht …' : 'Neue Kapitel suchen'}</span>
                     </Button>
-                    <Button size="sm" variant="quiet" onClick={() => setDialog('new')} data-new-chapters aria-label={`Neue Kapitel${newUnread > 0 ? `: ${newUnread} ungelesen` : ''}`}>
-                      <span className="max-sm:hidden">Neue Kapitel</span>
-                      <span className="sm:hidden">Neu</span>
-                      {newUnread > 0 ? <span className="value ml-[2px] rounded-pill bg-ink px-[7px] py-[1px] text-micro font-semibold text-on-ink">{newUnread}</span> : null}
-                    </Button>
-                    {folderButtons}
                   </>
                 ) : null}
+                {/* In the app the list also holds what „Quellen“ found: reachable before any library is open. */}
+                {root || (QUELLEN_HERE && newShown.length > 0) ? (
+                  <Button size="sm" variant="quiet" onClick={() => setDialog('new')} data-new-chapters aria-label={`Neue Kapitel${newUnread > 0 ? `: ${newUnread} ungelesen` : ''}`}>
+                    <span className="max-sm:hidden">Neue Kapitel</span>
+                    <span className="sm:hidden">Neu</span>
+                    {newUnread > 0 ? <span className="value ml-[2px] rounded-pill bg-ink px-[7px] py-[1px] text-micro font-semibold text-on-ink">{newUnread}</span> : null}
+                  </Button>
+                ) : null}
+                {root ? folderButtons : null}
                 <ProfileSwitch />
                 <SaveLesen place="header" />
                 <MoreMenu>

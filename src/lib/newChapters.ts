@@ -140,6 +140,13 @@ export function noteBookChapters(
 /** What is still unread of the list — by the stands of the profile in use. */
 export const unreadNew = (list: NewChapter[], stands: Record<string, ReadStand>) => list.filter((entry) => !isFinished(stands[currentStandPrefix() + entry.key]))
 
+/** Marks entries of the list as in the download queue (by `chapterKey`). */
+export function markQueued(keys: Iterable<string>): void {
+  const wanted = new Set(keys)
+  if (wanted.size === 0) return
+  keep(load().map((entry) => (wanted.has(entry.key) && !entry.queued ? { ...entry, queued: true } : entry)))
+}
+
 export function clearNewChapters(series?: string): void {
   keep(series ? load().filter((entry) => entry.series !== series) : [])
 }
