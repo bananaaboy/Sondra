@@ -43,7 +43,7 @@ export const SONDRA_TABLES: Record<string, SqlTableDefinition> = {
   merkliste_items: {
     name: 'merkliste_items',
     createSql:
-      'CREATE TABLE merkliste_items (id TEXT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, language TEXT NOT NULL, season INTEGER NOT NULL, episode INTEGER, mode TEXT NOT NULL, audio_format TEXT NOT NULL, video_pref TEXT NOT NULL, audio_pref TEXT NOT NULL, auto_transcribe INTEGER NOT NULL, updated_at INTEGER NOT NULL, status TEXT, last_opened_at INTEGER, cover TEXT, cover_frame_json TEXT, tile_format TEXT, notes TEXT, rating REAL, episode_duration INTEGER, film_duration INTEGER, durations_json TEXT, tags_json TEXT, online_available_json TEXT, opening REAL, intros_json TEXT, goal_json TEXT, sort_order INTEGER NOT NULL)',
+      'CREATE TABLE merkliste_items (id TEXT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, language TEXT NOT NULL, season INTEGER NOT NULL, episode INTEGER, mode TEXT NOT NULL, audio_format TEXT NOT NULL, video_pref TEXT NOT NULL, audio_pref TEXT NOT NULL, auto_transcribe INTEGER NOT NULL, updated_at INTEGER NOT NULL, status TEXT, last_opened_at INTEGER, cover TEXT, cover_frame_json TEXT, tile_format TEXT, notes TEXT, rating REAL, episode_duration INTEGER, film_duration INTEGER, durations_json TEXT, tags_json TEXT, online_available_json TEXT, opening REAL, intros_json TEXT, goal_json TEXT, sort_order INTEGER NOT NULL, extra_json TEXT)',
     columns: [
       'id',
       'url',
@@ -73,6 +73,9 @@ export const SONDRA_TABLES: Record<string, SqlTableDefinition> = {
       'intros_json',
       'goal_json',
       'sort_order',
+      // 1.3.3, at the end so older files (and older readers, which go by position) are not shifted: fields
+      // without a column of their own — the archive mark, the airing day.
+      'extra_json',
     ],
   },
   merkliste_seasons: {
@@ -896,6 +899,7 @@ export function serializeSondraSqlite(snapshot: SqliteMerklisteSnapshot<Record<s
       Array.isArray(item.intros) ? JSON.stringify(item.intros) : null,
       item.goal ? JSON.stringify(item.goal) : null,
       itemIdx,
+      itemExtra(item),
     ])
 
     if (Array.isArray(item.seasons)) {
@@ -958,6 +962,14 @@ export function serializeSondraSqlite(snapshot: SqliteMerklisteSnapshot<Record<s
       ...(snapshot.lesen ? lesenTables(snapshot.lesen) : []),
     ],
   })
+}
+
+/** Fields of a Merkliste entry that travel in `extra_json` (no column of their own). */
+const ITEM_EXTRA = ['archive', 'airing'] as const
+
+function itemExtra(item: Record<string, unknown>): string | null {
+  const extra = Object.fromEntries(ITEM_EXTRA.filter((field) => item[field] !== undefined && item[field] !== null).map((field) => [field, item[field]]))
+  return Object.keys(extra).length > 0 ? JSON.stringify(extra) : null
 }
 
 /** The fields of a series of „Lesen“ that have their own column; anything else goes to `extra_json`. */
@@ -1136,6 +1148,8 @@ export function deserializeSondraSqlite(input: Uint8Array | string): SqliteMerkl
     if (Array.isArray(intros)) item.intros = intros
     const goal = safeJsonParse<Record<string, unknown>>(row[26])
     if (goal) item.goal = goal
+    const extra = safeJsonParse<Record<string, unknown>>(row[28])
+    if (extra && typeof extra === 'object') for (const field of ITEM_EXTRA) if (extra[field] !== undefined) item[field] = extra[field]
 
     const seasonEntries = seasonsByItem.get(id)
     if (seasonEntries && seasonEntries.length > 0) {

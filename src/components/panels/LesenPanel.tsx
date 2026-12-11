@@ -657,8 +657,8 @@ function LesenLibrary({
 
   const folderButtons = (
     <>
-      <Button size="sm" disabled={busy !== null} onClick={() => (source === 'device' ? void choose() : (readGen.current++, setRoot(null)))}>
-        {root ? (source === 'drive' ? 'Anderer Ordner' : 'Anderer Ordner') : 'Ordner wählen'}
+      <Button size="sm" variant={root ? 'quiet' : undefined} disabled={busy !== null} onClick={() => (source === 'device' ? void choose() : (readGen.current++, setRoot(null)))}>
+        {root ? 'Anderer Ordner' : 'Ordner wählen'}
       </Button>
     </>
   )
@@ -717,7 +717,7 @@ function LesenLibrary({
                       <svg viewBox="0 0 16 16" aria-hidden className={`size-[15px] fill-none stroke-current stroke-[1.6] ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}>
                         <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
-                      <span className="max-sm:hidden">{refreshing ? 'Sucht …' : 'Neue Kapitel suchen'}</span>
+                      <span className="sr-only xl:not-sr-only">{refreshing ? 'Sucht …' : 'Neue Kapitel suchen'}</span>
                     </Button>
                     <Button size="sm" variant="quiet" onClick={() => setDialog('new')} data-new-chapters aria-label={`Neue Kapitel${newUnread > 0 ? `: ${newUnread} ungelesen` : ''}`}>
                       <span className="max-sm:hidden">Neue Kapitel</span>

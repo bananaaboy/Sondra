@@ -1691,6 +1691,38 @@ async function saveKeepsHeader(page, label) {
   await context.close()
 }
 
+/* -- 1.3.3: a series archived by hand leaves the library, stands under „Archiv“, stays so after a reload, comes back -------- */
+{
+  const { context, page } = await open()
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  check('Archiv: ohne Archiviertes keine Pille „Archiv“', (await page.locator('[data-pill="archive"]').count()) === 0)
+  await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Archivieren', exact: true }).click()
+  await page.locator('[data-archived]').waitFor({ timeout: 5_000 })
+  check('Archiv: die Serienseite sagt „von Hand archiviert“', /von Hand archiviert/.test((await page.locator('[data-archived]').textContent()) ?? ''))
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
+  await page.getByRole('radio', { name: /^Alle\s*2/ }).waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('Archiv: Berserk ist aus „Alle“ verschwunden', (await page.getByRole('radio', { name: /^Alle\s*2/ }).count()) === 1 && (await page.locator('main div.group', { hasText: 'Berserk' }).count()) === 0)
+  await page.locator('[data-pill="archive"]').click()
+  check('Archiv: unter „Archiv“ steht nur Berserk', (await page.locator('main div.group', { hasText: 'Berserk' }).count()) === 1 && (await page.locator('main div.group', { hasText: 'Solo Leveling' }).count()) === 0)
+  await page.locator('[data-pill="all"]').click()
+  await page.reload()
+  await page.getByRole('button', { name: /wieder öffnen|Ordner wählen/ }).first().click()
+  await page.getByRole('radio', { name: /^Alle\s*2/ }).waitFor({ timeout: 15_000 }).catch(() => undefined)
+  check('Archiv: nach dem Neuladen bleibt Berserk im Archiv', (await page.getByRole('radio', { name: /^Alle\s*2/ }).count()) === 1)
+  await page.locator('[data-pill="archive"]').click()
+  await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  await page.locator('[data-archived]').getByRole('button', { name: 'Zurückholen' }).click()
+  await page.locator('[data-archived]').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
+  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('Archiv: „Zurückholen“ bringt Berserk wieder in die Bibliothek', (await page.getByRole('radio', { name: /^Alle\s*3/ }).count()) === 1)
+  await context.close()
+}
+
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))
 await browser.close()
 finish()
