@@ -14,7 +14,7 @@ const LAYERS = [
 ]
 
 /** The picture at the top of a page. The size comes from the class (`size-[…]`), so it can change with the width. */
-export function ShapeArt({ shapes, glyph, className = 'size-[56px] sm:size-[72px]' }: { shapes: [ShapeName, ShapeName, ShapeName]; glyph?: ReactNode; className?: string }) {
+export function ShapeArt({ shapes, glyph, className = 'size-[56px] sm:size-[72px]', onTint = false }: { shapes: [ShapeName, ShapeName, ShapeName]; glyph?: ReactNode; className?: string; /** On a tinted block the outer shape takes the page's colour, else it would vanish into the tint. */ onTint?: boolean }) {
   return (
     <span aria-hidden data-shape-art className={`relative grid shrink-0 place-items-center ${className}`}>
       {LAYERS.map((layer, index) => (
@@ -31,7 +31,7 @@ export function ShapeArt({ shapes, glyph, className = 'size-[56px] sm:size-[72px
             } as CSSProperties
           }
         >
-          <span className={`absolute inset-0 ${layer.tint}`} />
+          <span className={`absolute inset-0 ${onTint && index === 0 ? 'bg-canvas' : layer.tint}`} />
         </span>
       ))}
       {glyph ? (

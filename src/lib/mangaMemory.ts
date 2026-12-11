@@ -100,7 +100,7 @@ export function saveSettings(settings: ReaderSettings, hand: 'desk' | 'phone' = 
 const SOURCE_KEY = 'sondra:lesen:quelle'
 const VIEW_KEY = 'sondra:lesen:ansicht'
 
-export type LibraryFilter = 'all' | ReadStatus
+export type LibraryFilter = 'all' | ReadStatus | 'archive'
 export type LibrarySort = 'recent' | 'name' | 'unread' | 'rating'
 export type LibraryLayout = 'poster' | 'liste'
 
@@ -136,7 +136,7 @@ export function readView(): LibraryView {
   try {
     const parsed = JSON.parse(getLesen(VIEW_KEY) ?? '{}') as Partial<Record<keyof LibraryView, unknown>>
     return {
-      filter: typeof parsed.filter === 'string' && STATUSES.includes(parsed.filter) ? (parsed.filter as ReadStatus) : 'all',
+      filter: parsed.filter === 'archive' ? 'archive' : typeof parsed.filter === 'string' && STATUSES.includes(parsed.filter) ? (parsed.filter as ReadStatus) : 'all',
       sort: parsed.sort === 'name' || parsed.sort === 'unread' || parsed.sort === 'rating' ? parsed.sort : 'recent',
       layout: parsed.layout === 'liste' ? 'liste' : 'poster',
       onlyUnread: parsed.onlyUnread === true,

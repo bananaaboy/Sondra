@@ -22,6 +22,11 @@ export interface NewChapter {
   number: number | null
   /** When it was found. */
   at: number
+  /** When the source says it came out (titles kept in „Quellen“; a folder has only the time of its file). */
+  date?: number
+  /** A title kept in „Quellen“ (1.3.3): where it is, its picture, and whether it was queued to download by itself. */
+  book?: { source: string; url: string; thumbnail: string | null; chapter: string }
+  queued?: boolean
 }
 
 export interface NewChapterSettings {
@@ -31,10 +36,12 @@ export interface NewChapterSettings {
   onlyFollowed: boolean
   /** In the app: also ask the kept titles of „Quellen“. */
   sources: boolean
+  /** In the app (1.3.3): new chapters of kept titles go into the download queue by themselves, as Mihon does. */
+  autoDownload: boolean
 }
 
 export const NEW_SETTINGS_KEY = 'sondra:lesen:neu-einstellungen'
-const DEFAULTS: NewChapterSettings = { onOpen: true, onlyFollowed: false, sources: true }
+const DEFAULTS: NewChapterSettings = { onOpen: true, onlyFollowed: false, sources: true, autoDownload: true }
 
 function load(): NewChapter[] {
   try {
@@ -98,7 +105,38 @@ export function noteNewChapters(found: Series[], at = Date.now()): number {
   return fresh.length
 }
 
-/** What is still to read of the list: read chapters drop out of the count (and the list when it is cleared). */
+/**
+ * New chapters of a title kept in „Quellen“ (1.3.3): they stand in the same list as what a folder brought, with
+ * the source's picture and date; `queued` says they went to the download queue by themselves.
+ */
+export function noteBookChapters(
+  book: { source: string; url: string; title: string; thumbnail: string | null },
+  chapters: { url: string; name: string; number: number; date: number }[],
+  queued: boolean,
+  at = Date.now(),
+): number {
+  const list = load()
+  const known = new Set(list.map((entry) => entry.key))
+  const fresh: NewChapter[] = []
+  for (const chapter of chapters) {
+    const key = chapterKey(book.title, chapter.name)
+    if (known.has(key)) continue
+    known.add(key)
+    fresh.push({
+      key,
+      series: book.title,
+      chapter: chapter.name,
+      number: Number.isFinite(chapter.number) && chapter.number >= 0 ? chapter.number : null,
+      at,
+      ...(chapter.date > 0 ? { date: chapter.date } : {}),
+      book: { source: book.source, url: book.url, thumbnail: book.thumbnail, chapter: chapter.url },
+      ...(queued ? { queued: true } : {}),
+    })
+  }
+  if (fresh.length > 0) keep([...fresh.sort((a, b) => (b.number ?? 0) - (a.number ?? 0)), ...list])
+  return fresh.length
+}
+
 /** What is still unread of the list — by the stands of the profile in use. */
 export const unreadNew = (list: NewChapter[], stands: Record<string, ReadStand>) => list.filter((entry) => !isFinished(stands[currentStandPrefix() + entry.key]))
 

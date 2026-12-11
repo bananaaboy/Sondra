@@ -19,6 +19,7 @@ import { getLesen, setLesen } from './lesenStore'
 import { markChapters, readStands, standKey, isFinished, type Chapter, type MangaRoot, type Series } from './manga'
 import { prefsOf, setSeriesPrefs } from './mangaSeries'
 import { onlinePageUrl, phoneRoot, quellen, QuellenError, type QChapter, type QInstalled, type QManga, type QSource } from './quellen'
+import { noteBookChapters, useNewChapters } from './newChapters'
 
 /* -- Languages ------------------------------------------------------------------------------------------- */
 
@@ -257,7 +258,7 @@ async function runCheck(onProgress: ((done: number, total: number) => void) | un
   const books = useBooks.getState().books.filter((book) => olderThan === undefined || !book.checked || started - book.checked >= olderThan)
   let done = 0
   let failed = 0
-  const results = new Map<string, number>()
+  const results = new Map<string, QChapter[]>()
   const queue = [...books]
   useBookCheck.setState({ done: 0, total: books.length }, true)
   const worker = async () => {
@@ -265,7 +266,7 @@ async function runCheck(onProgress: ((done: number, total: number) => void) | un
       if (signal?.aborted) return
       try {
         const found = await quellen.manga(book.source, { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo })
-        results.set(bookKey(book.source, book.url), found.chapters.length)
+        results.set(bookKey(book.source, book.url), found.chapters)
       } catch {
         failed += 1
       }
@@ -278,20 +279,58 @@ async function runCheck(onProgress: ((done: number, total: number) => void) | un
   // Written once, on the list as it is now (something may have been kept or opened meanwhile).
   const now = Date.now()
   const news: CheckResult['news'] = []
+  const arrived: { book: QBook; chapters: QChapter[] }[] = []
   let fresh = 0
   writeBooks(
     useBooks.getState().books.map((book) => {
-      const count = results.get(bookKey(book.source, book.url))
-      if (count === undefined) return book
+      const found = results.get(bookKey(book.source, book.url))
+      if (found === undefined) return book
+      const count = found.length
       const chapters = book.chapters ?? count
       const next = Math.max(0, count - chapters)
       const added = next - (book.fresh ?? 0)
-      if (added > 0) news.push({ title: book.title, added })
+      if (added > 0) {
+        news.push({ title: book.title, added })
+        // The newest `next` chapters are what is beyond the count it had; of them, what is not read yet.
+        const read = readChapters(book.title, found)
+        const newest = [...found].sort((a, b) => b.number - a.number || b.date - a.date).slice(0, next)
+        arrived.push({ book, chapters: newest.filter((chapter) => !read.has(chapter.url)) })
+      }
       fresh += next
       return { ...book, chapters, fresh: next, checked: now }
     }),
   )
+  // In the background: the notice of the round must not wait on the queue (or on Drive).
+  if (arrived.length > 0) void takeArrived(arrived, now).catch(() => undefined)
   return { fresh, failed, news }
+}
+
+/**
+ * What a round found goes into „Neue Kapitel“ (with picture and date) and — unless it is switched off — into the
+ * download queue, where the app keeps it as „Speichern“ says (phone, Drive or both), as Mihon does with its
+ * library. A chapter already on the phone or in Drive is not asked for again.
+ */
+async function takeArrived(arrived: { book: QBook; chapters: QChapter[] }[], now: number): Promise<void> {
+  const auto = useNewChapters.getState().settings.autoDownload
+  let direct: boolean | null = null
+  for (const { book, chapters } of arrived) {
+    const missing = chapters.filter((chapter) => !chapter.kept && !chapter.drive)
+    let queued = false
+    if (auto && missing.length > 0) {
+      try {
+        if (direct === null) {
+          const { directToDrive } = await import('./mihonDrive')
+          direct = await directToDrive().catch(() => false)
+        }
+        await quellen.download(book.source, { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo ?? null }, [...missing].sort((a, b) => a.number - b.number), direct)
+        queued = true
+      } catch {
+        // An app that cannot take it now: the chapters stand in the list, to read online or load by hand.
+      }
+    }
+    noteBookChapters(book, chapters, queued, now)
+  }
+  if (direct) void import('./mihonDrive').then(({ feedAppDrive }) => feedAppDrive()).catch(() => undefined)
 }
 
 /* -- Search over every source ----------------------------------------------------------------------------- */

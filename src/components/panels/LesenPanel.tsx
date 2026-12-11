@@ -20,7 +20,9 @@ import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, sc
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
-import { Figures, MenuItem, MoreMenu, ShelfDivider, ViewChoice } from '../MerkParts'
+import { MenuItem, MoreMenu, PageHead, ShelfDivider, StatePills, TagPills, ViewChoice, pillClass } from '../MerkParts'
+import { archivedBy, useArchiveRules } from '../../lib/archive'
+import { ArchiveRulesPanel } from '../ArchiveRules'
 import { comickConnected, pushComickMeta, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
 import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { ProfileBulk, ProfileSwitch } from '../Profiles'
@@ -173,7 +175,7 @@ function LesenLibrary({
   const prefsMap = useSeriesPrefs((state) => state.map)
   const comickOn = useComick((state) => comickConnected(state.settings) && state.settings.autoAdd)
   const comickSync = useComick((state) => state.sync)
-  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | 'new' | null>(null)
+  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | 'new' | 'archive' | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const changeView = (next: Partial<LibraryView>) => {
     const merged = { ...view, ...next }
@@ -593,19 +595,27 @@ function LesenLibrary({
       // Last read first, then the ones never read by name.
       return lastAt(b) - lastAt(a) || byName()
     })
-  const all = library ? library.series : []
+  const shelfAll = library ? library.series : []
+  // 1.3.3: the archive — by hand or by the rules of this device; it stands only under „Archiv“.
+  const archiveRules = useArchiveRules((state) => state.lesen)
+  const archivedOf = (series: Series) => archivedBy({ status: stateOf(series), activity: Math.max(lastAt(series), prefsOf(series).updatedAt ?? 0), mark: prefsOf(series).archive }, archiveRules)
+  const archivedIds = new Set(shelfAll.filter((series) => archivedOf(series)).map((series) => series.id))
+  const all = shelfAll
+  const sift = (list: Series[]) =>
+    list
+      .filter((series) => !needle || `${named(series)} ${series.title} ${series.source} ${(prefsOf(series).tags ?? []).join(' ')}`.toLowerCase().includes(needle))
+      .filter((series) => !view.onlyUnread || unreadCount(series, stands) > 0)
+      .filter((series) => !view.tag || (prefsOf(series).tags ?? []).includes(view.tag))
+  const onShelf = sift(all.filter((series) => !archivedIds.has(series.id)))
   const tags = [...new Set(all.flatMap((series) => prefsOf(series).tags ?? []))].sort((a, b) => a.localeCompare(b, 'de'))
-  const matching = all
-    .filter((series) => !needle || `${named(series)} ${series.title} ${series.source} ${(prefsOf(series).tags ?? []).join(' ')}`.toLowerCase().includes(needle))
-    .filter((series) => !view.onlyUnread || unreadCount(series, stands) > 0)
-    .filter((series) => !view.tag || (prefsOf(series).tags ?? []).includes(view.tag))
-  const counts = Object.fromEntries([['all', matching.length], ...READ_STATUS_OPTIONS.map((option) => [option.value, matching.filter((series) => stateOf(series) === option.value).length])]) as Record<
+  const matching = view.filter === 'archive' ? sift(all.filter((series) => archivedIds.has(series.id))) : onShelf
+  const counts = Object.fromEntries([['all', onShelf.length], ['archive', archivedIds.size], ...READ_STATUS_OPTIONS.map((option) => [option.value, onShelf.filter((series) => stateOf(series) === option.value).length])]) as Record<
     LibraryFilter,
     number
   >
   const groups = READ_STATUS_OPTIONS.map((group) => ({
     ...group,
-    entries: ordered(matching.filter((series) => stateOf(series) === group.value && (view.filter === 'all' || view.filter === group.value))),
+    entries: ordered(matching.filter((series) => stateOf(series) === group.value && (view.filter === 'all' || view.filter === 'archive' || view.filter === group.value))),
   })).filter((group) => group.entries.length > 0)
   // Many at once (`BulkEdit`): the ids as they stand on the page.
   const order = groups.flatMap((group) => group.entries.map((series) => series.id))
@@ -671,37 +681,36 @@ function LesenLibrary({
         <SeriesPage root={root} series={opened} stands={stands} onStands={() => setStands(readStands())} onBack={() => setOpenId(null)} onRead={(start) => setReading({ series: opened, start })} onMigrate={onMigrate ? () => onMigrate(opened, stands) : undefined} />
       ) : (
         <>
-          <header className="flex flex-col gap-[20px]">
-            <div className="flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
-              <div className="flex min-w-0 items-center gap-[16px]">
-                <ShapeArt shapes={['burst', 'cookie4', 'gem']} glyph={PAGE_GLYPHS.lesen} />
-                <div className="min-w-0">
-                <h2 className="display-md">Lesen</h2>
-                {root && library && library.series.length > 0 ? (
-                  <p className="mt-[4px] text-body text-prose">
+          <header className="flex flex-col gap-[16px]">
+            <PageHead
+              art={<ShapeArt shapes={['burst', 'cookie4', 'gem']} glyph={PAGE_GLYPHS.lesen} onTint />}
+              title="Lesen"
+              line={
+                root && library && library.series.length > 0 ? (
+                  <>
                     {source === 'phone' ? 'Aus „Quellen“ geladen' : source === 'mihon' ? 'Aus „Sondra/Lesen“ in Google Drive' : `Aus „${root.name}“${source === 'drive' ? ' in Google Drive' : ''}`}
                     {comickSync.running ? (
-                      <span className="text-muted">
+                      <span className="text-prose">
                         {' · '}Comick gleicht ab ({comickSync.done}/{comickSync.total})
                       </span>
                     ) : null}
-                  </p>
+                  </>
                 ) : (
-                  <p className="mt-[4px] text-body text-prose">Manga, Manhwa und Comics aus einem Ordner — mit dem, was Sie schon gelesen haben.</p>
-                )}
-              </div>
-              </div>
-              <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">
-                {all.length > 5 ? (
-                  <TextInput
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Suchen"
-                    aria-label="In der Bibliothek suchen"
-                    className="min-w-0 flex-1 font-sans sm:w-[220px] sm:flex-none"
-                  />
-                ) : null}
+                  'Manga, Manhwa und Comics aus einem Ordner — mit dem, was Sie schon gelesen haben.'
+                )
+              }
+              facts={
+                root && library && library.series.length > 0
+                  ? [
+                      { value: String(counts.reading), label: 'am Lesen' },
+                      ...(counts.later > 0 ? [{ value: String(counts.later), label: 'später' }] : []),
+                      { value: chaptersRead.toLocaleString('de-DE'), label: 'Kapitel gelesen' },
+                      { value: unreadTotal.toLocaleString('de-DE'), label: 'Kapitel ungelesen' },
+                    ]
+                  : undefined
+              }
+              actions={
+              <>
                 {root ? (
                   <>
                     <Button size="sm" variant="quiet" disabled={refreshing || busy !== null} onClick={() => void refresh()} aria-label="Aktualisieren — nach neuen Kapiteln suchen" data-lesen-refresh>
@@ -739,6 +748,7 @@ function LesenLibrary({
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
                     <MenuItem onClick={() => setDialog('pin')}>PIN-Schutz …</MenuItem>
                     <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
+                    <MenuItem onClick={() => setDialog('archive')}>Archiv …</MenuItem>
                   </div>
                   {all.length > 1 ? (
                     <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
@@ -753,19 +763,12 @@ function LesenLibrary({
                     </div>
                   ) : null}
                 </MoreMenu>
-              </div>
-            </div>
-            {root && library && library.series.length > 0 ? (
-              <Figures
-                items={[
-                  { value: String(counts.reading), label: 'am Lesen' },
-                  ...(counts.later > 0 ? [{ value: String(counts.later), label: 'später' }] : []),
-                  { value: chaptersRead.toLocaleString('de-DE'), label: 'Kapitel gelesen' },
-                  { value: unreadTotal.toLocaleString('de-DE'), label: 'Kapitel ungelesen' },
-                  { value: String(all.length), label: all.length === 1 ? 'Serie' : 'Serien' },
-                ]}
-              />
-            ) : null}
+              </>
+              }
+            />
+            <Dialog open={dialog === 'archive'} onClose={() => setDialog(null)} title="Archiv" size="md">
+              {dialog === 'archive' ? <ArchiveRulesPanel part="lesen" archived={archivedIds.size} onShow={() => (setDialog(null), changeView({ filter: 'archive' }))} /> : null}
+            </Dialog>
             <SaveLesenLine place="header" />
           </header>
 
@@ -858,70 +861,40 @@ function LesenLibrary({
           {root && library && library.series.length > 0 ? (
             <>
               <div className="-mt-[12px] flex flex-col gap-[10px]">
-                <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] border-b border-line pb-[10px] text-small">
-                  <div role="radiogroup" aria-label="Stand" className="flex flex-wrap items-center gap-[6px]">
-                    {([{ value: 'all', label: 'Alle' }, ...READ_STATUS_OPTIONS] as { value: LibraryFilter; label: string }[]).map((tab) => {
-                      const active = view.filter === tab.value
-                      const count = counts[tab.value]
-                      // A state nobody is in is no filter worth a pill.
-                      if (!count && !active) return null
-                      return (
-                        <button
-                          key={tab.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => changeView({ filter: tab.value })}
-                          className={`press flex items-center gap-[6px] rounded-pill px-[12px] py-[5px] text-small font-medium ${
-                            active ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
-                          }`}
-                        >
-                          <span>{tab.label}</span>
-                          <span className={`value text-micro ${active ? 'text-on-ink/75' : 'text-muted'}`}>{count}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    aria-pressed={view.onlyUnread}
-                    onClick={() => changeView({ onlyUnread: !view.onlyUnread })}
-                    title="Nur Serien mit noch ungelesenen Kapiteln anzeigen"
-                    className={`press flex items-center gap-[6px] rounded-pill px-[12px] py-[5px] text-small ${
-                      view.onlyUnread ? 'bg-ink font-semibold text-on-ink' : 'text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'
-                    }`}
-                  >
-                    {view.onlyUnread ? (
-                      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none" aria-hidden>
-                        <path d="M3.5 8.4l2.9 2.9 6.1-6.3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
+                <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] text-small">
+                  <StatePills<LibraryFilter>
+                    value={view.filter}
+                    onChange={(filter) => changeView({ filter })}
+                    options={[
+                      { value: 'all', label: 'Alle', count: counts.all },
+                      ...READ_STATUS_OPTIONS.map((option) => ({ value: option.value as LibraryFilter, label: option.label, count: counts[option.value] })),
+                      { value: 'archive', label: 'Archiv', count: counts.archive, quiet: true },
+                    ]}
+                  />
+                  <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">
+                    {all.length > 5 ? (
+                      <TextInput
+                        type="search"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="Suchen"
+                        aria-label="In der Bibliothek suchen"
+                        className="min-w-0 flex-1 font-sans sm:w-[200px] sm:flex-none"
+                      />
                     ) : null}
-                    <span>Nur Ungelesenes</span>
-                  </button>
-                </div>
-                {tags.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-[6px] text-micro">
-                    <span className="mr-[2px] font-sans text-muted">Schlagwörter:</span>
-                    <button
-                      type="button"
-                      aria-pressed={view.tag === null}
-                      onClick={() => changeView({ tag: null })}
-                      className={`press rounded-pill px-[9px] py-[3px] ${view.tag === null ? 'bg-ink font-semibold text-on-ink' : 'text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'}`}
-                    >
-                      Alle
+                    <button type="button" aria-pressed={view.onlyUnread} onClick={() => changeView({ onlyUnread: !view.onlyUnread })} title="Nur Serien mit noch ungelesenen Kapiteln anzeigen" className={pillClass(view.onlyUnread)}>
+                      <span>Nur Ungelesenes</span>
                     </button>
-                    {tags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        aria-pressed={view.tag === tag}
-                        onClick={() => changeView({ tag: view.tag === tag ? null : tag })}
-                        className={`press rounded-pill px-[9px] py-[3px] ${view.tag === tag ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'}`}
-                      >
-                        #{tag}
-                      </button>
-                    ))}
                   </div>
+                </div>
+                <TagPills tags={tags} value={view.tag} onChange={(tag) => changeView({ tag })} />
+                {view.filter === 'archive' ? (
+                  <p className="m-0 flex flex-wrap items-center gap-x-[10px] text-small text-prose" data-archive-note>
+                    Was hier steht, ist aus der Bibliothek genommen, nicht gelöscht.
+                    <button type="button" onClick={() => setDialog('archive')} className="press font-semibold text-ink underline underline-offset-[3px]">
+                      Wann archiviert wird …
+                    </button>
+                  </p>
                 ) : null}
               </div>
 
@@ -1013,6 +986,9 @@ function LesenLibrary({
                 }
                 extra={
                   <>
+                    <Button size="sm" variant="quiet" disabled={pick.chosen.size === 0} onClick={() => changeChosen(() => ({ archive: { state: view.filter === 'archive' ? 'out' : 'in', at: Date.now() } }))}>
+                      {view.filter === 'archive' ? 'Aus dem Archiv holen' : 'Archivieren'}
+                    </Button>
                     <ProfileBulk part="lesen" hide ids={(fullLibrary?.series ?? []).filter((series) => pick.chosen.has(series.id)).map((series) => seriesKey(series.title))} />
                     <Select
                       aria-label="Art der ausgewählten setzen"
@@ -1114,6 +1090,7 @@ function LesenLibrary({
           <NewChaptersDialog
             entries={newShown}
             series={all}
+            root={root}
             stands={stands}
             named={named}
             refreshing={refreshing}

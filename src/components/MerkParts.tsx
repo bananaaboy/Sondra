@@ -411,3 +411,79 @@ export function SeriesStage({ backdrop, children }: { backdrop: ReactNode | null
     </section>
   )
 }
+
+/**
+ * The head of Merkliste and „Lesen“ (1.3.3: „sehen nicht wie das neue Design vom Lockscreen und den Release Notes
+ * aus und sind sehr cluttered“): one tinted block as in „Was ist neu“ — the page's shapes, its name, where it
+ * comes from, and the figures as one line of words instead of a row of big numbers — with the few actions at its
+ * right. Everything else (filters, search) stands in one calm bar under it.
+ */
+export function PageHead({
+  art,
+  title,
+  line,
+  facts,
+  actions,
+}: {
+  art: ReactNode
+  title: string
+  line?: ReactNode
+  facts?: { value: string; label: string }[]
+  actions?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[14px] rounded-card bg-panel-soft px-[16px] py-[16px] sm:px-[22px] sm:py-[20px]" data-page-head>
+      {art}
+      <div className="min-w-0 flex-1 basis-[220px]">
+        <h2 className="display-md">{title}</h2>
+        {line ? <p className="m-0 mt-[2px] text-body text-prose">{line}</p> : null}
+        {facts && facts.length > 0 ? (
+          <p className="m-0 mt-[8px] flex flex-wrap gap-x-[16px] gap-y-[2px] text-small text-prose" data-page-facts>
+            {facts.map((fact) => (
+              <span key={fact.label}>
+                <span className="value font-semibold text-ink">{fact.value}</span> {fact.label}
+              </span>
+            ))}
+          </p>
+        ) : null}
+      </div>
+      {actions ? <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">{actions}</div> : null}
+    </div>
+  )
+}
+
+/** A pill of the bar under the head: tinted, ink when chosen — no ring, as in „Was ist neu“. */
+export const pillClass = (active: boolean) =>
+  `press flex items-center gap-[6px] rounded-pill px-[12px] py-[5px] text-small transition-colors ${active ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'}`
+
+/** The states as pills with their counts; a state nobody is in shows only while it is chosen. */
+export function StatePills<T extends string>({ options, value, onChange }: { options: { value: T; label: string; count: number; quiet?: boolean }[]; value: T; onChange: (value: T) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Stand" className="flex flex-wrap items-center gap-[6px]">
+      {options.map((option) => {
+        const active = value === option.value
+        if (!option.count && !active) return null
+        return (
+          <button key={option.value} type="button" role="radio" aria-checked={active} onClick={() => onChange(option.value)} className={`${pillClass(active)} ${option.quiet && !active ? 'ml-[6px]' : ''}`} data-pill={option.value}>
+            <span>{option.label}</span>
+            <span className={`value text-micro ${active ? 'text-on-ink/75' : 'text-prose'}`}>{option.count}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Tags as a quiet row of pills that switch themselves; no label, no „Alle“ — none chosen is all. */
+export function TagPills({ tags, value, onChange }: { tags: string[]; value: string | null; onChange: (tag: string | null) => void }) {
+  if (tags.length === 0) return null
+  return (
+    <div className="flex flex-wrap items-center gap-[6px]" aria-label="Schlagwörter" role="group">
+      {tags.map((tag) => (
+        <button key={tag} type="button" aria-pressed={value === tag} onClick={() => onChange(value === tag ? null : tag)} className={`press rounded-pill px-[10px] py-[3px] text-micro transition-colors ${value === tag ? 'bg-ink font-semibold text-on-ink' : 'text-prose hover:bg-panel-soft hover:text-ink'}`}>
+          #{tag}
+        </button>
+      ))}
+    </div>
+  )
+}

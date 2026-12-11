@@ -127,7 +127,9 @@ import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { ProfileBulk, ProfileSwitch } from '../Profiles'
 import { openSettings } from '../Settings'
 import { PinDialog } from '../PinDialog'
-import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, Stars, ViewChoice } from '../MerkParts'
+import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, PageHead, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, StatePills, Stars, TagPills, ViewChoice, pillClass } from '../MerkParts'
+import { archivedBy, useArchiveRules, REASON_TEXT, type ArchiveRules } from '../../lib/archive'
+import { ArchiveRulesPanel } from '../ArchiveRules'
 import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
 import { leftLabel, standLabel, statusOf } from '../../lib/merkRows'
 import { goalState, lengthLabel, parseDay } from '../../lib/watchPlan'
@@ -470,7 +472,9 @@ export function MerklistePanel() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [shuffleOpen, setShuffleOpen] = useState(false)
   const [sortBy, setSortBy] = useState<MerklisteSortOption>('recent')
-  const [filterStatus, setFilterStatus] = useState<'all' | SavedLinkStatus>('all')
+  const [filterStatus, setFilterStatus] = useState<'all' | SavedLinkStatus | 'archive'>('all')
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const archiveRules = useArchiveRules((state) => state.merk)
   const [filterTag, setFilterTag] = useState<string | null>(null)
   const [onlyOpen, setOnlyOpen] = useState(false)
   const [focusedId, setFocusedId] = useState<string | null>(null)
@@ -546,8 +550,12 @@ export function MerklistePanel() {
   const [pinOpen, setPinOpen] = useState(false)
   const availableTags = useMemo(() => allTags(items), [items])
 
+  // 1.3.3: what the rules or a hand put into the archive stands only under „Archiv“.
+  const archivedIds = useMemo(() => new Set(items.filter((item) => merkArchived(item, archiveRules)).map((item) => item.id)), [items, archiveRules])
+  const shelfItems = useMemo(() => items.filter((item) => !archivedIds.has(item.id)), [items, archivedIds])
+
   const filteredItems = useMemo(() => {
-    let list = items
+    let list = filterStatus === 'archive' ? items.filter((item) => archivedIds.has(item.id)) : shelfItems
     const needle = query.trim().toLowerCase()
     if (needle) {
       list = list.filter(
@@ -557,7 +565,7 @@ export function MerklistePanel() {
           (item.tags ?? []).some((t) => t.toLowerCase().includes(needle)),
       )
     }
-    if (filterStatus !== 'all') {
+    if (filterStatus !== 'all' && filterStatus !== 'archive') {
       list = list.filter((item) => statusOf(item) === filterStatus)
     }
     if (filterTag) {
@@ -567,7 +575,7 @@ export function MerklistePanel() {
       list = list.filter((item) => !caughtUp(seasonsOf(item)))
     }
     return list
-  }, [items, query, filterStatus, filterTag, onlyOpen])
+  }, [items, shelfItems, archivedIds, query, filterStatus, filterTag, onlyOpen])
 
   // Grouped by where each entry stands, sorted according to sortBy within each.
   const groups = useMemo(() => {
@@ -761,30 +769,23 @@ export function MerklistePanel() {
 
   return (
     <div className="flex flex-col gap-[32px]">
-      <header className="flex flex-col gap-[20px]">
-        <div className="flex flex-wrap items-end justify-between gap-x-[16px] gap-y-[12px]">
-          <div className="flex min-w-0 items-center gap-[16px]">
-            <ShapeArt shapes={['cookie9', 'squircle', 'flower']} glyph={PAGE_GLYPHS.merkliste} />
-            <div className="min-w-0">
-              <h2 className="display-md">Merkliste</h2>
-              <p className="mt-[4px] text-body text-prose">
-                {items.length === 0
-                  ? 'Serien, Staffeln und Listen, die Sie schauen — mit dem, was Sie schon gesehen haben.'
-                  : 'Was Sie schauen, wie weit Sie sind und was als Nächstes kommt.'}
-              </p>
-            </div>
-          </div>
-          <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">
-            {items.length > 5 ? (
-              <TextInput
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Suchen"
-                aria-label="In der Merkliste suchen"
-                className="min-w-0 flex-1 font-sans sm:w-[220px] sm:flex-none"
-              />
-            ) : null}
+      <header className="flex flex-col gap-[16px]">
+        <PageHead
+          art={<ShapeArt shapes={['cookie9', 'squircle', 'flower']} glyph={PAGE_GLYPHS.merkliste} onTint />}
+          title="Merkliste"
+          line={items.length === 0 ? 'Serien, Staffeln und Listen, die Sie schauen — mit dem, was Sie schon gesehen haben.' : 'Was Sie schauen, wie weit Sie sind und was als Nächstes kommt.'}
+          facts={
+            items.length > 0
+              ? [
+                  { value: String(stats.watchingCount), label: 'am Schauen' },
+                  { value: String(stats.seenTotal), label: stats.seenTotal === 1 ? 'Folge gesehen' : 'Folgen gesehen' },
+                  ...(stats.watchTime.short ? [{ value: stats.watchTime.short, label: 'geschaut' }] : []),
+                  ...(stats.openEpisodesCount > 0 ? [{ value: String(stats.openEpisodesCount), label: 'Folgen noch offen' }] : []),
+                ]
+              : undefined
+          }
+          actions={
+          <>
             <ProfileSwitch />
             <Button type="button" size="sm" onClick={() => setAdding(true)}>
               Serie hinzufügen
@@ -797,6 +798,7 @@ export function MerklistePanel() {
                 <MenuItem onClick={() => setSharing(true)}>Liste teilen</MenuItem>
                 <MenuItem onClick={() => setPinOpen(true)}>PIN-Schutz …</MenuItem>
                 <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
+                <MenuItem onClick={() => setArchiveOpen(true)}>Archiv …</MenuItem>
                 {items.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}
                 {items.length > 1 ? (
                   <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
@@ -848,21 +850,13 @@ export function MerklistePanel() {
                 ) : null}
               </MoreMenu>
             ) : null}
-            <PinDialog open={pinOpen} onClose={() => setPinOpen(false)} />
-          </div>
-        </div>
-
-        {items.length > 0 ? (
-          <Figures
-            items={[
-              { value: String(stats.watchingCount), label: 'am Schauen' },
-              { value: String(stats.seenTotal), label: stats.seenTotal === 1 ? 'Folge gesehen' : 'Folgen gesehen' },
-              ...(stats.watchTime.short ? [{ value: stats.watchTime.short, label: 'geschaut' }] : []),
-              ...(stats.openEpisodesCount > 0 ? [{ value: String(stats.openEpisodesCount), label: 'Folgen noch offen' }] : []),
-              { value: String(items.length), label: items.length === 1 ? 'Serie auf der Liste' : 'Serien auf der Liste' },
-            ]}
-          />
-        ) : null}
+          </>
+          }
+        />
+        <PinDialog open={pinOpen} onClose={() => setPinOpen(false)} />
+        <Dialog open={archiveOpen} onClose={() => setArchiveOpen(false)} title="Archiv" size="md">
+          {archiveOpen ? <ArchiveRulesPanel part="merk" archived={archivedIds.size} onShow={() => (setArchiveOpen(false), setFilterStatus('archive'))} /> : null}
+        </Dialog>
 
         {removedMany ? (
           <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
@@ -903,90 +897,42 @@ export function MerklistePanel() {
 
       {items.length > 0 ? (
         <div className="-mt-[12px] flex flex-col gap-[10px]">
-          {/* Status filter tabs & controls */}
-          <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] border-b border-line pb-[10px] text-small">
-            <div role="radiogroup" aria-label="Stand" className="flex flex-wrap items-center gap-[6px]">
-              {[{ value: 'all' as const, label: 'Alle' }, ...STATUS_OPTIONS].map((tab) => {
-                const active = filterStatus === tab.value
-                const count =
-                  tab.value === 'all' ? items.length : items.filter((i) => statusOf(i) === tab.value).length
-                // A state nobody is in is no filter worth a pill.
-                if (!count && !active) return null
-                return (
-                  <button
-                    key={tab.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setFilterStatus(tab.value)}
-                    className={`press flex items-center gap-[6px] rounded-pill px-[12px] py-[5px] text-small font-medium ${
-                      active
-                        ? 'bg-ink font-semibold text-on-ink'
-                        : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span className={`value text-micro ${active ? 'text-on-ink/75' : 'text-muted'}`}>{count}</span>
-                  </button>
-                )
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-[12px]">
+          {/* One bar: states (and the archive), then search and the switches. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] text-small">
+            <StatePills<'all' | SavedLinkStatus | 'archive'>
+              value={filterStatus}
+              onChange={setFilterStatus}
+              options={[
+                { value: 'all', label: 'Alle', count: shelfItems.length },
+                ...STATUS_OPTIONS.map((option) => ({ value: option.value, label: option.label, count: shelfItems.filter((i) => statusOf(i) === option.value).length })),
+                { value: 'archive', label: 'Archiv', count: archivedIds.size, quiet: true },
+              ]}
+            />
+            <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">
+              {items.length > 5 ? (
+                <TextInput
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Suchen"
+                  aria-label="In der Merkliste suchen"
+                  className="min-w-0 flex-1 font-sans sm:w-[200px] sm:flex-none"
+                />
+              ) : null}
               <FolderPill />
-              <button
-                type="button"
-                aria-pressed={onlyOpen}
-                onClick={() => setOnlyOpen((prev) => !prev)}
-                className={`press flex items-center gap-[6px] rounded-pill px-[12px] py-[5px] text-small ${
-                  onlyOpen
-                    ? 'bg-ink font-semibold text-on-ink'
-                    : 'text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'
-                }`}
-                title="Nur Serien mit noch ungesehenen Folgen anzeigen"
-              >
-                {onlyOpen ? (
-                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none" aria-hidden>
-                    <path d="M3.5 8.4l2.9 2.9 6.1-6.3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                ) : null}
+              <button type="button" aria-pressed={onlyOpen} onClick={() => setOnlyOpen((prev) => !prev)} className={pillClass(onlyOpen)} title="Nur Serien mit noch ungesehenen Folgen anzeigen">
                 <span>Nur offene Folgen</span>
               </button>
-
             </div>
           </div>
-
-          {/* Tags row */}
-          {availableTags.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-[6px] text-micro">
-              <span className="text-muted font-sans mr-[2px]">Tags:</span>
-              <button
-                type="button"
-                onClick={() => setFilterTag(null)}
-                aria-pressed={filterTag === null}
-                className={`press rounded-pill px-[9px] py-[3px] ${
-                  filterTag === null ? 'bg-ink font-semibold text-on-ink' : 'text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'
-                }`}
-              >
-                Alle Tags
+          <TagPills tags={availableTags} value={filterTag} onChange={setFilterTag} />
+          {filterStatus === 'archive' ? (
+            <p className="m-0 flex flex-wrap items-center gap-x-[10px] text-small text-prose" data-archive-note>
+              Was hier steht, ist aus der Liste genommen, nicht gelöscht.
+              <button type="button" onClick={() => setArchiveOpen(true)} className="press font-semibold text-ink underline underline-offset-[3px]">
+                Wann archiviert wird …
               </button>
-              {availableTags.map((tag) => {
-                const active = filterTag === tag
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setFilterTag(active ? null : tag)}
-                    aria-pressed={active}
-                    className={`press rounded-pill px-[9px] py-[3px] ${
-                      active ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
-                    }`}
-                  >
-                    #{tag}
-                  </button>
-                )
-              })}
-            </div>
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -1098,7 +1044,14 @@ export function MerklistePanel() {
         }
         onRemove={removeChosen}
         removeLabel="von der Merkliste nehmen"
-        extra={<ProfileBulk part="merk" hide ids={[...pick.chosen]} />}
+        extra={
+          <>
+            <Button size="sm" variant="quiet" disabled={pick.chosen.size === 0} onClick={() => changeChosen(() => ({ archive: { state: filterStatus === 'archive' ? 'out' : 'in', at: Date.now() } }))}>
+              {filterStatus === 'archive' ? 'Aus dem Archiv holen' : 'Archivieren'}
+            </Button>
+            <ProfileBulk part="merk" hide ids={[...pick.chosen]} />
+          </>
+        }
       />
 
       <Transfer items={items} link={anytypeLink} onAnytype={() => setAnytypeOpen(true)} />
@@ -1106,6 +1059,16 @@ export function MerklistePanel() {
     </div>
   )
 }
+
+/** When anything last happened to an entry: changed, opened, an episode ticked off. */
+function merkActivity(item: SavedLinkItem): number {
+  let at = Math.max(item.updatedAt || 0, item.lastOpenedAt ?? 0)
+  for (const entry of item.history ?? []) if (typeof entry.at === 'number' && entry.at > at) at = entry.at
+  return at
+}
+
+/** Why an entry is in the archive, or `null` (1.3.3). */
+export const merkArchived = (item: SavedLinkItem, rules: ArchiveRules) => archivedBy({ status: statusOf(item), activity: merkActivity(item), mark: item.archive }, rules)
 
 /** The series a history entry has open, if any. */
 function openFromHistory(state: unknown): string | null {
@@ -2362,6 +2325,7 @@ function SeriesPage({
   const progress = itemProgress(item)
   const news = onlineNews(item)
   const status = statusOf(item)
+  const archived = merkArchived(item, useArchiveRules((state) => state.merk))
   const seasons = seasonsOf(item)
   const kind = episodeKindOf(item.url) ?? 'series'
   const cover = seriesCover(item)
@@ -2592,8 +2556,17 @@ function SeriesPage({
                     <MenuItem onClick={() => void handleCheckLanguages()}>{checkingUpdates ? 'Prüft …' : 'Nach besserer Sprache suchen'}</MenuItem>
                   ) : null}
                   <MenuItem onClick={() => setRecommending(true)}>Empfehlen</MenuItem>
+                  <MenuItem onClick={() => updateMerkItem(item.id, { archive: { state: archived ? 'out' : 'in', at: Date.now() } })}>{archived ? 'Aus dem Archiv holen' : 'Archivieren'}</MenuItem>
                 </MoreMenu>
               </div>
+              {archived ? (
+                <p className="m-0 flex flex-wrap items-center gap-x-[10px] text-small text-prose" data-archived>
+                  Im Archiv — {REASON_TEXT[archived]}.
+                  <button type="button" onClick={() => updateMerkItem(item.id, { archive: { state: 'out', at: Date.now() } })} className="press font-semibold text-ink underline underline-offset-[3px]">
+                    Zurückholen
+                  </button>
+                </p>
+              ) : null}
               {checkNote ? (
                 <p role="status" className="text-small text-prose">
                   {checkNote}
