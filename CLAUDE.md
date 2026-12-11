@@ -1667,8 +1667,10 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   legt Doppelte zusammen. **Leser-Zoom am Handy** (`MangaReader.tsx`): jede Fingerbewegung wird höchstens einmal je
   Bild gezeichnet (`requestAnimationFrame`, `paint`/`draw`), `touchstart` ist nicht passiv, `will-change` nur bei
   grobem Zeiger. **„Lesen“ merkt die Stelle** (`lib/lesenPlace.ts`, `sondra:lesestelle`, unter dem PIN): offene
-  Serie und Scrollhöhe; wer den Reiter verlässt oder neu lädt, steht wieder dort (der Leser selbst nicht — er hat
-  seinen Stand je Kapitel). **„Neue Kapitel“ wie Mihon** (`reader/NewChapters.tsx`, `lib/newChapters.ts`): nach Tag
+  Serie, Scrollhöhe und ob der Leser offen war; wer den Reiter verlässt oder neu lädt, steht wieder dort — ein offener
+  Leser geht im zuletzt gelesenen Kapitel auf (die Seite ist dessen Stand), ein geschlossener bleibt zu. Gesucht wird
+  in der Bibliothek des Profils, das gilt (`useLayoutEffect`, vor dem ersten Bild): eine Serie, die es verbirgt, geht
+  nie wieder auf. **„Neue Kapitel“ wie Mihon** (`reader/NewChapters.tsx`, `lib/newChapters.ts`): nach Tag
   gruppiert, je Zeile Cover (`SeriesThumb` bzw. das Bild der Quelle), Serie, Kapitel, „erschienen …“ (Datum der
   Quelle) oder „gefunden …“, Zustand (gelesen, geladen, wird geladen, online), ein Tipp liest. **Von selbst laden**
   (nur App, `takeArrived` in `lib/quellenLibrary.ts`, Schalter `autoDownload`, an): was eine Runde der Suche nach

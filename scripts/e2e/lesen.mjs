@@ -1447,6 +1447,13 @@ async function saveKeepsHeader(page, label) {
   check('Zurück in „Lesen“: die zuletzt offene Serie steht wieder da, und der Leser, aus dem man ging', (await page.locator('[data-reader]').count()) === 1)
   await page.keyboard.press('Escape')
   await page.locator('[data-reader]').waitFor({ state: 'detached', timeout: 5_000 })
+  // Closed, it stays closed: away and back, the series' page — not the reader again.
+  await navTab('Galerie').click()
+  await page.waitForTimeout(400)
+  await navTab('Lesen').click()
+  await page.locator('[role="tabpanel"]').getByRole('heading', { name: /Berserk/ }).first().waitFor({ timeout: 10_000 })
+  await page.waitForTimeout(600)
+  check('Der geschlossene Leser bleibt zu: zurück in „Lesen“ steht die Serie, nicht der Leser', (await page.locator('[data-reader]').count()) === 0)
   await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
