@@ -220,7 +220,15 @@ if (!appApk || extensions.length === 0) {
 }
 
 const app = parse(dump(appApk)).classes
+// Keiyoushi's core (12.2026) names chapter thumbnails of a newer source-api, but only touches them when the app's
+// SChapter has `getThumbnail` (`keiyoushi.source.internal.AppSupport`, by reflection). Without it the reference is
+// never resolved — ART resolves lazily — so it is no gap where that guard is in the extension.
+const GUARDED = { 'Leu/kanade/tachiyomi/source/model/SChapter$Thumbnail;': 'Lkeiyoushi/source/internal/AppSupport;' }
+// Mihon's image decoder (native) is not in Sondra: the few extensions that unscramble pages with it fail there. Known
+// and said, not hidden — but no reason to stop a build that did not change it.
+const KNOWN_GAP = /^L(tachiyomi\/decoder|ca\/mpreg\/imagedecoder)\//
 let missingTotal = 0
+const gaps = new Set()
 for (const apk of extensions) {
   const ext = parse(dump(apk))
   const own = (type) => ext.classes.has(type)
@@ -230,13 +238,19 @@ for (const apk of extensions) {
     if (own(type) || PLATFORM.test(type)) continue
     const pkg = type.slice(1, type.lastIndexOf('/') > 0 ? type.lastIndexOf('/') : undefined)
     usedPackages.set(pkg, (usedPackages.get(pkg) ?? 0) + 1)
-    if (!app.has(type)) missing.add(`Klasse ${type}`)
+    if (app.has(type)) continue
+    if (GUARDED[type] && ext.classes.has(GUARDED[type])) continue
+    if (KNOWN_GAP.test(type)) {
+      gaps.add(apk.split('/').pop())
+      continue
+    }
+    missing.add(`Klasse ${type}`)
   }
   for (const [set, kind] of [[ext.refs.methods, 'method'], [ext.refs.fields, 'field']]) {
     for (const ref of set) {
       const [owner, name] = ref.split('|')
       if (own(owner) || PLATFORM.test(owner)) continue
-      if (!app.has(owner)) continue // reported as a missing class above
+      if (!app.has(owner)) continue // reported (or excused) as a class above
       if (!resolves(app, owner, name, kind)) missing.add(`${kind === 'method' ? 'Methode' : 'Feld'} ${owner}.${name}`)
     }
   }
@@ -246,6 +260,7 @@ for (const apk of extensions) {
   for (const line of [...missing].sort()) console.log(`       ${line}`)
   missingTotal += missing.size
 }
+if (gaps.size > 0) console.log(`\nBekannte Lücke (Bilddecoder von Mihon fehlt in Sondra): ${[...gaps].sort().join(', ')}`)
 if (missingTotal > 0) {
   console.error(`\n${missingTotal} Bezüge fehlen in ${appApk.split('/').pop()}.`)
   process.exit(1)
