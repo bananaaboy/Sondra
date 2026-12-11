@@ -194,7 +194,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
 
   /* -- The library -------------------------------------------------------------------------------------- */
   await page.getByRole('button', { name: 'Ordner wählen' }).click()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   // The head: the figures („0 am Lesen“, „3 später“) and where the library comes from.
   const heading = ((await page.locator('main header').first().innerText()) ?? '').replace(/\s+/g, ' ')
   check('Die Bibliothek: drei Serien (nichts begonnen: alle „Später“), Mihons Sicherungen und _tmp zählen nicht', /0 am Lesen/.test(heading) && /3 später/.test(heading) && /Mihon/.test(heading) && (await page.locator('main section[aria-label="Später"] div.group').count()) === 3, heading)
@@ -339,6 +339,26 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
 }
 
 /** Pressing „Speichern“ in the header of „Lesen“ leaves its buttons where they were; the answer comes on a line below. */
+
+// 1.3.3: „Lesen“ comes back where it was left — an open series, even the reader. Back to the library from there.
+async function toLibrary(page, timeout = 15_000) {
+  const all = page.getByRole('radio', { name: /^Alle\s*3/ })
+  const back = page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true })
+  const reader = page.locator('[data-reader]')
+  const end = Date.now() + timeout
+  while (Date.now() < end) {
+    if (await all.isVisible().catch(() => false)) return
+    if ((await reader.count()) > 0) {
+      await page.keyboard.press('Escape')
+      await reader.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+      continue
+    }
+    if (await back.isVisible().catch(() => false)) await back.click({ timeout: 2_000 }).catch(() => undefined)
+    await page.waitForTimeout(150)
+  }
+  await all.waitFor({ timeout: 1_000 })
+}
+
 async function saveKeepsHeader(page, label) {
   const main = page.locator('main')
   const spots = async () => Promise.all(['Speichern', 'Mehr'].map(async (name) => main.getByRole('button', { name, exact: true }).first().boundingBox()))
@@ -358,7 +378,7 @@ async function saveKeepsHeader(page, label) {
   const { context, page } = await open({ width: 390, height: 844 })
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('button', { name: 'Ordner wählen' }).click()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   check('Handy: nichts läuft über den Rand', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
   const tiles = await page.locator('main div.group > button.rounded-card').evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().x)))
   check('Handy: zwei Kacheln nebeneinander', new Set(tiles).size === 2, JSON.stringify(tiles))
@@ -532,7 +552,7 @@ async function saveKeepsHeader(page, label) {
     check('Drive: Mihons Ordner stehen zur Wahl', (await block.getByRole('button', { name: /downloads/ }).count()) === 1)
     await page.screenshot({ path: `${OUT}lesen-drive-ordner.png`, fullPage: true })
     await block.getByRole('button', { name: /„Mihon“ lesen/ }).click()
-    await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 20_000 })
+    await toLibrary(page, 20_000)
     check('Drive: die Bibliothek aus den Namen, wie vom Gerät', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1 && (await page.getByRole('button', { name: /Solo Leveling/ }).count()) >= 1)
     check('Drive: die Kopfzeile nennt die Quelle', /„Mihon“ in Google Drive/.test((await page.locator('main header').first().innerText()) ?? ''))
     await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
@@ -548,13 +568,12 @@ async function saveKeepsHeader(page, label) {
     // After a reload the library opens by itself: connected, the folder remembered.
     await page.goto(`${BASE}#lesen`)
     await page.reload()
-    await page.getByText(/„Mihon“ in Google Drive/).waitFor({ timeout: 20_000 })
     // The place is kept: the series that was open comes back open, its way back leads to the library.
     await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).waitFor({ timeout: 20_000 })
     check('Drive: nach dem Neuladen steht die zuletzt offene Serie wieder da', (await page.getByRole('heading', { name: /Solo Leveling/ }).count()) >= 1)
     await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
     await page.getByRole('button', { name: /Berserk/ }).first().waitFor({ timeout: 10_000 })
-    check('Drive: nach dem Neuladen öffnet sich der Ordner von selbst', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1)
+    check('Drive: nach dem Neuladen öffnet sich der Ordner von selbst', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1 && (await page.getByText(/„Mihon“ in Google Drive/).count()) >= 1)
     await page.getByRole('button', { name: 'Anderer Ordner', exact: true }).click()
     await page.getByRole('button', { name: 'Anderer Ordner in Google Drive …' }).click()
     const again = page.getByRole('region', { name: 'Aus Google Drive lesen' })
@@ -596,7 +615,7 @@ async function saveKeepsHeader(page, label) {
   })
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
 
   await page.getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('button', { name: 'Comick …' }).click()
@@ -727,7 +746,7 @@ async function saveKeepsHeader(page, label) {
   const { context, page } = await open()
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   await page.getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('button', { name: 'Aus Mihon übernehmen …' }).click()
   const block = page.getByRole('dialog')
@@ -752,7 +771,7 @@ async function saveKeepsHeader(page, label) {
   const { context, page } = await open({ width: 1280, height: 900 }, { colorScheme: 'dark' })
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()
@@ -896,7 +915,7 @@ async function saveKeepsHeader(page, label) {
 {
   const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
   await page.goto(`${BASE}#lesen`)
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   check('Der gemerkte Ordner öffnet sich beim Öffnen des Reiters von selbst', (await page.getByRole('button', { name: 'Ordner wählen' }).count()) === 0 && (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1)
 
   const tile = (name) => page.locator('main div.group:has(> button.rounded-card)', { hasText: name }).first()
@@ -1120,7 +1139,11 @@ async function saveKeepsHeader(page, label) {
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
   await page.reload()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  // 1.3.3: the place is kept — Solo Leveling, last open, comes back open; its way back leads to the library.
+  await page.getByRole('heading', { name: /Solo Leveling/ }).first().waitFor({ timeout: 15_000 })
+  check('Nach dem Neuladen steht die zuletzt offene Serie wieder da', true)
+  await page.locator('main').getByRole('button', { name: 'Lesen', exact: true }).click()
+  await toLibrary(page, 15_000)
   await tile('Berserk (meins)').locator('button.rounded-card').click()
   await page.getByRole('button', { name: /^(Lesen: Kapitel|Weiterlesen)/ }).first().click()
   await dialog(page).waitFor()
@@ -1165,7 +1188,7 @@ async function saveKeepsHeader(page, label) {
     }
   })
   await page.goto(`${BASE}#lesen`)
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   await page.getByRole('button', { name: /Berserk/ }).first().click()
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '4 von 5' }).click()
@@ -1182,8 +1205,9 @@ async function saveKeepsHeader(page, label) {
   await page.waitForTimeout(400)
   check('Voller Speicher: der Browser nimmt nichts von „Lesen“ (so ist der Test gemeint)', await page.evaluate(() => { try { localStorage.setItem('sondra:lesen:probe', '1'); return false } catch { return true } }))
   await page.reload()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
-  await page.getByRole('button', { name: /Berserk/ }).first().click()
+  // 1.3.3: Berserk, last open, comes back open by itself (the place is not under „sondra:lesen:“).
+  await page.getByRole('heading', { name: /Berserk/ }).first().waitFor({ timeout: 15_000 })
+  await page.getByRole('button', { name: /^Lesen: Kapitel/ }).first().waitFor({ timeout: 10_000 })
   check('Voller Speicher: der Stand nach dem Neuladen — Kapitel 1 ist gelesen, das nächste kommt', (await page.getByRole('button', { name: 'Lesen: Kapitel 2' }).count()) === 1)
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   check('Voller Speicher: die vier Sterne sind nach dem Neuladen noch da', (await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '4 von 5' }).getAttribute('aria-checked')) === 'true')
@@ -1194,7 +1218,7 @@ async function saveKeepsHeader(page, label) {
 {
   const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
   await page.goto(`${BASE}#lesen`)
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   // The gallery is a tab of its own, there before anything was captured: Screenshots is its first folder, empty, and says how to fill it.
   const navTab = (name) => page.locator('[data-tabrow]').getByRole('button', { name, exact: true })
   check('Galerie: ein eigener Reiter in der Leiste, gleich nach „Lesen“', (await navTab('Galerie').count()) === 1 && (await page.locator('[data-family-switch]').count()) === 0)
@@ -1416,6 +1440,14 @@ async function saveKeepsHeader(page, label) {
 
   // The other way: „Aus der Galerie“ in the cover field of a series.
   await navTab('Lesen').click()
+  // 1.3.3: back in „Lesen“, the series that was open stands again — straight away, without the library flashing first.
+  await page.locator('[role="tabpanel"]').getByRole('heading', { name: /Berserk/ }).first().waitFor({ timeout: 10_000 })
+  // Left from inside the reader (the picture was taken there): the reader comes back too.
+  await page.locator('[data-reader]').waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('Zurück in „Lesen“: die zuletzt offene Serie steht wieder da, und der Leser, aus dem man ging', (await page.locator('[data-reader]').count()) === 1)
+  await page.keyboard.press('Escape')
+  await page.locator('[data-reader]').waitFor({ state: 'detached', timeout: 5_000 })
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Aus der Galerie' }).click()
@@ -1434,7 +1466,7 @@ async function saveKeepsHeader(page, label) {
 {
   const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
   await page.goto(`${BASE}#lesen`)
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   await saveKeepsHeader(page, 'Schreibtisch')
   await page.getByRole('button', { name: /Berserk/ }).first().click()
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
@@ -1478,7 +1510,7 @@ async function saveKeepsHeader(page, label) {
 
   // Reloaded: all there.
   await page.reload()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   await page.waitForTimeout(600)
   const afterReload = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk ?? {})
   check('Nach dem Neuladen: alles noch da', JSON.stringify(want(afterReload)) === JSON.stringify(expected), JSON.stringify(want(afterReload)))
@@ -1543,7 +1575,7 @@ async function saveKeepsHeader(page, label) {
     const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
     await signedIn(context, { merkliste: false, lesen: true })
     await page.goto(`${BASE}#lesen`)
-    await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+    await toLibrary(page, 15_000)
     await page.getByRole('button', { name: /Berserk/ }).first().click()
     await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
     const editor = page.getByRole('dialog')
@@ -1568,7 +1600,7 @@ async function saveKeepsHeader(page, label) {
     const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
     await signedIn(context, { merkliste: false, lesen: true })
     await page.goto(`${BASE}#lesen`)
-    await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+    await toLibrary(page, 15_000)
     let prefs = {}
     for (let i = 0; i < 40 && prefs.rating !== 5; i += 1) {
       await page.waitForTimeout(250)
@@ -1657,7 +1689,7 @@ async function saveKeepsHeader(page, label) {
     }
   })
   await page.goto(`${BASE}#lesen`)
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   await page.waitForTimeout(2500)
   await page.getByRole('button', { name: /Berserk/ }).first().click()
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
@@ -1678,7 +1710,7 @@ async function saveKeepsHeader(page, label) {
   await page.reload()
   await page.waitForTimeout(5000)
   await page.locator('[data-tabrow]').getByRole('button', { name: 'Lesen', exact: true }).click()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   await page.waitForTimeout(2000)
   await page.getByRole('button', { name: /Berserk/ }).first().click()
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
@@ -1696,7 +1728,7 @@ async function saveKeepsHeader(page, label) {
   const { context, page } = await open()
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
-  await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 15_000 })
+  await toLibrary(page, 15_000)
   check('Archiv: ohne Archiviertes keine Pille „Archiv“', (await page.locator('[data-pill="archive"]').count()) === 0)
   await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
   await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
