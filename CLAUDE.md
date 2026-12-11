@@ -1674,7 +1674,15 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   (nur App, `takeArrived` in `lib/quellenLibrary.ts`, Schalter `autoDownload`, an): was eine Runde der Suche nach
   neuen Kapiteln gemerkter Titel findet und weder gelesen noch auf dem Handy oder in Drive ist, geht in die Schlange
   — mit der Ablage aus „Speichern“ (`directToDrive`), danach `noteBookChapters` mit `queued`. Im Hintergrund der
-  Runde: die Meldung „neues Kapitel“ wartet nicht auf die Schlange. **Archiv** (`lib/archive.ts`,
+  Runde: die Meldung „neues Kapitel“ wartet nicht auf die Schlange. **„Alle neuen laden“** (`loadAllNew`, Knopf
+  `data-load-all-new` im Fenster „Neue Kapitel“, nur App, Wunsch vom 11.12.2026): je Titel die Kapitelliste neu
+  gefragt (mit `memo`), dann alles aus der Liste — und bei Titeln mit `fresh`, die die Liste nicht nennt, die
+  neuesten `fresh` — was weder gelesen noch auf dem Handy noch in Drive noch schon eingereiht ist, älteste zuerst in
+  die Schlange (`markQueued`); auch mit „von selbst laden“ aus. Ein Kapitel, das schon in der Schlange steht
+  (`queued` in `sondra:lesen:neu`), wird nie ein zweites Mal geschickt — auch nicht von der Runde selbst. „Neue
+  Kapitel“ steht in der App auch ohne offene Bibliothek, sobald die Liste etwas hält. **`MoreMenu`** setzt einen
+  Platz nur, wenn er sich ändert, und legt ein Menü, das weder darüber noch darunter passt, so tief, wie es passt —
+  vorher ein Absturz (React #185) am Handy, sobald „Mehr“ in „Lesen“ höher als der Platz wurde. **Archiv** (`lib/archive.ts`,
   `components/ArchiveRules.tsx`, `sondra:archiv` unter dem PIN): je Teil (`merk`, `lesen`) Regeln — fertig nach n
   Tagen (oder sofort), abgebrochen nach n Tagen, nicht angefasst seit n Tagen; `archive: {state: in|out, at}` an der
   Serie (Merkliste: am Eintrag, reist mit JSON, Anytype und — seit 1.3.3 auch der Sendetag `airing`, der dort bis dahin fehlte — in `merkliste_items.extra_json`, der letzten Spalte, damit ältere Dateien und Leser nicht verrutschen;

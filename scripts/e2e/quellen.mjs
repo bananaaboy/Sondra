@@ -1069,6 +1069,40 @@ for (const version of [undefined, '1.2.16']) {
   await context.close()
 }
 
+/* -- 11.12.2026: „Alle neuen laden“ — loading by itself switched off, the button takes everything new that is not loaded ---- */
+{
+  const { context, page } = await setUp({ ready: true })
+  await context.addInitScript(seedBook)
+  await context.addInitScript(() => {
+    if (sessionStorage.getItem('e2e:ohne-auto')) return
+    sessionStorage.setItem('e2e:ohne-auto', '1')
+    localStorage.setItem('sondra:lesen:neu-einstellungen', JSON.stringify({ onOpen: true, onlyFollowed: false, sources: true, autoDownload: false }))
+    localStorage.setItem('sondra:lesen:neu-einstellungen@', String(Date.now()))
+  })
+  await page.goto(BASE)
+  await page.locator('main').first().waitFor()
+  await page.evaluate(() => (window.__quellen.extra = 2))
+  await page.waitForTimeout(500)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('sondra:lesen:neu') ?? '[]').length === 3, null, { timeout: 15_000 }).catch(() => undefined)
+  await page.waitForTimeout(400)
+  check('Von selbst laden aus: drei neue Kapitel gefunden, keins in der Schlange', (await page.evaluate(() => window.__quellen.jobs.length)) === 0 && (await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:neu') ?? '[]').filter((entry) => !entry.queued).length)) === 3)
+  await page.goto(`${BASE}#lesen`)
+  const panel = page.locator('[role="tabpanel"]')
+  await panel.locator('[data-new-chapters]').click({ timeout: 10_000 })
+  const list = page.locator('[data-new-chapters-list]')
+  const all = list.locator('[data-load-all-new]')
+  check('„Neue Kapitel“ ist in der App auch ohne offene Bibliothek da, mit „Alle neuen laden“', (await all.count()) === 1)
+  await page.screenshot({ path: `${OUT}quellen-alle-neuen.png` })
+  await all.click()
+  await list.locator('[data-load-all-note]').waitFor({ timeout: 15_000 }).catch(() => undefined)
+  const jobs = await page.evaluate(() => window.__quellen.jobs.map((job) => job.chapter))
+  check('„Alle neuen laden“: Kapitel 3, 4 und 5 in der Schlange, älteste zuerst', JSON.stringify(jobs) === JSON.stringify(['Kapitel 3', 'Kapitel 4', 'Kapitel 5']), JSON.stringify(jobs))
+  check('… und die Liste sagt „wird geladen“ und wie viele', /3 Kapitel aus 1 Titel/.test((await list.locator('[data-load-all-note]').textContent()) ?? '') && (await list.getByText('wird geladen').count()) === 3)
+  check('… danach steht der Knopf nicht mehr da (nichts mehr zu laden)', (await all.count()) === 0)
+  await context.close()
+}
+
 /* -- 1.2.19: the list checked against phone and Drive, chapters deleted one by one and many at once ---------- */
 {
   const { context, page } = await setUp({ ready: true, place: 'phone' })

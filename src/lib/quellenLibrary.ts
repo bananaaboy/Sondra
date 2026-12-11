@@ -16,10 +16,10 @@
 
 import { create } from 'zustand'
 import { getLesen, setLesen } from './lesenStore'
-import { chapterKey, markChapters, readStands, standKey, isFinished, type Chapter, type MangaRoot, type Series } from './manga'
+import { chapterKey, markChapters, readStands, seriesKey, standKey, isFinished, type Chapter, type MangaRoot, type Series } from './manga'
 import { prefsOf, setSeriesPrefs } from './mangaSeries'
 import { onlinePageUrl, phoneRoot, quellen, QuellenError, type QChapter, type QInstalled, type QManga, type QSource } from './quellen'
-import { noteBookChapters, useNewChapters } from './newChapters'
+import { markQueued, noteBookChapters, useNewChapters } from './newChapters'
 
 /* -- Languages ------------------------------------------------------------------------------------------- */
 
@@ -333,6 +333,69 @@ async function takeArrived(arrived: { book: QBook; chapters: QChapter[] }[], now
     noteBookChapters(book, chapters, queued, now)
   }
   if (direct) void import('./mihonDrive').then(({ feedAppDrive }) => feedAppDrive()).catch(() => undefined)
+}
+
+/**
+ * „Alle neuen laden“ (11.12.2026: „einen Button, der alle neuen Kapitel lädt, die noch nicht geladen sind“): every
+ * new chapter of a kept title — in the list of „Neue Kapitel“, or counted as new on a title the list does not name —
+ * that is not read, not on the phone, not in Drive and not already in the queue goes to the queue, oldest first, kept
+ * as „Speichern“ says. The chapter list of each title is asked for again (the source's own note travels with it).
+ */
+export async function loadAllNew(onProgress?: (done: number, total: number) => void): Promise<{ queued: number; titles: number; failed: number }> {
+  const { list } = useNewChapters.getState()
+  const books = useBooks.getState().books
+  const named = new Set(list.map((entry) => seriesKey(entry.series)))
+  const wanted = new Map<string, { book: QBook; keys: Set<string> }>()
+  for (const entry of list) {
+    if (!entry.book || entry.queued) continue
+    const book = books.find((item) => item.source === entry.book?.source && item.url === entry.book?.url)
+    if (!book) continue
+    const key = bookKey(book.source, book.url)
+    const slot = wanted.get(key) ?? { book, keys: new Set<string>() }
+    slot.keys.add(entry.key)
+    wanted.set(key, slot)
+  }
+  // Titles counted as new that the list does not name (found before 1.3.3): their newest `fresh` chapters.
+  for (const book of books) {
+    const key = bookKey(book.source, book.url)
+    if ((book.fresh ?? 0) > 0 && !wanted.has(key) && !named.has(seriesKey(book.title))) wanted.set(key, { book, keys: new Set() })
+  }
+  const already = new Set(list.filter((entry) => entry.queued).map((entry) => entry.key))
+  let queued = 0
+  let titles = 0
+  let failed = 0
+  let done = 0
+  let direct: boolean | null = null
+  onProgress?.(0, wanted.size)
+  for (const { book, keys } of wanted.values()) {
+    try {
+      const found = await quellen.manga(book.source, { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo })
+      const read = readChapters(book.title, found.chapters)
+      const candidates = keys.size > 0
+        ? found.chapters.filter((chapter) => keys.has(chapterKey(book.title, chapter.name)))
+        : [...found.chapters].sort((a, b) => b.number - a.number || b.date - a.date).slice(0, book.fresh ?? 0)
+      const missing = candidates
+        .filter((chapter) => !chapter.kept && !chapter.drive && !read.has(chapter.url) && !already.has(chapterKey(book.title, chapter.name)))
+        .sort((a, b) => a.number - b.number)
+      if (missing.length > 0) {
+        if (direct === null) {
+          const { directToDrive } = await import('./mihonDrive')
+          direct = await directToDrive().catch(() => false)
+        }
+        await quellen.download(book.source, { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo ?? null }, missing, direct)
+        noteBookChapters(book, missing, true)
+        markQueued(missing.map((chapter) => chapterKey(book.title, chapter.name)))
+        queued += missing.length
+        titles += 1
+      }
+    } catch {
+      failed += 1
+    }
+    done += 1
+    onProgress?.(done, wanted.size)
+  }
+  if (direct) void import('./mihonDrive').then(({ feedAppDrive }) => feedAppDrive()).catch(() => undefined)
+  return { queued, titles, failed }
 }
 
 /* -- Search over every source ----------------------------------------------------------------------------- */

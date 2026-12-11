@@ -11,7 +11,7 @@ import { chapterDay, chapterWhen } from '../../../lib/chapterDates'
 import { chapterLabel, currentStandPrefix, isFinished, seriesKey, type MangaRoot, type ReadStand, type Series } from '../../../lib/manga'
 import { clearNewChapters, dropReadNew, setNewChapterSettings, useNewChapters, type NewChapter } from '../../../lib/newChapters'
 import { pictureUrl } from '../../../lib/quellen'
-import { useBookCheck, useBooks, type QBook } from '../../../lib/quellenLibrary'
+import { loadAllNew, useBookCheck, useBooks, type QBook } from '../../../lib/quellenLibrary'
 import { useCoversShown } from '../../../lib/profiles'
 import { Button, Toggle } from '../../ui/primitives'
 import { SeriesThumb } from './SeriesParts'
@@ -81,6 +81,26 @@ export function NewChaptersDialog({
   const books = allBooks.filter((book) => (book.fresh ?? 0) > 0 && !listed.has(seriesKey(book.title)))
   const done = (entry: NewChapter) => isFinished(stands[currentStandPrefix() + entry.key])
   const readCount = entries.filter(done).length
+  // What „Alle neuen laden“ would take: from a source, not read, not loaded, not in the queue yet.
+  const loadable = entries.filter((entry) => entry.book && !entry.queued && !done(entry) && !(byKey.get(seriesKey(entry.series))?.chapters.some((chapter) => seriesKey(chapter.title) === seriesKey(entry.chapter)))).length + books.reduce((sum, book) => sum + (book.fresh ?? 0), 0)
+  const [loading, setLoading] = useState<{ done: number; total: number } | null>(null)
+  const [loadNote, setLoadNote] = useState<string | null>(null)
+  const loadAll = async () => {
+    setLoadNote(null)
+    setLoading({ done: 0, total: 0 })
+    try {
+      const { queued, titles, failed } = await loadAllNew((done, total) => setLoading({ done, total }))
+      setLoadNote(
+        queued > 0
+          ? `${queued === 1 ? '1 Kapitel' : `${queued} Kapitel`} aus ${titles === 1 ? '1 Titel' : `${titles} Titeln`} in der Schlange — abgelegt, wie unter „Speichern“ gewählt.${failed > 0 ? ` ${failed === 1 ? 'Eine Quelle' : `${failed} Quellen`} antwortete nicht.` : ''}`
+          : failed > 0
+            ? 'Die Quellen antworteten nicht — nichts wurde eingereiht.'
+            : 'Alles Neue ist schon geladen oder in der Schlange.',
+      )
+    } finally {
+      setLoading(null)
+    }
+  }
 
   // By the day it was found, newest first; inside a day the newest find first, then the highest chapter.
   const days: { day: string; items: NewChapter[] }[] = []
@@ -107,10 +127,22 @@ export function NewChaptersDialog({
         <span className="text-small text-prose">
           {refreshing ? 'Liest neu — die Bibliothek bleibt offen.' : checking ? `Fragt die Quellen … ${checking.done} von ${checking.total}` : lastCheck ? `Zuletzt gesucht ${when(lastCheck)}` : 'Gesucht wird beim Öffnen von „Lesen“.'}
         </span>
-        <Button size="sm" onClick={onSearch} disabled={refreshing || Boolean(checking)}>
-          {refreshing || checking ? 'Sucht …' : 'Jetzt suchen'}
-        </Button>
+        <span className="flex flex-wrap gap-[8px]">
+          {quellen && (loadable > 0 || loading) ? (
+            <Button size="sm" onClick={() => void loadAll()} disabled={Boolean(loading)} data-load-all-new>
+              {loading ? (loading.total > 0 ? `Lädt … ${loading.done} von ${loading.total}` : 'Lädt …') : 'Alle neuen laden'}
+            </Button>
+          ) : null}
+          <Button size="sm" variant={quellen && loadable > 0 ? 'quiet' : undefined} onClick={onSearch} disabled={refreshing || Boolean(checking)}>
+            {refreshing || checking ? 'Sucht …' : 'Jetzt suchen'}
+          </Button>
+        </span>
       </div>
+      {loadNote ? (
+        <p className="m-0 text-small text-prose" role="status" data-load-all-note>
+          {loadNote}
+        </p>
+      ) : null}
 
       {days.length === 0 && books.length === 0 ? (
         <div className="flex flex-col items-start gap-[6px] rounded-card bg-panel-soft px-[18px] py-[20px]">
