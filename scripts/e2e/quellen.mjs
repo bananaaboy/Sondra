@@ -1054,6 +1054,10 @@ for (const version of [undefined, '1.2.16']) {
     await shelf.getByText('3 neue Kapitel.').waitFor({ timeout: 8_000 }).catch(() => undefined)
     check('Zwei weitere bei der Quelle: „3 neu“', (await bookNow(page))?.fresh === 3 && (await shelf.getByText('3 neu', { exact: true }).count()) === 1, JSON.stringify(await bookNow(page)))
     check('Von Hand gesucht: keine zweite Meldung', (await page.evaluate(() => window.__quellen.notices.length)) === 1)
+    await page.waitForFunction(() => window.__quellen.jobs.length >= 3, null, { timeout: 5_000 }).catch(() => undefined)
+    await page.waitForTimeout(300)
+    const jobsNow = await page.evaluate(() => window.__quellen.jobs.map((job) => job.chapter))
+    check('… die zwei neuen in die Schlange, Kapitel 3 nicht ein zweites Mal', JSON.stringify(jobsNow) === JSON.stringify(['Kapitel 3', 'Kapitel 4', 'Kapitel 5']), JSON.stringify(jobsNow))
     // Opened, the new ones are seen.
     await shelf.locator('[data-book="Sternenpfad"]').click()
     await panel.locator('[data-chapter="Kapitel 1"]').waitFor({ timeout: 8_000 })

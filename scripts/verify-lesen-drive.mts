@@ -204,6 +204,15 @@ await new Promise((resolve) => setTimeout(resolve, 3000))
 check('… und keine Schleife: was die Runde selbst einsetzt, löst keine neue aus', drive.writes, wrote)
 stop()
 
+/* -- 1.3.3: what a Merkliste entry has without a column of its own travels in `extra_json` ------------------- */
+{
+  const archived = { ...MERK_ITEM, archive: { state: 'in', at: 12 }, airing: { weekday: 3, time: '18:00' } }
+  const back = deserializeSondraSqlite(serializeSondraSqlite({ items: [archived], removed: {}, lesen: null })).items[0] as Record<string, unknown>
+  check('Merkliste in SQLite: das Archiv-Zeichen und der Sendetag kommen zurück', [back.archive, back.airing, back.goal], [{ state: 'in', at: 12 }, { weekday: 3, time: '18:00' }, undefined])
+  const plain = deserializeSondraSqlite(serializeSondraSqlite({ items: [MERK_ITEM], removed: {}, lesen: null })).items[0] as Record<string, unknown>
+  check('… und ein Eintrag ohne sie bekommt keine', ['archive' in plain, 'airing' in plain], [false, false])
+}
+
 void getLesen
 void setLesen
 void localLesen

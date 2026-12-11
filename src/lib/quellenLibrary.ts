@@ -16,7 +16,7 @@
 
 import { create } from 'zustand'
 import { getLesen, setLesen } from './lesenStore'
-import { markChapters, readStands, standKey, isFinished, type Chapter, type MangaRoot, type Series } from './manga'
+import { chapterKey, markChapters, readStands, standKey, isFinished, type Chapter, type MangaRoot, type Series } from './manga'
 import { prefsOf, setSeriesPrefs } from './mangaSeries'
 import { onlinePageUrl, phoneRoot, quellen, QuellenError, type QChapter, type QInstalled, type QManga, type QSource } from './quellen'
 import { noteBookChapters, useNewChapters } from './newChapters'
@@ -312,9 +312,11 @@ async function runCheck(onProgress: ((done: number, total: number) => void) | un
  */
 async function takeArrived(arrived: { book: QBook; chapters: QChapter[] }[], now: number): Promise<void> {
   const auto = useNewChapters.getState().settings.autoDownload
+  // What an earlier round already put in the queue is not asked for again (it may not be kept yet).
+  const queuedBefore = new Set(useNewChapters.getState().list.filter((entry) => entry.queued).map((entry) => entry.key))
   let direct: boolean | null = null
   for (const { book, chapters } of arrived) {
-    const missing = chapters.filter((chapter) => !chapter.kept && !chapter.drive)
+    const missing = chapters.filter((chapter) => !chapter.kept && !chapter.drive && !queuedBefore.has(chapterKey(book.title, chapter.name)))
     let queued = false
     if (auto && missing.length > 0) {
       try {
