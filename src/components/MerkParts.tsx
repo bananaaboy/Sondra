@@ -59,8 +59,16 @@ export function MoreMenu({ children, align = 'right', size = 'sm', label }: { ch
     const style = holder === document.body ? null : getComputedStyle(holder)
     const own = style && (style.transform !== 'none' || style.filter !== 'none' || style.contain.includes('paint') || style.willChange.includes('transform'))
     const origin = own ? holder.getBoundingClientRect() : { left: 0, top: 0, bottom: window.innerHeight }
-    if (height && below < height + 8 && rect.top - 6 > below) setSpot({ left: left - origin.left, bottom: origin.bottom - rect.top + 6 })
-    else setSpot({ left: left - origin.left, top: rect.bottom + 6 - origin.top })
+    const above = rect.top - 6
+    let next: { left: number; top?: number; bottom?: number }
+    if (height && below < height + 8 && above > below && above >= height + 8) next = { left: left - origin.left, bottom: origin.bottom - rect.top + 6 }
+    else if (height && below < height + 8 && above < height + 8)
+      // Room on neither side (a tall menu on a phone): as low as it fits, never off the screen; it scrolls inside.
+      next = { left: left - origin.left, top: Math.max(8, window.innerHeight - 8 - height) - origin.top }
+    else next = { left: left - origin.left, top: rect.bottom + 6 - origin.top }
+    // Only a different place is a change: setting an equal one again re-ran the check below without end
+    // (React #185 on a phone, 11.12.2026, once „Lesen“'s menu grew taller than the room on both sides).
+    setSpot((was) => (was && was.left === next.left && was.top === next.top && was.bottom === next.bottom ? was : next))
   }, [align])
   useLayoutEffect(() => {
     if (!open) {
@@ -73,7 +81,7 @@ export function MoreMenu({ children, align = 'right', size = 'sm', label }: { ch
   useLayoutEffect(() => {
     if (open && spot && menu.current) {
       const rect = menu.current.getBoundingClientRect()
-      if (spot.top !== undefined && rect.bottom > window.innerHeight - 8) place()
+      if (spot.top !== undefined && rect.bottom > window.innerHeight - 8 + 0.5) place()
     }
   }, [open, spot, place])
   useEffect(() => {
