@@ -1232,7 +1232,11 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Mihon). OkHttp bleibt bei **5.4.0**: 5.5 verlangt compileSdk 37. **Erweiterungen rufen Mihons
   Klassen beim Namen**, R8 sieht das nie — die Regeln in `proguard-rules.pro` halten die Pakete;
   `scripts/android-abi.mjs` prüft im Workflow 60 zufällige Erweiterungen eines öffentlichen Stores
-  gegen den Release-Dex (jede Klasse, Methode, jedes Feld), und `QuellenProbe` (nur `adb shell`,
+  gegen den Release-Dex (jede Klasse, Methode, jedes Feld), ausser `SChapter.Thumbnail`, das Keiyoushis Kern (12.2026)
+  nur anfasst, wenn die App `getThumbnail` hat (per Reflection gefragt, erkannt am Text "getThumbnail") — Sondra hat es
+  nicht, Kapitelbilder gibt es also nicht; **Mihons Bilddecoder** (`tachiyomi.decoder`, `ca.mpreg.imagedecoder`) fehlt
+  in Sondra, die wenigen Erweiterungen, die Seiten damit entwürfeln (z. B. Toonlook), gehen nicht — die Prüfung nennt sie,
+  bricht aber nicht ab, und `QuellenProbe` (nur `adb shell`,
   `android.permission.DUMP`) spielt auf dem Emulator den ganzen Weg: Store, Erweiterung
   (MangaDex), „Beliebt“, Kapitel, Download — am 4.12.2026 dort durchgelaufen (19 Seiten). Ein
   echtes Telefon hat es noch nicht gesehen, und was die Seite davon sieht — die Oberfläche, das Lesen

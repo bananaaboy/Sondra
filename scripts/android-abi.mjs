@@ -61,7 +61,7 @@ function dump(apk) {
 /** Classes with their super, interfaces, methods and fields; and every reference made. */
 function parse(text) {
   const classes = new Map()
-  const refs = { methods: new Set(), fields: new Set(), types: new Set() }
+  const refs = { methods: new Set(), fields: new Set(), types: new Set(), strings: new Set() }
   let current = null
   let section = null
   let member = null
@@ -105,6 +105,7 @@ function parse(text) {
       member = null
       continue
     }
+    if ((m = line.match(/const-string(?:\/jumbo)? v\d+, "([^"]*)" \/\/ string@/))) refs.strings.add(m[1])
     if ((m = line.match(/(L[^;\s]+;)\.([^:\s]+):(\S+) \/\/ (method|field)@/))) {
       ;(m[4] === 'method' ? refs.methods : refs.fields).add(`${m[1]}|${m[2]}:${m[3]}`)
       refs.types.add(m[1])
@@ -221,9 +222,9 @@ if (!appApk || extensions.length === 0) {
 
 const app = parse(dump(appApk)).classes
 // Keiyoushi's core (12.2026) names chapter thumbnails of a newer source-api, but only touches them when the app's
-// SChapter has `getThumbnail` (`keiyoushi.source.internal.AppSupport`, by reflection). Without it the reference is
-// never resolved — ART resolves lazily — so it is no gap where that guard is in the extension.
-const GUARDED = { 'Leu/kanade/tachiyomi/source/model/SChapter$Thumbnail;': 'Lkeiyoushi/source/internal/AppSupport;' }
+// SChapter has `getThumbnail` (`keiyoushi.source.internal.AppSupport`, asked by reflection — minified, so it is found
+// by the method name it asks for). Without it the reference is never resolved — ART resolves lazily.
+const GUARDED = { 'Leu/kanade/tachiyomi/source/model/SChapter$Thumbnail;': 'getThumbnail' }
 // Mihon's image decoder (native) is not in Sondra: the few extensions that unscramble pages with it fail there. Known
 // and said, not hidden — but no reason to stop a build that did not change it.
 const KNOWN_GAP = /^L(tachiyomi\/decoder|ca\/mpreg\/imagedecoder)\//
@@ -239,7 +240,7 @@ for (const apk of extensions) {
     const pkg = type.slice(1, type.lastIndexOf('/') > 0 ? type.lastIndexOf('/') : undefined)
     usedPackages.set(pkg, (usedPackages.get(pkg) ?? 0) + 1)
     if (app.has(type)) continue
-    if (GUARDED[type] && ext.classes.has(GUARDED[type])) continue
+    if (GUARDED[type] && ext.refs.strings.has(GUARDED[type])) continue
     if (KNOWN_GAP.test(type)) {
       gaps.add(apk.split('/').pop())
       continue
@@ -251,6 +252,7 @@ for (const apk of extensions) {
       const [owner, name] = ref.split('|')
       if (own(owner) || PLATFORM.test(owner)) continue
       if (!app.has(owner)) continue // reported (or excused) as a class above
+      if (Object.entries(GUARDED).some(([type, guard]) => name.includes(type) && ext.refs.strings.has(guard))) continue
       if (!resolves(app, owner, name, kind)) missing.add(`${kind === 'method' ? 'Methode' : 'Feld'} ${owner}.${name}`)
     }
   }
