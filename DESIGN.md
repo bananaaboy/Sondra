@@ -600,6 +600,30 @@ Flächen der Seite (Blöcke, Kacheln, Knöpfe) bleiben bei
 Einstellungen wechseln ihre Teile ohne Drehung (`part-in`: einblenden, 8 px
 hoch; am 10.12.2026 „mega unprofessionell“ genannt).
 
+**Der Kopf einer Liste** (11.12.2026, 1.3.3: „Merkliste und Lesen sehen nicht wie das
+neue Design vom Lockscreen und den Releasenotes aus und sind sehr cluttered“;
+`PageHead`, `StatePills`, `TagPills` in `components/MerkParts.tsx`): ein getönter
+Block (`panel-soft`, `rounded-card`) wie der Kopf von „Was ist neu“ — links das
+Bild aus drei Formen (`ShapeArt onTint`: auf der Tönung liegt es auf `canvas`),
+Titel, eine Zeile, darunter die Zahlen als **eine** Zeile (`data-page-facts`),
+rechts die wenigen Knöpfe. Darunter **eine** Leiste: Stand als Pillen mit Zahl
+(eine leere nur, solange sie gewählt ist; „Archiv“ still am Ende), die Suche, die
+Filter-Pillen; Schlagwörter in einer zweiten, nur wenn es welche gibt. Kein
+Block mit Kennzahlen mehr zwischen Kopf und Liste.
+
+**Mehrteilige Einstellungen** (1.3.3, Herunterladen): ein Block auf `canvas`
+mit den Teilen als Pillen (`role="tablist"`), immer nur einer offen, „Fertig“
+rechts — statt aller Felder untereinander. Eine Wahl mit Erklärung ist eine
+Liste aus Zeilen (Name, ein Satz), kein `select`.
+
+**Die Vibrations-Demo** (1.3.3, `VibrationDemo.tsx`): die eine Stelle ausserhalb der
+Sperre, an der Formen sich bewegen dürfen — sie zeigt Bewegung, also bewegt sie
+sich. Jede Szene hat ihre eigene Bühne; alles, was sich dreht oder federt, dreht
+um seine eigene Mitte und wird mit `left`/`top` und negativem Rand gesetzt, nie
+mit Tailwinds `translate` (das ist eine eigene Eigenschaft und addiert sich zu
+einem `transform` der Animation: so stand der Ring von 1.3.1 neben dem Ball).
+Bewegung und Stösse laufen auf einer Uhr; die Zeitleiste darunter zeigt sie.
+
 **Die Zwei-Stärken-Regel.** Es gibt genau zwei Linien: die Haarlinie der
 Tabelle und die schwerere Linie, die einen Abschnitt eröffnet. Beide sind eigene Farbtokens und
 keine Deckkraft auf Tinte — dieselbe Tinte bei 25 % mass sich auf Papier bei

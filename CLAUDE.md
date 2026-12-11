@@ -1661,6 +1661,34 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Scrollen kostet Malen der Kacheln, nicht die Formen — ohne Schatten, `clip-path` und Animationen gleich). Die Sperre
   ist nicht gemessen. **Nicht gelaufen:** gegen echtes Google Drive (Profile über Geräte), auf einem Telefon, die
   Kapitel-Daten aus einem echten Geräte-Ordner.
+- **1.3.3** (11.12.2026; Szenarien „lesen“, „lesen-neu“, „quellen“, „merkliste“, „einstellungen“):
+  **Galerie ohne Kopien** (`lib/galleryDrive.ts`, `lib/md5.ts`): ein Bild, das hier und in Drive lag, stand zweimal da;
+  jetzt wird am Inhalt verglichen (Drives `md5Checksum` gegen die MD5 der Bytes hier, `oneOfEach`), und eine Runde
+  legt Doppelte zusammen. **Leser-Zoom am Handy** (`MangaReader.tsx`): jede Fingerbewegung wird höchstens einmal je
+  Bild gezeichnet (`requestAnimationFrame`, `paint`/`draw`), `touchstart` ist nicht passiv, `will-change` nur bei
+  grobem Zeiger. **„Lesen“ merkt die Stelle** (`lib/lesenPlace.ts`, `sondra:lesestelle`, unter dem PIN): offene
+  Serie und Scrollhöhe; wer den Reiter verlässt oder neu lädt, steht wieder dort (der Leser selbst nicht — er hat
+  seinen Stand je Kapitel). **„Neue Kapitel“ wie Mihon** (`reader/NewChapters.tsx`, `lib/newChapters.ts`): nach Tag
+  gruppiert, je Zeile Cover (`SeriesThumb` bzw. das Bild der Quelle), Serie, Kapitel, „erschienen …“ (Datum der
+  Quelle) oder „gefunden …“, Zustand (gelesen, geladen, wird geladen, online), ein Tipp liest. **Von selbst laden**
+  (nur App, `takeArrived` in `lib/quellenLibrary.ts`, Schalter `autoDownload`, an): was eine Runde der Suche nach
+  neuen Kapiteln gemerkter Titel findet und weder gelesen noch auf dem Handy oder in Drive ist, geht in die Schlange
+  — mit der Ablage aus „Speichern“ (`directToDrive`), danach `noteBookChapters` mit `queued`. Im Hintergrund der
+  Runde: die Meldung „neues Kapitel“ wartet nicht auf die Schlange. **Archiv** (`lib/archive.ts`,
+  `components/ArchiveRules.tsx`, `sondra:archiv` unter dem PIN): je Teil (`merk`, `lesen`) Regeln — fertig nach n
+  Tagen (oder sofort), abgebrochen nach n Tagen, nicht angefasst seit n Tagen; `archive: {state: in|out, at}` an der
+  Serie (Merkliste: am Eintrag, reist mit JSON und Anytype, **nicht** in der SQLite-Tabelle mit festen Spalten;
+  „Lesen“: in `SeriesPrefs`, in SQLite über `extra_json`). Von Hand archiviert gilt immer; „Zurückholen“ setzt
+  `out`, und eine Regel greift erst wieder, wenn danach etwas geschah (`archivedBy`). Archiviertes bleibt gespeichert
+  und im Abgleich, steht nur nicht in der Liste, sondern unter der Pille „Archiv“. **Kopf und Leiste neu** (DESIGN.md,
+  „Der Kopf einer Liste“). **Einstellungen des Herunterladens** in fünf Teilen (Wohin, Datei, Sprache, Danach,
+  Rechner; `SETTINGS_PARTS` in `DownloaderPanel.tsx`), „Ändern“ in der Zeile „Wohin die Datei geht“ öffnet „Wohin“.
+  **Vibrations-Demo neu** (`VibrationDemo.tsx`): vier Szenen (Hüpfen: tap, tap, tick; Drehen: sechs tick, dann
+  toggle-on; Einrasten: long, success; Daneben: tap, error) je mit eigener Bühne, Zeitleiste mit einem Punkt je Stoss,
+  dazu „Selbst ausprobieren“: Drehknopf (`role="slider"`, zwölf Rasten, ein tick je Raste, magnetisch, Pfeiltasten)
+  und „Gedrückt halten“ (tap, nach 900 ms success; früher losgelassen toggle-off). **Nicht gelaufen:** auf einem
+  Telefon (Zoom, Vibration gespürt), gegen echtes Google Drive (Galerie-Abgleich), das Laden von selbst gegen echte
+  Erweiterungen.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

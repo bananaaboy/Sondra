@@ -2,6 +2,21 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.3",
+      "date": "2026-12-11",
+      "items": [
+        "„Neue Kapitel“ in „Lesen“ ist eine Liste wie die Aktualisierungen in Mihon: nach Tag geordnet, je Kapitel das Cover der Serie, der Name, das Kapitel, wann es erschien und ob es schon gelesen, geladen oder nur online da ist. Ein Tipp liest es.",
+        "In der Android-App lädt Sondra neu gefundene Kapitel gemerkter Titel von selbst — dorthin, wo „Speichern“ es sagt (Drive, Handy oder beides). Abschalten lässt es sich unter „Neue Kapitel“ → „Wie gesucht und geladen wird“.",
+        "Archiv für Merkliste und „Lesen“: Unter „Mehr“ → „Archiv …“ bestimmen Sie, wann eine Serie von selbst ins Archiv geht — fertig geschaut bzw. gelesen, abgebrochen, oder so lange nicht mehr angefasst (eine Woche bis ein Jahr). Archiviertes verschwindet aus der Liste, bleibt aber gespeichert und steht unter der Pille „Archiv“. Jede Serie lässt sich auch von Hand archivieren und zurückholen, auch mehrere auf einmal.",
+        "Merkliste und „Lesen“ sind aufgeräumt und tragen den Stil der Sperre und von „Was ist neu“: ein getönter Kopf mit Bild und einer Zeile Zahlen, darunter eine Leiste mit Stand, Suche und Filtern statt drei Reihen Knöpfe.",
+        "Die Einstellungen des Herunterladens sind neu: fünf Teile als Pillen — Wohin, Datei, Sprache, Danach und (in der App) Rechner —, immer nur einer offen.",
+        "Der Vibrationstest ist neu: vier kleine Szenen (Hüpfen, Drehen, Einrasten, Daneben) mit Schatten, Staub, Ringen und Funken, eine Zeitleiste, die jeden Stoss zeigt, und zum Selbst-Ausprobieren ein Drehknopf mit zwölf Rasten und ein Knopf zum Gedrückthalten.",
+        "„Lesen“ merkt sich, wo Sie waren: wer den Reiter verlässt und zurückkommt — auch nach dem Neuladen —, steht wieder in derselben Serie an derselben Stelle der Seite.",
+        "Zoom mit zwei Fingern im Leser läuft am Handy flüssiger: jede Bewegung wird nur einmal je Bild gezeichnet.",
+        "Die Galerie zeigt keine Bilder mehr doppelt: ein Bild, das hier und in Drive lag, kam vorher zweimal vor. Gleiche Bilder werden jetzt am Inhalt erkannt und zusammengelegt."
+      ]
+    },
+    {
       "version": "1.3.2",
       "date": "2026-12-10",
       "items": [
