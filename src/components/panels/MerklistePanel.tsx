@@ -127,7 +127,7 @@ import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { ProfileBulk, ProfileSwitch } from '../Profiles'
 import { openSettings } from '../Settings'
 import { PinDialog } from '../PinDialog'
-import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, PageHead, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, StatePills, Stars, TagPills, ViewChoice, pillClass } from '../MerkParts'
+import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, PageHead, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, StatePills, Stars, TagPills, ViewChoice, SortHead, asMerkView, pillClass, type MerkView } from '../MerkParts'
 import { archivedBy, useArchiveRules, REASON_TEXT, type ArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
 import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
@@ -661,7 +661,24 @@ export function MerklistePanel() {
   }, [items.length, stats.watchingCount, openId])
 
   // Many at once: the ids as they stand on the page (Shift's runs, Ctrl+A).
-  const order = useMemo(() => groups.flatMap((group) => group.entries.map((item) => item.id)), [groups])
+  // The table is one list across the groups, in the order of its column heads.
+  const [reversed, setReversed] = useState(false)
+  const tableRows = useMemo(() => {
+    if (view !== 'tabelle') return []
+    const sorted = sortMerkItems(groups.flatMap((group) => group.entries), sortBy)
+    return reversed ? sorted.reverse() : sorted
+  }, [groups, sortBy, reversed, view])
+  const sortTable = (next: MerklisteSortOption) => {
+    if (next === sortBy) setReversed((was) => !was)
+    else {
+      setSortBy(next)
+      setReversed(false)
+    }
+  }
+  const order = useMemo(
+    () => (view === 'tabelle' ? tableRows.map((item) => item.id) : groups.flatMap((group) => group.entries.map((item) => item.id))),
+    [groups, tableRows, view],
+  )
   const pick = useBulkPick(openId ? [] : order)
   const chosenTags = useMemo(() => allTags(items.filter((item) => pick.chosen.has(item.id))), [items, pick.chosen])
   // One write for all of them; each changed series counts as changed now, so a
@@ -942,6 +959,29 @@ export function MerklistePanel() {
         <EmptyState onAdd={() => setAdding(true)} onFolder={() => setPanel('folder')} />
       ) : groups.length === 0 ? (
         <p className="text-small text-prose">Keine Serien gefunden für die gewählten Filter.</p>
+      ) : view === 'tabelle' ? (
+        <MerkTable rows={tableRows} sortBy={sortBy} reversed={reversed} onSort={sortTable} onOpen={openSeries} chosen={pick.chosen} />
+      ) : view === 'kompakt' ? (
+        <div onPointerDown={() => setFocusedId(null)} data-merk-compact className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] items-end gap-x-[10px] gap-y-[18px] sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))] sm:gap-x-[12px]">
+          {groups.map((group) => (
+            <section key={group.value} aria-label={group.label} className="contents">
+              <ShelfDivider label={group.label} count={group.entries.length} status={group.value} />
+              {group.entries.map((item) => (
+                <Pickable key={item.id} id={item.id} chosen={pick.chosen.has(item.id)}>
+                  <SeriesTile
+                    item={item}
+                    dense
+                    onOpen={() => openSeries(item.id)}
+                    isFocused={focusedId === item.id}
+                    onFocus={(event) => {
+                      if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(item.id)
+                    }}
+                  />
+                </Pickable>
+              ))}
+            </section>
+          ))}
+        </div>
       ) : view === 'liste' ? (
         groups.map((group) => (
           <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
@@ -1933,12 +1973,11 @@ function newsLabel(news: OnlineNews): string {
 }
 
 /** How the overview shows the series: posters on a shelf, or a list of lines. */
-type MerkView = 'poster' | 'liste'
 const VIEW_KEY = 'sondra:merkliste:ansicht'
 
 function readView(): MerkView {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'liste' ? 'liste' : 'poster'
+    return asMerkView(localStorage.getItem(VIEW_KEY))
   } catch {
     return 'poster'
   }
@@ -2154,11 +2193,14 @@ function SeriesTile({
   onOpen,
   isFocused,
   onFocus,
+  dense = false,
 }: {
   item: SavedLinkItem
   onOpen: () => void
   isFocused?: boolean
   onFocus?: (event: React.FocusEvent<HTMLDivElement>) => void
+  /** 1.3.4 „Kompakt“: the poster, the name and the bar — no source line, no hover text. */
+  dense?: boolean
 }) {
   const progress = itemProgress(item)
   const news = onlineNews(item)
@@ -2187,7 +2229,7 @@ function SeriesTile({
           markSeen(item)
         }
       }}
-      className="group flex min-w-0 flex-col gap-[10px] rounded-card text-left outline-none"
+      className={`group flex min-w-0 flex-col rounded-card text-left outline-none ${dense ? 'gap-[6px]' : 'gap-[10px]'}`}
     >
       <button
         type="button"
@@ -2218,7 +2260,7 @@ function SeriesTile({
         ) : null}
 
         {/* Hover overlay */}
-        <span
+        {dense ? null : <span
           aria-hidden
           className={`absolute inset-x-0 bottom-0 flex translate-y-[6px] flex-col gap-[4px] px-[12px] pb-[12px] pt-[52px] opacity-0 transition-[opacity,translate] duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 ${
             poster ? 'bg-gradient-to-t from-stage/80 via-stage/45 to-transparent text-stage-ink' : 'text-ink'
@@ -2230,7 +2272,7 @@ function SeriesTile({
           <span className="text-small font-semibold">
             {count} {count === 1 ? 'Staffel' : 'Staffeln'} · öffnen
           </span>
-        </span>
+        </span>}
       </button>
 
       <div className="flex min-w-0 flex-col gap-[4px] px-[1px]">
@@ -2238,12 +2280,12 @@ function SeriesTile({
           type="button"
           tabIndex={-1}
           onClick={onOpen}
-          className="press truncate text-left text-body font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline"
+          className={`press truncate text-left font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline ${dense ? 'text-small' : 'text-body'}`}
           title={item.title}
         >
           {item.title}
         </button>
-        <div className="flex items-center justify-between gap-[6px] text-small text-prose min-h-[22px]">
+        <div className={`flex items-center justify-between gap-[6px] text-prose min-h-[22px] ${dense ? 'text-micro' : 'text-small'}`}>
           <span className="flex items-center gap-[6px] min-w-0 truncate">
             {done ? <RowMark state="done" /> : null}
             <span className="truncate">{stand}</span>
@@ -2281,7 +2323,7 @@ function SeriesTile({
           </span>
         </div>
         <ProgressBar fraction={progress.fraction ?? (progress.watched > 0 ? null : 0)} label={`${item.title}: gesehen`} />
-        <div className="flex items-center justify-between gap-[4px] min-h-[1.25em] text-micro">
+        {dense ? null : <div className="flex items-center justify-between gap-[4px] min-h-[1.25em] text-micro">
           <span className="text-muted font-mono truncate">{badge || '\u00A0'}</span>
           {news ? (
             <span
@@ -2298,7 +2340,7 @@ function SeriesTile({
           ) : item.tags && item.tags.length > 0 ? (
             <span className="text-muted/70 font-sans truncate">#{item.tags[0]}</span>
           ) : null}
-        </div>
+        </div>}
       </div>
     </div>
   )
@@ -4943,5 +4985,103 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         )}
       </form>
     </Dialog>
+  )
+}
+
+const SHORT_DAY = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'short', year: '2-digit' })
+
+/**
+ * 1.3.4 „Als Tabelle“: every series shown as one row with columns — the overview for a
+ * long list, ordered by a click on a column head (a second click turns it round).
+ */
+function MerkTable({
+  rows,
+  sortBy,
+  reversed,
+  onSort,
+  onOpen,
+  chosen,
+}: {
+  rows: SavedLinkItem[]
+  sortBy: MerklisteSortOption
+  reversed: boolean
+  onSort: (sort: MerklisteSortOption) => void
+  onOpen: (id: string) => void
+  chosen: ReadonlySet<string>
+}) {
+  const shownCovers = useCoversShown()
+  const head = (label: string, sort: MerklisteSortOption | null, className = '') => (
+    <SortHead label={label} active={sort === sortBy} descending={sort === 'title' ? reversed : !reversed} onClick={sort ? () => onSort(sort) : undefined} className={className} />
+  )
+  return (
+    <div className="overflow-x-auto rounded-card bg-panel-soft" data-merk-table>
+      <table className="w-full min-w-[520px] border-collapse text-small">
+        <thead>
+          <tr className="border-b border-line">
+            {head('Titel', 'title')}
+            {head('Stand', null, 'hidden sm:table-cell')}
+            {head('Wo', null)}
+            {head('Fortschritt', 'progress')}
+            {head('Übrig', 'remaining', 'hidden md:table-cell')}
+            {head('Bewertung', 'rating', 'hidden sm:table-cell')}
+            {head('Zuletzt', 'recent', 'hidden lg:table-cell')}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((item) => {
+            const progress = itemProgress(item)
+            const cover = shownCovers ? seriesCover(item) : null
+            const status = STATUS_OPTIONS.find((option) => option.value === statusOf(item))?.label ?? ''
+            const done = caughtUp(seasonsOf(item))
+            return (
+              <tr
+                key={item.id}
+                data-pick={item.id}
+                data-chosen={chosen.has(item.id) ? '' : undefined}
+                onClick={() => onOpen(item.id)}
+                className={`cursor-pointer border-b border-line last:border-b-0 hover:bg-panel-mid/60 ${chosen.has(item.id) ? 'bg-panel-mid outline outline-2 -outline-offset-2 outline-ink' : ''}`}
+              >
+                <td className="max-w-[320px] px-[10px] py-[7px]">
+                  <span className="flex min-w-0 items-center gap-[10px]">
+                    <span aria-hidden className="relative block w-[26px] shrink-0 overflow-hidden rounded-[5px] bg-panel-mid" style={{ aspectRatio: ratioOf(item.tileFormat) }}>
+                      {cover ? <CoverImage src={cover.src} frame={cover.frame} /> : null}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onOpen(item.id)
+                      }}
+                      className="press truncate text-left font-semibold text-ink hover:underline"
+                      title={item.title}
+                    >
+                      {item.title}
+                    </button>
+                  </span>
+                </td>
+                <td className="hidden px-[10px] py-[7px] text-prose sm:table-cell">{status}</td>
+                <td className="px-[10px] py-[7px] text-prose">
+                  <span className="flex items-center gap-[6px] whitespace-nowrap">
+                    {done ? <RowMark state="done" /> : null}
+                    {standLabel(item)}
+                  </span>
+                </td>
+                <td className="px-[10px] py-[7px]">
+                  <span className="flex min-w-[90px] items-center gap-[8px]">
+                    <span className="flex-1">
+                      <ProgressBar fraction={progress.fraction ?? (progress.watched > 0 ? null : 0)} label={`${item.title}: gesehen`} />
+                    </span>
+                    <span className="value shrink-0 text-micro text-prose">{progress.total ? `${progress.watched}/${progress.total}` : progress.watched}</span>
+                  </span>
+                </td>
+                <td className="hidden whitespace-nowrap px-[10px] py-[7px] text-prose md:table-cell">{leftLabel(item) ?? '—'}</td>
+                <td className="hidden px-[10px] py-[7px] sm:table-cell">{item.rating ? <Stars value={item.rating} size="size-[11px]" /> : <span className="text-muted">—</span>}</td>
+                <td className="value hidden whitespace-nowrap px-[10px] py-[7px] text-micro text-prose lg:table-cell">{SHORT_DAY.format(item.lastOpenedAt ?? item.updatedAt)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }

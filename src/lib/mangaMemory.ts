@@ -102,7 +102,9 @@ const VIEW_KEY = 'sondra:lesen:ansicht'
 
 export type LibraryFilter = 'all' | ReadStatus | 'archive'
 export type LibrarySort = 'recent' | 'name' | 'unread' | 'rating'
-export type LibraryLayout = 'poster' | 'liste'
+/** 1.3.4: four ways, as in the Merkliste (`MerkView`). */
+export type LibraryLayout = 'poster' | 'kompakt' | 'liste' | 'tabelle'
+const LAYOUTS: readonly string[] = ['poster', 'kompakt', 'liste', 'tabelle']
 
 export interface LibraryView {
   filter: LibraryFilter
@@ -138,7 +140,7 @@ export function readView(): LibraryView {
     return {
       filter: parsed.filter === 'archive' ? 'archive' : typeof parsed.filter === 'string' && STATUSES.includes(parsed.filter) ? (parsed.filter as ReadStatus) : 'all',
       sort: parsed.sort === 'name' || parsed.sort === 'unread' || parsed.sort === 'rating' ? parsed.sort : 'recent',
-      layout: parsed.layout === 'liste' ? 'liste' : 'poster',
+      layout: typeof parsed.layout === 'string' && LAYOUTS.includes(parsed.layout) ? (parsed.layout as LibraryLayout) : 'poster',
       onlyUnread: parsed.onlyUnread === true,
       tag: typeof parsed.tag === 'string' ? parsed.tag : null,
     }

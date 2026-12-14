@@ -198,13 +198,60 @@ export function Stars({ value, size = 'size-[13px]' }: { value?: number; size?: 
   )
 }
 
-/** How an overview shows its series: posters on a shelf, or a list of lines. */
-export type MerkView = 'poster' | 'liste'
+/**
+ * How an overview shows its series (1.3.4: four ways): posters on a shelf (the one in the
+ * middle of comes first as wide cards), compact (only small posters, many to a row), a
+ * list of lines, or a table with columns.
+ */
+export type MerkView = 'poster' | 'kompakt' | 'liste' | 'tabelle'
+
+export const MERK_VIEWS: readonly MerkView[] = ['poster', 'kompakt', 'liste', 'tabelle']
+
+const VIEW_LABELS: Record<MerkView, string> = { poster: 'Als Poster', kompakt: 'Kompakt', liste: 'Als Liste', tabelle: 'Als Tabelle' }
+
+/** A stored choice back as a view; anything else is the posters. */
+export function asMerkView(raw: unknown): MerkView {
+  return MERK_VIEWS.includes(raw as MerkView) ? (raw as MerkView) : 'poster'
+}
+
+function ViewIcon({ view }: { view: MerkView }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden className="size-[15px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      {view === 'poster' ? (
+        <>
+          <rect x="2.5" y="2.5" width="4.5" height="6.5" rx="1" />
+          <rect x="9" y="2.5" width="4.5" height="6.5" rx="1" />
+          <path d="M2.5 12h4.5M9 12h4.5" />
+        </>
+      ) : view === 'kompakt' ? (
+        <>
+          <rect x="2" y="2.5" width="3" height="4.5" rx="0.7" />
+          <rect x="6.5" y="2.5" width="3" height="4.5" rx="0.7" />
+          <rect x="11" y="2.5" width="3" height="4.5" rx="0.7" />
+          <rect x="2" y="9" width="3" height="4.5" rx="0.7" />
+          <rect x="6.5" y="9" width="3" height="4.5" rx="0.7" />
+          <rect x="11" y="9" width="3" height="4.5" rx="0.7" />
+        </>
+      ) : view === 'liste' ? (
+        <>
+          <rect x="2.5" y="2.75" width="2.5" height="3.5" rx="0.6" />
+          <rect x="2.5" y="9.75" width="2.5" height="3.5" rx="0.6" />
+          <path d="M7.5 3.75h6M7.5 6h3.5M7.5 10.75h6M7.5 13h3.5" />
+        </>
+      ) : (
+        <>
+          <rect x="2" y="2.5" width="12" height="11" rx="1.4" />
+          <path d="M2 6h12M2 9.5h12M6.5 6v7.5" />
+        </>
+      )}
+    </svg>
+  )
+}
 
 export function ViewChoice({ value, onChange }: { value: MerkView; onChange: (view: MerkView) => void }) {
   return (
-    <span role="radiogroup" aria-label="Ansicht" className="inline-flex shrink-0 rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line">
-      {(['poster', 'liste'] as const).map((option) => {
+    <span role="radiogroup" aria-label="Ansicht" data-view-choice className="inline-flex shrink-0 rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line">
+      {MERK_VIEWS.map((option) => {
         const on = value === option
         return (
           <button
@@ -212,30 +259,45 @@ export function ViewChoice({ value, onChange }: { value: MerkView; onChange: (vi
             type="button"
             role="radio"
             aria-checked={on}
-            aria-label={option === 'poster' ? 'Als Poster' : 'Als Liste'}
-            title={option === 'poster' ? 'Als Poster' : 'Als Liste'}
+            aria-label={VIEW_LABELS[option]}
+            title={VIEW_LABELS[option]}
+            data-view={option}
             onClick={() => onChange(option)}
             className={`press grid h-[28px] w-[34px] place-items-center rounded-[7px] ${on ? 'bg-ink text-on-ink' : 'text-prose hover:bg-panel-soft hover:text-ink'}`}
           >
-            <svg viewBox="0 0 16 16" aria-hidden className="size-[15px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-              {option === 'poster' ? (
-                <>
-                  <rect x="2.5" y="2.5" width="4.5" height="6.5" rx="1" />
-                  <rect x="9" y="2.5" width="4.5" height="6.5" rx="1" />
-                  <path d="M2.5 12h4.5M9 12h4.5" />
-                </>
-              ) : (
-                <>
-                  <rect x="2.5" y="2.75" width="2.5" height="3.5" rx="0.6" />
-                  <rect x="2.5" y="9.75" width="2.5" height="3.5" rx="0.6" />
-                  <path d="M7.5 3.75h6M7.5 6h3.5M7.5 10.75h6M7.5 13h3.5" />
-                </>
-              )}
-            </svg>
+            <ViewIcon view={option} />
           </button>
         )
       })}
     </span>
+  )
+}
+
+/** A column head of the table view that orders by its column: a second click turns the order round. */
+export function SortHead({
+  label,
+  active,
+  descending,
+  onClick,
+  className = '',
+}: {
+  label: string
+  active: boolean
+  descending: boolean
+  onClick?: () => void
+  className?: string
+}) {
+  return (
+    <th scope="col" aria-sort={active ? (descending ? 'descending' : 'ascending') : undefined} className={`px-[10px] py-[8px] text-left text-micro font-semibold text-prose ${className}`}>
+      {onClick ? (
+        <button type="button" onClick={onClick} className={`press inline-flex items-center gap-[4px] rounded-[6px] hover:text-ink ${active ? 'text-ink' : ''}`}>
+          {label}
+          <span aria-hidden className={`text-[10px] ${active ? '' : 'opacity-0'}`}>{descending ? '▼' : '▲'}</span>
+        </button>
+      ) : (
+        label
+      )}
+    </th>
   )
 }
 
