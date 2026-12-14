@@ -1726,7 +1726,17 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   (`WrappedBanner`) und ein Knopf unter Einstellungen → Über Sondra, sonst dort „ab dem 1. Januar verfügbar“.
   Szenen auf einem Canvas in 1080 × 1920 (`scenes.ts`), dasselbe für Bildschirm, Bilder (PNG je Szene, als ZIP
   über `saveBytes`) und Video (`captureStream` + MediaRecorder, MP4 wo der Browser es schreibt, sonst WebM).
-  Nichts verlässt das Gerät. **Ohne Unschärfe beim Scrollen:** die klebende Kopfzeile (`AppShell.tsx`) und die Bewertungsmarke auf den Postern von Merkliste und „Lesen“ trugen `backdrop-blur` über einer zu 95 % bzw. 85 % deckenden Fläche — kaum zu sehen, aber bei jedem gescrollten Bild neu gerechnet; jetzt deckend ohne Unschärfe. Gemessen ist der Gewinn nicht: diese Umgebung zeichnet ohne Grafikkarte, und die Bildzeiten streuten (300 Einträge, CPU 4×: 40–75 ms je Bild in jeder Ansicht, vorher wie nachher). **Nicht gelaufen:** gegen echtes Google Drive (Galerie über Geräte), auf einem
+  Nichts verlässt das Gerät. **Ohne Unschärfe beim Scrollen:** die klebende Kopfzeile (`AppShell.tsx`) und die Bewertungsmarke auf den Postern von Merkliste und „Lesen“ trugen `backdrop-blur` über einer zu 95 % bzw. 85 % deckenden Fläche — kaum zu sehen, aber bei jedem gescrollten Bild neu gerechnet; jetzt deckend ohne Unschärfe. Gemessen ist dieser Teil nicht (diese Umgebung zeichnet ohne Grafikkarte). **Lange Listen scrollen leichter**
+  (gemessen: Merkliste mit 300 Serien, CPU 4× gedrosselt, 40 Bilder zu 120 px, Median je Bild, je zwei Läufe):
+  Poster 55–80 → 29–41 ms, Kompakt 51–84 → 30–43, Liste 30–53 → 18–41, Tabelle 37–71 → 19–45; zur Tabelle wechseln
+  650–1100 → 260–510 ms. Drei Dinge: **jede Kachel** (`Pickable`, also Poster und Kompakt in Merkliste und „Lesen“)
+  trägt `cv-pick` (`content-visibility: auto`, `contain-intrinsic-size: auto 280px`, `overflow-clip-margin: 24px` —
+  sonst schnitte die Eindämmung den Auswahlring ab), **Listenzeilen** `cv-line`; **Tabellen** zeichnen ihre Zeilen in
+  Schritten zu 60 (`useGrowingRows`, `MoreRows` in `MerkParts.tsx`: eine Tabellenzeile kann ihr Zeichnen nicht
+  aussetzen, der nächste Schritt kommt 900 px vor dem Ende von selbst; Sortieren und Strg+A gehen über die Daten);
+  **der Schnee hält still, solange gescrollt wird** (`Snow.tsx`, eine Viertelsekunde nach dem letzten Scrollen geht er
+  weiter): seine Animationen kosteten trotz Compositor je Bild einen Stil-Durchgang aller Flocken, 20–30 ms je Bild am
+  gedrosselten Handy. **Nicht gelaufen:** gegen echtes Google Drive (Galerie über Geräte), auf einem
   Telefon, das Video im Android-WebView (ob MediaRecorder dort ein Canvas aufnimmt, ist offen).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
