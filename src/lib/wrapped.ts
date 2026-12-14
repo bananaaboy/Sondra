@@ -34,6 +34,8 @@ const COUNT_KEY = 'sondra:wrapped:zahlen'
 interface YearCounts {
   downloads?: number
   bytes?: number
+  /** When the first download of the year was counted: counting began with 1.3.4, so a year can start late. */
+  since?: number
 }
 
 export function readCounts(): Record<string, YearCounts> {
@@ -51,7 +53,11 @@ export function countDownload(bytes = 0, now = Date.now()): void {
     const counts = readCounts()
     const year = String(new Date(now).getFullYear())
     const was = counts[year] ?? {}
-    counts[year] = { downloads: (was.downloads ?? 0) + 1, bytes: (was.bytes ?? 0) + (Number.isFinite(bytes) && bytes > 0 ? bytes : 0) }
+    counts[year] = {
+      downloads: (was.downloads ?? 0) + 1,
+      bytes: (was.bytes ?? 0) + (Number.isFinite(bytes) && bytes > 0 ? bytes : 0),
+      since: was.since ?? (was.downloads ? undefined : now),
+    }
     // Only the last five years are kept.
     for (const key of Object.keys(counts).sort().slice(0, -5)) delete counts[key]
     localStorage.setItem(COUNT_KEY, JSON.stringify(counts))
@@ -91,6 +97,8 @@ export interface Wrapped {
   persona: Persona | null
   downloads: number
   bytes: number
+  /** Set when downloads were only counted from part-way through the year: the scenes say „seit …“ instead of claiming the year. */
+  downloadsSince: number | null
   pictures: number
   /** Whether there is anything to show at all. */
   empty: boolean
@@ -227,6 +235,7 @@ export function computeWrapped(input: WrappedInput): Wrapped {
     persona: personaOf(byHour),
     downloads: counts.downloads ?? 0,
     bytes: counts.bytes ?? 0,
+    downloadsSince: counts.since && counts.since > new Date(input.year, 0, 2).getTime() ? counts.since : null,
     pictures: input.pictures,
     empty: false,
   }
@@ -251,6 +260,14 @@ export function timeLabel(minutes: number): string {
   const days = Math.floor(hours / 24)
   const rest = hours % 24
   return rest ? `${days} Tage ${rest} Std.` : `${days} Tage`
+}
+
+/** „seit 14. Dez.“ for a count that began part-way through the year, else ''. */
+export function sinceLabel(at: number | null): string {
+  if (!at) return ''
+  const date = new Date(at)
+  const month = MONTHS_SHORT[date.getMonth()]
+  return ` seit ${date.getDate()}. ${month === 'Mai' ? month : `${month}.`}`
 }
 
 export function sizeLabel(bytes: number): string {
