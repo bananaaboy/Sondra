@@ -1272,6 +1272,24 @@ export async function putIntoSondra(path: string[], name: string, data: Blob, mi
   return { skipped, size: file.size, id: file.id }
 }
 
+/** A folder below „Sondra“, made where missing; answers its id (the gallery's own folders, 1.3.4). */
+export async function folderInSondra(path: string[]): Promise<string> {
+  await ready()
+  return client.folderAt(path)
+}
+
+/** A file of Sondra's into another folder below „Sondra“ (made where missing). */
+export async function moveInSondra(id: string, from: string | undefined, to: string[]): Promise<void> {
+  await ready()
+  await client.move(id, { to: await client.folderAt(to), from })
+}
+
+/** A new name for a file or folder Sondra made. */
+export async function renameInDrive(id: string, name: string): Promise<void> {
+  await ready()
+  await client.rename(id, name)
+}
+
 /**
  * For the Android app's own uploads (1.2.18, `drive-token`): the hour's token, when it runs out, and the id of a
  * folder below „Sondra“ (made where missing). Only when Drive can be used without a click — never opens a sign-in.

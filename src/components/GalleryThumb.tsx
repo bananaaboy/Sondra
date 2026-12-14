@@ -58,6 +58,7 @@ export function GalleryThumb({
   label,
   selected = false,
   flow = false,
+  quiet = false,
   onRatio,
 }: {
   item: GalleryItem
@@ -66,6 +67,8 @@ export function GalleryThumb({
   selected?: boolean
   /** In the gallery's rows: the picture fills its tile in its own form, the name lies over it. */
   flow?: boolean
+  /** Next to a button that says the same (the gallery's list): not a stop of its own for the keyboard. */
+  quiet?: boolean
   onRatio?: (ratio: number) => void
 }) {
   const [preview, setPreview] = useState<Blob | null>(item.thumb ?? made.get(item.id) ?? null)
@@ -83,8 +86,12 @@ export function GalleryThumb({
         observer.disconnect()
         void inTurn(async () => {
           if (!live) return
-          const small = await thumbOf(await item.blob()).catch(() => null)
-          made.set(item.id, small)
+          const small = await item
+            .blob()
+            .then(thumbOf)
+            .catch(() => null)
+          // A picture in Drive that could not be fetched (no connection, the hour ran out) is tried again next time.
+          if (small || !item.remote) made.set(item.id, small)
           if (live) (small ? setPreview(small) : setFailed(true))
         })
       },
@@ -116,6 +123,7 @@ export function GalleryThumb({
         aria-pressed={selected || undefined}
         className="press group relative block h-full w-full overflow-hidden rounded-card bg-panel-soft text-left"
         aria-label={label ?? `${name} ansehen`}
+        {...(quiet ? { tabIndex: -1, 'aria-hidden': true } : {})}
       >
         <span ref={box} className="block h-full w-full">
           {url ? (
@@ -127,14 +135,23 @@ export function GalleryThumb({
               className="h-full w-full object-cover transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:scale-[1.03]"
             />
           ) : null}
-          {failed ? <span className="flex h-full items-center justify-center text-small text-prose">kein Bild</span> : null}
+          {failed ? <span className="flex h-full items-center justify-center text-small text-prose">{item.remote ? 'in Drive' : 'kein Bild'}</span> : null}
+          {!url && !failed && item.remote ? (
+            <span aria-hidden className="flex h-full items-center justify-center text-muted">
+              <svg viewBox="0 0 16 16" className="size-[22px] animate-pulse motion-reduce:animate-none" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <path d="M4.5 12.5a3 3 0 0 1-.4-6 4 4 0 0 1 7.8.6 2.7 2.7 0 0 1 .1 5.4z" />
+              </svg>
+            </span>
+          ) : null}
         </span>
+        {quiet ? null : (
         <span
           className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-[10px] pb-[7px] pt-[22px] text-small text-white opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover:opacity-100 group-focus-visible:opacity-100"
           title={item.name}
         >
           {name}
         </span>
+        )}
         {selected ? (
           <span aria-hidden className="absolute inset-0 rounded-card ring-[3px] ring-inset ring-ink">
             <span className="absolute right-[8px] top-[8px] grid size-[24px] place-items-center rounded-pill bg-ink text-on-ink">

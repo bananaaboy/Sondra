@@ -561,11 +561,14 @@ export function createDriveClient({
     async tree({ limit = 20_000, signal, onProgress, under, make = true }: { limit?: number; signal?: AbortSignal; onProgress?: (files: number) => void; under?: string[]; make?: boolean } = {}) {
       const files: (DriveFile & { path: string })[] = []
       const dirs: string[] = ['']
+      /** Each folder's id by its path (the gallery keeps its folders by them, 1.3.4). */
+      const dirIds: Record<string, string> = {}
       let truncated = false
       // `under`: only one folder below „Sondra“ (its paths start there), made if missing — unless `make` is false
       // (a check must not leave empty folders behind): then a missing folder is an empty tree.
       const start = under?.length ? (make ? await folderAt(under) : await folderIfThere(under)) : await folder('root')
-      if (!start) return { files, dirs: dirs.sort(), truncated }
+      if (!start) return { files, dirs: dirs.sort(), dirIds, truncated }
+      dirIds[''] = start
       const queue: { id: string; path: string }[] = [{ id: start, path: '' }]
       while (queue.length > 0) {
         const { id, path } = queue.shift()!
@@ -587,6 +590,7 @@ export function createDriveClient({
             const inside = path ? `${path}/${entry.name}` : entry.name
             if (entry.mimeType === FOLDER_TYPE) {
               dirs.push(inside)
+              dirIds[inside] = entry.id
               queue.push({ id: entry.id, path: inside })
             } else if (files.length >= limit) {
               truncated = true
@@ -598,7 +602,18 @@ export function createDriveClient({
           pageToken = page.nextPageToken ?? ''
         } while (pageToken && !truncated)
       }
-      return { files, dirs: dirs.sort(), truncated }
+      return { files, dirs: dirs.sort(), dirIds, truncated }
+    },
+
+    /** A new name for a file or folder. */
+    async rename(id: string, name: string): Promise<void> {
+      await call(`${endpoints.api}/files/${encodeURIComponent(id)}?fields=id`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ name }),
+      })
+      // A renamed folder is no longer at its old path.
+      foldersAt.clear()
     },
 
     folderAt,
@@ -772,6 +787,8 @@ export function createDriveClient({
           headers: { 'Content-Type': 'application/json; charset=UTF-8' },
           body: JSON.stringify({ trashed: true }),
         })
+        // It may have been a folder whose path is remembered.
+        foldersAt.clear()
       } catch (error) {
         if (!(error instanceof DriveError) || error.code !== 'missing') throw error
       }

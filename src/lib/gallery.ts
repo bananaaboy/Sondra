@@ -21,6 +21,10 @@ export interface GalleryFolder {
   kind: 'app' | 'device'
   createdAt: number
   handle?: FileSystemDirectoryHandleLike
+  /** An own folder kept in Drive as „Sondra/Dateien/Bilder/<Name>“ (1.3.4): the folder's id there. */
+  driveId?: string
+  /** Renamed here and not yet in Drive: the next round renames the folder there. */
+  renamed?: boolean
 }
 
 /** What is used of a directory handle. */
@@ -45,6 +49,8 @@ interface ImageRecord {
   from?: string
   /** The same picture in Drive („Sondra/Dateien/Bilder“), once the two are matched. */
   driveId?: string
+  /** The folder it was in when last matched with Drive: another one now means it was moved here (1.3.4). */
+  syncedFolder?: string
 }
 
 export type { ImageRecord }
@@ -113,8 +119,8 @@ export async function listFolders(): Promise<GalleryFolder[]> {
   return [screenshots, ...all.filter((folder) => folder.id !== SCREENSHOTS).sort((a, b) => a.createdAt - b.createdAt)]
 }
 
-export async function createFolder(name: string): Promise<GalleryFolder> {
-  const folder: GalleryFolder = { id: idOf(), name: cleanName(name) || 'Ordner', kind: 'app', createdAt: Date.now() }
+export async function createFolder(name: string, driveId?: string): Promise<GalleryFolder> {
+  const folder: GalleryFolder = { id: idOf(), name: cleanName(name) || 'Ordner', kind: 'app', createdAt: Date.now(), ...(driveId ? { driveId } : {}) }
   await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(folder))
   return folder
 }
@@ -125,14 +131,28 @@ export async function renameFolder(id: string, name: string): Promise<void> {
   const folders = await listFolders()
   const folder = folders.find((entry) => entry.id === id)
   if (!folder) return
-  const renamed = { ...folder, name: clean }
+  const renamed = { ...folder, name: clean, ...(folder.driveId ? { renamed: true } : {}) }
   if (loose.has(id)) loose.set(id, renamed)
   else await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(renamed))
 }
 
+/** A folder's record as it is (for the match with Drive). */
+export async function putFolder(folder: GalleryFolder): Promise<void> {
+  if (loose.has(folder.id)) loose.set(folder.id, folder)
+  else await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(folder))
+}
+
+/** Called with the Drive id of an own folder removed here, so it goes from Drive (and every device) too. */
+let onFolderRemoved: ((driveId: string) => void) | null = null
+export function setFolderRemovedListener(listener: (driveId: string) => void): void {
+  onFolderRemoved = listener
+}
+
 /** An app folder with its pictures, or the tab of a device folder (its files stay where they are). */
-export async function removeFolder(id: string): Promise<void> {
+export async function removeFolder(id: string, quietly = false): Promise<void> {
   if (id === SCREENSHOTS) return
+  const known = quietly ? undefined : (await listFolders()).find((folder) => folder.id === id)
+  if (known?.kind === 'app' && known.driveId) onFolderRemoved?.(known.driveId)
   loose.delete(id)
   const handle = await open()
   await new Promise<void>((resolve, reject) => {
