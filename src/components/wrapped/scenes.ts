@@ -8,7 +8,7 @@
  */
 
 import { ART_STEPS, SHAPE_ANGLES, shapeRadii, type ShapeName } from '../../lib/shapes'
-import { dayLabel, MONTHS, MONTHS_SHORT, PERSONA, sizeLabel, timeLabel, type Wrapped } from '../../lib/wrapped'
+import { dayLabel, MONTHS, MONTHS_SHORT, PERSONA, sinceLabel, sizeLabel, timeLabel, type Wrapped } from '../../lib/wrapped'
 
 export const W = 1080
 export const H = 1920
@@ -383,7 +383,7 @@ export function scenesFor(data: Wrapped): Scene[] {
 
   const tiles = [
     data.finishedWatching > 0 ? { value: data.finishedWatching, label: data.finishedWatching === 1 ? 'Serie zu Ende geschaut' : 'Serien zu Ende geschaut', shape: 'cookie7' as ShapeName } : null,
-    data.downloads > 0 ? { value: data.downloads, label: `${data.downloads === 1 ? 'Download' : 'Downloads'}${data.bytes > 0 ? ` · ${sizeLabel(data.bytes)}` : ''}`, shape: 'clover' as ShapeName } : null,
+    data.downloads > 0 ? { value: data.downloads, label: `${data.downloads === 1 ? 'Download' : 'Downloads'}${sinceLabel(data.downloadsSince)}${data.bytes > 0 ? ` · ${sizeLabel(data.bytes)}` : ''}`, shape: 'clover' as ShapeName } : null,
     data.pictures > 0 ? { value: data.pictures, label: data.pictures === 1 ? 'Bild aus dem Leser' : 'Bilder aus dem Leser', shape: 'gem' as ShapeName } : null,
   ].filter((tile): tile is { value: number; label: string; shape: ShapeName } => tile !== null)
   if (tiles.length) {
@@ -415,7 +415,7 @@ export function scenesFor(data: Wrapped): Scene[] {
     data.minutes > 0 ? { value: timeLabel(data.minutes), label: 'Sehzeit' } : null,
     data.chapters > 0 ? { value: number(data.chapters), label: 'Kapitel' } : null,
     data.streak > 0 ? { value: number(data.streak), label: data.streak === 1 ? 'Tag am Stück' : 'Tage am Stück' } : null,
-    data.downloads > 0 ? { value: number(data.downloads), label: data.downloads === 1 ? 'Download' : 'Downloads' } : null,
+    data.downloads > 0 ? { value: number(data.downloads), label: `${data.downloads === 1 ? 'Download' : 'Downloads'}${sinceLabel(data.downloadsSince)}` } : null,
   ]
     .filter((entry): entry is { value: string; label: string } => entry !== null)
     .slice(0, 4)

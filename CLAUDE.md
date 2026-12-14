@@ -1716,12 +1716,12 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „Neu geladen“ = diese Woche geladen und nicht gelesen; Älteres eingeklappt. „Gesehen“ (`seen`, je Gruppe oder
   alle) nimmt es aus der Zahl, ohne es gelesen zu machen; Gesehenes steht eingeklappt darunter. Eine Zeile je
   Serie und Tag statt je Kapitel. Gemessen (400 Einträge, CPU 4× gedrosselt, Playwright): Öffnen 623 → 253 ms,
-  Knoten 3 272 → 599; Scrollen gleich. **Vier Ansichten** in Merkliste und „Lesen“ (`MerkView`, `ViewChoice` in
+  Knoten 3 272 → 599 (Scrollen nicht gemessen). **Vier Ansichten** in Merkliste und „Lesen“ (`MerkView`, `ViewChoice` in
   `MerkParts.tsx`, `LibraryLayout`): Poster, Kompakt (`data-merk-compact`, `data-lesen-compact`), Liste, Tabelle
   (`MerkTable`, `LesenTable`; Spaltenkopf sortiert, zweiter Klick dreht um, `aria-sort`). **Sondra Wrapped**
   (`lib/wrapped.ts`, `components/wrapped/`): ein Jahresrückblick aus dem, was auf dem Gerät liegt — Merkliste
   (`history`, `yearRecap`), Stände von „Lesen“ (nur fertig gelesene Kapitel mit Tag), Downloads
-  (`sondra:wrapped:zahlen`, gezählt in `recordDownload`), Screenshots der Galerie; nach dem Profil, das gilt.
+  (`sondra:wrapped:zahlen`, gezählt in `recordDownload` erst seit 1.3.4 — `since` merkt den Anfang, und Wrapped sagt dann „seit 14. Dez.“ statt das Jahr zu behaupten), Screenshots der Galerie; nach dem Profil, das gilt.
   **Verfügbar vom 1. Januar bis 7. Februar** (`wrappedWindow`) für das Jahr davor: dann eine Zeile auf der Startseite
   (`WrappedBanner`) und ein Knopf unter Einstellungen → Über Sondra, sonst dort „ab dem 1. Januar verfügbar“.
   Szenen auf einem Canvas in 1080 × 1920 (`scenes.ts`), dasselbe für Bildschirm, Bilder (PNG je Szene, als ZIP

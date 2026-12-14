@@ -12,7 +12,7 @@ const store = new Map<string, string>()
   removeItem: (key: string) => void store.delete(key),
 }
 
-const { computeWrapped, countDownload, personaOf, previewYear, readCounts, timeLabel, wrappedWindow } = await import('../src/lib/wrapped')
+const { computeWrapped, countDownload, personaOf, previewYear, readCounts, sinceLabel, timeLabel, wrappedWindow } = await import('../src/lib/wrapped')
 
 let failed = 0
 const check = (label: string, ok: boolean, detail = '') => {
@@ -94,6 +94,10 @@ check('Zeit in Worten', timeLabel(90) === '2 Std.' && timeLabel(60 * 50) === '2 
 countDownload(1000, day(2026, 4, 1))
 countDownload(500, day(2026, 4, 2))
 check('Downloads werden je Jahr gezählt', readCounts()['2026']?.downloads === 2 && readCounts()['2026']?.bytes === 1500)
+check('Der erste Download eines Jahres merkt, seit wann gezählt wird', readCounts()['2026']?.since === day(2026, 4, 1))
+const late = computeWrapped({ year: 2026, items: [], stands: {}, prefix: '', showsSeries: () => true, nameOf: (key) => key, counts: readCounts(), pictures: 0 })
+check('Erst ab April gezählt: Wrapped sagt „seit 1. Apr.“, nicht das ganze Jahr', late.downloadsSince === day(2026, 4, 1) && sinceLabel(late.downloadsSince) === ' seit 1. Apr.', sinceLabel(late.downloadsSince))
+check('Ohne Anfang (seit dem 1. Januar gezählt): das Jahr', data.downloadsSince === null)
 
 if (failed) {
   console.log(`\n${failed} Prüfungen gescheitert.`)
