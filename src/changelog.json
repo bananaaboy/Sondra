@@ -2,6 +2,17 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.4",
+      "date": "2026-12-14",
+      "items": [
+        "Die Galerie zeigt auf jedem Gerät dasselbe: „Screenshots“ und jeder eigene Ordner liegen in Google Drive unter „Sondra/Dateien/Bilder“, und jedes Gerät sieht alle Ordner mit allen Bildern darin, auch die anderer Geräte. Ein Ordner, der auf einem Gerät angelegt, umbenannt oder entfernt wird, ist es überall. „Aktualisieren“ fragt Drive sofort neu, und ein Bild steht nie zweimal da. Ordner eines Geräts (in Edge und Chrome direkt geöffnet) bleiben auf ihrem Gerät.",
+        "Die Galerie hat drei Ansichten: Reihen (die Bilder in ihrer Form), Raster und Liste.",
+        "„Neu“ in „Lesen“ ist neu gemacht und spürbar schneller. Neu sind Kapitel, die in dieser Woche erschienen und weder gelesen noch geladen sind; was geladen wurde, steht getrennt unter „Neu geladen“. Mit „Gesehen“ (je Serie oder alle auf einmal) zählt ein Kapitel nicht mehr als neu — es steht dann eingeklappt unter „Gesehen“, bis es gelesen ist, und gilt nicht als gelesen.",
+        "Merkliste und „Lesen“ haben vier Ansichten: Poster, Kompakt (kleinere Kacheln, mehr auf einen Blick), Liste und Tabelle. In der Tabelle sortiert ein Klick auf die Spaltenüberschrift, ein zweiter dreht die Ordnung um.",
+        "Sondra Wrapped: Ihr Jahr in Sondra — geschaute Folgen, gelesene Kapitel, Ihre Serien und Manga, der stärkste Monat, die längste Strähne, wann Sie am liebsten schauen. Verfügbar vom 1. Januar bis Anfang Februar, auf der Startseite und unter Einstellungen → Über Sondra. Als Bilder oder als Video speichern, wenn Sie ihn behalten möchten. Berechnet wird alles auf diesem Gerät."
+      ]
+    },
+    {
       "version": "1.3.3",
       "date": "2026-12-11",
       "items": [

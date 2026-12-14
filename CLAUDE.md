@@ -1703,6 +1703,31 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   und „Gedrückt halten“ (tap, nach 900 ms success; früher losgelassen toggle-off). **Nicht gelaufen:** auf einem
   Telefon (Zoom, Vibration gespürt), gegen echtes Google Drive (Galerie-Abgleich), das Laden von selbst gegen echte
   Erweiterungen.
+- **1.3.4** (14.12.2026; Szenarien „galerie“, „lesen-neu“, „quellen“, „merkliste“, „lesen“, „wrapped“;
+  `verify:wrapped`, `verify:reader`): **Die Galerie ist auf jedem Gerät dieselbe** (`lib/galleryDrive.ts`,
+  Wunsch: „alle Geräte das selbe sehen … reloaden … keine doppelt … zeigt nicht immer alle an“): nicht nur
+  „Screenshots“, **jeder eigene Ordner** liegt in Drive (`Sondra/Dateien/Bilder/<Name>`); Anlegen, Umbenennen,
+  Entfernen und Verschieben gehen mit. Ordner eines Geräts (Handle) bleiben auf ihrem Gerät. Eine Runde erneuert
+  die Stunde still (`ready()`) und sagt, wenn Drive einen Klick will (`wantsSignIn`) — vorher lief nach einer
+  Stunde nichts mehr, und jedes Gerät zeigte, was es zufällig hatte. **„Aktualisieren“** fragt sofort; Doppelte
+  am Inhalt (MD5) wie seit 1.3.3. Drei Ansichten (`data-gallery-mode`: Reihen, Raster, Liste; `sondra:galerie:ansicht`).
+  **„Neu“ in „Lesen“** (`splitNew`, `weekStart`, `markNewSeen` in `lib/newChapters.ts`; `reader/NewChapters.tsx`):
+  „Neu“ = erschienen seit Montag dieser Woche (Datum der Quelle, sonst gefunden), weder gelesen noch geladen;
+  „Neu geladen“ = diese Woche geladen und nicht gelesen; Älteres eingeklappt. „Gesehen“ (`seen`, je Gruppe oder
+  alle) nimmt es aus der Zahl, ohne es gelesen zu machen; Gesehenes steht eingeklappt darunter. Eine Zeile je
+  Serie und Tag statt je Kapitel. Gemessen (400 Einträge, CPU 4× gedrosselt, Playwright): Öffnen 623 → 253 ms,
+  Knoten 3 272 → 599; Scrollen gleich. **Vier Ansichten** in Merkliste und „Lesen“ (`MerkView`, `ViewChoice` in
+  `MerkParts.tsx`, `LibraryLayout`): Poster, Kompakt (`data-merk-compact`, `data-lesen-compact`), Liste, Tabelle
+  (`MerkTable`, `LesenTable`; Spaltenkopf sortiert, zweiter Klick dreht um, `aria-sort`). **Sondra Wrapped**
+  (`lib/wrapped.ts`, `components/wrapped/`): ein Jahresrückblick aus dem, was auf dem Gerät liegt — Merkliste
+  (`history`, `yearRecap`), Stände von „Lesen“ (nur fertig gelesene Kapitel mit Tag), Downloads
+  (`sondra:wrapped:zahlen`, gezählt in `recordDownload`), Screenshots der Galerie; nach dem Profil, das gilt.
+  **Verfügbar vom 1. Januar bis 7. Februar** (`wrappedWindow`) für das Jahr davor: dann eine Zeile auf der Startseite
+  (`WrappedBanner`) und ein Knopf unter Einstellungen → Über Sondra, sonst dort „ab dem 1. Januar verfügbar“.
+  Szenen auf einem Canvas in 1080 × 1920 (`scenes.ts`), dasselbe für Bildschirm, Bilder (PNG je Szene, als ZIP
+  über `saveBytes`) und Video (`captureStream` + MediaRecorder, MP4 wo der Browser es schreibt, sonst WebM).
+  Nichts verlässt das Gerät. **Nicht gelaufen:** gegen echtes Google Drive (Galerie über Geräte), auf einem
+  Telefon, das Video im Android-WebView (ob MediaRecorder dort ein Canvas aufnimmt, ist offen).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
