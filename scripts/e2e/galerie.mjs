@@ -113,10 +113,13 @@ check('Die Bilder aus Drive kommen ins Bild, sobald ihre Kacheln zu sehen sind',
 /* -- Three views ------------------------------------------------------------------------------------------------------ */
 const mode = panelOf(a.page).locator('[data-gallery-mode]')
 await mode.getByRole('radio', { name: 'Raster' }).click()
+await a.page.waitForFunction(() => document.querySelectorAll('[role="tabpanel"] [data-gallery-grid] li').length >= 5, null, { timeout: 15_000 }).catch(() => undefined)
 check('Ansicht „Raster“: gleich grosse Quadrate', (await panelOf(a.page).locator('[data-gallery-grid] li').count()) === 5)
 await a.page.screenshot({ path: `${OUT}galerie-raster.png` })
 await mode.getByRole('radio', { name: 'Liste' }).click()
-const listText = await panelOf(a.page).locator('[data-gallery-list]').innerText().catch(() => '')
+await a.page.waitForFunction(() => document.querySelectorAll('[role="tabpanel"] [data-gallery-list] li').length >= 5, null, { timeout: 15_000 }).catch(() => undefined)
+// textContent, not innerText: rows are content-visibility:auto, and there is one list per day.
+const listText = (await panelOf(a.page).locator('[data-gallery-list]').allTextContents()).join(' ')
 check('Ansicht „Liste“: je Bild eine Zeile mit Name und Datum', (await panelOf(a.page).locator('[data-gallery-list] li').count()) === 5 && /Strand\.png/.test(listText) && /\d{4}/.test(listText), listText.slice(0, 160))
 await a.page.screenshot({ path: `${OUT}galerie-liste.png` })
 await a.page.reload()
