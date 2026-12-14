@@ -1385,7 +1385,7 @@ async function saveKeepsHeader(page, label) {
   await tabs.getByRole('tab', { name: /Mihon/ }).waitFor({ timeout: 10_000 })
   await grid.first().waitFor({ timeout: 10_000 })
   const deviceNames = await grid.allTextContents()
-  check('Galerie: „Ordner hinzufügen“ — ein Reiter „Mihon · Gerät“, mit den Bildern aller Unterordner', (await tabs.getByRole('tab', { name: 'Mihon · Gerät' }).getAttribute('aria-selected')) === 'true' && deviceNames.length >= 8 && deviceNames.some((name) => /cover\.png/.test(name)), deviceNames.slice(0, 6).join('|'))
+  check('Galerie: „Ordner hinzufügen“ — ein Reiter „Mihon · nur hier“, mit den Bildern aller Unterordner', (await tabs.getByRole('tab', { name: 'Mihon · nur hier' }).getAttribute('aria-selected')) === 'true' && deviceNames.length >= 8 && deviceNames.some((name) => /cover\.png/.test(name)), deviceNames.slice(0, 6).join('|'))
   await page.getByRole('button', { name: 'Ordner hinzufügen' }).click()
   await page.waitForFunction(() => document.querySelectorAll('[aria-label="Ordner der Galerie"] [role="tab"]').length === 3, null, { timeout: 5000 }).catch(() => undefined)
   check('Galerie: mehrere Ordner vom Gerät, jeder ein Reiter', (await tabs.getByRole('tab').count()) === 3)

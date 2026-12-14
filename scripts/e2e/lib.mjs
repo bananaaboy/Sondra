@@ -170,6 +170,7 @@ export async function drive(route) {
       const added = (url.searchParams.get('addParents') ?? '').split(',').filter(Boolean)
       if (removed.length || added.length) file.parents = [...(file.parents ?? []).filter((id) => !removed.includes(id)), ...added]
       if (body.appProperties) file.appProperties = { ...file.appProperties, ...body.appProperties }
+      if (typeof body.name === 'string' && body.name) file.name = body.name
       return json(route, { ...meta(file), trashed: Boolean(file.trashed) })
     }
     return json(route, { ...meta(file), trashed: Boolean(file.trashed) })

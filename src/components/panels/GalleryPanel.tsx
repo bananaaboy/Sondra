@@ -38,7 +38,7 @@ import {
   type GalleryItem,
 } from '../../lib/gallery'
 import { saveBytes } from '../../lib/download'
-import { saveResultToDrive, useDrive } from '../../lib/googleDrive'
+import { connectDrive, driveLinked, saveResultToDrive, useDrive } from '../../lib/googleDrive'
 import { onGalleryChange, syncGalleryWithDrive, useGallerySync } from '../../lib/galleryDrive'
 import { CoverTarget } from '../GalleryPicker'
 import { GalleryThumb, ratioOf, useObjectUrl } from '../GalleryThumb'
@@ -175,7 +175,7 @@ function Viewer({
           <span className="max-sm:sr-only">Auf Gerät speichern</span>
         </button>
         {item.driveId ? (
-          <span className="px-[6px] py-[7px] text-stage-ink/80" title="Liegt in Google Drive (Sondra/Dateien/Bilder) und ist auf allen Geräten in „Screenshots“.">
+          <span className="px-[6px] py-[7px] text-stage-ink/80" title="Liegt in Google Drive (Sondra/Dateien/Bilder) und ist auf allen Geräten in diesem Ordner.">
             ✓ <span className="max-sm:sr-only">In Drive</span>
           </span>
         ) : (
@@ -305,19 +305,28 @@ function Viewer({
 
 type LookSort = 'new' | 'old' | 'name'
 type LookSize = 'klein' | 'gross'
+/** Rows that keep each picture's form, a grid of squares, or a list with name and date (1.3.4). */
+type LookMode = 'reihen' | 'raster' | 'liste'
 interface Look {
   sort: LookSort
   size: LookSize
+  mode: LookMode
 }
 const LOOK_KEY = 'sondra:galerie:ansicht'
 function readLook(): Look {
   try {
     const raw = JSON.parse(localStorage.getItem(LOOK_KEY) ?? '{}') as Partial<Look>
-    return { sort: raw.sort === 'old' || raw.sort === 'name' ? raw.sort : 'new', size: raw.size === 'gross' ? 'gross' : 'klein' }
+    return {
+      sort: raw.sort === 'old' || raw.sort === 'name' ? raw.sort : 'new',
+      size: raw.size === 'gross' ? 'gross' : 'klein',
+      mode: raw.mode === 'raster' || raw.mode === 'liste' ? raw.mode : 'reihen',
+    }
   } catch {
-    return { sort: 'new', size: 'klein' }
+    return { sort: 'new', size: 'klein', mode: 'reihen' }
   }
 }
+/** Tiles drawn at once; more come as the end comes near (a folder of thousands stays light). */
+const PAGE = 240
 
 /** „Heute“, „Gestern“, else the date: the heading of a day's pictures. */
 function dayLabel(at: number): string {
@@ -408,14 +417,53 @@ export function GalleryPanel() {
     void reloadItems()
   }, [reloadItems])
 
-  // „Screenshots“ is the folder „Sondra/Dateien/Bilder“ in Drive, the same on every device (1.3.1):
-  // a round when it is shown and whenever Drive comes (back); what a round brings is read in.
+  // Every own folder is a folder in Drive, the same on every device (1.3.4; „Screenshots“ since 1.3.1):
+  // a round when the gallery opens, whenever Drive comes (back) and when the window comes back to the
+  // front (at most each minute); what a round brings is read in.
   const driveUp = useDrive((drive) => Boolean(drive.connected))
+  const linked = useDrive((drive) => driveLinked(drive))
   const syncing = useGallerySync()
-  useEffect(() => onGalleryChange(() => void reloadItems()), [reloadItems])
+  useEffect(
+    () =>
+      onGalleryChange(() => {
+        void reloadFolders()
+        void reloadItems()
+      }),
+    [reloadFolders, reloadItems],
+  )
   useEffect(() => {
-    if (folder?.id === SCREENSHOTS && driveUp) void syncGalleryWithDrive()
-  }, [folder?.id, driveUp])
+    if (linked) void syncGalleryWithDrive()
+  }, [linked, driveUp])
+  useEffect(() => {
+    let last = Date.now()
+    const back = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 60_000) return
+      last = Date.now()
+      void syncGalleryWithDrive()
+    }
+    document.addEventListener('visibilitychange', back)
+    window.addEventListener('focus', back)
+    return () => {
+      document.removeEventListener('visibilitychange', back)
+      window.removeEventListener('focus', back)
+    }
+  }, [])
+  /** „Neu laden“: the folders, a round with Drive, the pictures — what another device did shows now. */
+  const [reloading, setReloading] = useState(false)
+  const reloadAll = async () => {
+    setReloading(true)
+    try {
+      await reloadFolders()
+      await syncGalleryWithDrive()
+      await reloadFolders()
+      await reloadItems()
+    } finally {
+      setReloading(false)
+    }
+  }
+  const [limit, setLimit] = useState(PAGE)
+  useEffect(() => setLimit(PAGE), [current, look.mode])
+  const moreRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!note) return undefined
@@ -480,6 +528,29 @@ export function GalleryPanel() {
     }
     setDialog(null)
   }
+  /** A folder of this device into an own folder of the gallery: copied, so it travels to every device through Drive. */
+  const copyToGallery = async () => {
+    if (!folder || folder.kind !== 'device') return
+    setBusy('Bilder werden übernommen …')
+    try {
+      const found = await listItems(folder)
+      const made = await createFolder(folder.name)
+      let done = 0
+      for (const item of found) {
+        const blob = await item.blob().catch(() => null)
+        if (!blob) continue
+        await importImages(made.id, [new File([blob], item.name, { type: blob.type || mimeOf(item.name) })])
+        done += 1
+        setBusy(`Bilder werden übernommen … ${done} von ${found.length}`)
+      }
+      await reloadFolders()
+      setCurrent(made.id)
+      setNote(linked ? `${done} Bilder in „${made.name}“ — sie gehen nach Drive und stehen bald auf allen Geräten.` : `${done} Bilder in „${made.name}“.`)
+      void syncGalleryWithDrive()
+    } finally {
+      setBusy(null)
+    }
+  }
   const dropFolder = async () => {
     if (!folder) return
     await removeFolder(folder.id)
@@ -509,7 +580,7 @@ export function GalleryPanel() {
     )
   // Days for what was taken here, subfolders for a folder of this device; one group needs no heading.
   const groups: { label: string; items: GalleryItem[] }[] = []
-  for (const item of shown) {
+  for (const item of shown.slice(0, limit)) {
     const label =
       folder?.kind === 'device' ? item.name.split('/').slice(0, -1).join(' / ') || folder.name : sort === 'name' ? '' : dayLabel(item.createdAt)
     const last = groups[groups.length - 1]
@@ -562,6 +633,14 @@ export function GalleryPanel() {
     stopChoosing()
     void reloadItems()
   }
+  // „Weitere … zeigen“ presses itself when it comes near the screen: a gallery is scrolled, not clicked through.
+  useEffect(() => {
+    const node = moreRef.current
+    if (!node) return undefined
+    const observer = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && setLimit((count) => count + PAGE), { rootMargin: '900px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  })
   const appCount = folders.filter((entry) => entry.kind === 'app').length
   const deviceCount = folders.length - appCount
   const GalleryArt = SCENES.gallery
@@ -615,21 +694,32 @@ export function GalleryPanel() {
           </span>
           <div className="min-w-0">
             <h2 className="display-md">Galerie</h2>
-            <p className="mt-[2px] text-small text-prose">
-              {folder?.id === SCREENSHOTS && driveUp
-                ? syncing.running
-                  ? 'Gleicht „Screenshots“ mit Drive ab … · '
+            <p className="mt-[2px] text-small text-prose" data-gallery-state>
+              {!linked
+                ? 'Nur auf diesem Gerät — mit Google Drive steht dieselbe Galerie auf allen Geräten'
+                : syncing.running
+                  ? syncing.sending
+                    ? `Schickt Bilder nach Drive … ${syncing.sending.done} von ${syncing.sending.of}`
+                    : 'Gleicht mit Drive ab …'
                   : syncing.problem
-                    ? `Drive: ${syncing.problem} · `
-                    : 'Screenshots aus Drive, auf allen Geräten gleich · '
-                : ''}
-              Bilder aus dem Leser und aus Ordnern dieses Geräts
-              {deviceCount > 0 ? ` · ${deviceCount === 1 ? 'ein Ordner' : `${deviceCount} Ordner`} vom Gerät` : ''}
-              {' · '}Bilder lassen sich hierher ziehen
+                    ? `Drive: ${syncing.problem}`
+                    : `Auf allen Geräten gleich, über Drive${syncing.at ? ` · abgeglichen um ${new Date(syncing.at).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })}` : ''}`}
+              {deviceCount > 0 ? ` · ${deviceCount === 1 ? 'ein Ordner' : `${deviceCount} Ordner`} nur auf diesem Gerät` : ''}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-[8px]">
+          {linked && syncing.wantsSignIn && !syncing.running ? (
+            <Button size="sm" onClick={() => void connectDrive().then((ok) => ok && void reloadAll())}>
+              Drive anmelden
+            </Button>
+          ) : null}
+          <Button size="sm" variant="quiet" aria-label="Neu laden" data-gallery-reload disabled={reloading || syncing.running} onClick={() => void reloadAll()}>
+            <Icon className={`size-[16px] ${reloading || syncing.running ? 'animate-spin motion-reduce:animate-none' : ''}`}>
+              <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" />
+            </Icon>
+            <span className="max-sm:sr-only">Neu laden</span>
+          </Button>
           <Button size="sm" aria-label="Ordner hinzufügen" onClick={() => void addFolder()}>
             <Icon>
               <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
@@ -667,6 +757,7 @@ export function GalleryPanel() {
                     Ordner umbenennen …
                   </MenuItem>
                 ) : null}
+                {folder.kind === 'device' ? <MenuItem onClick={() => void copyToGallery()}>In die Galerie übernehmen (alle Geräte)</MenuItem> : null}
                 <MenuItem onClick={() => setDialog('remove')}>{folder.kind === 'device' ? 'Reiter entfernen …' : 'Ordner löschen …'}</MenuItem>
               </div>
             ) : null}
@@ -685,7 +776,7 @@ export function GalleryPanel() {
               role="tab"
               aria-selected={active}
               onClick={() => setCurrent(entry.id)}
-              title={entry.kind === 'device' ? 'Ordner auf diesem Gerät' : undefined}
+              title={entry.kind === 'device' ? 'Ordner auf diesem Gerät — andere Geräte sehen ihn nicht. „Mehr“ → „In die Galerie übernehmen“ bringt ihn überallhin.' : undefined}
               className={`press inline-flex items-center gap-[8px] rounded-pill px-[14px] py-[7px] text-small transition-colors duration-[var(--dur-fast)] ${
                 active ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft font-medium text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
               }`}
@@ -706,7 +797,7 @@ export function GalleryPanel() {
                 )}
               </Icon>
               {entry.name}
-              {entry.kind === 'device' ? <span className={active ? 'opacity-80' : 'text-prose'}> · Gerät</span> : null}
+              {entry.kind === 'device' ? <span className={active ? 'opacity-80' : 'text-prose'}> · nur hier</span> : null}
             </button>
           )
         })}
@@ -792,6 +883,58 @@ export function GalleryPanel() {
                   ))}
                 </span>
               ) : null}
+              <span role="radiogroup" aria-label="Ansicht" className="inline-flex rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line" data-gallery-mode>
+                {(
+                  [
+                    ['reihen', 'Reihen'],
+                    ['raster', 'Raster'],
+                    ['liste', 'Liste'],
+                  ] as [LookMode, string][]
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={look.mode === value}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => changeLook({ mode: value })}
+                    className={`press grid h-[28px] w-[34px] place-items-center rounded-[7px] ${look.mode === value ? 'bg-ink text-on-ink' : 'text-prose hover:bg-panel-soft hover:text-ink'}`}
+                  >
+                    <Icon className="size-[15px]">
+                      {value === 'reihen' ? (
+                        <>
+                          <rect x="2" y="2.5" width="7" height="5" rx="1" />
+                          <rect x="10.5" y="2.5" width="3.5" height="5" rx="1" />
+                          <rect x="2" y="9" width="4" height="4.5" rx="1" />
+                          <rect x="7.5" y="9" width="6.5" height="4.5" rx="1" />
+                        </>
+                      ) : value === 'raster' ? (
+                        <>
+                          <rect x="2" y="2" width="3.4" height="3.4" rx="0.8" />
+                          <rect x="6.3" y="2" width="3.4" height="3.4" rx="0.8" />
+                          <rect x="10.6" y="2" width="3.4" height="3.4" rx="0.8" />
+                          <rect x="2" y="6.3" width="3.4" height="3.4" rx="0.8" />
+                          <rect x="6.3" y="6.3" width="3.4" height="3.4" rx="0.8" />
+                          <rect x="10.6" y="6.3" width="3.4" height="3.4" rx="0.8" />
+                          <rect x="2" y="10.6" width="3.4" height="3.4" rx="0.8" />
+                          <rect x="6.3" y="10.6" width="3.4" height="3.4" rx="0.8" />
+                        </>
+                      ) : (
+                        <>
+                          <rect x="2" y="2.5" width="3" height="3" rx="0.8" />
+                          <path d="M7 4h7" />
+                          <rect x="2" y="6.5" width="3" height="3" rx="0.8" />
+                          <path d="M7 8h7" />
+                          <rect x="2" y="10.5" width="3" height="3" rx="0.8" />
+                          <path d="M7 12h7" />
+                        </>
+                      )}
+                    </Icon>
+                  </button>
+                ))}
+              </span>
+              {look.mode !== 'liste' ? (
               <span role="radiogroup" aria-label="Grösse" className="inline-flex rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line">
                 {(['klein', 'gross'] as LookSize[]).map((value) => (
                   <button
@@ -819,6 +962,7 @@ export function GalleryPanel() {
                   </button>
                 ))}
               </span>
+              ) : null}
               <Button size="sm" variant={choosing ? 'primary' : 'quiet'} aria-pressed={choosing} onClick={() => (choosing ? stopChoosing() : setChoosing(true))}>
                 {choosing ? 'Fertig' : 'Auswählen'}
               </Button>
@@ -839,14 +983,54 @@ export function GalleryPanel() {
                         <span className="value text-small font-normal text-muted">{group.items.length}</span>
                       </h3>
                     ) : null}
-                    {/* Rows that keep each picture's form: a tile grows with its width, the last row does not stretch. */}
+                    {look.mode === 'liste' ? (
+                      <ul className="m-0 flex max-w-none list-none flex-col p-0" data-gallery-list>
+                        {group.items.map((item, index) => {
+                          const open = () => (choosing ? toggle(item.id) : setViewing(before + index))
+                          const picked = choosing && chosen.has(item.id)
+                          return (
+                            <li key={item.id} className="cv-row flex max-w-none items-center gap-[12px] border-b border-line py-[8px] last:border-b-0">
+                              <span className="size-[52px] shrink-0">
+                                <GalleryThumb item={item} flow quiet selected={picked} onRatio={remeasure} onOpen={open} />
+                              </span>
+                              <button type="button" onClick={open} aria-pressed={choosing ? picked : undefined} className="press flex min-w-0 flex-1 flex-col items-start rounded-nav px-[4px] py-[2px] text-left hover:bg-panel-soft">
+                                <span className="w-full truncate text-body text-ink">{item.name.split('/').pop()}</span>
+                                <span className="value w-full truncate text-small text-prose">
+                                  {[item.createdAt ? TIME.format(item.createdAt) : '', item.width && item.height ? `${item.width} × ${item.height}` : '', item.from ? `aus ${item.from}` : '', item.remote ? 'in Drive' : ''].filter(Boolean).join(' · ')}
+                                </span>
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    ) : look.mode === 'raster' ? (
+                      <ul
+                        className="m-0 grid max-w-none list-none gap-[6px] p-0"
+                        style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${look.size === 'gross' ? (phone ? 150 : 220) : phone ? 96 : 140}px, 1fr))` }}
+                        data-gallery-grid
+                      >
+                        {group.items.map((item, index) => (
+                          <li key={item.id} className="aspect-square max-w-none">
+                            <GalleryThumb
+                              item={item}
+                              flow
+                              selected={choosing && chosen.has(item.id)}
+                              label={choosing ? `${item.name} ${chosen.has(item.id) ? 'abwählen' : 'auswählen'}` : undefined}
+                              onRatio={remeasure}
+                              onOpen={() => (choosing ? toggle(item.id) : setViewing(before + index))}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                    /* Rows that keep each picture's form: a tile grows with its width, the last row does not stretch. */
                     <ul className="m-0 flex max-w-none list-none flex-wrap gap-[8px] p-0">
                       {group.items.map((item, index) => {
                         const ratio = Math.min(2.4, Math.max(0.45, ratioOf(item) ?? 0.75))
                         return (
                           <li
                             key={item.id}
-                            className="cv-tile max-w-none"
+                            className="max-w-none"
                             style={{ flexGrow: ratio, flexBasis: `${Math.round(ratio * rowHeight)}px`, height: rowHeight, minWidth: 0 }}
                           >
                             <GalleryThumb
@@ -862,9 +1046,17 @@ export function GalleryPanel() {
                       })}
                       <li aria-hidden className="max-w-none" style={{ flexGrow: 1000, flexBasis: 0, height: 0 }} />
                     </ul>
+                    )}
                   </section>
                 )
               })}
+              {shown.length > limit ? (
+                <div ref={moreRef} className="flex justify-center">
+                  <Button size="sm" variant="quiet" onClick={() => setLimit((count) => count + PAGE)}>
+                    Weitere {Math.min(PAGE, shown.length - limit)} von {(shown.length - limit).toLocaleString('de-DE')} zeigen
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )}
         </>
