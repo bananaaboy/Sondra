@@ -182,7 +182,7 @@ export function SeriesTile({
           </span>
         )}
         {prefs.rating ? (
-          <span className="absolute right-[8px] top-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/85 px-[6px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15 backdrop-blur-xs">
+          <span className="absolute right-[8px] top-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/90 px-[6px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">
             <span className="text-stage-accent">★</span>
             <span>{prefs.rating}</span>
           </span>
