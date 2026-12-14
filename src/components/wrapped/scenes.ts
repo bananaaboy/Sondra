@@ -383,15 +383,22 @@ export function scenesFor(data: Wrapped): Scene[] {
 
   const tiles = [
     data.finishedWatching > 0 ? { value: data.finishedWatching, label: data.finishedWatching === 1 ? 'Serie zu Ende geschaut' : 'Serien zu Ende geschaut', shape: 'cookie7' as ShapeName } : null,
-    data.downloads > 0 ? { value: data.downloads, label: `${data.downloads === 1 ? 'Download' : 'Downloads'}${sinceLabel(data.downloadsSince)}${data.bytes > 0 ? ` · ${sizeLabel(data.bytes)}` : ''}`, shape: 'clover' as ShapeName } : null,
+    data.downloads > 0
+      ? {
+          value: data.downloads,
+          label: data.downloads === 1 ? 'Download' : 'Downloads',
+          sub: [sinceLabel(data.downloadsSince).trim(), data.bytes > 0 ? sizeLabel(data.bytes) : ''].filter(Boolean).join(' · '),
+          shape: 'clover' as ShapeName,
+        }
+      : null,
     data.pictures > 0 ? { value: data.pictures, label: data.pictures === 1 ? 'Bild aus dem Leser' : 'Bilder aus dem Leser', shape: 'gem' as ShapeName } : null,
-  ].filter((tile): tile is { value: number; label: string; shape: ShapeName } => tile !== null)
+  ].filter((tile): tile is { value: number; label: string; sub?: string; shape: ShapeName } => tile !== null)
   if (tiles.length) {
     scenes.push({
       id: 'dazu',
       name: 'Dazu',
       duration: 5,
-      text: `Dazu: ${tiles.map((tile) => `${tile.value} ${tile.label}`).join(', ')}.`,
+      text: `Dazu: ${tiles.map((tile) => `${tile.value} ${tile.label}${tile.sub ? ` ${tile.sub}` : ''}`).join(', ')}.`,
       draw: (c, t, p) => {
         ground(c, t, p, 1)
         mark(c, p, y)
@@ -404,7 +411,8 @@ export function scenesFor(data: Wrapped): Scene[] {
           roundRect(c, 84, top + (1 - k) * 80, W - 168, 340, 56, p.line, clamp(k) * 0.3)
           shape(c, shapeRadii(tile.shape), 84 + 170, top + 170, 110 * k, t * 0.25 + index, p.accent)
           text(c, number(tile.value * easeOut(span(t, start, 1.4))), 84 + 170, top + 200, { size: 84, font: 'value', weight: 700, color: p.stage, align: 'center', alpha: clamp(k) })
-          text(c, tile.label, 84 + 340, top + 190, { size: 46, weight: 700, color: p.ink, alpha: clamp(k), max: W - 168 - 380 })
+          text(c, tile.label, 84 + 340, tile.sub ? top + 165 : top + 190, { size: 46, weight: 700, color: p.ink, alpha: clamp(k), max: W - 168 - 380 })
+          if (tile.sub) text(c, tile.sub, 84 + 340, top + 225, { size: 36, weight: 500, color: p.muted, alpha: clamp(k), max: W - 168 - 380 })
         })
       },
     })
@@ -415,7 +423,8 @@ export function scenesFor(data: Wrapped): Scene[] {
     data.minutes > 0 ? { value: timeLabel(data.minutes), label: 'Sehzeit' } : null,
     data.chapters > 0 ? { value: number(data.chapters), label: 'Kapitel' } : null,
     data.streak > 0 ? { value: number(data.streak), label: data.streak === 1 ? 'Tag am Stück' : 'Tage am Stück' } : null,
-    data.downloads > 0 ? { value: number(data.downloads), label: `${data.downloads === 1 ? 'Download' : 'Downloads'}${sinceLabel(data.downloadsSince)}` } : null,
+    // Downloads counted only part of the year have no room for „seit …“ here; „Und dazu“ says it.
+    data.downloads > 0 && !data.downloadsSince ? { value: number(data.downloads), label: data.downloads === 1 ? 'Download' : 'Downloads' } : null,
   ]
     .filter((entry): entry is { value: string; label: string } => entry !== null)
     .slice(0, 4)
