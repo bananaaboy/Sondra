@@ -37,7 +37,7 @@ import { MihonImport } from './reader/MihonImport'
 import { useSession } from '../../state/store'
 import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
-import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
+import { LesenTable, ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
 import { checkBooks, requestBook, requestMigrate, usePendingAddress, type QBook } from '../../lib/quellenLibrary'
 import { mihonDriveScan, mihonRootFrom, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
@@ -619,7 +619,20 @@ function LesenLibrary({
     entries: ordered(matching.filter((series) => stateOf(series) === group.value && (view.filter === 'all' || view.filter === 'archive' || view.filter === group.value))),
   })).filter((group) => group.entries.length > 0)
   // Many at once (`BulkEdit`): the ids as they stand on the page.
-  const order = groups.flatMap((group) => group.entries.map((series) => series.id))
+  // The table is one list across the groups, in the order of its column heads (1.3.4).
+  const [reversed, setReversed] = useState(false)
+  const tableRows = view.layout === 'tabelle' ? (() => {
+    const sorted = ordered(groups.flatMap((group) => group.entries))
+    return reversed ? sorted.reverse() : sorted
+  })() : []
+  const sortTable = (sort: LibrarySort) => {
+    if (sort === view.sort) setReversed((was) => !was)
+    else {
+      changeView({ sort })
+      setReversed(false)
+    }
+  }
+  const order = view.layout === 'tabelle' ? tableRows.map((series) => series.id) : groups.flatMap((group) => group.entries.map((series) => series.id))
   const pick = useBulkPick(openId || reading ? [] : order)
   const chosenSeries = all.filter((series) => pick.chosen.has(series.id))
   const chosenTags = [...new Set(chosenSeries.flatMap((series) => prefsOf(series).tags ?? []))].sort((a, b) => a.localeCompare(b, 'de'))
@@ -922,7 +935,22 @@ function LesenLibrary({
               {groups.length === 0 ? (
                 <p className="text-small text-prose">{needle ? `Keine Serie passt zu „${query}“.` : 'Keine Serie passt zu dieser Auswahl.'}</p>
               ) : (
-                view.layout === 'liste' ? (
+                view.layout === 'tabelle' ? (
+                  <LesenTable root={root} rows={tableRows} stands={stands} sort={view.sort} reversed={reversed} onSort={sortTable} onOpen={setOpenId} chosen={pick.chosen} />
+                ) : view.layout === 'kompakt' ? (
+                  <div data-lesen-compact className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] items-end gap-x-[10px] gap-y-[18px] sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))] sm:gap-x-[12px]">
+                    {groups.map((group) => (
+                      <section key={group.value} aria-label={group.label} className="contents">
+                        <ShelfDivider label={group.label} count={group.entries.length} status={group.value} />
+                        {group.entries.map((series) => (
+                          <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
+                            <SeriesTile dense root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                          </Pickable>
+                        ))}
+                      </section>
+                    ))}
+                  </div>
+                ) : view.layout === 'liste' ? (
                   groups.map((group) => (
                     <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
                       <h3 className="flex items-center gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
