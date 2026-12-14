@@ -557,3 +557,43 @@ export function TagPills({ tags, value, onChange }: { tags: string[]; value: str
     </div>
   )
 }
+
+/**
+ * A long table (Merkliste, „Lesen“) draws its rows in steps: table rows cannot skip their layout and paint while off
+ * screen (`content-visibility` does not apply to them), so three hundred rows were laid out and painted with every
+ * scrolled frame. The next step comes by itself well before the end is on screen; sorting and Ctrl+A see every row
+ * (they work on the data, not on the page).
+ */
+export function useGrowingRows(total: number, step = 60): { shown: number; sentinel: (node: Element | null) => void } {
+  const [shown, setShown] = useState(step)
+  const observer = useRef<IntersectionObserver | null>(null)
+  const sentinel = useCallback(
+    (node: Element | null) => {
+      observer.current?.disconnect()
+      observer.current = null
+      if (!node || typeof IntersectionObserver === 'undefined') return
+      observer.current = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) setShown((now) => Math.min(total, now + step))
+        },
+        { rootMargin: '900px 0px' },
+      )
+      observer.current.observe(node)
+    },
+    [total, step],
+  )
+  useEffect(() => () => observer.current?.disconnect(), [])
+  return { shown: Math.min(total, shown), sentinel }
+}
+
+/** The row at the foot of a table drawn in steps: the next step comes when it nears the screen. */
+export function MoreRows({ left, columns, sentinel }: { left: number; columns: number; sentinel: (node: Element | null) => void }) {
+  if (left <= 0) return null
+  return (
+    <tr ref={sentinel} aria-hidden data-more-rows>
+      <td colSpan={columns} className="px-[10px] py-[10px] text-small text-muted">
+        Noch {left} …
+      </td>
+    </tr>
+  )
+}

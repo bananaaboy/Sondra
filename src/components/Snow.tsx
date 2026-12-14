@@ -8,7 +8,7 @@
  * per frame. Until 1.3.1 a canvas the size of the window was cleared and drawn thirty times a second; on a throttled
  * phone that cost half of the main thread (measured: 50 % against 9 % without snow). The look is the same: the same
  * flakes (`makeFlake`), the same speeds, the same faint ink, a little fainter on paper than on the dark page.
- * A hidden page runs no animation at all.
+ * A hidden page runs no animation at all, and the flakes hold still while the page scrolls (1.3.4).
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { flakeCount, lessMotion, makeFlake, snowing, useSnow } from '../lib/snow'
@@ -85,7 +85,28 @@ export function Snow() {
         }),
       )
     })
-    return () => running.forEach((animation) => animation.cancel())
+    // While the page scrolls the flakes hold still: their animations still cost the page's own thread a style pass
+    // per frame (measured, 1.3.4: with snow a scrolled frame on a throttled phone took 20–30 ms longer), and a list
+    // that scrolls wants every millisecond. They go on from where they stood a quarter second after the last scroll.
+    let still = 0
+    let paused = false
+    const scrolled = () => {
+      if (!paused) {
+        paused = true
+        running.forEach((animation) => animation.pause())
+      }
+      window.clearTimeout(still)
+      still = window.setTimeout(() => {
+        paused = false
+        running.forEach((animation) => animation.play())
+      }, 250)
+    }
+    window.addEventListener('scroll', scrolled, { passive: true, capture: true })
+    return () => {
+      window.removeEventListener('scroll', scrolled, { capture: true })
+      window.clearTimeout(still)
+      running.forEach((animation) => animation.cancel())
+    }
   }, [flakes, h])
 
   if (!on) return null

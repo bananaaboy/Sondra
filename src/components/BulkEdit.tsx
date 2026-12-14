@@ -112,7 +112,7 @@ export function useBulkPick(order: string[]): BulkPick {
 /** Around a tile: the mark that it is chosen. The tile itself stays as it is. */
 export function Pickable({ id, chosen, children, className = '' }: { id: string; chosen: boolean; children: ReactNode; className?: string }) {
   return (
-    <div data-pick={id} data-chosen={chosen ? '' : undefined} className={`relative min-w-0 ${className}`}>
+    <div data-pick={id} data-chosen={chosen ? '' : undefined} className={`cv-pick relative min-w-0 ${className}`}>
       {children}
       {chosen ? (
         <span aria-hidden className="pointer-events-none absolute inset-[-4px] z-10 rounded-[18px] ring-2 ring-ink">

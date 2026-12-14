@@ -51,7 +51,7 @@ import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
 import { CoverImage } from '../../CoverImage'
 import { ChoiceRow } from '../../editor/EditorShell'
 import { Button, Select, TextInput } from '../../ui/primitives'
-import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, SortHead, Stars } from '../../MerkParts'
+import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, SortHead, Stars, MoreRows, useGrowingRows } from '../../MerkParts'
 import { Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
 import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
@@ -338,7 +338,7 @@ export function SeriesRow({
   const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
   const stateLine = unread === 0 ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
   return (
-    <li data-pick={series.id} data-chosen={chosen ? '' : undefined} className={`flex max-w-none items-center gap-[14px] border-b border-line py-[10px] ${chosen ? 'rounded-nav bg-panel-soft ring-2 ring-inset ring-ink' : ''}`}>
+    <li data-pick={series.id} data-chosen={chosen ? '' : undefined} className={`cv-line flex max-w-none items-center gap-[14px] border-b border-line py-[10px] ${chosen ? 'rounded-nav bg-panel-soft ring-2 ring-inset ring-ink' : ''}`}>
       <button
         ref={holder as React.RefObject<HTMLButtonElement>}
         type="button"
@@ -848,6 +848,7 @@ export function LesenTable({
   const head = (label: string, key: 'recent' | 'name' | 'unread' | 'rating' | null, className = '') => (
     <SortHead label={label} active={key === sort} descending={key === 'name' ? reversed : !reversed} onClick={key ? () => onSort(key) : undefined} className={className} />
   )
+  const growing = useGrowingRows(rows.length)
   return (
     <div className="overflow-x-auto rounded-card bg-panel-soft" data-lesen-table>
       <table className="w-full min-w-[520px] border-collapse text-small">
@@ -863,9 +864,10 @@ export function LesenTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((series) => (
+          {rows.slice(0, growing.shown).map((series) => (
             <LesenTableRow key={series.id} root={root} series={series} stands={stands} chosen={chosen.has(series.id)} onOpen={() => onOpen(series.id)} />
           ))}
+          <MoreRows left={rows.length - growing.shown} columns={7} sentinel={growing.sentinel} />
         </tbody>
       </table>
     </div>

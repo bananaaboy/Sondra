@@ -1107,3 +1107,18 @@ table,
     animation: none;
   }
 }
+
+/* A tile of a long list (Merkliste, „Lesen“): not laid out or painted while far from the screen. The ring of a
+   chosen tile and a hover shadow reach a little past its box — the clip leaves them room. */
+@utility cv-pick {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+  overflow-clip-margin: 24px;
+}
+
+/* A row of a long list (Merkliste and „Lesen“ as a list): the same, at a row's height. */
+@utility cv-line {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+  overflow-clip-margin: 8px;
+}

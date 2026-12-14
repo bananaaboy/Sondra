@@ -127,7 +127,7 @@ import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { ProfileBulk, ProfileSwitch } from '../Profiles'
 import { openSettings } from '../Settings'
 import { PinDialog } from '../PinDialog'
-import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, PageHead, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, StatePills, Stars, TagPills, ViewChoice, SortHead, asMerkView, pillClass, type MerkView } from '../MerkParts'
+import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, PageHead, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, StatePills, Stars, TagPills, ViewChoice, SortHead, MoreRows, useGrowingRows, asMerkView, pillClass, type MerkView } from '../MerkParts'
 import { archivedBy, useArchiveRules, REASON_TEXT, type ArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
 import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
@@ -2008,7 +2008,7 @@ function SeriesRow({ item, onOpen, isFocused, chosen = false }: { item: SavedLin
       onClick={onOpen}
       data-pick={item.id}
       data-chosen={chosen ? '' : undefined}
-      className={`group grid max-w-none cursor-pointer ${chosen ? 'bg-panel-soft ring-2 ring-inset ring-ink' : ''} grid-cols-[40px_minmax(0,1fr)_76px] items-center gap-x-[14px] rounded-nav border-t border-line px-[8px] py-[8px] first:border-t-0 hover:bg-panel-soft sm:grid-cols-[44px_minmax(0,1fr)_150px_76px] lg:grid-cols-[44px_minmax(0,1fr)_170px_190px_76px] ${
+      className={`cv-line group grid max-w-none cursor-pointer ${chosen ? 'bg-panel-soft ring-2 ring-inset ring-ink' : ''} grid-cols-[40px_minmax(0,1fr)_76px] items-center gap-x-[14px] rounded-nav border-t border-line px-[8px] py-[8px] first:border-t-0 hover:bg-panel-soft sm:grid-cols-[44px_minmax(0,1fr)_150px_76px] lg:grid-cols-[44px_minmax(0,1fr)_170px_190px_76px] ${
         isFocused ? 'ring-2 ring-ink' : ''
       }`}
     >
@@ -5013,6 +5013,7 @@ function MerkTable({
   const head = (label: string, sort: MerklisteSortOption | null, className = '') => (
     <SortHead label={label} active={sort === sortBy} descending={sort === 'title' ? reversed : !reversed} onClick={sort ? () => onSort(sort) : undefined} className={className} />
   )
+  const growing = useGrowingRows(rows.length)
   return (
     <div className="overflow-x-auto rounded-card bg-panel-soft" data-merk-table>
       <table className="w-full min-w-[520px] border-collapse text-small">
@@ -5028,7 +5029,7 @@ function MerkTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((item) => {
+          {rows.slice(0, growing.shown).map((item) => {
             const progress = itemProgress(item)
             const cover = shownCovers ? seriesCover(item) : null
             const status = STATUS_OPTIONS.find((option) => option.value === statusOf(item))?.label ?? ''
@@ -5080,6 +5081,7 @@ function MerkTable({
               </tr>
             )
           })}
+          <MoreRows left={rows.length - growing.shown} columns={7} sentinel={growing.sentinel} />
         </tbody>
       </table>
     </div>
