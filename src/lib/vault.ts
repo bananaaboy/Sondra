@@ -311,6 +311,16 @@ export async function unlock(pin: string): Promise<boolean> {
   return true
 }
 
+/** Whether `pin` is the PIN, without changing what is open; a wrong one counts towards the wait like at the lock. */
+export async function checkPin(pin: string): Promise<boolean> {
+  const meta = readMeta()
+  if (!meta) return true
+  if (waitBeforeTry() > 0) return false
+  const key = await unwrap(pin, meta)
+  noteFail(key !== null)
+  return key !== null
+}
+
 /** The settings of the PIN, when one is set. */
 export function vaultSettings(): { idle: number; digits: boolean; length: number | null; bio: BioRecord['kind'] | null; shared: number | null } | null {
   const meta = readMeta()

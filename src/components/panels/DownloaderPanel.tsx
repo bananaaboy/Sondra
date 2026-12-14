@@ -15,6 +15,7 @@
  * paste, choose, download.
  */
 
+import { countDownload } from '../../lib/wrapped'
 import { PAGE_GLYPHS, ShapeArt, ShapeMark } from '../ShapeArt'
 import { useMerkView } from '../../lib/profiles'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
@@ -905,6 +906,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const recordDownload = useCallback(
     (targetUrl: string, title: string, author: string, format: string, byteSize?: number) => {
       finishedRun.current += 1
+      countDownload(byteSize ?? 0)
       setHistory((prev) => {
         const filtered = prev.filter((item) => item.url !== targetUrl)
         const newItem: DownloadHistoryItem = {

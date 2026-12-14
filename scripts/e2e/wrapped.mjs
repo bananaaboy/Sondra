@@ -1,0 +1,192 @@
+// Sondra Wrapped (1.3.4, `src/lib/wrapped.ts`, `src/components/wrapped/`): the year in scenes on a canvas, open
+// from 1 January to 7 February for the year before; outside that „Über Sondra“ says when. Pictures and a video of
+// the same drawing. The clock of the page is set per context.
+import { readFileSync } from 'node:fs'
+import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+
+const browser = await launch()
+const errors = []
+const at = (y, m, d, h = 21) => new Date(y, m - 1, d, h).getTime()
+const items = [
+  {
+    id: 'a', title: 'Frieren', url: '', season: 1, episode: 4, status: 'watching', updatedAt: at(2026, 3, 3), episodeDuration: 24,
+    history: [1, 2, 3].map((episode) => ({ id: String(episode), season: 1, episode, at: at(2026, 3, episode) })),
+  },
+  {
+    id: 'b', title: 'Nana', url: '', season: 1, episode: 3, status: 'watching', updatedAt: at(2026, 5, 2),
+    history: [1, 2].map((episode) => ({ id: `n${episode}`, season: 1, episode, at: at(2026, 5, episode, 23) })),
+  },
+]
+const stands = {
+  'solo leveling|kapitel 1': { page: 19, total: 20, at: at(2026, 3, 4, 23) },
+  'solo leveling|kapitel 2': { page: 19, total: 20, at: at(2026, 3, 5, 23) },
+}
+
+async function open(time, { seed = true } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', acceptDownloads: true })
+  await context.addInitScript(
+    ({ items, stands, seed }) => {
+      globalThis.__sondraWrappedSpeed = 10
+      if (!seed || sessionStorage.getItem('seeded')) return
+      sessionStorage.setItem('seeded', '1')
+      localStorage.setItem('sondra:saved_links', JSON.stringify(items))
+      localStorage.setItem('sondra:lesen:stand', JSON.stringify(stands))
+      localStorage.setItem('sondra:lesen:titel', JSON.stringify(['Solo Leveling']))
+      localStorage.setItem('sondra:wrapped:zahlen', JSON.stringify({ 2026: { downloads: 4, bytes: 2.5e9 } }))
+    },
+    { items, stands, seed },
+  )
+  const page = await context.newPage()
+  page.on('pageerror', (e) => {
+    if (!harmless(e)) errors.push(String(e))
+  })
+  await page.clock.setFixedTime(new Date(time))
+  await page.goto(BASE)
+  await page.locator('header [data-settings-button]').waitFor({ timeout: 15_000 })
+  return { context, page }
+}
+
+const about = async (page) => {
+  await page.locator('header [data-settings-button]').click()
+  const sheet = page.locator('[data-settings]')
+  await sheet.waitFor()
+  await sheet.locator('[data-settings-nav="ueber"]').click()
+  await sheet.locator('[data-settings-part="ueber"]').waitFor()
+  return sheet
+}
+const tapArt = async (sheet, times) => {
+  const art = sheet.locator('[data-settings-part="ueber"] [data-part-art]')
+  for (let index = 0; index < times; index += 1) await art.click()
+}
+const sceneText = (page) => page.locator('[data-wrapped-text]').textContent()
+
+/* -- December: closed, says when; the early look -------------------------------------------------------------- */
+{
+  const { context, page } = await open(at(2026, 12, 14, 12))
+  check('Dezember: keine Wrapped-Zeile auf der Startseite', (await page.locator('[data-wrapped-banner]').count()) === 0)
+  const sheet = await about(page)
+  check('„Über Sondra“ sagt, ab wann es Wrapped gibt', /ab dem 1\. Januar verfügbar/.test(await sheet.locator('[data-wrapped-later]').innerText()))
+  check('… und nichts weiter darüber', (await sheet.locator('[data-wrapped-open]').count()) === 0 && !/tipp|drück|mal /i.test(await sheet.locator('[data-settings-part="ueber"]').innerText()))
+  await tapArt(sheet, 3)
+  check('Ein paar Tipps auf das Bild öffnen nichts', (await page.locator('[data-wrapped]').count()) === 0)
+  await page.waitForTimeout(1700)
+  await tapArt(sheet, 9)
+  const wrapped = page.locator('[data-wrapped]')
+  await wrapped.waitFor({ timeout: 10_000 })
+  await page.locator('[data-wrapped-canvas]').waitFor({ timeout: 10_000 })
+  check('Die frühe Ansicht zeigt das laufende Jahr', (await wrapped.getAttribute('data-wrapped')) === '2026' && /Sondra Wrapped 2026/.test(await sceneText(page)))
+  await page.waitForTimeout(1200)
+  const ink = await page.locator('[data-wrapped-canvas]').evaluate((canvas) => {
+    const c = canvas.getContext('2d')
+    const { data } = c.getImageData(0, 0, canvas.width, canvas.height)
+    const seen = new Set()
+    for (let index = 0; index < data.length; index += 4 * 97) seen.add(`${data[index] >> 4},${data[index + 1] >> 4},${data[index + 2] >> 4}`)
+    return seen.size
+  })
+  check('Die Szene ist gezeichnet (Formen und Schrift, nicht leer)', ink > 4, `${ink} Farben`)
+  await page.screenshot({ path: `${OUT}wrapped-start.png` })
+  await page.keyboard.press('ArrowRight')
+  check('→: geschaut, fünf Folgen und die Sehzeit', /Geschaut: 5 Folgen/.test(await sceneText(page)), await sceneText(page))
+  await page.waitForTimeout(1800)
+  await page.screenshot({ path: `${OUT}wrapped-geschaut.png` })
+  await page.keyboard.press('ArrowRight')
+  check('→: die Serien, Frieren vorn', /Ihre Serien: 1\. Frieren, 3 Folgen; 2\. Nana, 2 Folgen/.test(await sceneText(page)), await sceneText(page))
+  await page.keyboard.press('ArrowRight')
+  check('→: gelesen, zwei Kapitel, 40 Seiten', /Gelesen: 2 Kapitel\. 40 Seiten/.test(await sceneText(page)), await sceneText(page))
+  await page.keyboard.press('ArrowRight')
+  check('→: die Manga mit ihrem Namen', /Ihre Manga: 1\. Solo Leveling, 2 Kapitel/.test(await sceneText(page)), await sceneText(page))
+  await page.keyboard.press('ArrowLeft')
+  check('←: zurück', /^Gelesen/.test(await sceneText(page)))
+  const texts = []
+  for (let index = 0; index < 8; index += 1) {
+    texts.push(await sceneText(page))
+    await page.keyboard.press('ArrowRight')
+  }
+  const all = texts.join(' | ')
+  check('Der stärkste Monat: März', /stärkster Monat war der März/.test(all), all)
+  check('Am Stück: fünf Tage (1.–5. März)', /5 Tage am Stück/.test(all))
+  check('Ein Typ nach der Uhrzeit: Nachteule', /Nachteule/.test(all))
+  check('Dazu: die Downloads mit ihrer Grösse', /4 Downloads · 2[.,]5 GB/.test(all))
+  check('Am Ende: die Zusammenfassung mit der liebsten Serie', /Am liebsten: Frieren/.test(await sceneText(page)))
+  await page.waitForTimeout(2200)
+  await page.screenshot({ path: `${OUT}wrapped-ende.png` })
+
+  const one = page.waitForEvent('download')
+  await page.locator('[data-wrapped-save="bild"]').click()
+  const png = await one
+  const pngBytes = readFileSync(await png.path())
+  check('„Dieses Bild“: ein PNG in 1080 × 1920', png.suggestedFilename() === 'Sondra-Wrapped-2026-Ende.png' && pngBytes.readUInt32BE(16) === 1080 && pngBytes.readUInt32BE(20) === 1920, `${png.suggestedFilename()} ${pngBytes.length} Bytes`)
+  const many = page.waitForEvent('download')
+  await page.locator('[data-wrapped-save="bilder"]').click()
+  const zip = await many
+  await zip.saveAs(`${OUT}wrapped-bilder.zip`)
+  const zipBytes = readFileSync(await zip.path())
+  const pngsInZip = zipBytes.toString('latin1').match(/\d\d-[A-Za-z ]+\.png/g) ?? []
+  check('„Als Bilder speichern“: ein ZIP mit einem Bild je Szene', zip.suggestedFilename() === 'Sondra-Wrapped-2026-Bilder.zip' && new Set(pngsInZip).size === 10, `${new Set(pngsInZip).size} Bilder: ${[...new Set(pngsInZip)].join(', ')}`)
+  const film = page.waitForEvent('download', { timeout: 60_000 })
+  await page.locator('[data-wrapped-save="video"]').click()
+  await page.locator('[data-wrapped-busy]').waitFor({ timeout: 5000 })
+  const video = await film
+  const videoBytes = readFileSync(await video.path())
+  check('„Als Video speichern“: ein Video, nicht leer', /^Sondra-Wrapped-2026\.(webm|mp4)$/.test(video.suggestedFilename()) && videoBytes.length > 20_000, `${video.suggestedFilename()} ${videoBytes.length} Bytes`)
+  await page.locator('[data-wrapped-note]').waitFor({ timeout: 5000 })
+  await page.keyboard.press('Escape')
+  await page.locator('[data-wrapped]').waitFor({ state: 'detached', timeout: 5000 })
+  check('Escape schliesst', (await page.locator('[data-wrapped]').count()) === 0)
+  await context.close()
+}
+
+/* -- December with a PIN: the PIN first ------------------------------------------------------------------------ */
+{
+  const { context, page } = await open(at(2026, 12, 14, 12))
+  const sheet = await about(page)
+  await sheet.locator('[data-settings-nav="pin"]').click()
+  await sheet.getByRole('button', { name: 'PIN festlegen' }).click()
+  for (const digit of '2580') await sheet.getByRole('button', { name: digit, exact: true }).click()
+  await sheet.getByRole('button', { name: 'Weiter' }).click()
+  for (const digit of '2580') await sheet.getByRole('button', { name: digit, exact: true }).click()
+  await sheet.getByText('PIN festgelegt').waitFor({ timeout: 20_000 })
+  await sheet.locator('[data-settings-nav="ueber"]').click()
+  await tapArt(sheet, 9)
+  const ask = sheet.locator('[data-peek-pin]')
+  await ask.waitFor({ timeout: 5000 })
+  check('Mit PIN: erst der PIN', (await page.locator('[data-wrapped]').count()) === 0)
+  for (const digit of '1111') await ask.getByRole('button', { name: digit, exact: true }).click()
+  await ask.getByText('Das war nicht der PIN.').waitFor({ timeout: 20_000 })
+  check('Ein falscher PIN öffnet nichts', (await page.locator('[data-wrapped]').count()) === 0)
+  for (const digit of '2580') await ask.getByRole('button', { name: digit, exact: true }).click()
+  await page.locator('[data-wrapped]').waitFor({ timeout: 20_000 })
+  check('Der richtige öffnet', (await page.locator('[data-wrapped]').getAttribute('data-wrapped')) === '2026')
+  await context.close()
+}
+
+/* -- January: open for the year before ------------------------------------------------------------------------- */
+{
+  const { context, page } = await open(at(2027, 1, 5, 12))
+  const banner = page.locator('[data-wrapped-banner]')
+  await banner.waitFor({ timeout: 10_000 })
+  check('Januar: auf der Startseite steht Sondra Wrapped 2026', /Sondra Wrapped 2026/.test(await banner.innerText()))
+  await page.screenshot({ path: `${OUT}wrapped-start-banner.png` })
+  await banner.click()
+  await page.locator('[data-wrapped="2026"]').waitFor({ timeout: 10_000 })
+  check('… ein Klick öffnet es', true)
+  await page.keyboard.press('Escape')
+  await page.locator('[data-wrapped]').waitFor({ state: 'detached', timeout: 5000 })
+  const sheet = await about(page)
+  check('„Über Sondra“ hat im Januar den Knopf, nicht den Satz', (await sheet.locator('[data-wrapped-open]').count()) === 1 && (await sheet.locator('[data-wrapped-later]').count()) === 0)
+  await context.close()
+}
+
+/* -- February: gone again -------------------------------------------------------------------------------------- */
+{
+  const { context, page } = await open(at(2027, 2, 10, 12))
+  await page.waitForTimeout(500)
+  check('10. Februar: keine Zeile mehr auf der Startseite', (await page.locator('[data-wrapped-banner]').count()) === 0)
+  const sheet = await about(page)
+  check('… und „Über Sondra“ sagt wieder, ab wann', (await sheet.locator('[data-wrapped-later]').count()) === 1)
+  await context.close()
+}
+
+check('Keine Fehler auf der Seite', errors.length === 0, errors.join(' | '))
+await browser.close()
+finish()

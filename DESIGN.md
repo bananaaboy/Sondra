@@ -586,6 +586,16 @@ eine Form; das Bild links (am Schreibtisch) wechselt mit jeder Ziffer. Die
 Form liegt auf einem inneren Span, nie auf dem Knopf — `clip-path` schnitte
 den Fokusring mit ab.
 
+**Sondra Wrapped** (1.3.4, `components/wrapped/`): der Jahresrückblick ist der
+zweite Ort, an dem die Formen sich bewegen dürfen — ein Abspann, kein
+Werkzeug. Er steht auf der Bühne (`stage-*`), die eine Farbe ist
+`stage-accent`; Zahlen in Courier, Wörter in Public Sans, die Wortmarke in
+Cormorant. Jede Szene beginnt mit einer Form, die sich aus dem Bild zieht,
+Zahlen kommen mit der Feder, die Formen gleiten ineinander (dieselben
+60-Punkte-Polygone, `shapeRadii`). Gezeichnet wird auf ein Canvas in
+1080 × 1920, dasselbe für den Bildschirm, die Bilder und das Video. Bei
+ruhiger Bewegung stehen die Szenen still in ihrem letzten Bild.
+
 **Wo die Formen sonst stehen** (seit 1.3.1 und 1.3.2): in den Einstellungen und
 „Was ist neu“ (je Teil ein Bild aus drei Formen), und seit dem 10.12.2026 als
 **stilles Zeichen** in Merkliste, „Lesen“ und Herunterladen (`components/ShapeArt.tsx`:

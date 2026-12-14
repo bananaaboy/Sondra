@@ -14,6 +14,7 @@ import { useNewEpisodes } from './hooks/useNewEpisodes'
 import { usePanelRoute } from './hooks/usePanelRoute'
 import { useTheme } from './hooks/useTheme'
 import { Snow } from './components/Snow'
+import { WrappedHost } from './components/wrapped/WrappedHost'
 import { PinShareLine } from './components/PinShareLine'
 import { SharedListDialog } from './components/MerklisteShare'
 import { WhatsNewDialog, WhatsNewLine } from './components/WhatsNew'
@@ -76,6 +77,7 @@ export default function App() {
         <DeviceInbox />
         <ReminderLines />
         <Snow />
+        <WrappedHost />
       </div>
     </ErrorBoundary>
   )

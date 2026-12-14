@@ -25,7 +25,10 @@ import { readerHand, setReaderDevice, useReaderDevice, type BandPlace, type Hand
 import { ART_STEPS, shapePath, type ShapeName } from '../lib/shapes'
 import { lessMotion, setSnow, snowing, useSnow, type SnowChoice } from '../lib/snow'
 import type { ThemeChoice } from '../lib/theme'
-import { vaultSettings } from '../lib/vault'
+import { checkPin, vaultSet, vaultSettings, waitBeforeTry } from '../lib/vault'
+import { previewYear, wrappedWindow } from '../lib/wrapped'
+import { openWrapped } from './wrapped/WrappedHost'
+import { PinPad } from './PinPad'
 import { APP_VERSION } from '../lib/version'
 import { DeviceGlyph } from './DeviceSend'
 import { openGetAppDialog } from './GetApp'
@@ -149,7 +152,7 @@ function PartMark({ part, on, size = 34 }: { part: PartInfo; on: boolean; size?:
  * Drehanimation gefällt mir nicht“). It plays along instead: the layers lean towards the pointer, each by its depth;
  * pressed, they give way and spring back in the next shape; every choice made below gives it a beat.
  */
-function PartArt({ part, size, beat }: { part: PartInfo; size: number; beat: number }) {
+function PartArt({ part, size, beat, onTap }: { part: PartInfo; size: number; beat: number; onTap?: () => void }) {
   const box = useRef<HTMLSpanElement>(null)
   const [step, setStep] = useState(0)
   const [pressed, setPressed] = useState(false)
@@ -224,6 +227,7 @@ function PartArt({ part, size, beat }: { part: PartInfo; size: number; beat: num
         holding.current = false
         setPressed(false)
         setStep((value) => value + 1)
+        onTap?.()
       }}
       onPointerLeave={() => {
         holding.current = false
@@ -760,10 +764,28 @@ export default function SettingsDialog({
   /** Choices made in the shown part: its picture plays along. */
   const [beat, setBeat] = useState(0)
   const body = useRef<HTMLDivElement>(null)
+  /** An early look, asked for in „Über Sondra“: waits for the PIN when one is set. */
+  const [peek, setPeek] = useState(false)
+  const taps = useRef<{ count: number; at: number }>({ count: 0, at: 0 })
 
   useEffect(() => {
     if (open) setChosen(partOf(asked)?.id ?? null)
+    setPeek(false)
+    taps.current = { count: 0, at: 0 }
   }, [open, asked])
+
+  const lookEarly = () => {
+    onClose()
+    openWrapped(previewYear())
+  }
+  const tapAbout = () => {
+    const now = performance.now()
+    taps.current = { count: taps.current.at && now - taps.current.at < 1500 ? taps.current.count + 1 : 1, at: now }
+    if (taps.current.count < 9) return
+    taps.current = { count: 0, at: 0 }
+    if (vaultSet()) setPeek(true)
+    else lookEarly()
+  }
 
   // At a desk one part is always shown; on a phone the list comes first.
   const current = chosen ?? (wide ? 'darstellung' : null)
@@ -771,6 +793,7 @@ export default function SettingsDialog({
 
   const go = (id: PartId) => {
     if (id !== current) haptic('tick')
+    setPeek(false)
     setChosen(id)
     body.current?.scrollTo?.({ top: 0 })
     body.current?.closest('dialog')?.querySelector('.overflow-y-auto')?.scrollTo?.({ top: 0 })
@@ -795,10 +818,16 @@ export default function SettingsDialog({
       case 'ueber':
         return (
           <Group>
+            {peek ? <PeekPin onOpen={lookEarly} onCancel={() => setPeek(false)} /> : null}
             <p className="m-0 text-small text-prose">
               Sondra <span className="font-mono text-ink">{APP_VERSION}</span>
               {IN_ANDROID_APP ? ' · Android-App' : IN_DESKTOP_APP ? ' · Windows-App' : ' · im Browser'}
             </p>
+            {wrappedWindow().open ? null : (
+              <p className="m-0 text-small text-prose" data-wrapped-later>
+                Sondra Wrapped, Ihr Jahr in Zahlen, ist ab dem 1. Januar verfügbar.
+              </p>
+            )}
             <div className="flex flex-wrap gap-[8px]">
               <Button
                 size="sm"
@@ -810,6 +839,19 @@ export default function SettingsDialog({
               >
                 Was ist neu
               </Button>
+              {wrappedWindow().open ? (
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  data-wrapped-open
+                  onClick={() => {
+                    onClose()
+                    openWrapped(wrappedWindow().year)
+                  }}
+                >
+                  Sondra Wrapped {wrappedWindow().year}
+                </Button>
+              ) : null}
               {IN_DESKTOP_APP || IN_ANDROID_APP ? null : (
                 <Button
                   size="sm"
@@ -868,7 +910,7 @@ export default function SettingsDialog({
         </button>
       )}
       <header className="flex items-center gap-[16px]">
-        <PartArt part={part} size={wide ? 76 : 60} beat={beat} />
+        <PartArt part={part} size={wide ? 76 : 60} beat={beat} onTap={part.id === 'ueber' ? tapAbout : undefined} />
         <div className="flex min-w-0 flex-col gap-[2px]">
           <h3 id={`einstellungen-${part.id}`} className="m-0 text-[20px] font-semibold leading-tight text-ink">
             {part.title}
@@ -901,5 +943,69 @@ export default function SettingsDialog({
         )}
       </div>
     </Dialog>
+  )
+}
+
+/** The PIN once more before an early look; nothing else opens with it. */
+function PeekPin({ onOpen, onCancel }: { onOpen: () => void; onCancel: () => void }) {
+  const settings = vaultSettings()
+  const digits = settings?.digits ?? true
+  const [value, setValue] = useState('')
+  const [wrong, setWrong] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const submit = async (pin: string) => {
+    if (busy || !pin) return
+    if (waitBeforeTry() > 0) {
+      setWrong(true)
+      setValue('')
+      return
+    }
+    setBusy(true)
+    const ok = await checkPin(pin)
+    setBusy(false)
+    if (ok) {
+      haptic('success')
+      onOpen()
+      return
+    }
+    haptic('error')
+    setWrong(true)
+    setValue('')
+  }
+  return (
+    <div className="flex flex-col items-center gap-[12px] rounded-card bg-panel-soft p-[16px]" data-peek-pin>
+      <p className="m-0 text-small text-ink">PIN eingeben</p>
+      {digits ? (
+        <PinPad
+          value={value}
+          onChange={(next) => {
+            setValue(next)
+            if (next) setWrong(false)
+          }}
+          onSubmit={(pin) => void submit(pin)}
+          length={settings?.length ?? null}
+          disabled={busy}
+          wrong={wrong}
+          label="PIN"
+        />
+      ) : (
+        <form
+          className="flex w-full max-w-[280px] gap-[8px]"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit(value)
+          }}
+        >
+          <TextInput type="password" value={value} onChange={(event) => setValue(event.target.value)} aria-label="PIN" autoFocus className="flex-1" />
+          <Button size="sm" type="submit" disabled={busy}>
+            Weiter
+          </Button>
+        </form>
+      )}
+      {wrong ? <p className="m-0 text-small text-prose" role="status">Das war nicht der PIN.</p> : null}
+      <Button size="sm" variant="quiet" onClick={onCancel}>
+        Abbrechen
+      </Button>
+    </div>
   )
 }
