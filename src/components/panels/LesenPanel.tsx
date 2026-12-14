@@ -41,8 +41,8 @@ import { ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesP
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
 import { checkBooks, requestBook, requestMigrate, usePendingAddress, type QBook } from '../../lib/quellenLibrary'
 import { mihonDriveScan, mihonRootFrom, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
-import { chaptersAdded, noteNewChapters, unreadNew, useNewChapters } from '../../lib/newChapters'
-import { NewChaptersDialog } from './reader/NewChapters'
+import { chaptersAdded, noteNewChapters, splitNew, useNewChapters } from '../../lib/newChapters'
+import { downloadedIn, NewChaptersDialog } from './reader/NewChapters'
 import { connectDrive, driveProblemText, driveReadable, useDrive } from '../../lib/googleDrive'
 
 /** „Quellen“ only exists in the Android app; elsewhere its code is never fetched. */
@@ -643,7 +643,12 @@ function LesenLibrary({
     const series = seriesByKey.get(seriesKey(entry.series))
     return !series || (stateOf(series) !== 'done' && stateOf(series) !== 'dropped')
   })
-  const newUnread = unreadNew(newShown, stands).length
+  // The count is what came out this week and is neither read nor downloaded nor seen (1.3.4); what was
+  // downloaded is „neu geladen“ and only says so in a quieter mark.
+  const downloaded = useMemo(() => downloadedIn(all), [all])
+  const newSplit = splitNew(newShown, stands, downloaded)
+  const newUnread = newSplit.fresh.filter((entry) => !entry.seen).length
+  const newLoaded = newSplit.loaded.filter((entry) => !entry.seen).length
   const markNext = (series: Series, chapter: Chapter) => {
     haptic('tick')
     markChapters(series, [chapter], true)
@@ -724,10 +729,21 @@ function LesenLibrary({
                 ) : null}
                 {/* In the app the list also holds what „Quellen“ found: reachable before any library is open. */}
                 {root || (QUELLEN_HERE && newShown.length > 0) ? (
-                  <Button size="sm" variant="quiet" onClick={() => setDialog('new')} data-new-chapters aria-label={`Neue Kapitel${newUnread > 0 ? `: ${newUnread} ungelesen` : ''}`}>
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    onClick={() => setDialog('new')}
+                    data-new-chapters
+                    aria-label={`Neue Kapitel${newUnread > 0 ? `: ${newUnread} neu` : ''}${newLoaded > 0 ? `, ${newLoaded} neu geladen` : ''}`}
+                  >
                     <span className="max-sm:hidden">Neue Kapitel</span>
                     <span className="sm:hidden">Neu</span>
                     {newUnread > 0 ? <span className="value ml-[2px] rounded-pill bg-ink px-[7px] py-[1px] text-micro font-semibold text-on-ink">{newUnread}</span> : null}
+                    {newLoaded > 0 ? (
+                      <span className="value ml-[2px] rounded-pill px-[7px] py-[1px] text-micro font-semibold text-ink ring-1 ring-inset ring-line" title="Neu geladen">
+                        {newLoaded}
+                      </span>
+                    ) : null}
                   </Button>
                 ) : null}
                 {root ? folderButtons : null}

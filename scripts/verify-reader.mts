@@ -37,6 +37,7 @@ import {
   standKey,
   type Chapter,
 } from '../src/lib/manga'
+import { splitNew, weekStart, type NewChapter } from '../src/lib/newChapters'
 import { displayName, parseTags, prefsOf, readerFor, setSeriesPrefs, setSeriesReader, statusFor } from '../src/lib/mangaSeries'
 import { exportBackup, importBackup, readingLog, readingStats } from '../src/lib/mangaLog'
 import { blobSource, openZip, ZipError, type ByteSource } from '../src/lib/zipRead'
@@ -346,6 +347,29 @@ check('Drive: downloads/downloads/ zählt als downloads/, die richtige Ablage ge
   'downloads/Q (EN)/Titel/Ch. 3.cbz=neu-3',
 ])
 check('Drive: ein Titel aus beiden Ordnern ist eine Serie', buildLibrary([...inDrive.keys()]).series.map((serie) => [serie.title, serie.chapters.length]), [['Titel', 3]])
+
+/* -- „Neue Kapitel“ (1.3.4): new is this week, not read, not downloaded; downloaded is „neu geladen“ ------------ */
+{
+  // Thursday, 17 Dec 2026, 15:00 local: the week began Monday the 14th.
+  const now = new Date(2026, 11, 17, 15).getTime()
+  check('Die Woche beginnt am Montag um 0 Uhr', new Date(weekStart(now)).toString(), new Date(2026, 11, 14).toString())
+  check('Am Sonntag gehört der Tag noch zur Woche, die am Montag begann', new Date(weekStart(new Date(2026, 11, 20, 23).getTime())).getDate(), 14)
+  const entry = (key: string, extra: Partial<NewChapter>): NewChapter => ({ key: standKey('S', key), series: 'S', chapter: key, number: 1, at: now, ...extra })
+  const book = { source: 'q', url: '/m', thumbnail: null, chapter: '/c' }
+  const list = [
+    entry('frisch', { book, date: new Date(2026, 11, 15).getTime() }),
+    entry('alt', { book, date: new Date(2026, 11, 10).getTime() }),
+    entry('geladen', {}),
+    entry('schlange', { book, queued: true, date: new Date(2026, 11, 1).getTime() }),
+    entry('gelesen', { book, date: new Date(2026, 11, 16).getTime() }),
+    entry('alt-geladen', { at: new Date(2026, 11, 2).getTime() }),
+  ]
+  const stands = { [standKey('S', 'gelesen')]: { page: 9, total: 10, at: now } } as unknown as Parameters<typeof splitNew>[1]
+  const split = splitNew(list, stands, (item) => !item.book || Boolean(item.queued), now)
+  check('Neu: diese Woche erschienen, weder gelesen noch geladen', split.fresh.map((item) => item.chapter), ['frisch'])
+  check('Neu geladen: diese Woche geladen (auch was in der Schlange ist), ungelesen', split.loaded.map((item) => item.chapter), ['geladen', 'schlange'])
+  check('Vor dieser Woche: erschienen oder geladen davor; Gelesenes nirgends', split.older.map((item) => item.chapter), ['alt', 'alt-geladen'])
+}
 
 if (failures > 0) {
   console.error(`\n${failures} Prüfung(en) fehlgeschlagen.`)

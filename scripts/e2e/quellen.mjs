@@ -1098,8 +1098,17 @@ for (const version of [undefined, '1.2.16']) {
   await list.locator('[data-load-all-note]').waitFor({ timeout: 15_000 }).catch(() => undefined)
   const jobs = await page.evaluate(() => window.__quellen.jobs.map((job) => job.chapter))
   check('„Alle neuen laden“: Kapitel 3, 4 und 5 in der Schlange, älteste zuerst', JSON.stringify(jobs) === JSON.stringify(['Kapitel 3', 'Kapitel 4', 'Kapitel 5']), JSON.stringify(jobs))
-  check('… und die Liste sagt „wird geladen“ und wie viele', /3 Kapitel aus 1 Titel/.test((await list.locator('[data-load-all-note]').textContent()) ?? '') && (await list.getByText('wird geladen').count()) === 3)
+  check('… und die Liste sagt wie viele', /3 Kapitel aus 1 Titel/.test((await list.locator('[data-load-all-note]').textContent()) ?? ''))
   check('… danach steht der Knopf nicht mehr da (nichts mehr zu laden)', (await all.count()) === 0)
+  // 1.3.4: what is in the queue is „neu geladen“, not „neu“ — one row for the series, its three chapters on it.
+  await list.locator('[data-new-part="loaded"]').click()
+  const loadedRow = list.locator('[data-new-group]').first()
+  check('„Neu geladen“: eine Zeile für die Serie mit „wird geladen“ und den drei Kapiteln', (await list.locator('[data-new-group]').count()) === 1 && /wird geladen|geladen heute/.test(await loadedRow.innerText()) && (await loadedRow.locator('[data-new-chapter]').count()) === 3, await loadedRow.innerText().catch(() => ''))
+  check('… „Neu“ zählt sie nicht', /^Neu\s*0/.test(await list.locator('[data-new-part="fresh"]').innerText()), await list.locator('[data-new-part="fresh"]').innerText())
+  await loadedRow.locator('[data-new-seen]').click()
+  check('„Gesehen“: die Zeile zählt nicht mehr und steht gefaltet unter „Gesehen“', (await list.locator('[data-new-group="unseen"]').count()) === 0 && (await list.locator('[data-new-seen-list]').count()) === 1 && /Neu geladen\s*0/.test(await list.locator('[data-new-part="loaded"]').innerText()))
+  check('… und gemerkt', await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:neu') ?? '[]').every((entry) => entry.seen === true)))
+  await page.screenshot({ path: `${OUT}quellen-neu-gesehen.png` })
   await context.close()
 }
 
