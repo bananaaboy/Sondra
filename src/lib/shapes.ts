@@ -46,18 +46,34 @@ const RADII = {
 export type ShapeName = keyof typeof RADII
 
 const cache = new Map<ShapeName, string>()
+const radiusCache = new Map<ShapeName, number[]>()
+
+/** The angle of each point, from the top, clockwise. */
+export const SHAPE_ANGLES = Array.from({ length: SHAPE_POINTS }, (_, index) => (index / SHAPE_POINTS) * 2 * Math.PI - Math.PI / 2)
+
+/**
+ * The radius of a shape at each of `SHAPE_ANGLES`, scaled so its widest point touches a box of ±1 — what a
+ * canvas needs to draw a shape, or the way between two (Sondra Wrapped).
+ */
+export function shapeRadii(name: ShapeName): number[] {
+  const kept = radiusCache.get(name)
+  if (kept) return kept
+  const radius = RADII[name]
+  const radii = SHAPE_ANGLES.map(radius)
+  // The widest point touches the box: every shape fills the same space.
+  const most = Math.max(...SHAPE_ANGLES.map((angle, index) => Math.max(Math.abs(Math.cos(angle) * radii[index]), Math.abs(Math.sin(angle) * radii[index]))))
+  const scaled = radii.map((r) => r / most)
+  radiusCache.set(name, scaled)
+  return scaled
+}
 
 /** The `clip-path` of a shape, centred in its box and touching its edge. */
 export function shapePath(name: ShapeName): string {
   const kept = cache.get(name)
   if (kept) return kept
-  const radius = RADII[name]
-  const angles = Array.from({ length: SHAPE_POINTS }, (_, index) => (index / SHAPE_POINTS) * 2 * Math.PI - Math.PI / 2)
-  const radii = angles.map(radius)
-  // The widest point touches the box: every shape fills the same space.
-  const most = Math.max(...angles.map((angle, index) => Math.max(Math.abs(Math.cos(angle) * radii[index]), Math.abs(Math.sin(angle) * radii[index]))))
-  const points = angles.map((angle, index) => {
-    const r = radii[index] / most
+  const radii = shapeRadii(name)
+  const points = SHAPE_ANGLES.map((angle, index) => {
+    const r = radii[index]
     return `${(50 + 50 * r * Math.cos(angle)).toFixed(2)}% ${(50 + 50 * r * Math.sin(angle)).toFixed(2)}%`
   })
   const path = `polygon(${points.join(', ')})`

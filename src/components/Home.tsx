@@ -14,6 +14,7 @@
  *    search looks through everything.
  */
 
+import { WrappedBanner } from './wrapped/WrappedHost'
 import { useMerkView } from '../lib/profiles'
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -429,6 +430,8 @@ export function Home() {
       ) : (
         <WayIn onOpen={picker.open} onOpenProject={projectPicker.open} busy={picker.busy} projectBusy={projectPicker.busy} />
       )}
+
+      {active ? null : <WrappedBanner />}
 
       {active ? null : <MediaTiles />}
 
