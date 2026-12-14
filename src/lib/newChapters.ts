@@ -27,6 +27,8 @@ export interface NewChapter {
   /** A title kept in „Quellen“ (1.3.3): where it is, its picture, and whether it was queued to download by itself. */
   book?: { source: string; url: string; thumbnail: string | null; chapter: string }
   queued?: boolean
+  /** „Gesehen“ (1.3.4): one knows it is there — it no longer counts, and stands folded below until read. */
+  seen?: boolean
 }
 
 export interface NewChapterSettings {
@@ -139,6 +141,50 @@ export function noteBookChapters(
 
 /** What is still unread of the list — by the stands of the profile in use. */
 export const unreadNew = (list: NewChapter[], stands: Record<string, ReadStand>) => list.filter((entry) => !isFinished(stands[currentStandPrefix() + entry.key]))
+
+/** „Gesehen“: entries one has taken note of (by `chapterKey`); `false` takes it back. */
+export function markNewSeen(keys: Iterable<string>, seen = true): void {
+  const wanted = new Set(keys)
+  if (wanted.size === 0) return
+  keep(load().map((entry) => (wanted.has(entry.key) && Boolean(entry.seen) !== seen ? { ...entry, seen } : entry)))
+}
+
+/** Monday 0:00 of the week `now` is in (local time): „neu“ is what came out since. */
+export function weekStart(now = Date.now()): number {
+  const day = new Date(now)
+  const back = (day.getDay() + 6) % 7
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() - back).getTime()
+}
+
+/**
+ * What the list says, split as 1.3.4 wants it („gedownloadete Kapitel zählen nicht als neue, eher als neu
+ * gedownloadet; neue Kapitel sind die, die innerhalb der Woche rausgekommen sind, wo man ist, und noch nicht
+ * gelesen oder gedownloadet“):
+ * - `fresh`: came out this week (the source's date, else when it was found), not read, not downloaded;
+ * - `loaded`: downloaded (a file in the library, or in the queue) this week and not read yet.
+ * Read chapters are neither. Seen ones stay in their part, marked. Everything older is `older`.
+ */
+export function splitNew(
+  list: NewChapter[],
+  stands: Record<string, ReadStand>,
+  downloaded: (entry: NewChapter) => boolean,
+  now = Date.now(),
+): { fresh: NewChapter[]; loaded: NewChapter[]; older: NewChapter[] } {
+  const since = weekStart(now)
+  const fresh: NewChapter[] = []
+  const loaded: NewChapter[] = []
+  const older: NewChapter[] = []
+  const prefix = currentStandPrefix()
+  for (const entry of list) {
+    if (isFinished(stands[prefix + entry.key])) continue
+    const had = downloaded(entry)
+    const when = had ? entry.at : (entry.date ?? entry.at)
+    if (when < since) older.push(entry)
+    else if (had) loaded.push(entry)
+    else fresh.push(entry)
+  }
+  return { fresh, loaded, older }
+}
 
 /** Marks entries of the list as in the download queue (by `chapterKey`). */
 export function markQueued(keys: Iterable<string>): void {
