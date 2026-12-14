@@ -2253,7 +2253,7 @@ function SeriesTile({
         
         {/* Rating badge top-right */}
         {item.rating ? (
-          <span className="absolute top-[8px] right-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/85 px-[6px] py-[2px] text-micro font-semibold text-stage-ink backdrop-blur-xs ring-1 ring-inset ring-white/15">
+          <span className="absolute top-[8px] right-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/90 px-[6px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">
             <span className="text-stage-accent">★</span>
             <span>{item.rating}</span>
           </span>

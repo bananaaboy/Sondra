@@ -1726,7 +1726,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   (`WrappedBanner`) und ein Knopf unter Einstellungen → Über Sondra, sonst dort „ab dem 1. Januar verfügbar“.
   Szenen auf einem Canvas in 1080 × 1920 (`scenes.ts`), dasselbe für Bildschirm, Bilder (PNG je Szene, als ZIP
   über `saveBytes`) und Video (`captureStream` + MediaRecorder, MP4 wo der Browser es schreibt, sonst WebM).
-  Nichts verlässt das Gerät. **Nicht gelaufen:** gegen echtes Google Drive (Galerie über Geräte), auf einem
+  Nichts verlässt das Gerät. **Ohne Unschärfe beim Scrollen:** die klebende Kopfzeile (`AppShell.tsx`) und die Bewertungsmarke auf den Postern von Merkliste und „Lesen“ trugen `backdrop-blur` über einer zu 95 % bzw. 85 % deckenden Fläche — kaum zu sehen, aber bei jedem gescrollten Bild neu gerechnet; jetzt deckend ohne Unschärfe. Gemessen ist der Gewinn nicht: diese Umgebung zeichnet ohne Grafikkarte, und die Bildzeiten streuten (300 Einträge, CPU 4×: 40–75 ms je Bild in jeder Ansicht, vorher wie nachher). **Nicht gelaufen:** gegen echtes Google Drive (Galerie über Geräte), auf einem
   Telefon, das Video im Android-WebView (ob MediaRecorder dort ein Canvas aufnimmt, ist offen).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab

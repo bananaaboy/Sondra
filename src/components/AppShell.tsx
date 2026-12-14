@@ -146,7 +146,7 @@ export function Header({
   onThemeChange: (choice: ThemeChoice) => void
 }) {
   return (
-    <header className="sticky top-0 z-30 border-b-2 border-rule bg-canvas/95 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b-2 border-rule bg-canvas">
       <div className="shell flex items-center justify-between gap-[8px] pt-[10px] min-[360px]:gap-[12px] sm:gap-[24px] sm:pt-[12px]">
         <Logo />
         <div className="flex min-w-0 items-center gap-[2px] min-[360px]:gap-[4px] sm:gap-[8px]">
