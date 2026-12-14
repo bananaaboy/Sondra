@@ -1736,7 +1736,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   aussetzen, der nächste Schritt kommt 900 px vor dem Ende von selbst; Sortieren und Strg+A gehen über die Daten);
   **der Schnee hält still, solange gescrollt wird** (`Snow.tsx`, eine Viertelsekunde nach dem letzten Scrollen geht er
   weiter): seine Animationen kosteten trotz Compositor je Bild einen Stil-Durchgang aller Flocken, 20–30 ms je Bild am
-  gedrosselten Handy. **Nicht gelaufen:** gegen echtes Google Drive (Galerie über Geräte), auf einem
+  gedrosselten Handy. Ungedrosselt und 2× gedrosselt liegt danach jede der vier Ansichten im Median bei 17 ms je
+  Bild (p90 bis 27 ms bei Poster 2×), also bei 60 Bildern je Sekunde. **Nicht gelaufen:** gegen echtes Google Drive (Galerie über Geräte), auf einem
   Telefon, das Video im Android-WebView (ob MediaRecorder dort ein Canvas aufnimmt, ist offen).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
