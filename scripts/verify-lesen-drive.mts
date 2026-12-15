@@ -98,6 +98,12 @@ const reset = () => {
     check('Merge: die Ansicht am Computer kommt vom späteren Computer, die am Handy vom Handy', [merged.rating, merged.reader], [4, { mode: 'double', deskAt: 30, phone: { mode: 'strip', width: 100 }, phoneAt: 9 }])
     const { ownReader } = await import('../src/lib/mangaSeries')
     check('Handy ohne eigene Ansicht nimmt die des Computers nicht', ownReader({ mode: 'single', width: 55 }, 'phone'), {})
+    const { readerFor, setKindPreset } = await import('../src/lib/mangaSeries')
+    setKindPreset('desk', 'other', { mode: 'single', rtl: true })
+    const plain = { updatedAt: 1 }
+    check('Eine Serie, deren Art Sondra nicht kennt, folgt der Vorgabe „Nicht erkannt“', [readerFor(plain, undefined, 'desk', 'Ordner 7').mode, readerFor(plain, undefined, 'desk', 'Ordner 7').rtl], ['single', true])
+    check('… nur am Computer: das Handy bleibt bei seiner', readerFor(plain, undefined, 'phone', 'Ordner 7').mode, 'strip')
+    setKindPreset('desk', 'other', null)
   }
   check('Merge: was nur eine Seite kennt, bleibt', [file.series.t?.notes, file.series.u?.notes], ['nur hier', 'nur dort'])
   check('Merge: die späteren Einstellungen gewinnen', file.settings?.value, '{"mode":"single"}')
