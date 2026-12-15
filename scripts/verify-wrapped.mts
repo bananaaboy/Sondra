@@ -99,6 +99,43 @@ const late = computeWrapped({ year: 2026, items: [], stands: {}, prefix: '', sho
 check('Erst ab April gezählt: Wrapped sagt „seit 1. Apr.“, nicht das ganze Jahr', late.downloadsSince === day(2026, 4, 1) && sinceLabel(late.downloadsSince) === ' seit 1. Apr.', sinceLabel(late.downloadsSince))
 check('Ohne Anfang (seit dem 1. Januar gezählt): das Jahr', data.downloadsSince === null)
 
+// The journal (1.3.5): what the lists forget still counts, each thing once.
+const { note, actsOf, newlyWatched, episodeId, chapterId, setWrappedLogOn, clearJournal } = await import('../src/lib/wrappedLog')
+const watched = newlyWatched({ id: 'x', title: 'X' }, [{ number: 1, watched: [1] }], [{ number: 1, watched: [1, 2] }], () => 24, day(2026, 6, 1))
+check('Tagebuch: eine neu abgehakte Folge wird festgehalten, mit Länge', watched.length === 1 && watched[0].id === episodeId('x', 1, 2) && watched[0].n === 24)
+check('… eine ganze Staffel auf einmal nachgetragen nicht', newlyWatched({ id: 'x', title: 'X' }, [], [{ number: 1, watched: [1, 2, 3, 4, 5] }], () => 24).length === 0)
+note([...watched, ...watched])
+check('Dieselbe Folge zweimal ist eine Zeile', actsOf(2026).filter((act) => act.k === 'ep').length === 1)
+note([
+  { id: episodeId('weg', 1, 1), t: day(2026, 6, 2), k: 'ep', ref: 'weg', s: 'Entfernt', n: 30 },
+  { id: episodeId('versteckt', 1, 1), t: day(2026, 6, 2), k: 'ep', ref: 'versteckt', s: 'Versteckt', n: 30 },
+  { id: chapterId('alt|kapitel 1'), t: day(2026, 6, 3), k: 'ch', ref: 'alt|kapitel 1', n: 20 },
+  { id: 'pic:r1', t: day(2026, 6, 3), k: 'pic', ref: 'r1' },
+  { id: 'pic:r9', t: day(2026, 6, 3), k: 'pic', ref: 'r9' },
+])
+const journaled = computeWrapped({
+  year: 2026,
+  items: [{ id: 'x', title: 'X', url: '', seasons: [{ number: 1, episodes: 12, watched: [1, 2] }], history: [{ id: 'h', season: 1, episode: 1, at: day(2026, 5, 1) }] }] as never,
+  stands: {},
+  prefix: '',
+  showsSeries: () => true,
+  nameOf: (key) => key,
+  counts: {},
+  pictures: ['r1', 'r2'],
+  acts: actsOf(2026),
+  allItemIds: new Set(['x', 'versteckt']),
+})
+check('Mit dem Tagebuch: die Folge ohne Datum der Liste, die einer entfernten Serie; die einer im Profil verborgenen nicht', journaled.episodes === 3, String(journaled.episodes))
+check('… das Kapitel, dessen Stand längst weg ist, zählt', journaled.chapters === 1 && journaled.pages === 20, `${journaled.chapters}/${journaled.pages}`)
+check('… Bilder: die noch da sind und die schon gelöschten, jedes einmal', journaled.pictures === 3, String(journaled.pictures))
+check('… und ein Download im Tagebuch zählt auch ohne den Zähler', computeWrapped({ year: 2026, items: [], stands: {}, prefix: '', showsSeries: () => true, nameOf: (key) => key, counts: {}, pictures: 0, acts: actsOf(2026) }).downloads === 2)
+setWrappedLogOn(false)
+note([{ id: 'pic:aus', t: day(2026, 6, 4), k: 'pic', ref: 'aus' }])
+check('Ausgeschaltet: nichts wird festgehalten', !actsOf(2026).some((act) => act.id === 'pic:aus'))
+setWrappedLogOn(true)
+clearJournal()
+check('Löschen leert das Tagebuch', actsOf(2026).length === 0)
+
 if (failed) {
   console.log(`\n${failed} Prüfungen gescheitert.`)
   process.exit(1)

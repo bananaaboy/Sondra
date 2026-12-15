@@ -14,6 +14,7 @@
  * of images costs a list of names, not their weight.
  */
 
+import { CATCH_UP, chapterId, note } from './wrappedLog'
 import { openPdf, openRar, sniffArchive } from './comicFormats'
 import { blobSource, openZip, type ByteSource, type OpenedZip, type ZipEntryInfo } from './zipRead'
 import type { DirectoryHandle } from './folder'
@@ -435,6 +436,11 @@ export function readStands(): Record<string, ReadStand> {
 }
 
 export function saveStand(key: string, stand: ReadStand): void {
+  // Read to the last page just now (only the reader saves one place at a time): a line in Wrapped's journal, which
+  // keeps it after the places themselves are pruned.
+  if (stand.at > 1 && isFinished(stand) && !isFinished(readStands()[key])) {
+    note([{ id: chapterId(key), t: stand.at, k: 'ch', ref: key, n: stand.total }])
+  }
   saveStands({ [key]: stand })
 }
 
@@ -500,6 +506,12 @@ export function markChapters(series: Pick<Series, 'title'>, chapters: Pick<Chapt
   for (const key of keys) {
     const stand = have[key]
     batch[key] = stand ? { page: Math.max(0, stand.total - 1), total: Math.max(1, stand.total), at: stand.at } : { page: 0, total: 1, at: 1 }
+  }
+  // A chapter or three ticked by hand were read now; a whole run ticked at once is catching up (`CATCH_UP`).
+  const fresh = keys.filter((key) => !isFinished(have[key]))
+  if (fresh.length > 0 && fresh.length <= CATCH_UP) {
+    const now = Date.now()
+    note(fresh.map((key) => ({ id: chapterId(key), t: now, k: 'ch' as const, ref: key, n: have[key]?.total || undefined, s: series.title })))
   }
   saveStands(batch)
 }

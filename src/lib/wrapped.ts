@@ -11,6 +11,7 @@
 import { yearRecap } from './recap'
 import type { SavedLinkItem } from './merkliste'
 import type { ReadStand } from './manga'
+import { note, type Act } from './wrappedLog'
 
 /* -- When ------------------------------------------------------------------------------------------------------ */
 
@@ -64,6 +65,8 @@ export function countDownload(bytes = 0, now = Date.now()): void {
   } catch {
     // Only a count.
   }
+  // And a line in the journal, which outlives the count's small corner of localStorage.
+  note([{ id: `dl:${now}:${Math.random().toString(36).slice(2, 8)}`, t: now, k: 'dl', ...(bytes > 0 ? { n: bytes } : {}) }])
 }
 
 /* -- The numbers ----------------------------------------------------------------------------------------------- */
@@ -151,18 +154,53 @@ export interface WrappedInput {
   /** The name to show for a series key; the key itself when none is known. */
   nameOf: (key: string) => string
   counts: Record<string, YearCounts>
-  pictures: number
+  /** The pictures from the reader this year, by id (the gallery's Screenshots). */
+  pictures: number | string[]
+  /** What the journal noted this year (`wrappedLog.ts`): joined with the lists, each thing once. */
+  acts?: Act[]
+  /** Every entry of the Merkliste, whatever the profile shows: an episode of a hidden series stays hidden, one of a removed series still counts. */
+  allItemIds?: Set<string>
+}
+
+/** The Merkliste with the journal's episodes put back into each entry's dates, and entries since removed as their own. */
+function withJournal(items: SavedLinkItem[], acts: Act[], allIds: Set<string> | undefined): SavedLinkItem[] {
+  const extra = new Map<string, { history: NonNullable<SavedLinkItem['history']>; title: string; durations: Record<string, number> }>()
+  for (const act of acts) {
+    if (act.k !== 'ep' || !act.ref) continue
+    const parts = act.id.split(':')
+    const episode = Number(parts[parts.length - 1])
+    const season = Number(parts[parts.length - 2])
+    if (!Number.isFinite(episode) || !Number.isFinite(season)) continue
+    const row = extra.get(act.ref) ?? { history: [], title: act.s ?? 'Serie', durations: {} }
+    row.history.push({ id: act.id, season, episode, at: act.t })
+    if (act.n && act.n > 0) row.durations[`${season}:${episode}`] = act.n
+    extra.set(act.ref, row)
+  }
+  if (extra.size === 0) return items
+  const out = items.map((item) => {
+    const row = extra.get(item.id)
+    return row ? { ...item, history: [...(item.history ?? []), ...row.history] } : item
+  })
+  const shownIds = new Set(items.map((item) => item.id))
+  for (const [id, row] of extra) {
+    // Shown: joined above. On the list but hidden in this profile: stays out. Gone from the list: counts as its own.
+    if (shownIds.has(id) || allIds?.has(id)) continue
+    out.push({ id, title: row.title, url: '', history: row.history, durations: row.durations, status: 'watching' } as unknown as SavedLinkItem)
+  }
+  return out
 }
 
 export function computeWrapped(input: WrappedInput): Wrapped {
   const { year } = input
-  const recap = yearRecap(input.items, year)
+  const acts = (input.acts ?? []).filter((act) => new Date(act.t).getFullYear() === year)
+  const items = withJournal(input.items, acts, input.allItemIds)
+  const recap = yearRecap(items, year)
   const perDay = new Map<string, number>()
   const byHour = new Array<number>(24).fill(0)
   const byMonth = recap.byMonth.map((watch) => ({ watch, read: 0 }))
 
   // The Merkliste's dates, once per episode as the recap counts them.
-  for (const item of input.items) {
+  for (const item of items) {
     const seen = new Set<string>()
     for (const entry of [...(item.history ?? [])].sort((a, b) => a.at - b.at)) {
       if (!Number.isFinite(entry.at) || new Date(entry.at).getFullYear() !== year) continue
@@ -178,8 +216,18 @@ export function computeWrapped(input: WrappedInput): Wrapped {
   const perSeries = new Map<string, number>()
   let chapters = 0
   let pages = 0
+  // The places read to the end, and what the journal kept of chapters whose place is gone (pruned, or read again).
+  const read = new Map<string, { at: number; total: number }>()
   for (const [rawKey, stand] of Object.entries(input.stands)) {
     if (!stand || !(stand.at > 1) || !(stand.total > 0) || stand.page < stand.total - 1) continue
+    read.set(rawKey, { at: stand.at, total: stand.total })
+  }
+  for (const act of acts) {
+    if (act.k !== 'ch' || !act.ref) continue
+    const had = read.get(act.ref)
+    if (!had || new Date(had.at).getFullYear() !== year) read.set(act.ref, { at: act.t, total: act.n ?? 0 })
+  }
+  for (const [rawKey, stand] of read) {
     let key = rawKey
     if (input.prefix) {
       if (!key.startsWith(input.prefix)) continue
@@ -213,6 +261,12 @@ export function computeWrapped(input: WrappedInput): Wrapped {
   const totals = byMonth.map((month) => month.watch + month.read)
   const most = Math.max(...totals)
   const counts = input.counts[String(year)] ?? {}
+  const loggedDownloads = acts.filter((act) => act.k === 'dl')
+  const downloads = Math.max(counts.downloads ?? 0, loggedDownloads.length)
+  const bytes = Math.max(counts.bytes ?? 0, loggedDownloads.reduce((sum, act) => sum + (act.n ?? 0), 0))
+  const pictureIds = new Set(typeof input.pictures === 'number' ? [] : input.pictures)
+  for (const act of acts) if (act.k === 'pic' && act.ref) pictureIds.add(act.ref)
+  const pictures = typeof input.pictures === 'number' ? Math.max(input.pictures, pictureIds.size) : pictureIds.size
   const readTop = [...perSeries.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 5)
@@ -233,10 +287,10 @@ export function computeWrapped(input: WrappedInput): Wrapped {
     activeDays: perDay.size,
     byHour,
     persona: personaOf(byHour),
-    downloads: counts.downloads ?? 0,
-    bytes: counts.bytes ?? 0,
+    downloads,
+    bytes,
     downloadsSince: counts.since && counts.since > new Date(input.year, 0, 2).getTime() ? counts.since : null,
-    pictures: input.pictures,
+    pictures,
     empty: false,
   }
   result.empty = result.episodes === 0 && result.chapters === 0 && result.downloads === 0 && result.pictures === 0

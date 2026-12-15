@@ -10,6 +10,7 @@
  */
 
 import { IMAGE_EXT, naturalCompare } from './manga'
+import { note } from './wrappedLog'
 
 const DB = 'sondra-galerie'
 export const SCREENSHOTS = 'screenshots'
@@ -217,6 +218,8 @@ export async function addImage(folder: string, blob: Blob, name: string, from?: 
   const { width, height, thumb } = await measure(blob)
   const record: ImageRecord = { id: idOf(), folder, name: cleanName(name) || 'Bild', blob, thumb, width, height, createdAt: Date.now(), from }
   await run(['images'], 'readwrite', (tx) => tx.objectStore('images').put(record))
+  // A picture from the reader: one line in Wrapped's journal, which keeps it if the picture is deleted later.
+  if (folder === SCREENSHOTS) note([{ id: `pic:${record.id}`, t: record.createdAt, k: 'pic', ref: record.id }])
   return record.id
 }
 

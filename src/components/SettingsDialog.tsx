@@ -28,6 +28,7 @@ import type { ThemeChoice } from '../lib/theme'
 import { checkPin, vaultSet, vaultSettings, waitBeforeTry } from '../lib/vault'
 import { previewYear, wrappedWindow } from '../lib/wrapped'
 import { openWrapped } from './wrapped/WrappedHost'
+import { clearJournal, journalCounts, journalSince, setWrappedLogOn, useWrappedLog } from '../lib/wrappedLog'
 import { PinPad } from './PinPad'
 import { APP_VERSION } from '../lib/version'
 import { DeviceGlyph } from './DeviceSend'
@@ -599,6 +600,67 @@ function DevicesPart({ go, onLeave }: { go: (id: PartId) => void; onLeave: () =>
   )
 }
 
+/* -- Wrapped's journal ------------------------------------------------------------------------------------------ */
+
+const SINCE = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'long', year: 'numeric' })
+
+/** The switch for what Wrapped notes as it happens, and what it holds this year. */
+function WrappedJournal() {
+  const { on } = useWrappedLog()
+  useWrappedLog((state) => state.version)
+  const [asking, setAsking] = useState(false)
+  const year = previewYear()
+  const counts = journalCounts(year)
+  const since = journalSince()
+  const parts = [
+    counts.ep ? `${counts.ep} ${counts.ep === 1 ? 'Folge' : 'Folgen'}` : '',
+    counts.ch ? `${counts.ch} Kapitel` : '',
+    counts.dl ? `${counts.dl} ${counts.dl === 1 ? 'Download' : 'Downloads'}` : '',
+    counts.pic ? `${counts.pic} ${counts.pic === 1 ? 'Bild' : 'Bilder'}` : '',
+  ].filter(Boolean)
+  return (
+    <div className="flex flex-col gap-[8px]" data-wrapped-journal>
+      <Toggle
+        label="Für Sondra Wrapped mitschreiben"
+        checked={on}
+        onChange={(next) => {
+          setWrappedLogOn(next)
+          haptic(next ? 'toggle-on' : 'toggle-off')
+        }}
+        hint="Jede Folge, die Sie abhaken, jedes Kapitel bis zur letzten Seite, jeder fertige Download und jedes Bild aus dem Leser wird gleich mit Datum festgehalten — auch wenn die Liste es später vergisst. Ganze Staffeln, die in einem Zug nachgetragen werden, zählen nicht. Nur auf diesem Gerät, unter dem PIN."
+      />
+      <p className="m-0 text-small text-prose" data-wrapped-journal-count>
+        {parts.length ? `${year} festgehalten: ${parts.join(', ')}` : `${year} ist noch nichts festgehalten.`}
+        {since ? ` · seit ${SINCE.format(since)}` : ''}
+      </p>
+      {parts.length ? (
+        asking ? (
+          <span className="flex flex-wrap items-center gap-[8px]">
+            <Button
+              size="sm"
+              onClick={() => {
+                clearJournal()
+                setAsking(false)
+              }}
+            >
+              Festgehaltenes löschen
+            </Button>
+            <Button size="sm" variant="quiet" onClick={() => setAsking(false)}>
+              Behalten
+            </Button>
+          </span>
+        ) : (
+          <span>
+            <Button size="sm" variant="quiet" onClick={() => setAsking(true)}>
+              Festgehaltenes löschen …
+            </Button>
+          </span>
+        )
+      ) : null}
+    </div>
+  )
+}
+
 /* -- Lesen -------------------------------------------------------------------------------------------------------- */
 
 const MODES: { value: ReaderSettings['mode']; label: string }[] = [
@@ -831,6 +893,7 @@ export default function SettingsDialog({
                 Sondra Wrapped, Ihr Jahr in Zahlen, ist ab dem 1. Januar verfügbar.
               </p>
             )}
+            <WrappedJournal />
             <div className="flex flex-wrap gap-[8px]">
               <Button
                 size="sm"
