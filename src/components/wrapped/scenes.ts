@@ -104,7 +104,23 @@ interface TextStyle {
   color: string
   align?: CanvasTextAlign
   alpha?: number
+  /** The widest it may be. Words are cut with „…“; a number (`font: 'value'`) is never cut — it gets smaller. */
   max?: number
+  /** A number that counts up is sized for where it ends, so it does not shrink while it counts. */
+  fitFor?: string
+}
+
+/**
+ * The size a number is drawn at so it stays within `max` (1.3.5: „die Zahlen sind zu gross fürs Wrapped“ — a five-
+ * digit count spilled out of its shape, and the part outside, in the stage's colour on the stage, was gone).
+ */
+function fittedSize(c: CanvasRenderingContext2D, value: string, style: TextStyle): number {
+  if (!style.max || style.font !== 'value') return style.size
+  c.save()
+  c.font = `${style.weight ?? 600} ${style.size}px ${VALUE}`
+  const width = c.measureText(style.fitFor ?? value).width
+  c.restore()
+  return width <= style.max ? style.size : Math.max(12, Math.floor((style.size * style.max) / width))
 }
 
 function fit(c: CanvasRenderingContext2D, text: string, max: number): string {
@@ -122,8 +138,9 @@ function text(c: CanvasRenderingContext2D, value: string, x: number, y: number, 
   c.textAlign = style.align ?? 'left'
   c.textBaseline = 'alphabetic'
   const family = style.font === 'value' ? VALUE : style.font === 'mark' ? MARK : SANS
-  c.font = `${style.weight ?? 600} ${style.size}px ${family}`
-  c.fillText(style.max ? fit(c, value, style.max) : value, x, y)
+  const size = fittedSize(c, value, style)
+  c.font = `${style.weight ?? 600} ${size}px ${family}`
+  c.fillText(style.max && style.font !== 'value' ? fit(c, value, style.max) : value, x, y)
   c.restore()
 }
 
@@ -231,6 +248,7 @@ function typed(c: CanvasRenderingContext2D, t: number, start: number, value: str
   if (t < start) return
   const count = Math.min(value.length, Math.floor((t - start) / perChar) + 1)
   const shown = value.slice(0, count)
+  style = { ...style, size: fittedSize(c, value, style), fitFor: undefined, max: undefined }
   text(c, shown, x, y, style)
   // The block blinks a moment after the last letter, then goes: a saved picture has none.
   const done = start + value.length * perChar
@@ -339,7 +357,8 @@ export function scenesFor(data: Wrapped): Scene[] {
           rising(c, t, 0.1, label, 84, 380, { size: 60, weight: 700, color: p.muted })
           shape(c, radiiBetween(glyph, 'squircle', spring(span(t, 2.4, 1))), W / 2, cy, 340 * spring(span(t, 0.2, 1.1)) * (1 + Math.sin(t * 2.4) * 0.02), Math.sin(t * 0.8) * 0.12, p.accent, 0.96)
           const shown = number(value)
-          const size = shown.length > 6 ? 180 : shown.length > 4 ? 220 : 270
+          // Within the shape (its radius is 340): a long number gets smaller, never wider than the shape.
+          const size = fittedSize(c, shown, { size: 270, font: 'value', weight: 700, color: p.stage, max: 520 })
           rolling(c, t, 0.4, shown, W / 2, cy + size * 0.34, { size, font: 'value', weight: 700, color: p.stage, align: 'center' })
           popped(c, t, 1.6, unit, W / 2, H * 0.72, { size: 84, weight: 800, color: p.ink, align: 'center' })
         } else {
@@ -352,13 +371,14 @@ export function scenesFor(data: Wrapped): Scene[] {
             c.save()
             c.translate(W / 2, cy + 300)
             c.rotate(side * 0.19 * k)
-            roundRect(c, -170, -560, 340, 520, 40, front ? p.accent : p.soft, front ? 0.96 * clamp(k * 2) : 0.75)
-            if (!front) for (let line = 0; line < 5; line += 1) roundRect(c, -120, -480 + line * 70, 240 - (line % 2) * 60, 16, 8, p.line, 0.45 * clamp(k))
+            roundRect(c, -200, -560, 400, 520, 40, front ? p.accent : p.soft, front ? 0.96 * clamp(k * 2) : 0.75)
+            if (!front) for (let line = 0; line < 5; line += 1) roundRect(c, -140, -480 + line * 70, 280 - (line % 2) * 60, 16, 8, p.line, 0.45 * clamp(k))
             c.restore()
           })
           dropping(c, t, 0.1, label, 84, 380, { size: 60, weight: 700, color: p.muted })
           const shown = number(value)
-          const size = shown.length > 6 ? 150 : shown.length > 4 ? 190 : 230
+          // On the front page (400 wide), with room for the cursor after it.
+          const size = fittedSize(c, `${shown}█`, { size: 230, font: 'value', weight: 700, color: p.stage, max: 330 })
           typed(c, t, 1.0, shown, W / 2, cy + size * 0.34, { size, font: 'value', weight: 700, color: p.stage, align: 'center' }, 0.12)
           rising(c, t, 1.6, unit, W / 2, H * 0.74, { size: 84, weight: 800, color: p.ink, align: 'center' })
         }
@@ -391,7 +411,7 @@ export function scenesFor(data: Wrapped): Scene[] {
           text(c, row.title, x + 160, rowY + 30, { size: 50, weight: 700, color: p.ink, alpha: clamp(k), max: W - 260 })
           const barW = (W - 84 - (x + 160) - 160) * (row.count / most) * easeOut(span(t, start + 0.2, 1))
           roundRect(c, x + 160, rowY + 62, Math.max(24, barW), 26, 13, index === 0 ? p.accent : p.muted, clamp(k) * (index === 0 ? 1 : 0.55))
-          text(c, `${row.count}`, x + 160 + Math.max(24, barW) + 22, rowY + 88, { size: 40, font: 'value', weight: 700, color: p.ink, alpha: clamp(k) })
+          text(c, `${row.count}`, x + 160 + Math.max(24, barW) + 22, rowY + 88, { size: 40, font: 'value', weight: 700, color: p.ink, alpha: clamp(k), max: 140 })
         })
       },
     })
@@ -469,7 +489,7 @@ export function scenesFor(data: Wrapped): Scene[] {
         // The count ticks up one day at a time, each tick a small hop.
         const counted = Math.round(data.streak * easeOut(span(t, 0.3, 1.6)))
         const hop = Math.sin(clamp((data.streak * easeOut(span(t, 0.3, 1.6)) % 1)) * Math.PI) * (counted < data.streak ? 14 : 0)
-        text(c, number(counted), 84, 640 - hop, { size: 260, font: 'value', weight: 700, color: p.accent })
+        text(c, number(counted), 84, 640 - hop, { size: 260, font: 'value', weight: 700, color: p.accent, max: W - 168, fitFor: number(data.streak) })
         rising(c, t, 0.6, data.streak === 1 ? 'Tag' : 'Tage hintereinander', 84, 760, { size: 70, weight: 800, color: p.ink })
         // The days of the run as a chain (at most 35), a line drawing itself through them row by row, back and forth.
         const dots = Math.min(35, data.streak)
@@ -601,7 +621,7 @@ export function scenesFor(data: Wrapped): Scene[] {
           roundRect(c, 84, top, W - 168, 340, 56, p.soft, clamp(k))
           roundRect(c, 84, top, W - 168, 340, 56, p.line, clamp(k) * 0.3)
           shape(c, shapeRadii(tile.shape), 84 + 170, top + 170, 110 * k, t * 0.25 + index, p.accent)
-          text(c, number(tile.value * easeOut(span(t, start, 1.4))), 84 + 170, top + 200, { size: 84, font: 'value', weight: 700, color: p.stage, align: 'center', alpha: clamp(k) })
+          text(c, number(tile.value * easeOut(span(t, start, 1.4))), 84 + 170, top + 200, { size: 84, font: 'value', weight: 700, color: p.stage, align: 'center', alpha: clamp(k), max: 160, fitFor: number(tile.value) })
           text(c, tile.label, 84 + 340, tile.sub ? top + 165 : top + 190, { size: 46, weight: 700, color: p.ink, alpha: clamp(k), max: W - 168 - 380 })
           if (tile.sub) text(c, tile.sub, 84 + 340, top + 225, { size: 36, weight: 500, color: p.muted, alpha: clamp(k), max: W - 168 - 380 })
           c.restore()
@@ -651,7 +671,7 @@ export function scenesFor(data: Wrapped): Scene[] {
         const kk = easeOut(span(t, 0.6 + index * 0.15, 0.7))
         const x = 140 + col * ((W - 280) / 2)
         const top = cardY + 420 + row * 300
-        text(c, entry.value, x, top + (1 - kk) * 40, { size: entry.value.length > 7 ? 66 : 96, font: 'value', weight: 700, color: p.ink, alpha: kk, max: (W - 280) / 2 - 30 })
+        text(c, entry.value, x, top + (1 - kk) * 40, { size: 96, font: 'value', weight: 700, color: p.ink, alpha: kk, max: (W - 280) / 2 - 64 })
         text(c, entry.label, x, top + 70 + (1 - kk) * 40, { size: 40, weight: 600, color: p.muted, alpha: kk })
       })
       if (favourite) {

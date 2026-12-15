@@ -1765,7 +1765,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „Festgehaltenes löschen“ unter Einstellungen → Über Sondra (`sondra:wrapped:aus`). **Nicht gelöst:** das Tagebuch
   ist je Gerät, und der Verlauf der Merkliste wird über Geräte weiter als ganzer Eintrag zusammengeführt. **Jede Szene
   mit eigener Bewegung** (`scenes.ts`): Filmstreifen, aufgefächerte Seiten, Ziffernrad, Kette, Uhrzeiger, Konfetti;
-  vier Übergänge im Wechsel. **Nicht gelaufen:** gegen echtes Google Drive (doppelte Ordner, Leser-Vorgaben über
+  vier Übergänge im Wechsel. Zahlen passen in ihre Form (`fittedSize` in `scenes.ts`: eine Zahl in Courier wird bis zur
+  Breite ihrer Form verkleinert, nie mit „…“ gekürzt; geprüft mit sechsstelligen Werten im Bild, nicht im Szenario). **Nicht gelaufen:** gegen echtes Google Drive (doppelte Ordner, Leser-Vorgaben über
   Geräte), auf einem Telefon.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
