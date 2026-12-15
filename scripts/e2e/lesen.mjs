@@ -820,6 +820,15 @@ async function saveKeepsHeader(page, label) {
   })
   check('Dunkles Thema: jede Beschriftung der Leiste ist lesbar (Kontrast ≥ 3,2)', unreadable.length === 0, unreadable.join(' | '))
   await page.screenshot({ path: `${OUT}lesen-leser-dunkel.png` })
+  // 1.3.5: the rail holds only this series' way of reading; the device's choices sit behind „Gerät“.
+  check('Schreibtisch: die Schiene trägt keine Geräte-Einstellungen mehr', (await dialog(page).getByRole('button', { name: 'Vollbild beim Öffnen' }).count()) === 0)
+  await dialog(page).getByRole('button', { name: 'Auf diesem Gerät' }).click()
+  await dialog(page).locator('[data-reader-device]').waitFor({ timeout: 3000 })
+  check('„Gerät“ öffnet daneben die Einstellungen dieses Geräts', (await dialog(page).locator('[data-reader-device]').getByRole('button', { name: 'Rechts', exact: true }).count()) === 1 && (await dialog(page).locator('[data-reader-device]').getByRole('button', { name: 'Vollbild beim Öffnen' }).count()) === 1)
+  await page.screenshot({ path: `${OUT}lesen-leser-geraet.png` })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+  check('Escape schliesst nur das Feld, nicht den Leser', (await dialog(page).locator('[data-reader-device]').count()) === 0 && (await dialog(page).count()) === 1)
 
   // Zoom, in the strip: the wheel scrolls, Ctrl + wheel zooms, the buttons and keys zoom.
   const zoomText = async () => ((await dialog(page).getByRole('button', { name: /^Zoom \d+ Prozent/ }).textContent()) ?? '').trim()

@@ -112,17 +112,29 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   /** Where the slider stands and whether opening goes to full screen: this device's, not the series'. */
   const device = useReaderDevice()
   const readReaderDeviceOnce = useRef(true)
-  /** On a phone the settings are a sheet from below (as in Mihon); on a wide screen they stand open in the bottom bar. */
+  /** On a phone the settings are a sheet from below; on a wide screen the series' own stand in the rail, and this
+   *  device's (where the slider stands, full screen on opening) in a small panel beside it (1.3.5). */
   const wide = useWide()
   const [sheet, setSheet] = useState(false)
   const sheetRef = useRef<HTMLDivElement>(null)
   const sheetOpen = useRef(false)
-  sheetOpen.current = sheet && !wide
+  sheetOpen.current = sheet
   useEffect(() => {
     if (!chrome) setSheet(false)
   }, [chrome])
+  // Beside the rail the device's panel closes on a press anywhere else, like a menu.
   useEffect(() => {
-    if (sheet && !wide) sheetRef.current?.querySelector<HTMLElement>('button[aria-pressed="true"], button')?.focus()
+    if (!sheet || !wide) return
+    const away = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      if (sheetRef.current?.contains(target) || target?.closest('[aria-label="Auf diesem Gerät"]')) return
+      setSheet(false)
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [sheet, wide])
+  useEffect(() => {
+    if (sheet) sheetRef.current?.querySelector<HTMLElement>('button[aria-pressed="true"], button')?.focus()
   }, [sheet, wide])
   /** Picking a stretch of the pages to keep as a picture, and what came of the last one. */
   const [cropping, setCropping] = useState(false)
@@ -1252,19 +1264,20 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     }
   }
 
-  const capsule = 'pointer-events-auto rounded-pill bg-canvas/95 text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule backdrop-blur-[8px]'
+  // Solid paper over the stage (1.3.5): a see-through capsule turned milky over a light page and cost a blur each frame.
+  const capsule = 'pointer-events-auto rounded-pill bg-canvas text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule'
   const iconButton = 'press grid size-[40px] shrink-0 place-items-center rounded-pill text-ink hover:bg-panel-soft disabled:opacity-35 disabled:hover:bg-transparent'
 
   /** One way of reading, in the rail (icon over its name) or in the phone's sheet (a pill). */
-  const choice = (key: string, on: boolean, text: string, icon: string, onClick: () => void, title?: string) =>
-    wide ? (
+  const choice = (key: string, on: boolean, text: string, icon: string, onClick: () => void, title?: string, pill = false) =>
+    wide && !pill ? (
       <button
         key={key}
         type="button"
         aria-pressed={on}
         title={title}
         onClick={onClick}
-        className={`press flex w-[64px] flex-col items-center gap-[3px] rounded-nav py-[7px] text-micro font-semibold ${on ? 'bg-ink text-on-ink' : 'text-ink hover:bg-panel-soft'}`}
+        className={`press flex w-[60px] flex-col items-center gap-[2px] rounded-nav py-[6px] text-micro font-semibold leading-tight ${on ? 'bg-ink text-on-ink' : 'text-ink hover:bg-panel-soft'}`}
       >
         <Icon d={icon} />
         {text}
@@ -1346,9 +1359,9 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   ]
   const deviceChoices = [
     ...BAND_PLACES.map(([place, text]) =>
-      choice(`band-${place}`, device.band === place, wide ? `Leiste ${text.toLowerCase()}` : text, place === 'bottom' ? 'M3 14.5h14M6 11.5h8' : place === 'left' ? 'M5.5 3v14M8.5 6v8' : 'M14.5 3v14M11.5 6v8', () => setReaderDevice({ band: place }), `Die Seitenleiste ${place === 'bottom' ? 'unten' : place === 'left' ? 'am linken Rand' : 'am rechten Rand'} — auf diesem Gerät`),
+      choice(`band-${place}`, device.band === place, text, place === 'bottom' ? 'M3 14.5h14M6 11.5h8' : place === 'left' ? 'M5.5 3v14M8.5 6v8' : 'M14.5 3v14M11.5 6v8', () => setReaderDevice({ band: place }), `Die Seitenleiste ${place === 'bottom' ? 'unten' : place === 'left' ? 'am linken Rand' : 'am rechten Rand'} — auf diesem Gerät`, true),
     ),
-    choice('fullscreen-open', device.fullscreen, 'Vollbild beim Öffnen', 'M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5', () => setReaderDevice({ fullscreen: !device.fullscreen }), 'Ein Kapitel öffnet gleich im Vollbild — auf diesem Gerät'),
+    choice('fullscreen-open', device.fullscreen, 'Vollbild beim Öffnen', 'M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5', () => setReaderDevice({ fullscreen: !device.fullscreen }), 'Ein Kapitel öffnet gleich im Vollbild — auf diesem Gerät', true),
   ]
 
   // Last of the effects: a chapter taken over from below has been settled by all of them.
@@ -1488,53 +1501,75 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       {/* Where there is room: how it is read stands as a rail at the right edge, as the tools do in the studios. */}
       {chrome && !cropping && wide ? (
         <div className={`pointer-events-none absolute inset-y-0 z-20 flex items-center ${device.band === 'right' ? 'left-[max(10px,var(--edge-left))]' : 'right-[max(10px,var(--edge-right))]'}`}>
-          <div role="toolbar" aria-label="Wie gelesen wird" aria-orientation="vertical" className="pointer-events-auto rise flex flex-col items-center gap-[2px] rounded-card bg-canvas/95 p-[5px] text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule backdrop-blur-[8px]">
-            {/* Each series keeps its own way of reading (6.12.2026); the rail says so, short, the full sentence for screen readers and the pointer. */}
-            <p className="m-0 w-[64px] px-[2px] pb-[4px] pt-[2px] text-center text-micro leading-tight text-prose" title={`Gilt nur für „${name}“ — andere Serien bleiben, wie sie sind.`}>
-              <span aria-hidden>Nur diese Serie</span>
+          <div role="toolbar" aria-label="Wie gelesen wird" aria-orientation="vertical" className="pointer-events-auto rise relative flex flex-col items-center gap-[2px] rounded-card bg-canvas p-[5px] text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule">
+            {/* Everything in the rail belongs to this series (6.12.2026); what belongs to the device sits behind „Gerät“ (1.3.5). */}
+            <p className="m-0 w-[60px] pb-[3px] pt-[3px] text-center text-micro font-semibold leading-tight text-prose" title={`Gilt nur für „${name}“ — andere Serien bleiben, wie sie sind.`}>
+              <span aria-hidden>Diese Serie</span>
               <span className="sr-only">Gilt nur für „{name}“</span>
             </p>
             <div className="flex flex-col gap-[2px]" role="group" aria-label="Ansicht">
               {modes}
             </div>
-            <span aria-hidden className="my-[4px] h-px w-[40px] bg-rule" />
+            <span aria-hidden className="my-[3px] h-px w-[36px] bg-rule" />
             <div className="flex flex-col gap-[2px]" role="group" aria-label={settings.mode === 'strip' ? 'Breite der Seiten' : 'Richtung'}>
               {arrangement}
               {fit}
             </div>
-            <span aria-hidden className="my-[4px] h-px w-[40px] bg-rule" />
+            <span aria-hidden className="my-[3px] h-px w-[36px] bg-rule" />
             {zoomControls}
             {ownWay ? (
               <>
-                <span aria-hidden className="my-[4px] h-px w-[40px] bg-rule" />
-                <button type="button" onClick={backToDefault} title={`Diese Serie wieder ${prefs?.kind ? `wie jedes ${KIND_LABEL[prefs.kind]}` : 'wie vorgegeben'} lesen`} className="press w-[64px] rounded-nav py-[6px] text-micro font-semibold text-ink hover:bg-panel-soft">
-                  {prefs?.kind ? KIND_LABEL[prefs.kind] : 'Vorgabe'}
+                <span aria-hidden className="my-[3px] h-px w-[36px] bg-rule" />
+                <button type="button" onClick={backToDefault} title={`Diese Serie wieder ${prefs?.kind ? `wie jedes ${KIND_LABEL[prefs.kind]}` : 'wie vorgegeben'} lesen`} className="press w-[60px] rounded-nav py-[6px] text-micro font-semibold leading-tight text-ink hover:bg-panel-soft">
+                  <Icon d="M4 10a6 6 0 1 0 1.8-4.3M4 4v3.5h3.5" small />
+                  <span className="mt-[2px] block">{prefs?.kind ? KIND_LABEL[prefs.kind] : 'Vorgabe'}</span>
                   <span className="sr-only"> — auf die Vorgabe zurücksetzen</span>
                 </button>
               </>
             ) : null}
-            <span aria-hidden className="my-[4px] h-px w-[40px] bg-rule" />
-            <div className="flex flex-col gap-[2px]" role="group" aria-label="Auf diesem Gerät, für alle Serien">
-              {deviceChoices}
-            </div>
+            <span aria-hidden className="my-[3px] h-px w-[36px] bg-rule" />
+            <button
+              type="button"
+              onClick={() => setSheet((open) => !open)}
+              aria-expanded={sheet}
+              aria-label="Auf diesem Gerät"
+              title="Wo die Seitenleiste steht und ob ein Kapitel im Vollbild öffnet — auf diesem Gerät, für alle Serien"
+              className={`press flex w-[60px] flex-col items-center gap-[2px] rounded-nav py-[6px] text-micro font-semibold leading-tight ${sheet ? 'bg-panel-mid text-ink' : 'text-ink hover:bg-panel-soft'}`}
+            >
+              <Icon d="M3 4.5h14v9H3zM7.5 17h5M10 13.5V17" />
+              Gerät
+            </button>
+            {sheet ? (
+              <div
+                ref={sheetRef}
+                role="group"
+                aria-label="Auf diesem Gerät, für alle Serien"
+                data-reader-device
+                className={`pop absolute bottom-0 z-30 flex w-[272px] flex-col gap-[12px] rounded-card bg-canvas p-[14px] text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule ${device.band === 'right' ? 'left-[calc(100%+10px)]' : 'right-[calc(100%+10px)]'}`}
+              >
+                <p className="m-0 text-small font-semibold">Auf diesem Gerät, für alle Serien</p>
+                <SheetRow title="Seitenleiste">{deviceChoices.slice(0, 3)}</SheetRow>
+                <SheetRow title="Öffnen">{deviceChoices.slice(3)}</SheetRow>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
 
       {chrome && !cropping && device.band === 'bottom' ? (
         <div className="dock pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center pb-[max(12px,var(--edge-bottom))] pl-[max(10px,var(--edge-left))] pr-[max(10px,var(--edge-right))]">
-          <div className={`${capsule} flex w-full max-w-[680px] items-center gap-[4px] p-[4px]`}>
+          <div className={`${capsule} flex w-full max-w-[560px] items-center gap-[4px] p-[4px]`}>
             {wide ? null : sheetButton}
             <div className={`flex min-w-0 flex-1 items-center gap-[2px] ${flip ? 'flex-row-reverse' : ''}`}>
               <button type="button" onClick={() => goChapter(-1)} disabled={chapterIndex === 0} aria-label="Vorheriges Kapitel" title="Vorheriges Kapitel ([)" className={iconButton}>
                 <Icon d={flip ? 'M7.5 4.5L13 10l-5.5 5.5' : 'M12.5 4.5L7 10l5.5 5.5'} />
               </button>
-              <div className="flex min-w-0 flex-1 flex-col px-[6px]">
-                <span className={`flex items-baseline justify-between gap-[8px] text-micro text-prose ${flip ? 'flex-row-reverse' : ''}`}>
-                  <span>Seite</span>
-                  <span className="value text-small text-ink">{counter ?? '–'}</span>
+              {/* The band says how far; the number beside it says where — no word „Seite“ over it (1.3.5). */}
+              <div className="flex min-w-0 flex-1 items-center gap-[10px] px-[6px]">
+                <div className="min-w-0 flex-1">{slider(false)}</div>
+                <span className="value shrink-0 text-small text-ink">
+                  {counter ?? '–'}
                 </span>
-                {slider(false)}
               </div>
               <button type="button" onClick={() => goChapter(1)} disabled={chapterIndex + 1 >= chapters.length} aria-label="Nächstes Kapitel" title="Nächstes Kapitel (])" className={iconButton}>
                 <Icon d={flip ? 'M12.5 4.5L7 10l-5.5 5.5' : 'M7.5 4.5L13 10l-5.5 5.5'} />
@@ -1572,8 +1607,9 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
             ref={sheetRef}
             role="group"
             aria-label="Leseeinstellungen"
-            className="sheet absolute inset-x-0 bottom-0 z-40 flex flex-col gap-[16px] rounded-t-[20px] bg-canvas px-[16px] pb-[max(18px,var(--edge-bottom))] pt-[16px] text-ink shadow-[var(--shadow-lift)]"
+            className="sheet absolute inset-x-0 bottom-0 z-40 flex max-h-[85%] flex-col gap-[16px] overflow-y-auto rounded-t-[20px] bg-canvas px-[16px] pb-[max(18px,var(--edge-bottom))] pt-[10px] text-ink shadow-[var(--shadow-lift)]"
           >
+            <span aria-hidden className="mx-auto h-[4px] w-[36px] shrink-0 rounded-pill bg-rule" />
             <div className="flex items-center justify-between">
               <p className="m-0 text-body font-semibold">Leseeinstellungen</p>
               <Button size="sm" variant="quiet" onClick={() => setSheet(false)}>
