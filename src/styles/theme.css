@@ -959,7 +959,9 @@ table,
    touched; a digit lands as a shape that turns into place (`pin-in`); a wrong
    PIN shakes the row (`pin-shake`); the right one spins the shapes open
    (`pin-open`) and the lock lifts away (`lock-away`). `--ease-spring` is the
-   only overshooting curve in Sondra, and it stays here.
+   only overshooting curve in Sondra; it stays with the lock and the few shapes
+   a hand touches (settings list, „Was ist neu“, the reader rail) — never on
+   its own and never on a page of tiles.
    --------------------------------------------------------------------------- */
 :root {
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
