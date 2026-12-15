@@ -689,36 +689,88 @@ export function scenesFor(data: Wrapped): Scene[] {
   return scenes
 }
 
-/**
- * The way from one scene into the next, in the first half second — a different one in turn (1.3.5): a shape that
- * shrinks away turning, a curtain that lifts, a hole that opens from the middle, and tiles that dissolve one by one.
- * Not on the first scene, not in a picture (drawn at the end), not with less motion.
- */
-export function wipe(c: CanvasRenderingContext2D, t: number, p: Palette, index: number): void {
-  if (index === 0 || t >= 0.55) return
-  const k = easeOut(clamp(t / 0.55))
-  const way = index % 4
+/** How long one scene takes to give way to the next, in seconds. */
+export const CROSSING = 0.8
+
+const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2)
+
+/** Adds a shape as a sub-path (no fill), for a clip or a rim. */
+function shapePath(c: CanvasRenderingContext2D, radii: number[], x: number, y: number, r: number, turn: number): void {
+  if (r <= 0) return
+  radii.forEach((radius, index) => {
+    const angle = SHAPE_ANGLES[index] + turn
+    const px = x + Math.cos(angle) * radius * r
+    const py = y + Math.sin(angle) * radius * r
+    if (index === 0) c.moveTo(px, py)
+    else c.lineTo(px, py)
+  })
+  c.closePath()
+}
+
+/** The region the new scene shows through at `k` (0 → nothing, 1 → all of it), as sub-paths. */
+function crossingPath(c: CanvasRenderingContext2D, way: number, k: number, index: number): void {
   if (way === 1) {
     const name = ART_STEPS[index % ART_STEPS.length]
-    shape(c, shapeRadii(name), W / 2, H / 2, H * 0.95 * (1 - k), k * 1.4, p.accent)
+    shapePath(c, shapeRadii(name), W / 2, H / 2, H * 0.9 * k, (1 - k) * 1.2)
   } else if (way === 2) {
-    // The curtain: up and away, its lower edge rounded.
-    roundRect(c, -40, -H * k - 80, W + 80, H + 80, 120, p.accent)
+    // A sheet that rises from below, its upper edge rounded.
+    const top = H - (H + 200) * k
+    if (typeof c.roundRect === 'function') c.roundRect(-40, top, W + 80, H + 240, 140)
+    else c.rect(-40, top, W + 80, H + 240)
   } else if (way === 3) {
-    c.save()
-    c.fillStyle = p.accent
-    c.beginPath()
-    c.rect(0, 0, W, H)
-    c.arc(W / 2, H / 2, k * H * 1.15, 0, Math.PI * 2, true)
-    c.fill('evenodd')
-    c.restore()
+    c.moveTo(W / 2 + k * H * 0.62, H / 2)
+    c.arc(W / 2, H / 2, k * H * 0.62, 0, Math.PI * 2)
   } else {
     for (let row = 0; row < 4; row += 1) {
       for (let col = 0; col < 3; col += 1) {
         const order = (row + col) / 5
-        const kk = easeOut(clamp((t / 0.55 - order * 0.5) / 0.5))
-        shape(c, shapeRadii('squircle'), (col + 0.5) * (W / 3), (row + 0.5) * (H / 4), 380 * (1 - kk), kk, p.accent)
+        const kk = easeOut(clamp((k - order * 0.45) / 0.55))
+        shapePath(c, shapeRadii('squircle'), (col + 0.5) * (W / 3), (row + 0.5) * (H / 4), 400 * kk, (1 - kk) * 0.8)
       }
     }
   }
+}
+
+/**
+ * Draws scene `index` at its time `t` and, while it arrives, the scene it follows behind it: the new one grows
+ * through a shape over the old one, which goes on moving and darkens a little (1.3.5: „die Übergänge sind nicht
+ * smooth“ — before, the old scene cut to a full sheet of the accent colour, which then opened onto the new one: a
+ * flash at every step). A thin rim of the accent marks the edge. Without `from` (the first scene, a picture), the
+ * scene alone.
+ */
+export function drawCrossing(
+  c: CanvasRenderingContext2D,
+  scene: Scene,
+  t: number,
+  p: Palette,
+  index: number,
+  from?: { scene: Scene; t: number } | null,
+): void {
+  if (!from || t >= CROSSING) {
+    scene.draw(c, t, p)
+    return
+  }
+  const k = easeInOut(clamp(t / CROSSING))
+  from.scene.draw(c, Math.min(from.scene.duration, from.t + t), p)
+  c.save()
+  c.globalAlpha = 0.45 * k
+  c.fillStyle = p.stage
+  c.fillRect(0, 0, W, H)
+  c.restore()
+  const way = index % 4
+  c.save()
+  c.beginPath()
+  crossingPath(c, way, k, index)
+  c.clip()
+  scene.draw(c, t, p)
+  c.restore()
+  c.save()
+  c.beginPath()
+  crossingPath(c, way, k, index)
+  c.strokeStyle = p.accent
+  c.globalAlpha = 1 - k
+  c.lineWidth = 12
+  c.lineJoin = 'round'
+  c.stroke()
+  c.restore()
 }

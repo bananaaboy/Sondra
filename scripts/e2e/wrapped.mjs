@@ -95,8 +95,50 @@ const sceneText = (page) => page.locator('[data-wrapped-text]').textContent()
   check('→: gelesen, zwei Kapitel, 40 Seiten', /Gelesen: 2 Kapitel\. 40 Seiten/.test(await sceneText(page)), await sceneText(page))
   await page.keyboard.press('ArrowRight')
   check('→: die Manga mit ihrem Namen', /Ihre Manga: 1\. Solo Leveling, 2 Kapitel/.test(await sceneText(page)), await sceneText(page))
+  await page.waitForTimeout(1500)
   await page.keyboard.press('ArrowLeft')
   check('←: zurück', /^Gelesen/.test(await sceneText(page)))
+  // 1.3.5: „die Progressbar ist verbuggt“ — the segment left by going back stayed half full.
+  await page.waitForTimeout(150)
+  const bars = await page.locator('[data-wrapped-segment] > span').evaluateAll((nodes) => nodes.map((node) => new DOMMatrix(getComputedStyle(node).transform).a))
+  check('Fortschritt nach ←: davor voll, das verlassene leer, das laufende läuft', bars.slice(0, 3).every((v) => v === 1) && bars.slice(4).every((v) => v === 0) && bars[3] > 0 && bars[3] < 0.5, bars.map((v) => v.toFixed(2)).join(' '))
+  // Holding pauses; letting go goes on with the same scene, not to the next.
+  const canvasBox = await page.locator('[data-wrapped-canvas]').boundingBox()
+  await page.mouse.move(canvasBox.x + canvasBox.width * 0.8, canvasBox.y + canvasBox.height / 2)
+  await page.mouse.down()
+  await page.waitForTimeout(700)
+  await page.mouse.up()
+  check('Halten und loslassen blättert nicht', /^Gelesen/.test(await sceneText(page)), await sceneText(page))
+  await page.mouse.click(canvasBox.x + canvasBox.width * 0.8, canvasBox.y + canvasBox.height / 2)
+  check('Ein Tipp rechts geht weiter', /^Ihre Manga/.test(await sceneText(page)), await sceneText(page))
+  // 1.3.5: „die Übergänge sind nicht smooth“ — the old scene cut to a sheet of the accent colour. Now the old one
+  // stays behind the new one while it arrives: early in the crossing, little of the picture is the accent.
+  const accentShare = () =>
+    page.locator('[data-wrapped-canvas]').evaluate((canvas) => {
+      const probe = document.createElement('canvas').getContext('2d')
+      probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--color-stage-accent').trim()
+      probe.fillRect(0, 0, 1, 1)
+      const [r, g, b] = probe.getImageData(0, 0, 1, 1).data
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+      let hit = 0
+      let all = 0
+      for (let index = 0; index < data.length; index += 4 * 53) {
+        all += 1
+        if (Math.abs(data[index] - r) + Math.abs(data[index + 1] - g) + Math.abs(data[index + 2] - b) < 30) hit += 1
+      }
+      return hit / all
+    })
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(1200)
+  const shares = []
+  await page.keyboard.press('ArrowRight')
+  for (let index = 0; index < 6; index += 1) {
+    shares.push(await accentShare())
+    await page.waitForTimeout(90)
+  }
+  check('Übergang ohne Farbblitz: höchstens ein Achtel des Bildes in der Akzentfarbe', Math.max(...shares) < 0.125, shares.map((v) => v.toFixed(3)).join(' '))
+  await page.screenshot({ path: `${OUT}wrapped-uebergang.png` })
+  await page.keyboard.press('ArrowLeft')
   const texts = []
   for (let index = 0; index < 6; index += 1) {
     texts.push(await sceneText(page))

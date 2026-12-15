@@ -18,7 +18,7 @@ import { lesenTitles, useSeriesPrefs } from '../../lib/mangaSeries'
 import { allRecords, SCREENSHOTS } from '../../lib/gallery'
 import { actsOf } from '../../lib/wrappedLog'
 import { merkItems } from '../../lib/merkliste'
-import { H, readPalette, scenesFor, W, wipe, type Palette, type Scene } from './scenes'
+import { CROSSING, drawCrossing, H, readPalette, scenesFor, W, type Palette, type Scene } from './scenes'
 import { WrappedSummary } from './WrappedSummary'
 
 async function gather(year: number): Promise<WrappedData> {
@@ -46,14 +46,19 @@ async function gather(year: number): Promise<WrappedData> {
   })
 }
 
-/** Draws a scene at its time on a canvas of any size (the drawing is in 1080 × 1920). */
-function paint(canvas: HTMLCanvasElement, scene: Scene, t: number, palette: Palette, index = 0): void {
+/**
+ * Draws a scene at its time on a canvas of any size (the drawing is in 1080 × 1920); with `from`, the scene it
+ * follows still shows behind it while it arrives.
+ */
+function paint(canvas: HTMLCanvasElement, scene: Scene, t: number, palette: Palette, index = 0, from?: { scene: Scene; t: number } | null): void {
   const c = canvas.getContext('2d')
   if (!c) return
   c.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0)
-  scene.draw(c, t, palette)
-  wipe(c, t, palette, index)
+  drawCrossing(c, scene, t, palette, index, from)
 }
+
+/** A press shorter than this is a tap (go on or back); a longer one only held the scene. */
+const TAP_MS = 280
 
 const toPng = (canvas: HTMLCanvasElement) =>
   new Promise<Uint8Array>((resolve, reject) =>
@@ -93,7 +98,11 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
   const still = useMemo(() => lessMotion(), [])
   /** Seconds into the scene shown, kept outside React: the canvas is drawn every frame. */
   const time = useRef(0)
-  const progress = useRef<HTMLSpanElement>(null)
+  /** The scene being left, drawn behind the new one while it arrives. */
+  const leaving = useRef<{ scene: Scene; t: number } | null>(null)
+  /** The fill of each segment of the progress, set every frame from the time — never left over from React. */
+  const segments = useRef<(HTMLSpanElement | null)[]>([])
+  const pressed = useRef(0)
 
   useEffect(() => {
     let alive = true
@@ -123,16 +132,20 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
         setSummary(true)
         return
       }
-      setIndex((was) => {
-        const next = Math.max(0, Math.min(scenes.length - 1, was + step))
-        if (next !== was) {
-          time.current = 0
-          haptic('tick')
-        } else if (step < 0) time.current = 0
-        return next
-      })
+      const next = Math.max(0, Math.min(scenes.length - 1, index + step))
+      if (next !== index) {
+        const was = scenes[index]
+        leaving.current = was && !still ? { scene: was, t: Math.min(time.current, was.duration) } : null
+        time.current = 0
+        haptic('tick')
+        setIndex(next)
+      } else if (step < 0) {
+        // Back on the first scene: from its start again, without a crossing.
+        leaving.current = null
+        time.current = 0
+      }
     },
-    [scenes.length, summary, index],
+    [scenes, summary, index, still],
   )
 
   // The frame loop: the scene shown, at its time; at its end, the next one (the last one stays).
@@ -148,8 +161,12 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
       last = now
       if (!stopped) time.current += step
       const at = still ? scene.duration : Math.min(time.current, scene.duration)
-      paint(node, scene, at, palette, index)
-      if (progress.current) progress.current.style.transform = `scaleX(${Math.min(1, time.current / scene.duration)})`
+      if (leaving.current && at >= CROSSING) leaving.current = null
+      paint(node, scene, at, palette, index, leaving.current)
+      const done = Math.min(1, time.current / scene.duration)
+      segments.current.forEach((bar, at) => {
+        if (bar) bar.style.transform = `scaleX(${at < index ? 1 : at === index ? done : 0})`
+      })
       if (time.current >= scene.duration && !stopped) {
         // The last one, played to its end, gives way to the summary.
         go(1)
@@ -263,7 +280,8 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
             if (at < next.duration) break
             at -= next.duration
           }
-          paint(off, scene, Math.min(at, scene.duration), palette, index)
+          const before = index > 0 ? scenes[index - 1] : null
+          paint(off, scene, Math.min(at, scene.duration), palette, index, before ? { scene: before, t: before.duration } : null)
           setWork({ kind: 'video', done: Math.round((((performance.now() - started) / 1000) * speed * 100) / total) })
           requestAnimationFrame(tick)
         }
@@ -304,11 +322,15 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
         <div className="flex w-full max-w-[calc((100dvh-150px)*9/16)] items-center gap-[10px]">
           <div className="flex flex-1 gap-[4px]" aria-hidden>
             {scenes.map((entry, at) => (
-              <span key={entry.id} className="relative h-[3px] flex-1 overflow-hidden rounded-pill bg-stage-line">
+              <span key={entry.id} className="relative h-[3px] flex-1 overflow-hidden rounded-pill bg-stage-line" data-wrapped-segment={at}>
                 <span
-                  ref={at === index ? progress : undefined}
+                  ref={(node) => {
+                    segments.current[at] = node
+                    // React sets only the ends; the frame loop sets the one that runs. A segment that ran and was
+                    // left by going back is set again here, not kept at its half.
+                    if (node && (summary || at !== index || !node.style.transform)) node.style.transform = `scaleX(${summary || at < index ? 1 : 0})`
+                  }}
                   className="absolute inset-0 origin-left bg-stage-ink"
-                  style={{ transform: `scaleX(${at < index || summary ? 1 : 0})` }}
                 />
               </span>
             ))}
@@ -337,10 +359,11 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
         </div>
 
         <div
+          key={summary ? 'summary' : 'scenes'}
           className={
             summary
-              ? 'relative h-[calc(100dvh-150px)] w-full max-w-[680px] overflow-hidden rounded-card bg-stage'
-              : 'relative aspect-[9/16] h-[min(calc(100dvh-150px),calc((100vw-24px)*16/9))] max-w-full overflow-hidden rounded-card bg-stage-soft'
+              ? 'wrapped-in relative h-[calc(100dvh-150px)] w-full max-w-[680px] overflow-hidden rounded-card bg-stage'
+              : 'wrapped-in relative aspect-[9/16] h-[min(calc(100dvh-150px),calc((100vw-24px)*16/9))] max-w-full overflow-hidden rounded-card bg-stage-soft'
           }
         >
           {data && summary ? (
@@ -361,14 +384,29 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
               ref={canvas}
               className="block size-full touch-none select-none"
               data-wrapped-canvas
-              onPointerDown={() => setHeld(true)}
+              onPointerDown={(event) => {
+                if (!event.isPrimary || event.button > 0) return
+                pressed.current = performance.now()
+                setHeld(true)
+              }}
               onPointerUp={(event) => {
                 setHeld(false)
+                if (!pressed.current) return
+                const short = performance.now() - pressed.current < TAP_MS
+                pressed.current = 0
+                // Holding paused the scene; letting go goes on with it, not to the next one.
+                if (!short) return
                 const rect = event.currentTarget.getBoundingClientRect()
                 go(event.clientX - rect.left < rect.width / 3 ? -1 : 1)
               }}
-              onPointerLeave={() => setHeld(false)}
-              onPointerCancel={() => setHeld(false)}
+              onPointerLeave={() => {
+                pressed.current = 0
+                setHeld(false)
+              }}
+              onPointerCancel={() => {
+                pressed.current = 0
+                setHeld(false)
+              }}
             />
           ) : (
             <span className="absolute inset-0 grid place-items-center text-small text-stage-muted" data-wrapped-loading>
