@@ -1748,8 +1748,14 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Vorgabe der Art); geschrieben 600 ms nachdem die Hand losliess (`keepZoom` nach `commit`), 100 % heisst „nichts
   gemerkt“; ein neues Kapitel und ein Wechsel der Ansicht beginnen beim gemerkten Zoom statt bei 100 %. Zoom allein
   macht eine Serie nicht „eigen“ (`readsOwnWay`), und „Zurück zur Vorgabe“ lässt ihn stehen. **Der Leser** (`MangaReader.tsx`): die Schiene trägt
-  nur, was der Serie gehört (oben „Diese Serie“); Seitenleiste und „Vollbild beim Öffnen“ stehen hinter „Gerät“
-  (`data-reader-device`, Klick daneben und Escape schliessen nur das Feld); Kapseln deckend `bg-canvas` ohne
+  nur, was der Serie gehört (oben „Diese Serie“), als Squircles, die gewählte Wahl in ihrer eigenen Form (Sprache der
+  Sperre, Wunsch: „im neuen Stil wo die Einstellungen und Lockscreen hat“); „Mehr“ am Fuss öffnet daneben alle
+  Leseeinstellungen (`data-reader-panel`, Klick daneben und Escape schliessen nur das Feld; am Handy das Blatt) als
+  Bildkacheln (`reader/ReadChoices.tsx`, `TileChoice`, `role="radiogroup"`, statische SVG auf der Bühne) in „Nur diese
+  Serie“ und „Auf diesem Gerät, für alle Serien“ (Seitenleiste, Vollbild beim Öffnen). Dieselben Kacheln unter
+  Einstellungen → Lesen (Wunsch: „in den main Einstellungen hässlich“): Seitenleiste als Bilder, die Vorgaben je Art als
+  einklappbare Zeilen mit Vorschau und Beschreibung (`KindPreset`, `data-kind-toggle`, eine offen), Computer/Handy als
+  Umschalter; Kapseln deckend `bg-canvas` ohne
   Unschärfe; das Band ohne das Wort „Seite“, die Zahl daneben, höchstens 560 px. **„Als Kacheln“** (`KachelFrame` in
   `MerkParts.tsx`, `MerkKachel`, `SeriesKachel`; `data-merk-tiles`, `data-lesen-tiles`): 4:5, Cover über die ganze
   Kachel, Stand als Marke oben, eine Platte mit Name, Stand, +1 und Balken — die Platte lässt Tipps zur Kachel durch
@@ -1766,7 +1772,11 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   ist je Gerät, und der Verlauf der Merkliste wird über Geräte weiter als ganzer Eintrag zusammengeführt. **Jede Szene
   mit eigener Bewegung** (`scenes.ts`): Filmstreifen, aufgefächerte Seiten, Ziffernrad, Kette, Uhrzeiger, Konfetti;
   vier Übergänge im Wechsel. Zahlen passen in ihre Form (`fittedSize` in `scenes.ts`: eine Zahl in Courier wird bis zur
-  Breite ihrer Form verkleinert, nie mit „…“ gekürzt; geprüft mit sechsstelligen Werten im Bild, nicht im Szenario). **Nicht gelaufen:** gegen echtes Google Drive (doppelte Ordner, Leser-Vorgaben über
+  Breite ihrer Form verkleinert, nie mit „…“ gekürzt; geprüft mit sechsstelligen Werten im Bild, nicht im Szenario). **Wrapped endet mit einer Zusammenfassung** (`wrapped/WrappedSummary.tsx`,
+  `data-wrapped-summary`): nach der letzten Szene (von selbst oder mit →) alle Zahlen auf einer Seite in DOM statt Canvas
+  (Folgen, Sehzeit, Kapitel, Seiten, Tage, am Stück, Downloads, Bilder), stärkster Monat und Tag, der Typ, die
+  meistgeschauten Serien und Manga; ← geht zur letzten Szene, „Noch einmal ansehen“ an den Anfang. Die Endkarte im Bild
+  nennt dazu Seiten und Tage. **Nicht gelaufen:** gegen echtes Google Drive (doppelte Ordner, Leser-Vorgaben über
   Geräte), auf einem Telefon.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab

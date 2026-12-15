@@ -77,6 +77,10 @@ check('Der Leser auf diesem Gerät: Seitenleiste rechts, Vollbild beim Öffnen �
 // The presets of each kind, per hand (1.3.1): a manga on the phone as a strip, then back to Sondra's.
 await sheet.getByRole('radio', { name: 'Handy', exact: true }).click()
 const manga = sheet.locator('[data-kind-presets="phone"] [data-kind-preset="manga"]')
+check('Vorgaben je Art: eine Zeile mit Bild und Worten, zugeklappt', (await manga.locator('[data-kind-toggle] svg').count()) >= 1 && /Seite · von rechts/.test(await manga.innerText()) && (await manga.getByRole('radio').count()) === 0)
+await manga.locator('[data-kind-toggle]').click()
+check('… ein Klick zeigt die Kacheln mit Bildern', (await manga.getByRole('radio', { name: 'Streifen' }).count()) === 1 && (await manga.locator('[data-tile] svg').count()) >= 5)
+await page.screenshot({ path: `${OUT}einstellungen-lesen.png` })
 await manga.getByRole('radio', { name: 'Streifen' }).click()
 let presets = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:arten') ?? '{}'))
 check('Vorgaben je Art und Gerät: Manga am Handy als Streifen, der Computer unberührt', presets.phone?.manga?.mode === 'strip' && !presets.desk?.manga, JSON.stringify(presets))

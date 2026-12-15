@@ -415,17 +415,17 @@ async function saveKeepsHeader(page, label) {
   check('Handy: die Kapseln sind deckend (nach dem Ankommen)', !/rgba\(.*,\s*0?\.\d+\)/.test(capsuleLook.bg) && capsuleLook.opacity > 0.99, JSON.stringify(capsuleLook))
   await page.screenshot({ path: `${OUT}lesen-handy-leser.png` })
   await dialog(page).getByRole('button', { name: 'Leseeinstellungen' }).click()
-  await dialog(page).getByRole('button', { name: 'Streifen' }).waitFor()
-  check('Handy: „Leseeinstellungen“ öffnet ein Blatt mit Ansicht und Zoom', (await dialog(page).getByRole('button', { name: 'Streifen' }).isVisible()) && (await dialog(page).getByRole('button', { name: 'Verkleinern' }).isVisible()))
+  await dialog(page).getByRole('radio', { name: 'Streifen' }).waitFor()
+  check('Handy: „Leseeinstellungen“ öffnet ein Blatt mit Ansicht (als Bilder) und Zoom', (await dialog(page).getByRole('radio', { name: 'Streifen' }).isVisible()) && (await dialog(page).getByRole('button', { name: 'Verkleinern' }).isVisible()) && (await dialog(page).locator('[data-reader-panel] [data-tile] svg').count()) >= 6)
   await page.waitForTimeout(500)
   check('Handy: das Blatt passt in den Bildschirm', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
   await page.screenshot({ path: `${OUT}lesen-handy-blatt.png` })
   await page.keyboard.press('Escape')
-  await dialog(page).getByRole('button', { name: 'Streifen' }).waitFor({ state: 'detached' })
+  await dialog(page).getByRole('radio', { name: 'Streifen' }).waitFor({ state: 'detached' })
   check('Handy: Escape schliesst das Blatt, der Leser bleibt offen', (await dialog(page).count()) === 1)
   // 1.2.22: the slider can stand at a side — on this device, for every series.
   await dialog(page).getByRole('button', { name: 'Leseeinstellungen' }).first().click()
-  await dialog(page).getByRole('button', { name: 'Rechts', exact: true }).click()
+  await dialog(page).getByRole('radio', { name: 'Rechts', exact: true }).click()
   await page.keyboard.press('Escape')
   const side = dialog(page).locator('[data-side-band]')
   await side.waitFor({ timeout: 5_000 })
@@ -442,7 +442,7 @@ async function saveKeepsHeader(page, label) {
   await page.screenshot({ path: `${OUT}lesen-handy-seitlich.png` })
   // „Vollbild beim Öffnen“: closed and opened again, the reader asks for full screen by itself.
   await dialog(page).getByRole('button', { name: 'Leseeinstellungen' }).first().click()
-  await dialog(page).getByRole('button', { name: 'Vollbild beim Öffnen' }).click()
+  await dialog(page).getByRole('switch', { name: 'Vollbild beim Öffnen' }).click()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached', timeout: 5_000 })
@@ -829,13 +829,19 @@ async function saveKeepsHeader(page, label) {
   })
   check('Dunkles Thema: jede Beschriftung der Leiste ist lesbar (Kontrast ≥ 3,2)', unreadable.length === 0, unreadable.join(' | '))
   await page.screenshot({ path: `${OUT}lesen-leser-dunkel.png` })
-  // 1.3.5: the rail holds only this series' way of reading; the device's choices sit behind „Gerät“.
-  check('Schreibtisch: die Schiene trägt keine Geräte-Einstellungen mehr', (await dialog(page).getByRole('button', { name: 'Vollbild beim Öffnen' }).count()) === 0)
-  await dialog(page).getByRole('button', { name: 'Auf diesem Gerät' }).click()
-  await dialog(page).locator('[data-reader-device]').waitFor({ timeout: 3000 })
-  check('„Gerät“ öffnet daneben die Einstellungen dieses Geräts', (await dialog(page).locator('[data-reader-device]').getByRole('button', { name: 'Rechts', exact: true }).count()) === 1 && (await dialog(page).locator('[data-reader-device]').getByRole('button', { name: 'Vollbild beim Öffnen' }).count()) === 1)
+  // The rail holds only this series' quick choices; the whole panel — this series and this device — opens beside it (15.12.2026).
+  check('Schreibtisch: die Schiene trägt keine Geräte-Einstellungen', (await dialog(page).getByRole('switch', { name: 'Vollbild beim Öffnen' }).count()) === 0)
+  await dialog(page).getByRole('button', { name: 'Leseeinstellungen' }).click()
+  await dialog(page).locator('[data-reader-panel]').waitFor({ timeout: 3000 })
+  const panel = dialog(page).locator('[data-reader-panel]')
+  check(
+    '„Mehr“ öffnet daneben das Feld: diese Serie und dieses Gerät, als Bilder',
+    (await panel.getByRole('radio', { name: 'Rechts', exact: true }).count()) === 1 && (await panel.getByRole('switch', { name: 'Vollbild beim Öffnen' }).count()) === 1 && (await panel.getByRole('radio', { name: 'Doppelseite' }).count()) === 1 && (await panel.locator('[data-tile] svg').count()) >= 6,
+  )
+  const panelBox = await panel.boundingBox()
+  check('… und es passt in das Fenster', panelBox !== null && panelBox.y >= 0 && panelBox.y + panelBox.height <= 900 && panelBox.x >= 0, JSON.stringify(panelBox))
   await page.waitForTimeout(400)
-  const dimInPanel = await dialog(page).locator('[data-reader-device]').evaluate((root) => {
+  const dimInPanel = await panel.evaluate((root) => {
     const rgba = (text) => (text.match(/[\d.]+/g) ?? []).map(Number).concat([1]).slice(0, 4)
     const lum = ([r, g, b]) => [r, g, b].map((c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
     const ground = (node) => {
@@ -854,11 +860,11 @@ async function saveKeepsHeader(page, label) {
     }
     return bad
   })
-  check('Dunkles Thema: im Feld „Gerät“ ist jede Beschriftung lesbar (Kontrast ≥ 3,2)', dimInPanel.length === 0, dimInPanel.join(' | '))
+  check('Dunkles Thema: im Feld ist jede Beschriftung lesbar (Kontrast ≥ 3,2)', dimInPanel.length === 0, dimInPanel.join(' | '))
   await page.screenshot({ path: `${OUT}lesen-leser-geraet.png` })
   await page.keyboard.press('Escape')
   await page.waitForTimeout(150)
-  check('Escape schliesst nur das Feld, nicht den Leser', (await dialog(page).locator('[data-reader-device]').count()) === 0 && (await dialog(page).count()) === 1)
+  check('Escape schliesst nur das Feld, nicht den Leser', (await dialog(page).locator('[data-reader-panel]').count()) === 0 && (await dialog(page).count()) === 1)
 
   // Zoom, in the strip: the wheel scrolls, Ctrl + wheel zooms, the buttons and keys zoom.
   const zoomText = async () => ((await dialog(page).getByRole('button', { name: /^Zoom \d+ Prozent/ }).textContent()) ?? '').trim()
@@ -1842,7 +1848,9 @@ async function saveKeepsHeader(page, label) {
     await sheet.waitFor()
     await sheet.locator('[data-settings-nav="lesen"]').click()
     await sheet.getByRole('radio', { name: hand === 'desk' ? /^Computer/ : /^Handy/ }).first().click()
-    await sheet.locator(`[data-kind-presets="${hand}"] [data-kind-preset="other"]`).getByRole('radio', { name: mode, exact: true }).click()
+    const row = sheet.locator(`[data-kind-presets="${hand}"] [data-kind-preset="other"]`)
+    await row.locator('[data-kind-toggle]').click()
+    await row.getByRole('radio', { name: mode, exact: true }).click()
     await page.keyboard.press('Escape')
     await sheet.waitFor({ state: 'detached' }).catch(() => undefined)
   }
@@ -1869,8 +1877,8 @@ async function saveKeepsHeader(page, label) {
   await presetHere(phone.page, 'phone', 'Seite')
   await openBerserk(phone.page)
   await dialog(phone.page).getByRole('button', { name: 'Leseeinstellungen' }).first().click()
-  check('Handy: dieselbe Serie liest sich nach der Vorgabe des Handys (Seite), nicht nach der des Computers', (await dialog(phone.page).getByRole('button', { name: 'Seite', exact: true }).getAttribute('aria-pressed')) === 'true' && (await dialog(phone.page).getByRole('button', { name: 'Doppelseite' }).getAttribute('aria-pressed')) === 'false')
-  await dialog(phone.page).getByRole('button', { name: 'Streifen' }).click()
+  check('Handy: dieselbe Serie liest sich nach der Vorgabe des Handys (Seite), nicht nach der des Computers', (await dialog(phone.page).getByRole('radio', { name: 'Seite', exact: true }).getAttribute('aria-checked')) === 'true' && (await dialog(phone.page).getByRole('radio', { name: 'Doppelseite' }).getAttribute('aria-checked')) === 'false')
+  await dialog(phone.page).getByRole('radio', { name: 'Streifen' }).click()
   const reader = await phone.page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk?.reader ?? null)
   check('Handy: was im Leser umgestellt wird, gilt nur für das Handy', reader?.phone?.mode === 'strip' && reader?.mode === undefined, JSON.stringify(reader))
   await phone.page.screenshot({ path: `${OUT}lesen-handy-blatt.png` })

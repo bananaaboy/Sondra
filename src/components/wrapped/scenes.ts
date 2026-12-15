@@ -634,12 +634,14 @@ export function scenesFor(data: Wrapped): Scene[] {
     data.episodes > 0 ? { value: number(data.episodes), label: data.episodes === 1 ? 'Folge' : 'Folgen' } : null,
     data.minutes > 0 ? { value: timeLabel(data.minutes), label: 'Sehzeit' } : null,
     data.chapters > 0 ? { value: number(data.chapters), label: 'Kapitel' } : null,
+    data.pages > 0 ? { value: number(data.pages), label: 'Seiten' } : null,
+    data.activeDays > 0 ? { value: number(data.activeDays), label: data.activeDays === 1 ? 'Tag mit Sondra' : 'Tage mit Sondra' } : null,
     data.streak > 0 ? { value: number(data.streak), label: data.streak === 1 ? 'Tag am Stück' : 'Tage am Stück' } : null,
     // Downloads counted only part of the year have no room for „seit …“ here; „Und dazu“ says it.
     data.downloads > 0 && !data.downloadsSince ? { value: number(data.downloads), label: data.downloads === 1 ? 'Download' : 'Downloads' } : null,
   ]
     .filter((entry): entry is { value: string; label: string } => entry !== null)
-    .slice(0, 4)
+    .slice(0, 6)
   const favourite = data.watchTop[0]?.title ?? data.readTop[0]?.title ?? null
   scenes.push({
     id: 'ende',
@@ -670,14 +672,15 @@ export function scenesFor(data: Wrapped): Scene[] {
         const row = Math.floor(index / 2)
         const kk = easeOut(span(t, 0.6 + index * 0.15, 0.7))
         const x = 140 + col * ((W - 280) / 2)
-        const top = cardY + 420 + row * 300
+        // Three rows at most, so the favourite below keeps its place (15.12.2026: six numbers, not four).
+        const top = cardY + 410 + row * 215
         text(c, entry.value, x, top + (1 - kk) * 40, { size: 96, font: 'value', weight: 700, color: p.ink, alpha: kk, max: (W - 280) / 2 - 64 })
         text(c, entry.label, x, top + 70 + (1 - kk) * 40, { size: 40, weight: 600, color: p.muted, alpha: kk })
       })
       if (favourite) {
         const kk = easeOut(span(t, 1.3, 0.7))
-        text(c, 'Am liebsten', 140, cardY + 1060, { size: 38, weight: 600, color: p.muted, alpha: kk })
-        text(c, favourite, 140, cardY + 1140, { size: 64, weight: 800, color: p.ink, alpha: kk, max: W - 280 })
+        text(c, 'Am liebsten', 140, cardY + 1090, { size: 38, weight: 600, color: p.muted, alpha: kk })
+        text(c, favourite, 140, cardY + 1166, { size: 64, weight: 800, color: p.ink, alpha: kk, max: W - 280 })
       }
       typed(c, t, 1.8, 'Bis nächstes Jahr.', W / 2, H - 200, { size: 56, weight: 700, color: p.ink, align: 'center' }, 0.05)
     },
