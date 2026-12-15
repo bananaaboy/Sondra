@@ -137,35 +137,54 @@ export function setManySeriesPrefs(titles: string[], patch: (prefs: SeriesPrefs)
   if (changed) write(map)
 }
 
-export type SeriesReader = Partial<ReaderSettings> & { phone?: Partial<ReaderSettings> }
+/** `deskAt`/`phoneAt` (1.3.5): when each hand's part was last set — two devices merge each part on its own. */
+export type SeriesReader = Partial<ReaderSettings> & { phone?: Partial<ReaderSettings>; deskAt?: number; phoneAt?: number }
 
 const deskPart = (reader: SeriesReader | undefined): Partial<ReaderSettings> => {
-  const { phone: _phone, ...rest } = reader ?? {}
+  const { phone: _phone, deskAt: _deskAt, phoneAt: _phoneAt, ...rest } = reader ?? {}
   void _phone
+  void _deskAt
+  void _phoneAt
   return rest
 }
-/** The series' own choices for this hand: the phone's once it has them, else the shared ones from before 1.3.1. */
+const phoneOf = (reader: SeriesReader) => (reader.phone ? { phone: reader.phone, phoneAt: reader.phoneAt } : {})
+const deskOf = (reader: SeriesReader) => ({ ...deskPart(reader), ...(reader.deskAt ? { deskAt: reader.deskAt } : {}) })
+
+/** One series' reading, merged from two devices: each hand's part from the side that set it last. */
+export function mergeSeriesReader(a: SeriesReader | undefined, b: SeriesReader | undefined): SeriesReader | undefined {
+  if (!a || !b) return a ?? b
+  const desk = (b.deskAt ?? 0) > (a.deskAt ?? 0) ? b : a
+  const phone = (b.phoneAt ?? 0) > (a.phoneAt ?? 0) ? b : a
+  return { ...deskOf(desk), ...phoneOf(phone) }
+}
+/**
+ * The series' own choices for this hand. Since 1.3.5 the phone never borrows the desk's: until something is set on
+ * the phone it reads as the phone's presets say („Desktop und Handy getrennt … funktioniert nicht“ — a series set at
+ * the desk read the same on the phone, whatever the phone's presets were).
+ */
 export function ownReader(reader: SeriesReader | undefined, hand: Hand = readerHand()): Partial<ReaderSettings> {
-  if (hand === 'phone' && reader?.phone) return reader.phone
+  if (hand === 'phone') return reader?.phone ?? {}
   return deskPart(reader)
 }
 
 /** A change to how one series is read — for the hand it is read with now. */
 export function setSeriesReader(title: string, patch: Partial<ReaderSettings>, hand: Hand = readerHand()): void {
   const reader = prefsOf(title).reader ?? {}
+  const now = Date.now()
   if (hand === 'phone') {
-    setSeriesPrefs(title, { reader: { ...reader, phone: { ...ownReader(reader, 'phone'), ...patch } } })
+    setSeriesPrefs(title, { reader: { ...deskOf(reader), phone: { ...ownReader(reader, 'phone'), ...patch }, phoneAt: now } })
     return
   }
-  // The phone keeps what it read with until now; a change at the desk does not reach it.
-  setSeriesPrefs(title, { reader: { ...deskPart(reader), ...patch, phone: reader.phone ?? deskPart(reader) } })
+  // A change at the desk does not reach the phone.
+  setSeriesPrefs(title, { reader: { ...deskPart(reader), ...patch, deskAt: now, ...phoneOf(reader) } })
 }
 
 /** Back to the kind's (or the general) way — for this hand only. */
 export function clearSeriesReader(title: string, hand: Hand = readerHand()): void {
   const reader = prefsOf(title).reader ?? {}
-  if (hand === 'phone') setSeriesPrefs(title, { reader: { ...deskPart(reader), phone: {} } })
-  else setSeriesPrefs(title, { reader: { phone: reader.phone ?? deskPart(reader) } })
+  const now = Date.now()
+  if (hand === 'phone') setSeriesPrefs(title, { reader: { ...deskOf(reader), phone: {}, phoneAt: now } })
+  else setSeriesPrefs(title, { reader: { deskAt: now, ...phoneOf(reader) } })
 }
 
 /** Whether a series reads its own way on this hand. */
@@ -186,27 +205,36 @@ export const KIND_LABEL: Record<SeriesKind, string> = { manga: 'Manga', manhwa: 
  * recognised is right from the first page (1.3.1). A phone held upright reads a manga page filling the width and a
  * manhwa at full width; the desk keeps a manhwa to a readable column.
  */
-export const PRESETS_BUILT_IN: Record<Hand, Record<SeriesKind, Partial<ReaderSettings>>> = {
+/**
+ * `other` (1.3.5) is every series Sondra did not recognise — before, those read as the hidden general setting, and
+ * changing the three presets did nothing for them, which is most of a library with plain folder names.
+ */
+export type PresetKind = SeriesKind | 'other'
+export const PRESET_KINDS: PresetKind[] = ['manga', 'manhwa', 'comic', 'other']
+export const PRESET_LABEL: Record<PresetKind, string> = { ...KIND_LABEL, other: 'Nicht erkannt' }
+export const PRESETS_BUILT_IN: Record<Hand, Record<PresetKind, Partial<ReaderSettings>>> = {
   desk: {
     manga: { mode: 'single', rtl: true, fit: 'height' },
     manhwa: { mode: 'strip', rtl: false, width: 75 },
     comic: { mode: 'single', rtl: false, fit: 'height' },
+    other: { mode: 'strip', rtl: false, width: 75 },
   },
   phone: {
     manga: { mode: 'single', rtl: true, fit: 'width' },
     manhwa: { mode: 'strip', rtl: false, width: 100 },
     comic: { mode: 'single', rtl: false, fit: 'width' },
+    other: { mode: 'strip', rtl: false, width: 100 },
   },
 }
 export const PRESETS_KEY = 'sondra:lesen:arten'
-type Presets = Record<Hand, Record<SeriesKind, Partial<ReaderSettings>>>
+type Presets = Record<Hand, Record<PresetKind, Partial<ReaderSettings>>>
 
 export function readKindPresets(): Presets {
   try {
-    const own = JSON.parse(getLesen(PRESETS_KEY) ?? '{}') as Partial<Record<Hand, Partial<Record<SeriesKind, Partial<ReaderSettings>>>>>
+    const own = JSON.parse(getLesen(PRESETS_KEY) ?? '{}') as Partial<Record<Hand, Partial<Record<PresetKind, Partial<ReaderSettings>>>>>
     const out = {} as Presets
     for (const hand of ['desk', 'phone'] as Hand[])
-      out[hand] = Object.fromEntries((['manga', 'manhwa', 'comic'] as SeriesKind[]).map((kind) => [kind, { ...PRESETS_BUILT_IN[hand][kind], ...(own[hand]?.[kind] ?? {}) }])) as Record<SeriesKind, Partial<ReaderSettings>>
+      out[hand] = Object.fromEntries(PRESET_KINDS.map((kind) => [kind, { ...PRESETS_BUILT_IN[hand][kind], ...(own[hand]?.[kind] ?? {}) }])) as Record<PresetKind, Partial<ReaderSettings>>
     return out
   } catch {
     return PRESETS_BUILT_IN
@@ -215,8 +243,8 @@ export function readKindPresets(): Presets {
 
 export const useKindPresets = create<{ presets: Presets }>(() => ({ presets: readKindPresets() }))
 
-export function setKindPreset(hand: Hand, kind: SeriesKind, patch: Partial<ReaderSettings> | null): void {
-  let own: Partial<Record<Hand, Partial<Record<SeriesKind, Partial<ReaderSettings>>>>> = {}
+export function setKindPreset(hand: Hand, kind: PresetKind, patch: Partial<ReaderSettings> | null): void {
+  let own: Partial<Record<Hand, Partial<Record<PresetKind, Partial<ReaderSettings>>>>> = {}
   try {
     own = JSON.parse(getLesen(PRESETS_KEY) ?? '{}')
   } catch {
@@ -277,10 +305,17 @@ export function kindOf(prefs: SeriesPrefs, title?: string, source?: string): { k
   return { kind: kind ?? null, guessed: kind !== null && kind !== undefined }
 }
 
-/** How a series is read: the general setting (this hand's), then its kind's preset, then what was set for it. */
+/** How a series is read: the general setting (this hand's), then its kind's preset (or „Nicht erkannt“), then what was set for it. */
 export function readerFor(prefs: SeriesPrefs, general?: ReaderSettings, hand: Hand = readerHand(), title?: string, source?: string): ReaderSettings {
   const { kind } = kindOf(prefs, title, source)
-  return { ...DEFAULT_SETTINGS, ...(general ?? readSettings(hand)), ...(kind ? readKindPresets()[hand][kind] : {}), ...ownReader(prefs.reader, hand) }
+  return { ...DEFAULT_SETTINGS, ...(general ?? readSettings(hand)), ...readKindPresets()[hand][kind ?? 'other'], ...ownReader(prefs.reader, hand) }
+}
+
+/** Make what a series reads like now the preset of its kind on this hand, and let the series follow it again. */
+export function presetFromSeries(title: string, settings: ReaderSettings, kind: SeriesKind | null, hand: Hand = readerHand()): void {
+  const { mode, rtl, fit, width } = settings
+  setKindPreset(hand, kind ?? 'other', { mode, rtl, fit, width })
+  clearSeriesReader(title, hand)
 }
 
 /** Tags as typed („Action, Isekai“): trimmed, without repeats, in the order given. */

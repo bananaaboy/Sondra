@@ -88,6 +88,17 @@ const reset = () => {
   check('Merge: der spätere Stand gewinnt', file.stands.x.page, 9)
   check('Merge: ein Stand, den die andere Seite später wegnahm, bleibt weg', [file.stands.y, file.removed.y], [undefined, 60])
   check('Merge: die spätere Änderung an einer Serie gewinnt, ganz', file.series.s, { rating: 5, updatedAt: 20 })
+  {
+    // 1.3.5: how a series is read merges per hand — a later desk change keeps what the phone set.
+    const pa = emptyLesen()
+    const pb = emptyLesen()
+    pa.series.h = { rating: 2, updatedAt: 10, reader: { mode: 'single', deskAt: 1, phone: { mode: 'strip', width: 100 }, phoneAt: 9 } }
+    pb.series.h = { rating: 4, updatedAt: 30, reader: { mode: 'double', deskAt: 30 } }
+    const merged = mergeLesen(pa, pb).file.series.h
+    check('Merge: die Ansicht am Computer kommt vom späteren Computer, die am Handy vom Handy', [merged.rating, merged.reader], [4, { mode: 'double', deskAt: 30, phone: { mode: 'strip', width: 100 }, phoneAt: 9 }])
+    const { ownReader } = await import('../src/lib/mangaSeries')
+    check('Handy ohne eigene Ansicht nimmt die des Computers nicht', ownReader({ mode: 'single', width: 55 }, 'phone'), {})
+  }
   check('Merge: was nur eine Seite kennt, bleibt', [file.series.t?.notes, file.series.u?.notes], ['nur hier', 'nur dort'])
   check('Merge: die späteren Einstellungen gewinnen', file.settings?.value, '{"mode":"single"}')
   check('Merge: Zuordnungen zu Comick — die eigene Wahl, sonst die andere', file.comickLinks, { s: { hid: 'a' }, t: { hid: 'c' } })

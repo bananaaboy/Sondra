@@ -19,7 +19,7 @@ import { isOnline, removeDevice, renameThisDevice, setDevicesEnabled, useDevices
 import { connectDrive, disconnectDrive, driveLinked, openDriveDialog, setDriveSetting, useDrive } from '../lib/googleDrive'
 import { HAPTICS_SUPPORTED, haptic, setHapticsEnabled, useHapticsEnabled } from '../lib/haptics'
 import type { ReaderSettings } from '../lib/mangaMemory'
-import { KIND_LABEL, PRESETS_BUILT_IN, setKindPreset, useKindPresets, type SeriesKind } from '../lib/mangaSeries'
+import { PRESET_KINDS, PRESET_LABEL, PRESETS_BUILT_IN, setKindPreset, useKindPresets, type PresetKind } from '../lib/mangaSeries'
 import { hasWindowEvents, setPauseOnMinimize, usePauseOnMinimize } from '../lib/pauseOnMinimize'
 import { readerHand, setReaderDevice, useReaderDevice, type BandPlace, type Hand } from '../lib/readerDevice'
 import { ART_STEPS, shapePath, type ShapeName } from '../lib/shapes'
@@ -269,7 +269,7 @@ function PartArt({ part, size, beat, onTap }: { part: PartInfo; size: number; be
 /* -- Small pieces ------------------------------------------------------------------------------------------------- */
 
 /** A few choices of which one holds, as pills. */
-function Choice<T extends string>({ label, value, options, onChange, disabled }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; disabled?: boolean }) {
+function Choice<T extends string>({ label, value, options, onChange, disabled, onTint }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; disabled?: boolean; onTint?: boolean }) {
   return (
     <div className="flex flex-col gap-[8px]">
       <span className="text-small text-prose">{label}</span>
@@ -287,7 +287,7 @@ function Choice<T extends string>({ label, value, options, onChange, disabled }:
                 if (!on) haptic('tick')
                 onChange(option.value)
               }}
-              className={`press rounded-pill px-[14px] py-[6px] text-small transition-colors disabled:opacity-50 ${on ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'}`}
+              className={`press rounded-pill px-[14px] py-[6px] text-small transition-colors disabled:opacity-50 ${on ? 'bg-ink font-semibold text-on-ink' : onTint ? 'bg-canvas text-ink hover:bg-panel-mid' : 'bg-panel-soft text-ink hover:bg-panel-mid'}`}
             >
               {option.label}
             </button>
@@ -613,7 +613,7 @@ const WIDTHS: { value: string; label: string }[] = [
 ]
 const nearestWidth = (width: number | undefined): string => String([55, 75, 100].reduce((best, value) => (Math.abs(value - (width ?? 100)) < Math.abs(best - (width ?? 100)) ? value : best), 100))
 
-function KindPreset({ hand, kind }: { hand: Hand; kind: SeriesKind }) {
+function KindPreset({ hand, kind }: { hand: Hand; kind: PresetKind }) {
   const preset = useKindPresets((state) => state.presets[hand][kind])
   const built = PRESETS_BUILT_IN[hand][kind]
   const own = JSON.stringify({ ...built, ...preset }) !== JSON.stringify({ ...built })
@@ -621,7 +621,7 @@ function KindPreset({ hand, kind }: { hand: Hand; kind: SeriesKind }) {
   return (
     <div className="flex flex-col gap-[10px] rounded-card bg-panel-soft px-[14px] py-[12px]" data-kind-preset={kind}>
       <div className="flex items-center justify-between gap-[8px]">
-        <span className="text-body font-semibold text-ink">{KIND_LABEL[kind]}</span>
+        <span className="text-body font-semibold text-ink">{PRESET_LABEL[kind]}</span>
         {own ? (
           <button type="button" onClick={() => setKindPreset(hand, kind, null)} className="press text-small text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
             Wie Sondra es vorgibt
@@ -630,12 +630,14 @@ function KindPreset({ hand, kind }: { hand: Hand; kind: SeriesKind }) {
           <span className="text-small text-prose">Vorgabe von Sondra</span>
         )}
       </div>
-      <Choice label="Ansicht" value={mode} options={MODES} onChange={(next) => setKindPreset(hand, kind, { mode: next })} />
+      {kind === 'other' ? <span className="text-small leading-[1.45] text-prose">Serien, deren Art Sondra nicht erkennt — die meisten Ordner mit schlichten Namen.</span> : null}
+      <Choice onTint label="Ansicht" value={mode} options={MODES} onChange={(next) => setKindPreset(hand, kind, { mode: next })} />
       {mode === 'strip' ? (
-        <Choice label="Breite" value={nearestWidth(preset.width)} options={WIDTHS} onChange={(next) => setKindPreset(hand, kind, { width: Number(next) })} />
+        <Choice onTint label="Breite" value={nearestWidth(preset.width)} options={WIDTHS} onChange={(next) => setKindPreset(hand, kind, { width: Number(next) })} />
       ) : (
         <div className="flex flex-wrap gap-x-[20px] gap-y-[10px]">
           <Choice
+            onTint
             label="Richtung"
             value={preset.rtl ? 'rtl' : 'ltr'}
             options={[
@@ -645,6 +647,7 @@ function KindPreset({ hand, kind }: { hand: Hand; kind: SeriesKind }) {
             onChange={(next) => setKindPreset(hand, kind, { rtl: next === 'rtl' })}
           />
           <Choice
+            onTint
             label="Einpassen"
             value={preset.fit ?? 'height'}
             options={[
@@ -670,7 +673,7 @@ function ReadPart() {
       </Group>
       <Group title="So beginnt eine neue Serie">
         <p className="m-0 text-small leading-[1.55] text-prose">
-          Erkennt Sondra eine Serie als Manga, Manhwa oder Comic — am Namen, an der Quelle oder an der Form der Seiten —, liest sie sich von der ersten Seite an so. Was Sie im Leser für eine Serie umstellen, gilt danach nur für sie. Computer und Handy haben je ihre eigenen Vorgaben.
+          Erkennt Sondra eine Serie als Manga, Manhwa oder Comic — am Namen, an der Quelle oder an der Form der Seiten —, liest sie sich von der ersten Seite an so; alle anderen wie „Nicht erkannt“. Was Sie im Leser für eine Serie umstellen, gilt danach nur für sie und nur auf diesem Gerätetyp. Computer und Handy haben je ihre eigenen Vorgaben — eine Änderung am Computer erreicht das Handy nie.
         </p>
         <Choice
           label="Vorgaben für"
@@ -681,8 +684,8 @@ function ReadPart() {
           ]}
           onChange={setHand}
         />
-        <div className="grid gap-[10px] lg:grid-cols-3" data-kind-presets={hand}>
-          {(['manga', 'manhwa', 'comic'] as SeriesKind[]).map((kind) => (
+        <div className="grid gap-[10px] sm:grid-cols-2" data-kind-presets={hand}>
+          {PRESET_KINDS.map((kind) => (
             <KindPreset key={`${hand}-${kind}`} hand={hand} kind={kind} />
           ))}
         </div>

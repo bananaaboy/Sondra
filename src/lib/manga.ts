@@ -19,7 +19,7 @@ import { blobSource, openZip, type ByteSource, type OpenedZip, type ZipEntryInfo
 import type { DirectoryHandle } from './folder'
 import { getLesen, setLesen } from './lesenStore'
 
-export const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp)$/i
+export const IMAGE_EXT = /\.(jpe?g|jfif|png|webp|gif|avif|bmp)$/i
 export const ARCHIVE_EXT = /\.(cbz|zip|cbr|rar|pdf)$/i
 /** Comic formats that are not read: counted, so the page can say so. */
 export const UNSUPPORTED_EXT = /\.(7z|cb7|epub)$/i
