@@ -8,7 +8,7 @@
  * Where one stopped is kept per chapter and found again on the next opening.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
 import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
@@ -16,9 +16,11 @@ import { haptic } from '../../../lib/haptics'
 import { clampZoom, offsetAround, roundZoom, rubberOffset, rubberZoom, settle, snapZoom, ZOOM_MAX, ZOOM_MIN, type Point } from '../../../lib/readerZoom'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
 import { clearSeriesReader, displayName, kindFromPages, kindOf, KIND_LABEL, noteKind, ownReader, readerFor, readsOwnWay, setSeriesReader, useKindPresets, useSeriesPrefs } from '../../../lib/mangaSeries'
-import { readerHand } from '../../../lib/readerDevice'
-import { setReaderDevice, useReaderDevice } from '../../../lib/readerDevice'
+import { AUTO_SPEEDS, readerHand, setReaderDevice, useReaderDevice } from '../../../lib/readerDevice'
+import { holdScreenAwake } from '../../../lib/wakeLock'
+import { lessMotion } from '../../../lib/snow'
 import { PageSlider } from './PageSlider'
+import { ReaderComfort } from './ReaderComfort'
 import { reportFinished } from '../../../lib/comick'
 import { ReadError, readProblem } from '../../../lib/driveRead'
 import { ArchiveError, archiveProblem } from '../../../lib/comicFormats'
@@ -83,6 +85,10 @@ function spreadAt(index: number, count: number, slots: Slot[]): number[] {
 export function MangaReader({ root, series, chapters, start, onClose, onGallery }: { root: MangaRoot; series: Series; chapters: Chapter[]; start: number; onClose: () => void; onGallery?: () => void }) {
   const [chapterIndex, setChapterIndex] = useState(start)
   const chapter = chapters[chapterIndex]
+  const chapterIndexRef = useRef(chapterIndex)
+  chapterIndexRef.current = chapterIndex
+  const chaptersCountRef = useRef(chapters.length)
+  chaptersCountRef.current = chapters.length
   // How this series is read: the general setting, its kind, what was set for it. A change made here is for this series.
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)])
   const prefsRef = useRef(prefs)
@@ -213,6 +219,10 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const zoomPill = useRef<HTMLSpanElement>(null)
   const dragged = useRef(false)
   const pointers = useRef(new Map<number, Point>())
+  /** A finger turning the page (1.3.5): the page follows it sideways, and goes or springs back on letting go. */
+  const swipe = useRef<{ x: number; y: number; dx: number; active: boolean; at: number; v: number } | null>(null)
+  /** How far off the next page comes in, after a swipe (further than after a tap). */
+  const turnReach = useRef(0)
   const modeRef = useRef(settings.mode)
   modeRef.current = settings.mode
   /** The view while a hand or a glide is at work; in the strip `o` is the column's corner then, `s0` the scroll then. */
@@ -600,8 +610,28 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   )
 
   /** A page's picture into the chapter that holds it now — this one, or the one hanging below (which may have become this one meanwhile). */
+  /** Pages that arrive in the same frame go in with one render, not one each (three come at once while scrolling). */
+  const arriving = useRef(new Map<string, { id: string; index: number; slot: Slot }>())
+  const arrivingFrame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(arrivingFrame.current), [])
   const putSlot = useCallback((id: string, index: number, slot: Slot) => {
-    if (chapterIdRef.current === id) return setSlots((all) => all.map((old, i) => (i === index ? slot : old)))
+    if (chapterIdRef.current === id) {
+      arriving.current.set(`${id}#${index}`, { id, index, slot })
+      if (arrivingFrame.current) return
+      arrivingFrame.current = requestAnimationFrame(() => {
+        arrivingFrame.current = 0
+        const now = chapterIdRef.current
+        const batch = new Map<number, Slot>()
+        for (const entry of arriving.current.values()) {
+          // The chapter changed meanwhile: such a picture belongs to none shown.
+          if (entry.id === now) batch.set(entry.index, entry.slot)
+          else if (entry.slot.url) URL.revokeObjectURL(entry.slot.url)
+        }
+        arriving.current = new Map()
+        if (batch.size) setSlots((all) => all.map((old, i) => batch.get(i) ?? old))
+      })
+      return
+    }
     if (belowRef.current?.chapter.id === id) {
       return setBelow((seg) => {
         if (seg?.chapter.id !== id) return seg
@@ -623,9 +653,17 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         (blob) => {
           const url = URL.createObjectURL(blob)
           const probe = new Image()
-          probe.onload = () => (loading.current.delete(key), putSlot(id, index, { url, ratio: probe.naturalWidth / Math.max(1, probe.naturalHeight) }))
-          probe.onerror = () => (loading.current.delete(key), URL.revokeObjectURL(url), putSlot(id, index, { failed: true }))
+          probe.decoding = 'async'
           probe.src = url
+          // Decoded before it is shown (15.12.2026, „smoother“): a large page that arrives undecoded is decoded while it
+          // is first painted, and that frame is the jolt one feels scrolling into it. `decode()` does it off the frame.
+          const done = () => (loading.current.delete(key), putSlot(id, index, { url, ratio: probe.naturalWidth / Math.max(1, probe.naturalHeight) }))
+          probe.decode().then(done, () => {
+            // A browser that cannot decode ahead (or an image that only loads): the old way, on load.
+            if (probe.complete && probe.naturalWidth) return done()
+            probe.onload = done
+            probe.onerror = () => (loading.current.delete(key), URL.revokeObjectURL(url), putSlot(id, index, { failed: true }))
+          })
         },
         (failure: unknown) => {
           loading.current.delete(key)
@@ -840,6 +878,83 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     }
   }, [pages, settings.mode, ensure, ensureBelow, release, slots.length, below?.chapter.id, below?.slots.length, readingMoved])
 
+  /* -- The screen stays on while reading (1.3.5) ------------------------------------------------------ */
+  // A phone dims after its half minute; a page read slowly is longer than that. The browser lets go of the lock when
+  // the page is hidden, so it is asked again on coming back.
+  useEffect(() => {
+    if (!device.awake) return
+    let release: (() => void) | null = null
+    let gone = false
+    const hold = () => {
+      release?.()
+      release = null
+      void holdScreenAwake().then((letGo) => (gone ? letGo() : (release = letGo)))
+    }
+    hold()
+    const back = () => document.visibilityState === 'visible' && hold()
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      gone = true
+      document.removeEventListener('visibilitychange', back)
+      release?.()
+    }
+  }, [device.awake])
+
+  /* -- Scrolling by itself (1.3.5) ------------------------------------------------------------------- */
+  // Only in the strip. A finger on the page holds it, the wheel pauses it a moment; it goes on along the road into
+  // the next chapter and stops where there is no more.
+  const [auto, setAuto] = useState(false)
+  const autoRef = useRef(false)
+  autoRef.current = auto
+  useEffect(() => {
+    if (settings.mode !== 'strip') setAuto(false)
+  }, [settings.mode])
+  useEffect(() => {
+    const box = scroller.current
+    if (!auto || settings.mode !== 'strip' || !pages || !box) return
+    const speed = AUTO_SPEEDS[device.autoSpeed] ?? AUTO_SPEEDS[2]
+    let pos = box.scrollTop
+    let last = performance.now()
+    let held = false
+    let waitUntil = 0
+    let raf = 0
+    const tick = (now: number) => {
+      const dt = Math.min(64, now - last)
+      last = now
+      // A scroll of one's own (a key, the slider): go on from there.
+      if (Math.abs(box.scrollTop - pos) > 2) pos = box.scrollTop
+      if (!held && now > waitUntil && !document.hidden && !steering.current) {
+        const end = box.scrollHeight - box.clientHeight
+        pos = Math.min(end, pos + (speed * dt) / 1000)
+        box.scrollTop = pos
+        // The end of the last chapter: nothing more comes below.
+        if (pos >= end - 1 && !belowRef.current && chapterIndexRef.current + 1 >= chaptersCountRef.current) {
+          setAuto(false)
+          return
+        }
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    const hold = () => (held = true)
+    const letGo = () => {
+      held = false
+      waitUntil = performance.now() + 700
+    }
+    const wheel = () => (waitUntil = performance.now() + 1200)
+    box.addEventListener('pointerdown', hold)
+    window.addEventListener('pointerup', letGo)
+    window.addEventListener('pointercancel', letGo)
+    box.addEventListener('wheel', wheel, { passive: true })
+    return () => {
+      cancelAnimationFrame(raf)
+      box.removeEventListener('pointerdown', hold)
+      window.removeEventListener('pointerup', letGo)
+      window.removeEventListener('pointercancel', letGo)
+      box.removeEventListener('wheel', wheel)
+    }
+  }, [auto, settings.mode, pages, device.autoSpeed])
+
   // In the strip, the place found is scrolled to once the first pages have a shape.
   const scrolledTo = useRef<string>('')
   useEffect(() => {
@@ -935,6 +1050,56 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     return spreadAt(two, pages?.count ?? 0, slotsRef.current).length === 2 || two === 0 ? Math.max(0, two) : index - 1
   }
 
+  /* -- Turning with a finger, and the page coming in from its side (1.3.5: „smoother und flüssiger“) ------------- */
+  const SETTLE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
+  const undoSwipe = () => {
+    const turning = swipe.current
+    swipe.current = null
+    const layer = pageLayer.current
+    if (!turning?.active || !layer) return
+    layer.style.transform = 'translate(0px, 0px) scale(1)'
+    if (!lessMotion()) layer.animate([{ transform: `translate(${turning.dx}px, 0px) scale(1)` }, { transform: 'translate(0px, 0px) scale(1)' }], { duration: 220, easing: SETTLE })
+  }
+  const finishSwipe = () => {
+    const turning = swipe.current
+    const layer = pageLayer.current
+    const width = viewport.current?.clientWidth ?? window.innerWidth
+    if (!turning || !layer) return
+    // Far enough, or thrown: the page goes. Leftwards is on in a book read from the left, back in one read from the right.
+    const goes = Math.abs(turning.dx) > width * 0.18 || (Math.abs(turning.v) > 0.45 && Math.abs(turning.dx) > 24)
+    if (!goes) return undoSwipe()
+    swipe.current = null
+    const toLeft = turning.dx < 0
+    const direction: -1 | 1 = (toLeft ? 1 : -1) * (settings.rtl ? -1 : 1) as -1 | 1
+    const away = (toLeft ? -1 : 1) * width * 0.55
+    const turn = () => {
+      layer.style.transform = 'translate(0px, 0px) scale(1)'
+      turnReach.current = width * 0.35
+      haptic('tick')
+      step(direction)
+    }
+    if (lessMotion()) return turn()
+    const out = layer.animate([{ transform: `translate(${turning.dx}px, 0px) scale(1)`, opacity: 1 }, { transform: `translate(${away}px, 0px) scale(1)`, opacity: 0.2 }], { duration: 130, easing: 'ease-in', fill: 'forwards' })
+    out.onfinish = () => {
+      turn()
+      out.cancel()
+    }
+  }
+  // The page shown changed by a page or two (a tap, a key, a swipe): it comes in from the side it was turned to.
+  const shownBefore = useRef<{ page: number; chapter: string } | null>(null)
+  useLayoutEffect(() => {
+    const before = shownBefore.current
+    shownBefore.current = { page, chapter: chapter.id }
+    const layer = pageLayer.current
+    const reach = turnReach.current
+    turnReach.current = 0
+    if (!before || settings.mode === 'strip' || !layer || lessMotion() || steering.current || zoomRef.current > 1.001) return
+    const change = before.chapter === chapter.id ? page - before.page : 0
+    if (change === 0 || Math.abs(change) > 2) return
+    const from = Math.sign(change) * (settings.rtl ? -1 : 1) * (reach || 56)
+    layer.animate([{ transform: `translate(${from}px, 0px) scale(1)`, opacity: reach ? 0.3 : 0.55 }, { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }], { duration: reach ? 260 : 220, easing: SETTLE })
+  }, [page, chapter.id, settings.mode, settings.rtl])
+
   /* -- Keys ------------------------------------------------------------------------------------------- */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -946,6 +1111,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       const back = settings.rtl ? 'ArrowRight' : 'ArrowLeft'
       if (event.key === 'Escape') (croppingRef.current ? (setCropping(false), setDrag(null)) : sheetOpen.current ? setSheet(false) : onClose())
       else if (event.key === 'f' || event.key === 'F') void toggleFullscreen()
+      else if ((event.key === 'a' || event.key === 'A') && settings.mode === 'strip') setAuto((on) => !on)
       else if (event.key === '+' || event.key === '=') zoomBy(1.25)
       else if (event.key === '-') zoomBy(0.8)
       else if (event.key === '0') setZoom(1)
@@ -998,7 +1164,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       )
     }
     return slot?.url ? (
-      <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} data-shot className={className} />
+      <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} decoding="async" data-shot className={`page-in ${className}`} />
     ) : (
       <div className="grid min-h-[200px] place-items-center text-small text-stage-ink/70">Lädt …</div>
     )
@@ -1020,7 +1186,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       onTouchStart={() => (touched.current = Date.now())}
       onWheel={() => (touched.current = Date.now())}
     >
-      <div ref={column} className="mx-auto flex flex-col" style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})`, willChange: COARSE ? 'transform' : undefined }}>
+      <div ref={column} className={`mx-auto flex flex-col ${device.gap ? 'gap-[14px]' : ''}`} style={{ width: `calc(${stripWidth(settings.width)} * ${zoom})`, willChange: COARSE ? 'transform' : undefined }}>
         {/* One road: the chapters read before, this one, the next — each under its own key, so going on moves nothing. */}
         {[...above.map((seg) => ({ seg, role: 'above' as const })), { seg: { chapter, index: chapterIndex, slots } as Segment, role: 'here' as const }, ...(below ? [{ seg: below, role: 'below' as const }] : [])].map(
           ({ seg, role }, order) => (
@@ -1039,7 +1205,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
                   </div>
                 ) : (
                   <div key={index} data-below-page={role === 'below' ? index : undefined} style={{ aspectRatio: slot.ratio ?? 0.7 }} className="w-full bg-stage">
-                    {slot.url ? <img src={slot.url} alt="" draggable={false} className="block h-auto w-full select-none" /> : null}
+                    {slot.url ? <img src={slot.url} alt="" draggable={false} decoding="async" className="page-in block h-auto w-full select-none" /> : null}
                   </div>
                 ),
               )}
@@ -1090,6 +1256,8 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         if (event.pointerType === 'touch') touchSeen.current = Date.now()
         pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
         const zoomed = (live.current?.z ?? zoomRef.current) > 1.001
+        swipe.current = !zoomed && pointers.current.size === 1 && event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY, dx: 0, active: false, at: performance.now(), v: 0 } : null
+        if (pointers.current.size === 2) undoSwipe()
         if (pointers.current.size === 2) {
           const view = beginLive()
           if (view) {
@@ -1115,6 +1283,24 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         const before = pointers.current.get(event.pointerId)
         if (!before) return
         pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        const turning = swipe.current
+        if (turning && pointers.current.size === 1) {
+          const dx = event.clientX - turning.x
+          const dy = event.clientY - turning.y
+          if (!turning.active && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            turning.active = true
+            dragged.current = true
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }
+          if (turning.active) {
+            const now = performance.now()
+            turning.v = turning.v * 0.5 + ((dx - turning.dx) / Math.max(1, now - turning.at)) * 0.5
+            turning.at = now
+            turning.dx = dx
+            if (pageLayer.current) pageLayer.current.style.transform = `translate(${dx}px, 0px) scale(1)`
+            return
+          }
+        }
         const view = live.current
         const start = pinchStart.current
         if (pointers.current.size === 2 && start && view) {
@@ -1150,6 +1336,12 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       onPointerUp={(event) => {
         const wasTap = !dragged.current && pointers.current.size === 1 && event.pointerType === 'touch'
         pointers.current.delete(event.pointerId)
+        if (swipe.current?.active) {
+          finishSwipe()
+          window.setTimeout(() => (dragged.current = false), 0)
+          return
+        }
+        swipe.current = null
         if (pinchStart.current && pointers.current.size < 2) {
           pinchStart.current = null
           const rest = [...pointers.current.values()][0]
@@ -1172,6 +1364,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       }}
       onPointerCancel={(event) => {
         pointers.current.delete(event.pointerId)
+        undoSwipe()
         if (pointers.current.size === 0) {
           const pinched = pinchStart.current !== null
           pinchStart.current = null
@@ -1421,6 +1614,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       <PanelGroup title="Auf diesem Gerät, für alle Serien" shape="squircle">
         <TileChoice label="Seitenleiste" value={device.band} options={BAND_OPTIONS} onChange={(band) => setReaderDevice({ band })} maxTile={112} />
         <Toggle label="Vollbild beim Öffnen" checked={device.fullscreen} onChange={(fullscreen) => setReaderDevice({ fullscreen })} />
+        <ReaderComfort />
       </PanelGroup>
     </>
   )
@@ -1433,6 +1627,30 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   return createPortal(
     <div ref={frame} role="dialog" data-reader data-mode={settings.mode} aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {body}
+
+      {/* Darker and warmer for reading at night (1.3.5): over the pages, under everything that floats; it takes no tap. */}
+      {device.dim > 0 || device.warm ? (
+        // No z-index here: it would make its own group, and „warm“ would multiply with nothing instead of the pages.
+        <div aria-hidden data-reader-shade className="pointer-events-none absolute inset-0">
+          {device.warm ? <div className="absolute inset-0 bg-[#ffb36b] opacity-[0.5] mix-blend-multiply" /> : null}
+          {device.dim > 0 ? <div className="absolute inset-0 bg-black" style={{ opacity: device.dim }} /> : null}
+        </div>
+      ) : null}
+
+      {/* Scrolling by itself with the bars away: one quiet button to stop it. */}
+      {auto && !chrome ? (
+        <div className="pointer-events-none absolute bottom-[max(18px,calc(var(--edge-bottom)+14px))] right-[max(14px,var(--edge-right))] z-20">
+          <button
+            type="button"
+            onClick={() => setAuto(false)}
+            aria-label="Automatisch scrollen anhalten"
+            className={`${capsule} press pointer-events-auto flex h-[44px] items-center gap-[6px] px-[14px] text-small font-semibold`}
+          >
+            <Icon d="M7 4.5v11M13 4.5v11" />
+            Anhalten
+          </button>
+        </div>
+      ) : null}
 
       <div
         role="status"
@@ -1521,6 +1739,20 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
                   </div>
                 ) : null}
               </>
+            ) : null}
+            {settings.mode === 'strip' ? (
+              <button
+                type="button"
+                aria-pressed={auto}
+                aria-label="Automatisch scrollen"
+                data-reader-auto
+                onClick={() => setAuto((on) => !on)}
+                title={auto ? 'Anhalten (A)' : 'Von selbst weiterscrollen (A) — ein Finger auf der Seite hält an'}
+                className={`press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold ${auto ? 'bg-ink text-on-ink' : 'hover:bg-panel-soft'}`}
+              >
+                <Icon d={auto ? 'M7 4.5v11M13 4.5v11' : 'M7 4.5l8.5 5.5L7 15.5z'} />
+                <span className="hidden md:inline">{auto ? 'Anhalten' : 'Automatisch'}</span>
+              </button>
             ) : null}
             <button
               type="button"

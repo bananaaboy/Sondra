@@ -36,6 +36,7 @@ import { DeviceGlyph } from './DeviceSend'
 import { openGetAppDialog } from './GetApp'
 import { ProfileSettings } from './Profiles'
 import { PinSettings } from './PinDialog'
+import { ReaderComfort } from './panels/reader/ReaderComfort'
 import { PushSettingsLink } from './PushSettings'
 import { VibrationDemo } from './VibrationDemo'
 import { openWhatsNew } from './WhatsNew'
@@ -735,6 +736,7 @@ function ReadPart() {
       <Group title="Auf diesem Gerät, für alle Serien">
         <TileChoice label="Wo die Seitenleiste steht" value={reader.band} options={BAND_OPTIONS} onChange={(band) => setReaderDevice({ band })} />
         <Toggle label="Vollbild beim Öffnen eines Kapitels" checked={reader.fullscreen} onChange={(fullscreen) => setReaderDevice({ fullscreen })} hint="Der Browser kann es ablehnen; dann bleibt es beim Fenster." />
+        <ReaderComfort wide />
       </Group>
       <Group title="So beginnt eine neue Serie">
         <p className="m-0 text-small leading-[1.55] text-prose">

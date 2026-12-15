@@ -18,9 +18,14 @@
  * the main way beside it as three things it does and one large button, the
  * second best as a quiet link under it; the other ways (Windows) and the
  * install steps (Android) as tiles in a row beneath.
+ *
+ * 15.12.2026, in the shapes of the lock and the settings („wenn man Sondra herunterladen will, das soll auch das neue
+ * Design bekommen“): the head is the shapes with the mark, the device is drawn as three layers with its sign
+ * (`DeviceArt`, the laptop and phone pictures are gone), ticks and step numbers stand in shapes, the other ways carry a
+ * mark that takes its shape under the pointer. No rings: a tint gives a tile its edge.
  */
 
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 
 import {
   ANDROID_APK,
@@ -35,8 +40,9 @@ import {
   onWindowsArm,
 } from '../lib/desktop'
 import { useBrowserInstall } from '../lib/install'
+import { shapePath, type ShapeName } from '../lib/shapes'
 import { Mark } from './AppShell'
-import { LaptopArt, PhoneArt } from './StartArt'
+import { ShapeArt, ShapeMark, TouchMark } from './ShapeArt'
 
 function DownloadIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   return (
@@ -102,12 +108,49 @@ function WindowIcon({ className = 'h-5 w-5' }: { className?: string }) {
   )
 }
 
-function Check() {
+const CHECK_SHAPES: ShapeName[] = ['cookie9', 'flower', 'clover']
+
+function Check({ index = 0 }: { index?: number }) {
   return (
-    <span className="mt-[2px] grid size-[20px] shrink-0 place-items-center rounded-pill bg-ink text-on-ink">
-      <svg viewBox="0 0 16 16" className="size-[12px]" fill="none" aria-hidden>
+    <ShapeMark shape={CHECK_SHAPES[index % CHECK_SHAPES.length]} tint="bg-ink" className="mt-[1px] size-[22px]">
+      <svg viewBox="0 0 16 16" className="size-[12px] text-on-ink" fill="none" aria-hidden>
         <path d="M4 8.4l2.6 2.6L12 5.4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
+    </ShapeMark>
+  )
+}
+
+/** The device as the shapes draw it (15.12.2026, „soll auch das neue Design bekommen“): three layers, the device's sign
+ * in the middle, two small shapes beside it; a pointer over the block turns the layers and gives the core its shape. */
+const DEVICE_ART: Record<Platform, { shapes: [ShapeName, ShapeName, ShapeName]; hover: ShapeName; satellites: [ShapeName, ShapeName] }> = {
+  windows: { shapes: ['cookie9', 'clover', 'squircle'], hover: 'cookie4', satellites: ['gem', 'cookie5'] },
+  android: { shapes: ['flower', 'cookie7', 'squircle'], hover: 'burst', satellites: ['clover', 'gem'] },
+}
+function DeviceArt({ platform }: { platform: Platform }) {
+  const art = DEVICE_ART[platform]
+  const layer = (shape: ShapeName, size: string, tint: string, turn: string, delay: number, extra = '') => (
+    <span
+      className={`shape-in shape-morph absolute ${tint} ${turn} ${extra}`}
+      style={{ width: size, height: size, clipPath: shapePath(shape), animationDelay: `${delay}ms` } as CSSProperties}
+    />
+  )
+  return (
+    <span aria-hidden data-get-app-art={platform} className="relative grid aspect-square h-full max-h-[200px] place-items-center">
+      {layer(art.shapes[0], '100%', 'bg-canvas', 'rotate-[8deg] group-hover:rotate-[-8deg] group-hover:scale-[1.04]', 0)}
+      {layer(art.shapes[1], '72%', 'bg-panel-mid', 'rotate-[-12deg] group-hover:rotate-[14deg]', 60)}
+      <span
+        className="shape-in shape-morph absolute bg-ink [clip-path:var(--core)] group-hover:[clip-path:var(--core-hover)] group-hover:scale-[1.06]"
+        style={{ width: '46%', height: '46%', '--core': shapePath(art.shapes[2]), '--core-hover': shapePath(art.hover), animationDelay: '120ms' } as CSSProperties}
+      />
+      {platform === 'windows' ? <WindowIcon className="relative h-[20%] w-[20%] text-on-ink" /> : <PhoneIcon className="relative h-[20%] w-[20%] text-on-ink" />}
+      <span className="absolute -right-[4%] top-[6%]">
+        <ShapeMark shape={art.satellites[0]} tint="bg-ink" className="size-[34px] transition-transform duration-500 group-hover:-translate-y-[6px]">
+          <DownloadIcon className="h-[14px] w-[14px] text-on-ink" />
+        </ShapeMark>
+      </span>
+      <span className="absolute -left-[2%] bottom-[8%]">
+        <ShapeMark shape={art.satellites[1]} tint="bg-panel-mid" className="size-[26px] transition-transform duration-500 group-hover:translate-x-[-6px]" />
+      </span>
     </span>
   )
 }
@@ -139,7 +182,7 @@ function MainWay({
 }) {
   return (
     <div className="grid grid-cols-1 items-center gap-[20px] md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] md:gap-[28px]">
-      <div className="rise grid aspect-[320/210] w-full place-items-center overflow-hidden rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line max-md:hidden">
+      <div className="rise group grid aspect-[320/210] w-full place-items-center overflow-hidden rounded-card bg-panel-soft p-[24px] max-md:hidden">
         {art}
       </div>
       <div className="flex min-w-0 flex-col gap-[14px]">
@@ -148,9 +191,9 @@ function MainWay({
           <p className="value m-0 text-small text-prose">{facts}</p>
         </div>
         <ul className="m-0 flex max-w-none list-none flex-col gap-[8px] p-0">
-          {points.map((point) => (
+          {points.map((point, index) => (
             <li key={point} className="flex max-w-none items-start gap-[10px] text-body text-ink">
-              <Check />
+              <Check index={index} />
               <span>{point}</span>
             </li>
           ))}
@@ -171,10 +214,12 @@ function MainWay({
 }
 
 /** A further way, as a tile on a tint: icon, name, one sentence, its action at the foot. */
-function OtherWay({ icon, title, children, action }: { icon: ReactNode; title: string; children: ReactNode; action?: ReactNode }) {
+function OtherWay({ icon, shape, title, children, action }: { icon: ReactNode; shape: ShapeName; title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <li className="flex max-w-none flex-col gap-[8px] rounded-card bg-panel-soft p-[16px] text-ink">
-      <span className="text-ink">{icon}</span>
+    <li className="group flex max-w-none flex-col gap-[8px] rounded-card bg-panel-soft p-[16px] text-ink transition-colors duration-200 hover:bg-panel-mid">
+      <TouchMark shape={shape} size={40} tint="bg-canvas">
+        {icon}
+      </TouchMark>
       <span className="text-body font-semibold">{title}</span>
       <span className="text-small leading-[1.5] text-prose">{children}</span>
       {action ? <span className="mt-auto pt-[6px]">{action}</span> : null}
@@ -183,9 +228,10 @@ function OtherWay({ icon, title, children, action }: { icon: ReactNode; title: s
 }
 
 const SMALL_ACTION =
-  'press inline-flex items-center gap-[8px] rounded-nav px-[14px] py-[8px] text-small font-semibold text-ink ring-1 ring-inset ring-rule hover:bg-panel-soft'
+  'press inline-flex items-center gap-[8px] rounded-nav bg-canvas px-[14px] py-[8px] text-small font-semibold text-ink hover:bg-ink hover:text-on-ink'
 
 type Platform = 'windows' | 'android'
+const STEP_SHAPES: ShapeName[] = ['cookie9', 'clover', 'flower', 'gem']
 
 function DefenderDialog({
   open,
@@ -342,8 +388,8 @@ export function GetAppButton() {
   const setup = arm ? WINDOWS_SETUP_ARM64 : WINDOWS_SETUP
   const otherSetup = arm ? WINDOWS_SETUP : WINDOWS_SETUP_ARM64
   const platforms: { id: Platform; label: string; icon: ReactNode }[] = [
-    { id: 'windows', label: 'Windows', icon: <WindowIcon className="h-[16px] w-[16px]" /> },
-    { id: 'android', label: 'Android', icon: <PhoneIcon className="h-[16px] w-[16px]" /> },
+    { id: 'windows', label: 'Windows', icon: <WindowIcon className="h-[13px] w-[13px]" /> },
+    { id: 'android', label: 'Android', icon: <PhoneIcon className="h-[13px] w-[13px]" /> },
   ]
   if (ON_ANDROID) platforms.reverse()
 
@@ -375,8 +421,11 @@ export function GetAppButton() {
       >
         <div className="flex flex-col gap-[22px] p-[20px] sm:p-[32px]">
           <div className="flex items-start justify-between gap-[16px]">
-            <div className="flex items-center gap-[14px]">
-              <Mark className="h-[36px] w-[36px] text-ink sm:h-[44px] sm:w-[44px]" />
+            <div className="flex items-center gap-[16px]">
+              <span className="relative grid shrink-0 place-items-center" data-get-app-head>
+                <ShapeArt shapes={['cookie9', 'flower', 'squircle']} className="size-[60px] sm:size-[76px]" />
+                <Mark className="absolute h-[24%] w-[24%] text-on-ink" />
+              </span>
               <div className="flex flex-col">
                 <h2 id="get-app-title" className="m-0 text-subheading font-semibold text-ink sm:text-heading-sm">
                   Sondra als App
@@ -408,11 +457,13 @@ export function GetAppButton() {
                   aria-selected={on}
                   aria-controls="get-app-ways"
                   onClick={() => setPlatform(entry.id)}
-                  className={`press inline-flex items-center gap-[8px] rounded-pill px-[14px] py-[7px] text-small font-semibold ${
-                    on ? 'bg-ink text-on-ink' : 'text-prose ring-1 ring-inset ring-line hover:text-ink hover:ring-rule'
+                  className={`press inline-flex items-center gap-[8px] rounded-pill py-[6px] pl-[6px] pr-[14px] text-small font-semibold transition-colors ${
+                    on ? 'bg-ink text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'
                   }`}
                 >
-                  {entry.icon}
+                  <ShapeMark shape={entry.id === 'windows' ? 'cookie9' : 'flower'} tint={on ? 'bg-on-ink' : 'bg-canvas'} className="size-[26px]">
+                    <span className="text-ink">{entry.icon}</span>
+                  </ShapeMark>
                   {entry.label}
                 </button>
               )
@@ -423,7 +474,7 @@ export function GetAppButton() {
             {platform === 'windows' ? (
               <>
                 <MainWay
-                  art={<LaptopArt className="h-full w-full" />}
+                  art={<DeviceArt platform="windows" />}
                   title="Sondra für Windows"
                   facts={arm ? 'Setup · .exe · Arm64 · Windows 10 und 11' : 'Setup · .exe · 130 MB · Windows 10 und 11'}
                   points={[
@@ -456,7 +507,8 @@ export function GetAppButton() {
                 />
 
                 <section aria-labelledby="get-app-other" className="flex flex-col gap-[10px]">
-                  <h3 id="get-app-other" className="m-0 text-body font-semibold text-ink">
+                  <h3 id="get-app-other" className="m-0 flex items-center gap-[8px] text-body font-semibold text-ink">
+                    <ShapeMark shape="clover" tint="bg-ink" className="size-[12px]" />
                     Andere Wege
                   </h3>
                   <ul className="m-0 grid max-w-none list-none grid-cols-1 gap-[8px] p-0 sm:grid-cols-3">
@@ -464,7 +516,8 @@ export function GetAppButton() {
                         that works with Smart App Control while the setup is
                         unsigned. */}
                     <OtherWay
-                      icon={<WindowIcon className="h-[22px] w-[22px]" />}
+                      shape="cookie9"
+                      icon={<WindowIcon className="h-[18px] w-[18px]" />}
                       title="Website als App"
                       action={
                         browser.available && !browser.installed ? (
@@ -484,7 +537,8 @@ export function GetAppButton() {
                         beside it — for a USB stick or a computer without rights
                         to install. */}
                     <OtherWay
-                      icon={<StickIcon className="h-[22px] w-[22px]" />}
+                      shape="clover"
+                      icon={<StickIcon className="h-[18px] w-[18px]" />}
                       title="Portabel"
                       action={
                         <a
@@ -504,7 +558,8 @@ export function GetAppButton() {
                       Eine .exe ohne Installation, auch vom USB-Stick. Die Daten liegen daneben in „Sondra-Daten“.
                     </OtherWay>
                     <OtherWay
-                      icon={<SetupIcon className="h-[22px] w-[22px]" />}
+                      shape="flower"
+                      icon={<SetupIcon className="h-[18px] w-[18px]" />}
                       title={arm ? 'Für Intel und AMD' : 'Für Arm-Prozessoren'}
                       action={
                         <a
@@ -535,7 +590,7 @@ export function GetAppButton() {
             ) : (
               <>
                 <MainWay
-                  art={<PhoneArt className="h-full w-full" />}
+                  art={<DeviceArt platform="android" />}
                   title="Sondra für Android"
                   facts="APK · ab Android 7"
                   points={[
@@ -549,7 +604,8 @@ export function GetAppButton() {
                 />
 
                 <section aria-labelledby="get-app-steps" className="flex flex-col gap-[10px]">
-                  <h3 id="get-app-steps" className="m-0 text-body font-semibold text-ink">
+                  <h3 id="get-app-steps" className="m-0 flex items-center gap-[8px] text-body font-semibold text-ink">
+                    <ShapeMark shape="cookie9" tint="bg-ink" className="size-[12px]" />
                     So installieren Sie sie
                   </h3>
                   <ol className="m-0 grid max-w-none list-none grid-cols-1 gap-[8px] p-0 sm:grid-cols-2 lg:grid-cols-4">
@@ -563,7 +619,9 @@ export function GetAppButton() {
                       <>Android fragt einmal, ob der Browser Apps installieren darf — erlauben.</>,
                     ].map((step, index) => (
                       <li key={index} className="flex max-w-none flex-col gap-[8px] rounded-card bg-panel-soft p-[16px]">
-                        <span className="value grid size-[28px] place-items-center rounded-pill bg-ink text-small font-semibold text-on-ink">{index + 1}</span>
+                        <ShapeMark shape={STEP_SHAPES[index % STEP_SHAPES.length]} tint="bg-ink" className="size-[32px]">
+                          <span className="value text-small font-semibold text-on-ink">{index + 1}</span>
+                        </ShapeMark>
                         <span className="text-small leading-[1.5] text-prose">{step}</span>
                       </li>
                     ))}
