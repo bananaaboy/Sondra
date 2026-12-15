@@ -13,6 +13,7 @@
  */
 
 import { normalizeMark, type ArchiveMark } from './archive'
+import { newlyWatched, note } from './wrappedLog'
 import { useSyncExternalStore } from 'react'
 
 import { buildUrlWithEpisode, deriveLinkTitle, isAniworldUrl, parseLinkEpisodeInfo } from './download'
@@ -573,6 +574,17 @@ export function noteMerkAdded(ids: string[]): void {
 }
 
 export function updateMerkItem(id: string, patch: Partial<SavedLinkItem> | ((item: SavedLinkItem) => Partial<SavedLinkItem>)): boolean {
+  // What the person ticked off goes into Wrapped's journal now (`wrappedLog.ts`): only here, where a person changes an
+  // entry — never in `setMerkItems`, which also takes in what another device did.
+  const shown = items.find((entry) => entry.id === id)
+  if (shown) {
+    const view = viewOf(shown)
+    const asked = typeof patch === 'function' ? patch(view) : patch
+    patch = asked
+    if (asked.seasons) {
+      note(newlyWatched({ id, title: view.title }, seasonsOf(view), asked.seasons, (season, episode) => durationOfEpisode(view, season, episode)))
+    }
+  }
   if (progressRouter) {
     const item = items.find((entry) => entry.id === id)
     if (!item) return lastSaveOk

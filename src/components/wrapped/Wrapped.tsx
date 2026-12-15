@@ -14,6 +14,8 @@ import { merkView, activeProfile, shows } from '../../lib/profiles'
 import { currentStandPrefix, readStands, seriesKey } from '../../lib/manga'
 import { lesenTitles, useSeriesPrefs } from '../../lib/mangaSeries'
 import { allRecords, SCREENSHOTS } from '../../lib/gallery'
+import { actsOf } from '../../lib/wrappedLog'
+import { merkItems } from '../../lib/merkliste'
 import { H, readPalette, scenesFor, W, wipe, type Palette, type Scene } from './scenes'
 
 async function gather(year: number): Promise<WrappedData> {
@@ -21,11 +23,11 @@ async function gather(year: number): Promise<WrappedData> {
   const names = new Map<string, string>()
   for (const title of lesenTitles()) names.set(seriesKey(title), title)
   const prefs = useSeriesPrefs.getState().map
-  let pictures = 0
+  const pictures: string[] = []
   try {
-    for (const record of await allRecords()) if (record.folder === SCREENSHOTS && new Date(record.createdAt).getFullYear() === year) pictures += 1
+    for (const record of await allRecords()) if (record.folder === SCREENSHOTS && new Date(record.createdAt).getFullYear() === year) pictures.push(record.id)
   } catch {
-    pictures = 0
+    // The journal still knows the ones taken here.
   }
   return computeWrapped({
     year,
@@ -36,6 +38,8 @@ async function gather(year: number): Promise<WrappedData> {
     nameOf: (key) => prefs[key]?.name?.trim() || names.get(key) || key,
     counts: readCounts(),
     pictures,
+    acts: actsOf(year),
+    allItemIds: new Set(merkItems().map((item) => item.id)),
   })
 }
 

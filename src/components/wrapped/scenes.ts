@@ -148,13 +148,114 @@ function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number,
 
 const number = (value: number) => Math.round(value).toLocaleString('de-CH')
 
-/** The ground of every scene: the stage, two large shapes drifting and turning slowly behind. */
-function ground(c: CanvasRenderingContext2D, t: number, p: Palette, seed: number): void {
+/**
+ * The ground of a scene: the stage, and behind the words a motion of its own (1.3.5: „zu gleich“ — every scene had
+ * the same two drifting shapes). Same shapes, same tones, a different way of moving each.
+ */
+type GroundKind = 'drift' | 'orbit' | 'rings' | 'rain' | 'grid'
+
+function ground(c: CanvasRenderingContext2D, t: number, p: Palette, seed: number, kind: GroundKind = 'drift'): void {
   c.fillStyle = p.stage
   c.fillRect(0, 0, W, H)
   const g = t + seed * 3
-  shape(c, cycling(g, seed, 3.4), W * 0.86 + Math.sin(g * 0.4) * 40, H * 0.14 + Math.cos(g * 0.3) * 30, 360, g * 0.08, p.soft)
-  shape(c, cycling(g, seed + 3, 4.1), W * 0.08 + Math.cos(g * 0.35) * 40, H * 0.9 + Math.sin(g * 0.45) * 30, 420, -g * 0.06, p.soft)
+  if (kind === 'drift') {
+    shape(c, cycling(g, seed, 3.4), W * 0.86 + Math.sin(g * 0.4) * 40, H * 0.14 + Math.cos(g * 0.3) * 30, 360, g * 0.08, p.soft)
+    shape(c, cycling(g, seed + 3, 4.1), W * 0.08 + Math.cos(g * 0.35) * 40, H * 0.9 + Math.sin(g * 0.45) * 30, 420, -g * 0.06, p.soft)
+  } else if (kind === 'orbit') {
+    // Five shapes on a slow ring around the middle, each turning its own way.
+    for (let index = 0; index < 5; index += 1) {
+      const angle = g * 0.18 + (index / 5) * Math.PI * 2
+      const k = spring(span(t, index * 0.12, 1.2))
+      shape(c, cycling(g, seed + index, 3 + index * 0.4), W / 2 + Math.cos(angle) * 520, H * 0.46 + Math.sin(angle) * 760, (120 + index * 26) * k, g * (index % 2 ? 0.2 : -0.15), p.soft)
+    }
+  } else if (kind === 'rings') {
+    // Rings that widen from behind the middle, one after another, like a sound.
+    c.save()
+    c.strokeStyle = p.soft
+    for (let index = 0; index < 4; index += 1) {
+      const phase = ((g * 0.22 + index / 4) % 1 + 1) % 1
+      c.globalAlpha = (1 - phase) * 0.9
+      c.lineWidth = 70 * (1 - phase) + 8
+      c.beginPath()
+      c.arc(W / 2, H * 0.46, 200 + phase * 1100, 0, Math.PI * 2)
+      c.stroke()
+    }
+    c.restore()
+  } else if (kind === 'rain') {
+    // Small shapes falling slowly at their own speeds, like pages let go of.
+    for (let index = 0; index < 14; index += 1) {
+      const speed = 70 + ((index * 37) % 60)
+      const x = ((index * 293) % W) + Math.sin(g * 0.6 + index) * 30
+      const y = ((index * 211 + g * speed) % (H + 300)) - 150
+      shape(c, shapeRadii(ART_STEPS[index % ART_STEPS.length]), x, y, 34 + (index % 4) * 16, g * 0.3 + index, p.soft)
+    }
+  } else {
+    // A field of dots that a wave passes over.
+    for (let row = 0; row < 15; row += 1) {
+      for (let col = 0; col < 9; col += 1) {
+        const x = 60 + col * 120
+        const y = 120 + row * 125
+        const wave = Math.sin(g * 1.6 - (col + row) * 0.45)
+        const r = 7 + Math.max(0, wave) * 16
+        c.save()
+        c.globalAlpha = 0.5 + Math.max(0, wave) * 0.5
+        c.fillStyle = p.soft
+        c.beginPath()
+        c.arc(x, y, r, 0, Math.PI * 2)
+        c.fill()
+        c.restore()
+      }
+    }
+  }
+}
+
+/** Text that drops in from above and settles with a small bounce. */
+function dropping(c: CanvasRenderingContext2D, t: number, start: number, value: string, x: number, y: number, style: TextStyle): void {
+  const k = span(t, start, 0.9)
+  text(c, value, x, y - (1 - spring(k)) * 140, { ...style, alpha: (style.alpha ?? 1) * clamp(k * 3) })
+}
+
+/** Text that grows out of its middle on the spring. */
+function popped(c: CanvasRenderingContext2D, t: number, start: number, value: string, x: number, y: number, style: TextStyle): void {
+  const k = spring(span(t, start, 0.9))
+  if (k <= 0) return
+  c.save()
+  c.translate(x, y)
+  c.scale(k, k)
+  text(c, value, 0, 0, { ...style, alpha: (style.alpha ?? 1) * clamp(k * 2) })
+  c.restore()
+}
+
+/** Text typed letter by letter, with a block that blinks after it until it is done. */
+function typed(c: CanvasRenderingContext2D, t: number, start: number, value: string, x: number, y: number, style: TextStyle, perChar = 0.06): void {
+  if (t < start) return
+  const count = Math.min(value.length, Math.floor((t - start) / perChar) + 1)
+  const shown = value.slice(0, count)
+  text(c, shown, x, y, style)
+  // The block blinks a moment after the last letter, then goes: a saved picture has none.
+  const done = start + value.length * perChar
+  if (count < value.length || (t < done + 1.2 && Math.floor(t * 2.4) % 2 === 0)) {
+    c.save()
+    c.font = `${style.weight ?? 600} ${style.size}px ${style.font === 'value' ? VALUE : style.font === 'mark' ? MARK : SANS}`
+    const width = c.measureText(shown).width
+    const from = style.align === 'center' ? x + width / 2 : style.align === 'right' ? x : x + width
+    c.restore()
+    roundRect(c, from + style.size * 0.08, y - style.size * 0.78, style.size * 0.42, style.size * 0.9, 8, style.color, (style.alpha ?? 1) * 0.85)
+  }
+}
+
+/** A number whose digits roll like a counter and stop one after the other, from the left. */
+function rolling(c: CanvasRenderingContext2D, t: number, start: number, value: string, x: number, y: number, style: TextStyle): void {
+  if (t < start) return
+  const digits = [...value]
+  const shown = digits
+    .map((char, index) => {
+      if (!/\d/.test(char)) return char
+      const stop = start + 0.5 + index * 0.22
+      return t >= stop ? char : String((Math.floor(t * 26) + index * 3) % 10)
+    })
+    .join('')
+  text(c, shown, x, y, style)
 }
 
 /** The scene's mark: the wordmark left, the year right. */
@@ -176,7 +277,7 @@ export function scenesFor(data: Wrapped): Scene[] {
     duration: 4.6,
     text: `Sondra Wrapped ${y}. Ihr Jahr in Sondra.`,
     draw: (c, t, p) => {
-      ground(c, t, p, 0)
+      ground(c, t, p, 0, 'orbit')
       const cx = W / 2
       const cy = H * 0.42
       const pops = [0, 0.18, 0.36]
@@ -187,8 +288,8 @@ export function scenesFor(data: Wrapped): Scene[] {
         shape(c, cycling(t, index * 2, 1.6), cx, cy, sizes[index] * k, t * (index % 2 ? -0.5 : 0.35), fills[index])
       })
       rising(c, t, 0.7, 'Sondra', cx, H * 0.7, { size: 120, font: 'mark', weight: 400, color: p.ink, align: 'center' })
-      rising(c, t, 0.95, 'Wrapped', cx, H * 0.7 + 120, { size: 110, weight: 800, color: p.ink, align: 'center' })
-      rising(c, t, 1.25, String(y), cx, H * 0.7 + 260, { size: 150, font: 'value', weight: 700, color: p.accent, align: 'center' })
+      popped(c, t, 0.95, 'Wrapped', cx, H * 0.7 + 120, { size: 110, weight: 800, color: p.ink, align: 'center' })
+      rolling(c, t, 1.1, String(y), cx, H * 0.7 + 260, { size: 150, font: 'value', weight: 700, color: p.accent, align: 'center' })
       rising(c, t, 1.6, 'Ihr Jahr in Sondra', cx, H * 0.7 + 350, { size: 44, weight: 500, color: p.muted, align: 'center' })
     },
   })
@@ -211,44 +312,80 @@ export function scenesFor(data: Wrapped): Scene[] {
     })
   }
 
-  const big = (id: string, name: string, label: string, value: number, unit: string, under: string, seed: number, glyph: ShapeName) =>
+  /**
+   * One large number. „reel“ (episodes): frames run past like a film strip and the digits roll to a stop; „pages“
+   * (chapters): pages fan open like a book and the number is typed.
+   */
+  const big = (id: string, name: string, label: string, value: number, unit: string, under: string, seed: number, glyph: ShapeName, way: 'reel' | 'pages') =>
     scenes.push({
       id,
       name,
       duration: 5.4,
       text: `${label}: ${number(value)} ${unit}. ${under}`,
       draw: (c, t, p) => {
-        ground(c, t, p, seed)
+        ground(c, t, p, seed, way === 'reel' ? 'rings' : 'rain')
         mark(c, p, y)
-        rising(c, t, 0.1, label, 84, 380, { size: 60, weight: 700, color: p.muted })
-        // The number stands on a shape that swells with it.
-        const k = easeOut(span(t, 0.3, 1.8))
-        const pulse = 1 + Math.sin(t * 2.4) * 0.025
-        shape(c, radiiBetween(glyph, ART_STEPS[(seed + 2) % ART_STEPS.length], spring(span(t, 2.2, 1.2))), W / 2, H * 0.46, 420 * spring(span(t, 0.15, 1.2)) * pulse, t * 0.12, p.accent, 0.95)
-        const shown = number(value * k)
-        const size = shown.length > 6 ? 200 : shown.length > 4 ? 250 : 300
-        text(c, shown, W / 2, H * 0.46 + size * 0.34, { size, font: 'value', weight: 700, color: p.stage, align: 'center' })
-        rising(c, t, 1.4, unit, W / 2, H * 0.72, { size: 84, weight: 800, color: p.ink, align: 'center' })
-        rising(c, t, 2.0, under, W / 2, H * 0.72 + 100, { size: 44, weight: 500, color: p.muted, align: 'center', max: W - 168 })
+        const cy = H * 0.46
+        if (way === 'reel') {
+          // The strip: rounded frames sliding left behind the number, faster at first, then at rest.
+          const travel = easeOut(span(t, 0, 2.6)) * 1400 + t * 40
+          const frameW = 250
+          for (let index = -1; index < 7; index += 1) {
+            const x = ((index * (frameW + 40) - travel) % (7 * (frameW + 40)) + 7 * (frameW + 40)) % (7 * (frameW + 40)) - frameW
+            roundRect(c, x, cy - 190, frameW, 380, 36, p.soft)
+            roundRect(c, x + 24, cy - 230, 34, 22, 11, p.line, 0.8)
+            roundRect(c, x + frameW - 58, cy + 208, 34, 22, 11, p.line, 0.8)
+          }
+          rising(c, t, 0.1, label, 84, 380, { size: 60, weight: 700, color: p.muted })
+          shape(c, radiiBetween(glyph, 'squircle', spring(span(t, 2.4, 1))), W / 2, cy, 340 * spring(span(t, 0.2, 1.1)) * (1 + Math.sin(t * 2.4) * 0.02), Math.sin(t * 0.8) * 0.12, p.accent, 0.96)
+          const shown = number(value)
+          const size = shown.length > 6 ? 180 : shown.length > 4 ? 220 : 270
+          rolling(c, t, 0.4, shown, W / 2, cy + size * 0.34, { size, font: 'value', weight: 700, color: p.stage, align: 'center' })
+          popped(c, t, 1.6, unit, W / 2, H * 0.72, { size: 84, weight: 800, color: p.ink, align: 'center' })
+        } else {
+          // Pages fanning open from the spine at the bottom, one after the other.
+          // Three leaves to each side open out from under the front page, the outer ones first.
+          const leaves = [-3, 3, -2, 2, -1, 1, 0]
+          leaves.forEach((side, index) => {
+            const k = spring(span(t, 0.25 + index * 0.1, 1.1))
+            const front = side === 0
+            c.save()
+            c.translate(W / 2, cy + 300)
+            c.rotate(side * 0.19 * k)
+            roundRect(c, -170, -560, 340, 520, 40, front ? p.accent : p.soft, front ? 0.96 * clamp(k * 2) : 0.75)
+            if (!front) for (let line = 0; line < 5; line += 1) roundRect(c, -120, -480 + line * 70, 240 - (line % 2) * 60, 16, 8, p.line, 0.45 * clamp(k))
+            c.restore()
+          })
+          dropping(c, t, 0.1, label, 84, 380, { size: 60, weight: 700, color: p.muted })
+          const shown = number(value)
+          const size = shown.length > 6 ? 150 : shown.length > 4 ? 190 : 230
+          typed(c, t, 1.0, shown, W / 2, cy + size * 0.34, { size, font: 'value', weight: 700, color: p.stage, align: 'center' }, 0.12)
+          rising(c, t, 1.6, unit, W / 2, H * 0.74, { size: 84, weight: 800, color: p.ink, align: 'center' })
+        }
+        rising(c, t, 2.0, under, W / 2, (way === 'reel' ? H * 0.72 : H * 0.74) + 100, { size: 44, weight: 500, color: p.muted, align: 'center', max: W - 168 })
       },
     })
 
-  const top = (id: string, name: string, label: string, rows: { title: string; count: number }[], unit: [string, string], seed: number) =>
+  /** A top five. „slide“: rows come in from the left like credits; „stack“: they fall from above onto a shelf and bounce. */
+  const top = (id: string, name: string, label: string, rows: { title: string; count: number }[], unit: [string, string], seed: number, way: 'slide' | 'stack') =>
     scenes.push({
       id,
       name,
       duration: 6,
       text: `${label}: ${rows.map((row, index) => `${index + 1}. ${row.title}, ${row.count} ${row.count === 1 ? unit[0] : unit[1]}`).join('; ')}.`,
       draw: (c, t, p) => {
-        ground(c, t, p, seed)
+        ground(c, t, p, seed, way === 'slide' ? 'drift' : 'grid')
         mark(c, p, y)
-        rising(c, t, 0.1, label, 84, 380, { size: 72, weight: 800, color: p.ink })
+        if (way === 'slide') rising(c, t, 0.1, label, 84, 380, { size: 72, weight: 800, color: p.ink })
+        else typed(c, t, 0.1, label, 84, 380, { size: 72, weight: 800, color: p.ink }, 0.05)
         const most = Math.max(1, ...rows.map((row) => row.count))
         rows.forEach((row, index) => {
-          const start = 0.45 + index * 0.22
+          // The stack fills from the bottom: the fifth lands first, the first last and hardest.
+          const order = way === 'slide' ? index : rows.length - 1 - index
+          const start = 0.45 + order * 0.22
           const k = spring(span(t, start, 1))
-          const rowY = 560 + (5 - rows.length) * 110 + index * 250
-          const x = 84 - (1 - easeOut(span(t, start, 0.5))) * 120
+          const rowY = 560 + (5 - rows.length) * 110 + index * 250 - (way === 'stack' ? (1 - spring(span(t, start, 0.9))) * 900 : 0)
+          const x = way === 'slide' ? 84 - (1 - easeOut(span(t, start, 0.5))) * 120 : 84
           shape(c, shapeRadii(index === 0 ? 'cookie9' : 'squircle'), x + 62, rowY + 36, 62 * k, index === 0 ? t * 0.3 : 0, index === 0 ? p.accent : p.line)
           text(c, String(index + 1), x + 62, rowY + 58, { size: 60, font: 'value', weight: 700, color: index === 0 ? p.stage : p.ink, align: 'center', alpha: k })
           text(c, row.title, x + 160, rowY + 30, { size: 50, weight: 700, color: p.ink, alpha: clamp(k), max: W - 260 })
@@ -260,12 +397,12 @@ export function scenesFor(data: Wrapped): Scene[] {
     })
 
   if (data.episodes > 0) {
-    big('geschaut', 'Geschaut', 'Geschaut', data.episodes, data.episodes === 1 ? 'Folge' : 'Folgen', `${timeLabel(data.minutes)} vor dem Bildschirm`, 2, 'cookie4')
-    if (data.watchTop.length) top('serien', 'Serien', 'Ihre Serien', data.watchTop, ['Folge', 'Folgen'], 3)
+    big('geschaut', 'Geschaut', 'Geschaut', data.episodes, data.episodes === 1 ? 'Folge' : 'Folgen', `${timeLabel(data.minutes)} vor dem Bildschirm`, 2, 'cookie4', 'reel')
+    if (data.watchTop.length) top('serien', 'Serien', 'Ihre Serien', data.watchTop, ['Folge', 'Folgen'], 3, 'slide')
   }
   if (data.chapters > 0) {
-    big('gelesen', 'Gelesen', 'Gelesen', data.chapters, data.chapters === 1 ? 'Kapitel' : 'Kapitel', `${number(data.pages)} Seiten umgeblättert`, 4, 'flower')
-    if (data.readTop.length) top('manga', 'Manga', 'Ihre Manga', data.readTop, ['Kapitel', 'Kapitel'], 5)
+    big('gelesen', 'Gelesen', 'Gelesen', data.chapters, data.chapters === 1 ? 'Kapitel' : 'Kapitel', `${number(data.pages)} Seiten umgeblättert`, 4, 'flower', 'pages')
+    if (data.readTop.length) top('manga', 'Manga', 'Ihre Manga', data.readTop, ['Kapitel', 'Kapitel'], 5, 'stack')
   }
 
   if (data.busiestMonth !== null) {
@@ -276,10 +413,13 @@ export function scenesFor(data: Wrapped): Scene[] {
       duration: 6,
       text: `Ihr stärkster Monat war der ${MONTHS[month]}.`,
       draw: (c, t, p) => {
-        ground(c, t, p, 6)
+        ground(c, t, p, 6, 'drift')
         mark(c, p, y)
         rising(c, t, 0.1, 'Ihr stärkster Monat', 84, 380, { size: 60, weight: 700, color: p.muted })
-        rising(c, t, 0.3, MONTHS[month], 84, 520, { size: 130, weight: 800, color: p.ink })
+        // The month's name is found like a station on a dial: the names run past until the right one stays.
+        const settle = span(t, 0.3, 1.6)
+        const runner = settle >= 1 ? month : Math.floor((month + 12 * 3) * easeOut(settle)) % 12
+        text(c, MONTHS[runner], 84, 520, { size: 130, weight: 800, color: settle >= 1 ? p.ink : p.muted, alpha: clamp(settle * 4) })
         const totals = data.byMonth.map((entry) => entry.watch + entry.read)
         const most = Math.max(1, ...totals)
         const left = 84
@@ -288,8 +428,11 @@ export function scenesFor(data: Wrapped): Scene[] {
         const barW = (width - gap * 11) / 12
         const base = H - 360
         const tall = 720
+        // A light runs over the months once, and each bar rises as it passes.
+        const sweep = span(t, 0.5, 1.4)
+        roundRect(c, left + sweep * (width + 60) - 60, base - tall - 40, 40, tall + 40, 20, p.accent, sweep > 0 && sweep < 1 ? 0.25 : 0)
         data.byMonth.forEach((entry, index) => {
-          const k = spring(span(t, 0.6 + index * 0.08, 1.1))
+          const k = spring(span(t, 0.5 + (index / 12) * 1.4, 1.1))
           const x = left + index * (barW + gap)
           const watchH = (entry.watch / most) * tall * k
           const readH = (entry.read / most) * tall * k
@@ -320,20 +463,46 @@ export function scenesFor(data: Wrapped): Scene[] {
       duration: 5.4,
       text: `${data.streak} ${data.streak === 1 ? 'Tag' : 'Tage'} am Stück, an ${data.activeDays} Tagen insgesamt.${data.busiestDay && data.busiestDay.count > 1 ? ` Am meisten am ${dayLabel(data.busiestDay.day)}: ${data.busiestDay.count}.` : ''}`,
       draw: (c, t, p) => {
-        ground(c, t, p, 7)
+        ground(c, t, p, 7, 'grid')
         mark(c, p, y)
         rising(c, t, 0.1, 'Am Stück', 84, 380, { size: 60, weight: 700, color: p.muted })
-        const shown = number(data.streak * easeOut(span(t, 0.3, 1.4)))
-        text(c, shown, 84, 640, { size: 260, font: 'value', weight: 700, color: p.accent })
+        // The count ticks up one day at a time, each tick a small hop.
+        const counted = Math.round(data.streak * easeOut(span(t, 0.3, 1.6)))
+        const hop = Math.sin(clamp((data.streak * easeOut(span(t, 0.3, 1.6)) % 1)) * Math.PI) * (counted < data.streak ? 14 : 0)
+        text(c, number(counted), 84, 640 - hop, { size: 260, font: 'value', weight: 700, color: p.accent })
         rising(c, t, 0.6, data.streak === 1 ? 'Tag' : 'Tage hintereinander', 84, 760, { size: 70, weight: 800, color: p.ink })
-        // One shape per day of the run (at most 35), popping in one after the other.
+        // The days of the run as a chain (at most 35), a line drawing itself through them row by row, back and forth.
         const dots = Math.min(35, data.streak)
         const per = 7
-        for (let index = 0; index < dots; index += 1) {
-          const k = spring(span(t, 0.8 + index * 0.06, 0.8))
-          const col = index % per
+        const at = (index: number) => {
           const row = Math.floor(index / per)
-          shape(c, shapeRadii(ART_STEPS[index % ART_STEPS.length]), 84 + 64 + col * 132, 940 + row * 132, 52 * k, t * 0.2 + index, index === dots - 1 ? p.accent : p.line)
+          const col = row % 2 ? per - 1 - (index % per) : index % per
+          return { x: 84 + 64 + col * 132, y: 940 + row * 132 }
+        }
+        const drawn = span(t, 0.8, 1.6) * Math.max(0, dots - 1)
+        c.save()
+        c.strokeStyle = p.line
+        c.globalAlpha = 0.7
+        c.lineWidth = 18
+        c.lineCap = 'round'
+        c.lineJoin = 'round'
+        c.beginPath()
+        for (let index = 0; index <= Math.floor(drawn) && index < dots; index += 1) {
+          const point = at(index)
+          if (index === 0) c.moveTo(point.x, point.y)
+          else c.lineTo(point.x, point.y)
+        }
+        if (drawn % 1 > 0 && Math.floor(drawn) + 1 < dots) {
+          const a = at(Math.floor(drawn))
+          const b = at(Math.floor(drawn) + 1)
+          c.lineTo(a.x + (b.x - a.x) * (drawn % 1), a.y + (b.y - a.y) * (drawn % 1))
+        }
+        c.stroke()
+        c.restore()
+        for (let index = 0; index < dots; index += 1) {
+          const k = spring(span(t, 0.8 + (index / Math.max(1, dots - 1)) * 1.6, 0.7))
+          const point = at(index)
+          shape(c, shapeRadii(ART_STEPS[index % ART_STEPS.length]), point.x, point.y, 50 * k, t * 0.2 + index, index === dots - 1 ? p.accent : p.ink, index === dots - 1 ? 1 : 0.85)
         }
         const below = 940 + Math.ceil(dots / per) * 132 + 60
         rising(c, t, 2.0, `An ${data.activeDays} ${data.activeDays === 1 ? 'Tag' : 'Tagen'} lief etwas.`, 84, below, { size: 44, weight: 600, color: p.ink })
@@ -350,9 +519,25 @@ export function scenesFor(data: Wrapped): Scene[] {
       duration: 5.6,
       text: `Sie sind: ${persona.name}. ${persona.line}`,
       draw: (c, t, p) => {
-        ground(c, t, p, 8)
+        ground(c, t, p, 8, 'orbit')
         mark(c, p, y)
         rising(c, t, 0.1, 'Sie sind', W / 2, 400, { size: 60, weight: 700, color: p.muted, align: 'center' })
+        // A hand sweeps the day once and stops at the busiest hour.
+        {
+          const busiest = data.byHour.indexOf(Math.max(...data.byHour))
+          const sweep = easeOut(span(t, 0.4, 2))
+          const angle = ((busiest + 24 * (1 - sweep)) / 24) * Math.PI * 2 - Math.PI / 2
+          c.save()
+          c.strokeStyle = p.ink
+          c.globalAlpha = 0.85 * clamp(span(t, 0.4, 0.3) * 3)
+          c.lineWidth = 10
+          c.lineCap = 'round'
+          c.beginPath()
+          c.moveTo(W / 2, H * 0.5)
+          c.lineTo(W / 2 + Math.cos(angle) * 470, H * 0.5 + Math.sin(angle) * 470)
+          c.stroke()
+          c.restore()
+        }
         // The day as a clock: one ray per hour, as long as what happened then.
         const cx = W / 2
         const cy = H * 0.5
@@ -375,8 +560,8 @@ export function scenesFor(data: Wrapped): Scene[] {
           c.restore()
         }
         shape(c, cycling(t, 2, 1.8), cx, cy, 180 * spring(span(t, 0.1, 1)), t * 0.3, p.accent)
-        rising(c, t, 1.4, persona.name, W / 2, H * 0.82, { size: 110, weight: 800, color: p.ink, align: 'center', max: W - 120 })
-        rising(c, t, 1.8, persona.line, W / 2, H * 0.82 + 90, { size: 44, weight: 500, color: p.muted, align: 'center', max: W - 168 })
+        popped(c, t, 2.2, persona.name, W / 2, H * 0.82, { size: 110, weight: 800, color: p.ink, align: 'center', max: W - 120 })
+        rising(c, t, 2.5, persona.line, W / 2, H * 0.82 + 90, { size: 44, weight: 500, color: p.muted, align: 'center', max: W - 168 })
       },
     })
   }
@@ -400,19 +585,26 @@ export function scenesFor(data: Wrapped): Scene[] {
       duration: 5,
       text: `Dazu: ${tiles.map((tile) => `${tile.value} ${tile.label}${tile.sub ? ` ${tile.sub}` : ''}`).join(', ')}.`,
       draw: (c, t, p) => {
-        ground(c, t, p, 1)
+        ground(c, t, p, 1, 'rings')
         mark(c, p, y)
-        rising(c, t, 0.1, 'Und dazu', 84, 380, { size: 72, weight: 800, color: p.ink })
+        dropping(c, t, 0.1, 'Und dazu', 84, 380, { size: 72, weight: 800, color: p.ink })
         tiles.forEach((tile, index) => {
           const start = 0.4 + index * 0.3
           const k = spring(span(t, start, 1))
           const top = 520 + index * 400
-          roundRect(c, 84, top + (1 - k) * 80, W - 168, 340, 56, p.soft, clamp(k))
-          roundRect(c, 84, top + (1 - k) * 80, W - 168, 340, 56, p.line, clamp(k) * 0.3)
+          // Each tile turns over like a card, about its middle line.
+          const flip = Math.max(0.02, Math.abs(Math.cos((1 - clamp(spring(span(t, start, 0.9)))) * Math.PI * 0.5)))
+          c.save()
+          c.translate(0, top + 170)
+          c.scale(1, flip)
+          c.translate(0, -(top + 170))
+          roundRect(c, 84, top, W - 168, 340, 56, p.soft, clamp(k))
+          roundRect(c, 84, top, W - 168, 340, 56, p.line, clamp(k) * 0.3)
           shape(c, shapeRadii(tile.shape), 84 + 170, top + 170, 110 * k, t * 0.25 + index, p.accent)
           text(c, number(tile.value * easeOut(span(t, start, 1.4))), 84 + 170, top + 200, { size: 84, font: 'value', weight: 700, color: p.stage, align: 'center', alpha: clamp(k) })
           text(c, tile.label, 84 + 340, tile.sub ? top + 165 : top + 190, { size: 46, weight: 700, color: p.ink, alpha: clamp(k), max: W - 168 - 380 })
           if (tile.sub) text(c, tile.sub, 84 + 340, top + 225, { size: 36, weight: 500, color: p.muted, alpha: clamp(k), max: W - 168 - 380 })
+          c.restore()
         })
       },
     })
@@ -435,7 +627,16 @@ export function scenesFor(data: Wrapped): Scene[] {
     duration: 6,
     text: `Sondra Wrapped ${y}. ${summary.map((entry) => `${entry.value} ${entry.label}`).join(', ')}.${favourite ? ` Am liebsten: ${favourite}.` : ''} Bis nächstes Jahr.`,
     draw: (c, t, p) => {
-      ground(c, t, p, 4)
+      ground(c, t, p, 4, 'drift')
+      // A burst of small shapes from the middle that falls and settles behind the card.
+      for (let index = 0; index < 26; index += 1) {
+        const angle = (index / 26) * Math.PI * 2 + index * 0.37
+        const speed = 700 + ((index * 53) % 500)
+        const life = span(t, 0.05, 2.6)
+        const x = W / 2 + Math.cos(angle) * speed * easeOut(life)
+        const fall = H * 0.45 + Math.sin(angle) * speed * easeOut(life) + life * life * 700
+        shape(c, shapeRadii(ART_STEPS[index % ART_STEPS.length]), x, fall, (18 + (index % 5) * 8) * (1 - life * 0.4), t * (index % 2 ? 2 : -2) + index, index % 3 ? p.line : p.accent, 1 - life * 0.6)
+      }
       const k = spring(span(t, 0.1, 1.2))
       const cardY = 240 + (1 - k) * 160
       // The card stands above the ground: the stage's line laid over its soft tone, and a rim.
@@ -458,7 +659,7 @@ export function scenesFor(data: Wrapped): Scene[] {
         text(c, 'Am liebsten', 140, cardY + 1060, { size: 38, weight: 600, color: p.muted, alpha: kk })
         text(c, favourite, 140, cardY + 1140, { size: 64, weight: 800, color: p.ink, alpha: kk, max: W - 280 })
       }
-      rising(c, t, 1.8, 'Bis nächstes Jahr.', W / 2, H - 200, { size: 56, weight: 700, color: p.ink, align: 'center' })
+      typed(c, t, 1.8, 'Bis nächstes Jahr.', W / 2, H - 200, { size: 56, weight: 700, color: p.ink, align: 'center' }, 0.05)
     },
   })
 
@@ -466,12 +667,35 @@ export function scenesFor(data: Wrapped): Scene[] {
 }
 
 /**
- * The way from one scene into the next: a shape in the accent that fills the picture and shrinks away, turning,
- * in the first half second. Not on the first scene, not in a picture (drawn at the end), not with less motion.
+ * The way from one scene into the next, in the first half second — a different one in turn (1.3.5): a shape that
+ * shrinks away turning, a curtain that lifts, a hole that opens from the middle, and tiles that dissolve one by one.
+ * Not on the first scene, not in a picture (drawn at the end), not with less motion.
  */
 export function wipe(c: CanvasRenderingContext2D, t: number, p: Palette, index: number): void {
   if (index === 0 || t >= 0.55) return
   const k = easeOut(clamp(t / 0.55))
-  const name = ART_STEPS[index % ART_STEPS.length]
-  shape(c, shapeRadii(name), W / 2, H / 2, H * 0.95 * (1 - k), k * 1.4, p.accent)
+  const way = index % 4
+  if (way === 1) {
+    const name = ART_STEPS[index % ART_STEPS.length]
+    shape(c, shapeRadii(name), W / 2, H / 2, H * 0.95 * (1 - k), k * 1.4, p.accent)
+  } else if (way === 2) {
+    // The curtain: up and away, its lower edge rounded.
+    roundRect(c, -40, -H * k - 80, W + 80, H + 80, 120, p.accent)
+  } else if (way === 3) {
+    c.save()
+    c.fillStyle = p.accent
+    c.beginPath()
+    c.rect(0, 0, W, H)
+    c.arc(W / 2, H / 2, k * H * 1.15, 0, Math.PI * 2, true)
+    c.fill('evenodd')
+    c.restore()
+  } else {
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 3; col += 1) {
+        const order = (row + col) / 5
+        const kk = easeOut(clamp((t / 0.55 - order * 0.5) / 0.5))
+        shape(c, shapeRadii('squircle'), (col + 0.5) * (W / 3), (row + 0.5) * (H / 4), 380 * (1 - kk), kk, p.accent)
+      }
+    }
+  }
 }
