@@ -590,8 +590,10 @@ den Fokusring mit ab.
 zweite Ort, an dem die Formen sich bewegen dürfen — ein Abspann, kein
 Werkzeug. Er steht auf der Bühne (`stage-*`), die eine Farbe ist
 `stage-accent`; Zahlen in Courier, Wörter in Public Sans, die Wortmarke in
-Cormorant. Jede Szene beginnt mit einer Form, die sich aus dem Bild zieht,
-Zahlen kommen mit der Feder, die Formen gleiten ineinander (dieselben
+Cormorant. Die Szenen kreuzen sich (seit 1.3.5): die alte läuft weiter und dunkelt
+ab, die neue kommt durch eine Maske aus Formen — nie eine Fläche in Akzentfarbe über
+dem ganzen Bild, das blitzte. Das Zeichen (die fünf Balken) steht am Anfang, oben in
+jeder Szene und auf der Endkarte. Zahlen kommen mit der Feder, die Formen gleiten ineinander (dieselben
 60-Punkte-Polygone, `shapeRadii`). Gezeichnet wird auf ein Canvas in
 1080 × 1920, dasselbe für den Bildschirm, die Bilder und das Video. Bei
 ruhiger Bewegung stehen die Szenen still in ihrem letzten Bild.
@@ -607,7 +609,13 @@ Scrollen nichts, und eine Seite voller Kacheln ist kein Ort für Bewegung. Die
 Feder (`--ease-spring`) und das Ineinandergleiten gehören der Sperre und dem,
 was man dort selbst anfasst: der Liste der Einstellungen, „Was ist neu“ und
 (seit 1.3.5) der Schiene des Lesers — die Form gleitet beim Darüberfahren und
-Wählen, nie von selbst, und nie auf einer Seite voller Kacheln. Die
+Wählen, nie von selbst, und nie auf einer Seite voller Kacheln. **Ausnahme seit dem
+15.12.2026, gewünscht** („die Startseite im Design wie in den Einstellungen und
+Lockscreen“): die Startseite und das Fenster „App herunterladen“. Dort nimmt das
+Zeichen einer Kachel unter dem Zeiger seine Form an (`TouchMark`, `TileArt`), und das
+Bild des Einstiegs neigt sich zum Zeiger — nur auf Zeigen hin, nie von selbst, nicht
+mit dem Finger und nicht bei ruhiger Bewegung; die Listen von Merkliste und „Lesen“
+bleiben still. Die
 Flächen der Seite (Blöcke, Kacheln, Knöpfe) bleiben bei
 `rounded-card`/`-nav`/`-pill`; Formen sind Zeichen, nie Behälter. Die
 Einstellungen wechseln ihre Teile ohne Drehung (`part-in`: einblenden, 8 px
@@ -741,10 +749,11 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
   Menü zum Herunterladen von Sondra neu gestalten“). Kopf: Zeichen, „Sondra
   als App“, ein Satz. Darunter zwei Reiter als Pillen, **Windows** und
   **Android**, der des Geräts in der Hand zuerst. Je Reiter links ein Bild des
-  Geräts auf `panel-soft` (`LaptopArt`: ein Laptop, auf dem Sondra offen ist;
-  `PhoneArt`: ein Telefon mit der Merkliste und einem ankommenden Download —
-  SVG in der Palette wie die Bilder der Startseite, die Kacheln darin kommen
-  einmal an) und rechts der Hauptweg (`MainWay`: Name in `heading-sm`, die
+  Geräts auf `panel-soft` (seit 15.12.2026 `DeviceArt`: drei Formen in
+  `canvas`, `panel-mid` und Tinte, das Symbol des Geräts in der Mitte, zwei kleine
+  Formen daneben; unter dem Zeiger drehen sich die Ebenen und der Kern nimmt seine
+  Form an — vorher ein gezeichneter Laptop und ein Telefon; der Kopf trägt
+  `ShapeArt` mit dem Zeichen, Häkchen und Schrittnummern stehen in Formen) und rechts der Hauptweg (`MainWay`: Name in `heading-sm`, die
   Fakten in Courier, drei Häkchen in Tinte, ein grosser Knopf in Tinte; bei
   Windows darunter der Microsoft Store als ruhiger Link, ohne Eintrag „bald
   verfügbar“ als Satz). Darunter bei Windows „Andere Wege“ als drei Kacheln

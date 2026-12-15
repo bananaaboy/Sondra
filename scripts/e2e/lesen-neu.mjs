@@ -249,6 +249,36 @@ await touch('touchEnd', [])
 await phone.page.waitForTimeout(500)
 const back = await layer.evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).a)
 check('Seite: zweimal tippen geht auf 100 % zurück', Math.abs(back - 1) < 0.01, String(back))
+
+// 1.3.5 („smoother und flüssiger“): a finger turns the page — the page follows it, goes past a fifth of the width, and
+// springs back from a short pull.
+await phone.page.waitForTimeout(400)
+const turnFrom = Number(await pageNow())
+const swipeTo = async (from, to, end = true, pause = 0) => {
+  await touch('touchStart', [[from, 430]])
+  for (let step = 1; step <= 6; step += 1) {
+    await touch('touchMove', [[from + ((to - from) * step) / 6, 430 + step]])
+    if (pause) await phone.page.waitForTimeout(pause)
+  }
+  if (end) await touch('touchEnd', [])
+}
+// Slowly, as a finger that only looks: not thrown, and less than a fifth of the width.
+await swipeTo(300, 240, false, 40)
+const following = await layer.evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).e)
+check('Seite: beim Wischen folgt die Seite dem Finger', following < -40, String(following))
+await touch('touchEnd', [])
+await phone.page.waitForTimeout(500)
+check('… ein kurzer Zug blättert nicht, die Seite federt zurück', Number(await pageNow()) === turnFrom && Math.abs(await layer.evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).e)) < 1, `${turnFrom} → ${await pageNow()}`)
+await swipeTo(330, 60)
+await phone.page.waitForTimeout(230)
+const coming = await layer.evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).e)
+await phone.page.waitForTimeout(600)
+check('Seite: nach links gewischt kommt die nächste Seite', Number(await pageNow()) === turnFrom + 1, `${turnFrom} → ${await pageNow()}`)
+check('… und gleitet von rechts herein', coming > 1, String(coming))
+await swipeTo(60, 330)
+await phone.page.waitForTimeout(700)
+check('Seite: nach rechts gewischt geht es zurück', Number(await pageNow()) === turnFrom, `${turnFrom} → ${await pageNow()}`)
+check('Nach dem Wischen hängt kein Versatz an der Seite', Math.abs(await layer.evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).e)) < 1)
 await phone.context.close()
 
 /* -- The gallery shows the screenshots in Drive -------------------------------------------------------------------- */

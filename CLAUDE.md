@@ -76,7 +76,15 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   eigene Bewegung ausser dem einmaligen Ankommen (`rise`, die Welle `pop`),
   `aria-hidden`; keine Rastergrafik, nichts geladen. Ein `fullPage`-Bildschirm-
   foto von Playwright zeigt die Szene blass — eine Eigenheit der Aufnahme,
-  nicht der Seite (das Bild im Sichtfeld stimmt).
+  nicht der Seite (das Bild im Sichtfeld stimmt). **Seit dem 15.12.2026 (1.3.5)
+  in den Formen** („die Startseite im Design wie in den Einstellungen und
+  Lockscreen“; dann „die untere Reihe sieht nicht so gut aus“): der Einstieg
+  zeigt rechts drei Formen mit dem Zeichen in der Mitte (`WayInArt` in
+  `Home.tsx`, neigt sich zum Zeiger, ein Klick wechselt die Formen), die sechs
+  Kacheln je ein Bild aus drei Formen mit Symbol (`TileArt`, `MEDIA_SIGNS`), die
+  Werkzeuge ein Zeichen je Gruppe (`TouchMark`, `GROUP_SHAPE`), das unter dem
+  Zeiger seine Form annimmt; keine Ringe mehr, die Tönung gibt die Kante. Die
+  Studio-Szenen aus `StartArt.tsx` stehen nur noch in der Galerie (`SCENES`).
 - **Die Seite nutzt die ganze Breite** (2.12.2026, 1.2.10: „überall 100 %
   width“): `shell` hat keine Obergrenze mehr, nur einen Rand, der mitwächst
   (`clamp(16px, 2.5vw, 48px)`). Die Breite gehört dem Inhalt, der sie tragen
@@ -420,8 +428,11 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   als Fussnotenzeile): zwei Reiter, **Windows** und **Android**, der des
   Geräts in der Hand zuerst (`ON_ANDROID`). **Neu gezeichnet am 3.12.2026**
   (1.2.11, „das Menü zum Herunterladen von Sondra neu gestalten“): je Reiter
-  ein Bild des Geräts (`LaptopArt`, `PhoneArt` in `StartArt.tsx`) auf
-  `panel-soft`, daneben der Hauptweg (`MainWay`: Name, Fakten in Courier,
+  ein Bild des Geräts auf `panel-soft` — seit dem 15.12.2026 (1.3.5, „soll auch
+  das neue Design bekommen“) aus drei Formen mit dem Symbol des Geräts
+  (`DeviceArt` in `GetApp.tsx`; Laptop- und Telefon-Zeichnung sind weg), Kopf
+  mit `ShapeArt` und Zeichen, Häkchen und Schritte in Formen, „Andere Wege“ mit
+  `TouchMark` —, daneben der Hauptweg (`MainWay`: Name, Fakten in Courier,
   drei Häkchen, ein grosser Knopf in Tinte; darunter bei Windows der Store als
   ruhiger Link). Darunter bei Windows „Andere Wege“ als drei Kacheln
   (`OtherWay`), bei Android „So installieren Sie sie“ als nummerierte
@@ -1778,6 +1789,33 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   meistgeschauten Serien und Manga; ← geht zur letzten Szene, „Noch einmal ansehen“ an den Anfang. Die Endkarte im Bild
   nennt dazu Seiten und Tage. **Nicht gelaufen:** gegen echtes Google Drive (doppelte Ordner, Leser-Vorgaben über
   Geräte), auf einem Telefon.
+  **Wrapped, nachgebessert** („Progressbar verbuggt, Übergänge nicht smooth“): jedes Segment der Leiste wird in jedem
+  Bild gesetzt (`data-wrapped-segment`; vorher blieb nach ← das verlassene halb voll), Halten über 280 ms hält nur an
+  und blättert nicht (`TAP_MS`), ein Tipp geht genau eine Szene weiter. Die Szenen **kreuzen sich** auf dem Canvas
+  (`drawCrossing`, `CROSSING` 0,8 s): die alte läuft weiter und dunkelt ab, die neue kommt durch eine Maske — vier im
+  Wechsel (Squircle-Raster, Form, Blatt von unten, Iris) —, statt einer Akzentfläche, die das ganze Bild füllte
+  (gemessen: Akzentanteil 0,84 → unter 0,1). Zusammenfassung und Neubeginn blenden ein (`wrapped-in`). **Das
+  Sondra-Zeichen** (`logo` in `scenes.ts`: die fünf Balken, die beim Ankommen auseinandergleiten) steht in der ersten
+  Szene, oben links in jeder und auf der Endkarte; die Zusammenfassung trägt es im Kopf. Szenario „wrapped“ (Leiste
+  nach ←, Halten, Tipp, kein Farbblitz — alle vier scheiterten vor der Änderung).
+  **Der Leser, flüssiger und mit mehr** („der Reader braucht mehr Funktionen und mach es smoother“): Seiten werden vor
+  dem Zeigen dekodiert (`decode()` in `fetchPage`, `decoding="async"`) und blenden ein (`page-in`, 180 ms, nur
+  Deckkraft); was im selben Bild ankommt, geht mit **einem** Render hinein (`arriving`, je Kapitel). **Im Seitenmodus
+  wischt der Finger** (`swipe`, nur Touch und bei 100 %): die Seite folgt ihm, ab einem Fünftel der Breite oder mit
+  Schwung blättert sie, sonst federt sie zurück; jede neue Seite gleitet aus der Richtung herein, in die geblättert
+  wurde (`shownBefore`, WAAPI, nicht beim Ziehen am Schieber, nicht bei ruhiger Bewegung). **Neu, alles je Gerät**
+  (`sondra:leser:geraet`, `ReaderComfort.tsx`, im Feld des Lesers und unter Einstellungen → Lesen): „Bildschirm bleibt
+  an“ (an; `holdScreenAwake`, beim Zurückkommen neu erbeten), „Abdunkeln“ 0–70 % und „Warmes Licht“ (eine Schicht
+  über den Seiten, `data-reader-shade`, ohne z-index, sonst multiplizierte „warm“ mit nichts), „Abstand zwischen den
+  Seiten“ (14 px im Streifen), und **„Automatisch“** oben rechts im Streifen (Taste A, `data-reader-auto`): scrollt von
+  selbst in fünf Tempi (`AUTO_SPEEDS`), ein Finger hält es, das Rad pausiert es kurz, es geht über die Naht ins nächste
+  Kapitel und hält am Ende des letzten; bei ausgeblendeten Leisten steht ein „Anhalten“ unten rechts. **Gemessen**
+  (Streifen, 50 Seiten 720 × 1300–2200, Rad, Playwright ohne Grafikkarte): JavaScript spielt kaum eine Rolle, keine
+  langen Aufgaben; das Zeichnen der Software dominiert, und dort ändert das Vorab-Dekodieren nichts (vorher und nachher
+  Median 16,7 ms, ungedrosselt 3–4 % Bilder über 20 ms, 4× gedrosselt 16–19 %). Der Gewinn gilt dem Handy, wo das
+  Dekodieren beim ersten Zeichnen ruckt — **dort nicht gemessen.** Szenarien „lesen“ (Feld, Wachhalten, Schicht,
+  Fuge, Automatisch und Taste A) und „lesen-neu“ (Wischen folgt dem Finger, kurzer Zug federt zurück, links weiter,
+  rechts zurück, gleitet herein). Auf keinem Telefon gewischt; der Bildschirm-Wachhalter ist nur als Aufruf geprüft.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

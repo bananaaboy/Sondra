@@ -866,6 +866,51 @@ async function saveKeepsHeader(page, label) {
   await page.waitForTimeout(150)
   check('Escape schliesst nur das Feld, nicht den Leser', (await dialog(page).locator('[data-reader-panel]').count()) === 0 && (await dialog(page).count()) === 1)
 
+  // 1.3.5 („der Reader braucht mehr Funktionen“): the screen stays on, darker and warmer pages, a gap in the strip, and
+  // scrolling by itself — all of this device, in the same panel.
+  await page.evaluate(() => {
+    window.__wake = { asked: 0, freed: 0 }
+    const fake = { request: async () => (window.__wake.asked++, { release: async () => void window.__wake.freed++, addEventListener() {} }) }
+    Object.defineProperty(Navigator.prototype, 'wakeLock', { get: () => fake, configurable: true })
+  })
+  await dialog(page).getByRole('button', { name: 'Leseeinstellungen' }).click()
+  const comfort = dialog(page).locator('[data-reader-panel] [data-reader-comfort]')
+  await comfort.waitFor({ timeout: 3000 })
+  check('Im Feld: „Bildschirm bleibt an“, von Anfang an an', (await comfort.getByRole('switch', { name: /Bildschirm bleibt an/ }).getAttribute('aria-checked')) === 'true')
+  await comfort.getByRole('switch', { name: /Bildschirm bleibt an/ }).click()
+  await comfort.getByRole('switch', { name: /Bildschirm bleibt an/ }).click()
+  await page.waitForTimeout(200)
+  check('… und der Leser bittet den Browser, den Bildschirm anzulassen', await page.evaluate(() => window.__wake.asked >= 1), JSON.stringify(await page.evaluate(() => window.__wake)))
+  await comfort.locator('[data-reader-dim]').fill('40')
+  await comfort.getByRole('switch', { name: /Warmes Licht/ }).click()
+  const shade = await dialog(page).locator('[data-reader-shade]').evaluate((node) => [...node.children].map((child) => getComputedStyle(child).opacity + ' ' + getComputedStyle(child).mixBlendMode))
+  check('Abdunkeln 40 % und warmes Licht liegen als Schicht über den Seiten', shade.some((entry) => entry.startsWith('0.4 ')) && shade.some((entry) => entry.endsWith('multiply')), JSON.stringify(shade))
+  check('… und nehmen keinen Tipp', (await dialog(page).locator('[data-reader-shade]').evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none')
+  await comfort.getByRole('switch', { name: /Abstand zwischen den Seiten/ }).click()
+  const gapNow = await dialog(page).locator('[data-page]').first().evaluate((node) => getComputedStyle(node.parentElement).rowGap)
+  check('„Abstand zwischen den Seiten“ setzt eine Fuge in den Streifen', gapNow === '14px', gapNow)
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:leser:geraet') ?? '{}'))
+  check('… gemerkt auf diesem Gerät, nicht bei der Serie', kept.dim === 0.4 && kept.warm === true && kept.gap === true, JSON.stringify(kept))
+  // Back as it was, for what follows.
+  await comfort.locator('[data-reader-dim]').fill('0')
+  await comfort.getByRole('switch', { name: /Warmes Licht/ }).click()
+  await comfort.getByRole('switch', { name: /Abstand zwischen den Seiten/ }).click()
+  check('Abdunkeln aus: keine Schicht mehr', (await dialog(page).locator('[data-reader-shade]').count()) === 0)
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+  const stripBox = dialog(page).locator('div.overflow-auto').first()
+  await stripBox.evaluate((node) => (node.scrollTop = 0))
+  await dialog(page).locator('[data-reader-auto]').click()
+  await page.waitForTimeout(1500)
+  const rolled = await stripBox.evaluate((node) => node.scrollTop)
+  check('„Automatisch“ scrollt den Streifen von selbst', rolled > 30 && (await dialog(page).locator('[data-reader-auto]').getAttribute('aria-pressed')) === 'true', String(rolled))
+  await page.keyboard.press('a')
+  await page.waitForTimeout(100)
+  const stoppedAt = await stripBox.evaluate((node) => node.scrollTop)
+  await page.waitForTimeout(600)
+  check('Taste A hält es an', Math.abs((await stripBox.evaluate((node) => node.scrollTop)) - stoppedAt) < 2 && (await dialog(page).locator('[data-reader-auto]').getAttribute('aria-pressed')) === 'false')
+  await stripBox.evaluate((node) => (node.scrollTop = 0))
+
   // Zoom, in the strip: the wheel scrolls, Ctrl + wheel zooms, the buttons and keys zoom.
   const zoomText = async () => ((await dialog(page).getByRole('button', { name: /^Zoom \d+ Prozent/ }).textContent()) ?? '').trim()
   check('Zoom: beginnt bei 100 %', (await zoomText()) === '100 %')
