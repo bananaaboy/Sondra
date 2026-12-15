@@ -455,6 +455,39 @@ export function createDriveClient({
     return parentId
   }
 
+  /** Every non-binned folder of this name directly in one of these folders. */
+  async function namedIn(parents: string[], name: string): Promise<string[]> {
+    const ids: string[] = []
+    for (const parentId of parents) {
+      const found = await json<{ files?: Record<string, unknown>[] }>(
+        `${endpoints.api}/files?${query({
+          q: `name = ${quote(name)} and mimeType = '${FOLDER_TYPE}' and ${quote(parentId)} in parents and trashed = false`,
+          fields: 'files(id,name)',
+          spaces: 'drive',
+          pageSize: '100',
+        })}`,
+      )
+      for (const file of found.files ?? []) if (file.id && !ids.includes(String(file.id))) ids.push(String(file.id))
+    }
+    return ids
+  }
+
+  /**
+   * Every folder at this path below „Sondra“ — also the twins: two devices that made „Sondra“ or „Bilder“ at the
+   * same moment leave two folders of the same name, and each device kept to the one it had found first. A reader
+   * that took only `files[0]` saw half the pictures, depending on the device (1.3.5). The one this device uses
+   * comes first.
+   */
+  async function allFoldersAt(path: string[]): Promise<string[]> {
+    const own = await folder('root')
+    let ids = [own, ...(await namedIn(['root'], DRIVE_TREE.root.name)).filter((id) => id !== own)]
+    for (const name of path) {
+      ids = await namedIn(ids, name)
+      if (ids.length === 0) return []
+    }
+    return ids
+  }
+
   /** What lies directly in a folder (files and folders). */
   async function children(id: string): Promise<DriveFile[]> {
     const all: DriveFile[] = []
@@ -566,10 +599,13 @@ export function createDriveClient({
       let truncated = false
       // `under`: only one folder below „Sondra“ (its paths start there), made if missing — unless `make` is false
       // (a check must not leave empty folders behind): then a missing folder is an empty tree.
-      const start = under?.length ? (make ? await folderAt(under) : await folderIfThere(under)) : await folder('root')
-      if (!start) return { files, dirs: dirs.sort(), dirIds, truncated }
-      dirIds[''] = start
-      const queue: { id: string; path: string }[] = [{ id: start, path: '' }]
+      // Every twin of the folder is read too (`allFoldersAt`): what lies in it belongs to the same path. The first,
+      // the one this device writes to, keeps the ids.
+      const own = under?.length ? (make ? await folderAt(under) : await folderIfThere(under)) : await folder('root')
+      if (!own) return { files, dirs: dirs.sort(), dirIds, truncated }
+      const twins = under?.length ? (await allFoldersAt(under)).filter((id) => id !== own) : []
+      dirIds[''] = own
+      const queue: { id: string; path: string }[] = [own, ...twins].map((id) => ({ id, path: '' }))
       while (queue.length > 0) {
         const { id, path } = queue.shift()!
         let pageToken = ''
@@ -589,8 +625,10 @@ export function createDriveClient({
             const entry = asFile(raw)
             const inside = path ? `${path}/${entry.name}` : entry.name
             if (entry.mimeType === FOLDER_TYPE) {
-              dirs.push(inside)
-              dirIds[inside] = entry.id
+              if (!(inside in dirIds)) {
+                dirs.push(inside)
+                dirIds[inside] = entry.id
+              }
               queue.push({ id: entry.id, path: inside })
             } else if (files.length >= limit) {
               truncated = true

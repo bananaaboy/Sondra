@@ -11,7 +11,7 @@
  */
 
 import type { ReadStand } from './manga'
-import type { SeriesPrefs } from './mangaSeries'
+import { mergeSeriesReader, type SeriesPrefs } from './mangaSeries'
 import type { SqliteLesenSnapshot } from './sqlite'
 
 export interface LesenFile {
@@ -95,9 +95,12 @@ export function mergeLesen(local: LesenFile, remote: LesenFile): Merged {
   for (const key of new Set([...Object.keys(local.series), ...Object.keys(remote.series)])) {
     const a = local.series[key]
     const b = remote.series[key]
-    const winner = a && b ? ((b.updatedAt ?? 0) > (a.updatedAt ?? 0) ? b : a) : (a ?? b)
+    const later = a && b ? ((b.updatedAt ?? 0) > (a.updatedAt ?? 0) ? b : a) : (a ?? b)
+    // How it is read goes per hand (1.3.5): a change at the desk must not take back what the phone set.
+    const reader = a && b ? mergeSeriesReader(a.reader, b.reader) : later.reader
+    const winner = reader === later.reader ? later : { ...later, reader }
     file.series[key] = winner
-    if (winner === b && winner !== a && JSON.stringify(a) !== JSON.stringify(b)) received.series += 1
+    if (b && JSON.stringify(winner) !== JSON.stringify(a)) received.series += 1
   }
 
   file.settings = local.settings && remote.settings ? (remote.settings.at > local.settings.at ? remote.settings : local.settings) : (local.settings ?? remote.settings)

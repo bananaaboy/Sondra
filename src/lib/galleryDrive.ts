@@ -147,7 +147,11 @@ export function oneOfEach<F extends { id: string; name: string; size: number | n
   return { kept, copyOf }
 }
 
-type TreeFile = { id: string; name: string; size: number | null; modifiedTime: string | null; md5Checksum?: string; parents?: string[]; path: string }
+type TreeFile = { id: string; name: string; size: number | null; modifiedTime: string | null; mimeType?: string | null; md5Checksum?: string; parents?: string[]; path: string }
+
+/** A picture the browser draws: by its ending, or by what Drive says it is („IMG_0042“ without one, „.jfif“). */
+export const isDrivePicture = (file: { name: string; mimeType?: string | null }) =>
+  IMAGE_EXT.test(file.name) || /^image\/(jpeg|pjpeg|png|webp|gif|avif|bmp)$/i.test(file.mimeType ?? '')
 
 const sameName = (a: string, b: string) => a.localeCompare(b, 'de', { sensitivity: 'accent' }) === 0
 
@@ -221,7 +225,7 @@ async function runRound(): Promise<void> {
     }
     // The name below its folder: „Urlaub/Strand/1.jpg“ is „Strand/1.jpg“ in „Urlaub“.
     const nameIn = (file: TreeFile) => (file.path.includes('/') ? file.path.slice(file.path.indexOf('/') + 1) : file.name)
-    const listed = (files as TreeFile[]).filter((file) => IMAGE_EXT.test(file.name) && !removed.has(file.id) && groupOf(file) !== null)
+    const listed = (files as TreeFile[]).filter((file) => isDrivePicture(file) && !removed.has(file.id) && groupOf(file) !== null)
     let records = await allRecords()
     const linked = new Set(records.filter((record) => record.driveId && record.blob).map((record) => record.driveId!))
     // Copies of one picture in one folder count once (the same bytes, or the same name and size).
