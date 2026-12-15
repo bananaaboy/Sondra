@@ -183,12 +183,15 @@ export function setSeriesReader(title: string, patch: Partial<ReaderSettings>, h
 export function clearSeriesReader(title: string, hand: Hand = readerHand()): void {
   const reader = prefsOf(title).reader ?? {}
   const now = Date.now()
-  if (hand === 'phone') setSeriesPrefs(title, { reader: { ...deskOf(reader), phone: {}, phoneAt: now } })
-  else setSeriesPrefs(title, { reader: { deskAt: now, ...phoneOf(reader) } })
+  // The zoom stays: going back is about how the pages stand, not how close one reads.
+  const zoom = ownReader(reader, hand).zoom
+  const kept = zoom ? { zoom } : {}
+  if (hand === 'phone') setSeriesPrefs(title, { reader: { ...deskOf(reader), phone: kept, phoneAt: now } })
+  else setSeriesPrefs(title, { reader: { ...kept, deskAt: now, ...phoneOf(reader) } })
 }
 
 /** Whether a series reads its own way on this hand. */
-export const readsOwnWay = (prefs: SeriesPrefs, hand: Hand = readerHand()) => Object.keys(ownReader(prefs.reader, hand)).length > 0
+export const readsOwnWay = (prefs: SeriesPrefs, hand: Hand = readerHand()) => Object.keys(ownReader(prefs.reader, hand)).some((key) => key !== 'zoom')
 
 /* -- The kinds and their presets ------------------------------------------------------------------------------- */
 

@@ -15,7 +15,7 @@ import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey
 import { haptic } from '../../../lib/haptics'
 import { clampZoom, offsetAround, roundZoom, rubberOffset, rubberZoom, settle, snapZoom, ZOOM_MAX, ZOOM_MIN, type Point } from '../../../lib/readerZoom'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
-import { clearSeriesReader, displayName, kindFromPages, kindOf, KIND_LABEL, noteKind, readerFor, readsOwnWay, setSeriesReader, useKindPresets, useSeriesPrefs } from '../../../lib/mangaSeries'
+import { clearSeriesReader, displayName, kindFromPages, kindOf, KIND_LABEL, noteKind, ownReader, readerFor, readsOwnWay, setSeriesReader, useKindPresets, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { readerHand } from '../../../lib/readerDevice'
 import { setReaderDevice, useReaderDevice, type BandPlace } from '../../../lib/readerDevice'
 import { PageSlider } from './PageSlider'
@@ -82,6 +82,8 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const chapter = chapters[chapterIndex]
   // How this series is read: the general setting, its kind, what was set for it. A change made here is for this series.
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)])
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
   // Desk and phone read each their own way (1.3.1); the kind may be recognised rather than set.
   const hand = readerHand()
   const presets = useKindPresets((state) => state.presets)
@@ -192,9 +194,13 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   // column's width, every picture laid out anew, and the scroll caught up a frame later: it jumped and lagged
   // („reinzoomen ist sehr verbuggt“). +/−, 0, a double click and a pinch let go past the ends glide there; the wheel
   // and the fingers never glide — they follow. The arithmetic is in `lib/readerZoom.ts`.
-  const [zoom, setZoomState] = useState(1)
+  // The zoom a series was last read at on this hand comes back with it (1.3.5: „pro Gerät merken … auch der Zoom“).
+  const keptZoom = clampZoom(settings.zoom ?? 1)
+  const keptZoomRef = useRef(keptZoom)
+  keptZoomRef.current = keptZoom
+  const [zoom, setZoomState] = useState(keptZoom)
   const [pan, setPan] = useState({ x: 0, y: 0 })
-  const zoomRef = useRef(1)
+  const zoomRef = useRef(keptZoom)
   const panRef = useRef({ x: 0, y: 0 })
   zoomRef.current = zoom
   panRef.current = pan
@@ -360,7 +366,19 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       if (pageLayer.current) pageLayer.current.style.transform = `translate(${t.x}px, ${t.y}px) scale(${z})`
     }
     tellZoom(z)
+    keepZoom(z)
   }
+  /** What the hand settled on is kept for the series, on this hand — a moment after, not on every step of a glide. */
+  const keepZoomTimer = useRef(0)
+  const keepZoom = (z: number) => {
+    window.clearTimeout(keepZoomTimer.current)
+    keepZoomTimer.current = window.setTimeout(() => {
+      const now = ownReader(prefsRef.current?.reader, hand).zoom ?? 1
+      if (Math.abs(now - z) < 0.005) return
+      setSeriesReader(series.title, { zoom: Math.abs(z - 1) < 0.005 ? undefined : z }, hand)
+    }, 600)
+  }
+  useEffect(() => () => window.clearTimeout(keepZoomTimer.current), [])
   /**
    * Glides to a zoom around `at` (a point on the screen) with the settle curve — or to an offset of its own (a flick
    * that carries on, a picture pulled past its edge). Without motion it is there at once.
@@ -424,12 +442,13 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     if (still) commit()
     else glideTo(target, view.anchor, offset, offset && !pinched ? 320 : 260)
   }
-  // A new chapter or another way of reading starts unzoomed; a turned page starts at its middle.
+  // A new chapter or another way of reading starts at the series' kept zoom (1 unless one was kept); a turned page
+  // starts at its middle.
   useEffect(() => {
     if (handoff.current === chapter.id) return
     dropLive()
-    zoomRef.current = 1
-    setZoomState(1)
+    zoomRef.current = keptZoomRef.current
+    setZoomState(keptZoomRef.current)
     panRef.current = { x: 0, y: 0 }
     setPan({ x: 0, y: 0 })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1622,7 +1641,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
                 <>
                   {' '}
                   <button type="button" onClick={backToDefault} className="press font-semibold text-ink underline decoration-rule underline-offset-[3px]">
-                    Zurück zu „{defaultName}“
+                    {kindNow.kind ? <>Zurück zu „{defaultName}“</> : 'Zurück zur Vorgabe'}
                   </button>
                 </>
               ) : null}

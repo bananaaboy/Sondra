@@ -1449,7 +1449,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Tipp öffnet den Titel in „Quellen“ (`requestBook`). Die Liste reist mit „Lesen“ auch zur Website und zur
   Windows-App, steht dort aber nicht: lesen liesse sie sich da nicht. **Der Leser sagt, dass er je Serie
   einstellt** („Nur diese Serie“ in der Schiene, „Gilt nur für …“ im Blatt, Rücksetzen auf die Vorgabe der Art);
-  Zoom wird nicht gemerkt. Szenarien „quellen“ (Adresse eines Kapitels liest genau dieses online, Seite ohne
+  Zoom wird seit 1.3.5 gemerkt (je Serie und Hand, unten). Szenarien „quellen“ (Adresse eines Kapitels liest genau dieses online, Seite ohne
   Erweiterung, Gemerktes in der Bibliothek, geteilter Link, acht Kapitel; App 1.2.19 ohne all das; Website ohne
   Gemerktes) und „lesen“ (Einstellung bleibt bei der Serie, auch nach dem Neuladen, eine andere Serie unberührt).
   **Nur gegen den Nachbau geprüft:** ob echte Erweiterungen eine Adresse über den Pfad oder die Suche finden, hängt
@@ -1743,7 +1743,11 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „quellen“; `verify:lesen-drive`, `verify:wrapped`): **Leser-Vorgaben je Hand** (`lib/mangaSeries.ts`): am Handy gilt
   nur `reader.phone`, nie die Einstellung des Schreibtischs (vorher borgte das Handy sie); Drive führt `desk` und
   `phone` getrennt zusammen (`mergeSeriesReader` in `mangaSeries.ts`, aufgerufen aus `lesenMerge.ts`, je Hand die spätere), und eine Serie ohne erkannte
-  Art nimmt die Vorgabe „Nicht erkannt“ (`PresetKind` `other`). **Der Leser** (`MangaReader.tsx`): die Schiene trägt
+  Art nimmt die Vorgabe „Nicht erkannt“ (`PresetKind` `other`). **Der Zoom bleibt** (Wunsch: „pro Gerät merken … auch der Zoom“):
+  `ReaderSettings.zoom`, je Serie und Hand wie Ansicht und Breite (nie in der allgemeinen Einstellung oder einer
+  Vorgabe der Art); geschrieben 600 ms nachdem die Hand losliess (`keepZoom` nach `commit`), 100 % heisst „nichts
+  gemerkt“; ein neues Kapitel und ein Wechsel der Ansicht beginnen beim gemerkten Zoom statt bei 100 %. Zoom allein
+  macht eine Serie nicht „eigen“ (`readsOwnWay`), und „Zurück zur Vorgabe“ lässt ihn stehen. **Der Leser** (`MangaReader.tsx`): die Schiene trägt
   nur, was der Serie gehört (oben „Diese Serie“); Seitenleiste und „Vollbild beim Öffnen“ stehen hinter „Gerät“
   (`data-reader-device`, Klick daneben und Escape schliessen nur das Feld); Kapseln deckend `bg-canvas` ohne
   Unschärfe; das Band ohne das Wort „Seite“, die Zahl daneben, höchstens 560 px. **„Als Kacheln“** (`KachelFrame` in
