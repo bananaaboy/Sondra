@@ -278,8 +278,43 @@ function rolling(c: CanvasRenderingContext2D, t: number, start: number, value: s
 
 /** The scene's mark: the wordmark left, the year right. */
 
+/**
+ * Sondra's sign (`Mark` in `AppShell.tsx`, 1.3.5: „im Wrapped soll das Sondra-Logo vorkommen“): five bars on the
+ * chords of a circle, the middle ones pushed aside. `x`, `y` is its middle, `size` its width. `apart` (0 → 1) slides
+ * the bars from one straight stack into their place — the sign taking itself apart, as it arrives.
+ */
+const LOGO_BARS = [
+  [9, 5.35, 13.99],
+  [7.73, 9.85, 20.95],
+  [4.6, 14.35, 22.8],
+  [3.33, 18.85, 20.95],
+  [9, 23.35, 13.99],
+] as const
+
+export function logo(c: CanvasRenderingContext2D, x: number, y: number, size: number, color: string, alpha = 1, apart = 1): void {
+  if (size <= 0 || alpha <= 0) return
+  const unit = size / 32
+  c.save()
+  c.globalAlpha *= alpha
+  c.fillStyle = color
+  LOGO_BARS.forEach(([bx, by, bw], index) => {
+    // Stacked, every bar is centred; apart, each sits at its own offset.
+    const centred = 16 - bw / 2
+    const k = clamp(apart * 1.6 - index * 0.15)
+    const left = centred + (bx - centred) * spring(k)
+    c.beginPath()
+    const rx = x + (left - 16) * unit
+    const ry = y + (by - 16) * unit
+    if (typeof c.roundRect === 'function') c.roundRect(rx, ry, bw * unit, 3.3 * unit, 1.65 * unit)
+    else c.rect(rx, ry, bw * unit, 3.3 * unit)
+    c.fill()
+  })
+  c.restore()
+}
+
 function mark(c: CanvasRenderingContext2D, p: Palette, year: number): void {
-  text(c, 'Sondra', 84, 140, { size: 58, font: 'mark', weight: 400, color: p.ink })
+  logo(c, 84 + 28, 120, 56, p.ink)
+  text(c, 'Sondra', 84 + 72, 140, { size: 58, font: 'mark', weight: 400, color: p.ink })
   text(c, `Wrapped ${year}`, W - 84, 140, { size: 34, font: 'value', weight: 400, color: p.muted, align: 'right' })
 }
 
@@ -305,6 +340,8 @@ export function scenesFor(data: Wrapped): Scene[] {
         const k = spring(span(t, start, 1.1))
         shape(c, cycling(t, index * 2, 1.6), cx, cy, sizes[index] * k, t * (index % 2 ? -0.5 : 0.35), fills[index])
       })
+      // The sign in the middle of the accent: it lands, then takes itself apart.
+      logo(c, cx, cy, 150 * spring(span(t, 0.45, 0.9)), p.stage, 1, span(t, 0.9, 1.1))
       rising(c, t, 0.7, 'Sondra', cx, H * 0.7, { size: 120, font: 'mark', weight: 400, color: p.ink, align: 'center' })
       popped(c, t, 0.95, 'Wrapped', cx, H * 0.7 + 120, { size: 110, weight: 800, color: p.ink, align: 'center' })
       rolling(c, t, 1.1, String(y), cx, H * 0.7 + 260, { size: 150, font: 'value', weight: 700, color: p.accent, align: 'center' })
@@ -665,6 +702,7 @@ export function scenesFor(data: Wrapped): Scene[] {
       roundRect(c, 72, cardY, W - 144, 1300, 64, p.soft, clamp(k))
       roundRect(c, 72, cardY, W - 144, 1300, 64, p.line, clamp(k) * 0.3)
       shape(c, cycling(t, 5, 2), W - 200, cardY + 170, 110 * k, t * 0.3, p.accent)
+      logo(c, W - 200, cardY + 170, 96 * k, p.stage, clamp(k), span(t, 0.5, 1))
       text(c, 'Sondra', 140, cardY + 170, { size: 84, font: 'mark', weight: 400, color: p.ink, alpha: clamp(k) })
       text(c, `Wrapped ${y}`, 140, cardY + 250, { size: 52, font: 'value', weight: 700, color: p.accent, alpha: clamp(k) })
       summary.forEach((entry, index) => {

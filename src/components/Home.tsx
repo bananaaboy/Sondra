@@ -12,12 +12,25 @@
  * 3. The tools in their groups, each under its heading, two rows of each
  *    and the rest one click on; a group pill shows one group whole, the
  *    search looks through everything.
+ *
+ * In the language of the lock and the settings since 15.12.2026 (1.3.5: „die
+ * Startseite bitte auch im neuen Design … wie in den Einstellungen und
+ * Lockscreen“): the way in has the lock's picture of three shapes, which leans
+ * towards the pointer and takes other shapes when a file is dragged over it;
+ * every tile carries its sign in a shape that slides into its own when touched
+ * (`TouchMark`), the groups their shape before the heading. Still until
+ * touched — nothing on this page moves on its own.
  */
 
 import { WrappedBanner } from './wrapped/WrappedHost'
 import { useMerkView } from '../lib/profiles'
-import { useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode, RefObject } from 'react'
+import { haptic } from '../lib/haptics'
+import { lessMotion } from '../lib/snow'
+import { ART_STEPS, shapePath, type ShapeName } from '../lib/shapes'
+import { ShapeMark, TouchMark } from './ShapeArt'
+import { Mark } from './AppShell'
 import { useShallow } from 'zustand/shallow'
 
 import { useFilePicker, useIngestFiles, useProjectPicker } from '../hooks/useIngest'
@@ -29,7 +42,6 @@ import { stagger } from '../lib/motion'
 import { saveProjectFile } from '../lib/project'
 import { KIND_LABEL, useActiveAsset, useSession, type PanelId } from '../state/store'
 import { SondraProjectIcon } from './AssetList'
-import { HeroArt, SCENES, type SceneId } from './StartArt'
 import { ProjectToDriveButton } from './GoogleDrive'
 import { positionLabel } from './panels/merklisteShared'
 import { ACTION_ICONS, PANELS, ToolIcon } from './panelMeta'
@@ -43,6 +55,15 @@ const ICONS: Record<PanelId, ReactNode> = Object.fromEntries(
 ) as Record<PanelId, ReactNode>
 
 const iconFor = (action: ToolAction): ReactNode => ACTION_ICONS[action.id] ?? ICONS[action.panel]
+
+/** Each group of tools has its shape: before its heading, and the one its tiles slide into. */
+const GROUP_SHAPE: Record<ToolGroup, ShapeName> = {
+  holen: 'cookie4',
+  ton: 'flower',
+  video: 'cookie9',
+  bild: 'clover',
+  musik: 'burst',
+}
 
 /**
  * One tool, as a tile.
@@ -75,19 +96,25 @@ function Tool({
       type="button"
       onClick={onClick}
       style={stagger(index, 24)}
-      className="rise press group flex scroll-mt-[120px] flex-col gap-[6px] rounded-card bg-panel-soft p-[12px] text-left ring-1 ring-inset ring-line transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[14px]"
+      className="rise press group flex scroll-mt-[120px] flex-col gap-[8px] rounded-card bg-panel-soft p-[12px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[14px]"
+      data-tool={action.id}
     >
-      <span className="flex items-center gap-[8px]">
+      <span className="flex items-center gap-[10px]">
         {/* A tool that needs a kind of file the session does not hold says so
-            through its icon only; fading the whole tile cost legibility. The
-            icon's own small field takes the ink when the tile is pointed at. */}
-        <span
-          className={`grid h-[26px] w-[26px] shrink-0 place-items-center rounded-nav bg-raised transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-settle)] ${
-            dimmed ? 'text-faint' : 'text-ink group-hover:scale-[1.08] group-hover:bg-ink group-hover:text-on-ink'
-          }`}
-        >
-          <ToolIcon>{iconFor(action)}</ToolIcon>
-        </span>
+            through its sign only; fading the whole tile cost legibility. The
+            sign's shape slides into its group's when the tile is touched. */}
+        {dimmed ? (
+          <span aria-hidden className="relative grid size-[32px] shrink-0 place-items-center text-faint">
+            <span className="absolute inset-0 bg-canvas" style={{ clipPath: shapePath('squircle') }} />
+            <span className="relative">
+              <ToolIcon>{iconFor(action)}</ToolIcon>
+            </span>
+          </span>
+        ) : (
+          <TouchMark shape={GROUP_SHAPE[action.group]} size={32} tint="bg-canvas">
+            <ToolIcon>{iconFor(action)}</ToolIcon>
+          </TouchMark>
+        )}
         <span className="text-small font-semibold leading-[1.25] text-ink">{action.label}</span>
       </span>
       <span className="line-clamp-2 text-small leading-[1.4] text-prose">{action.hint}</span>
@@ -140,6 +167,146 @@ function UploadTrayIcon() {
   )
 }
 
+/** The three kinds of file Sondra works on, as small shapes around the picture. */
+const SATELLITES: { shape: ShapeName; at: CSSProperties; depth: number; glyph: ReactNode; size: string }[] = [
+  {
+    shape: 'gem',
+    at: { left: '2%', top: '8%' },
+    depth: 22,
+    size: 'size-[22%]',
+    glyph: <path d="M9.5 17.5V6.5l9-2v11M9.5 17.5a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0zM18.5 15.5a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0z" />,
+  },
+  {
+    shape: 'cookie5',
+    at: { right: '0%', top: '30%' },
+    depth: 28,
+    size: 'size-[19%]',
+    glyph: <path d="M9 7.5v9l7.5-4.5z" />,
+  },
+  {
+    shape: 'clover',
+    at: { left: '10%', bottom: '2%' },
+    depth: 18,
+    size: 'size-[20%]',
+    glyph: <path d="M4.5 17.5l4.5-5 3.5 3.5 2.5-2.5 4.5 4M5.5 5.5h13a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM15 9.5h.1" />,
+  },
+]
+
+/**
+ * The picture of the way in: the lock's three shapes with Sondra's mark, and the three kinds of file around them
+ * (1.3.5). It leans towards the pointer anywhere over the block — each layer by its depth, at most once a frame;
+ * pressed it gives way and comes back in the next shapes; a file dragged over the block turns it into the shapes
+ * that say „let go“. Nothing moves on its own: no pointer, no motion.
+ */
+function WayInArt({ area, hot, small = false }: { area: RefObject<HTMLElement | null>; hot: boolean; small?: boolean }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [step, setStep] = useState(0)
+  const [pressed, setPressed] = useState(false)
+  useEffect(() => {
+    const node = box.current
+    const field = area.current
+    if (!node || !field || lessMotion()) return undefined
+    let frame = 0
+    let at = { x: 0, y: 0 }
+    let shown = { x: 0, y: 0 }
+    const apply = () => {
+      frame = 0
+      if (Math.abs(at.x - shown.x) < 0.02 && Math.abs(at.y - shown.y) < 0.02) return
+      shown = at
+      node.style.setProperty('--lean-x', at.x.toFixed(2))
+      node.style.setProperty('--lean-y', at.y.toFixed(2))
+    }
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
+      const r = node.getBoundingClientRect()
+      const clamp = (v: number) => Math.max(-1, Math.min(1, v))
+      at = { x: clamp((event.clientX - (r.left + r.width / 2)) / 420), y: clamp((event.clientY - (r.top + r.height / 2)) / 420) }
+      if (!frame) frame = requestAnimationFrame(apply)
+    }
+    const onLeave = () => {
+      at = { x: 0, y: 0 }
+      if (!frame) frame = requestAnimationFrame(apply)
+    }
+    field.addEventListener('pointermove', onMove)
+    field.addEventListener('pointerleave', onLeave)
+    return () => {
+      cancelAnimationFrame(frame)
+      field.removeEventListener('pointermove', onMove)
+      field.removeEventListener('pointerleave', onLeave)
+    }
+  }, [area])
+  const shapes: ShapeName[] = hot
+    ? ['flower', 'burst', 'cookie4']
+    : [ART_STEPS[(step + 1) % ART_STEPS.length], ART_STEPS[(step + 5) % ART_STEPS.length], ART_STEPS[step % ART_STEPS.length]]
+  const squeeze = pressed ? 0.9 : hot ? 1.06 : 1
+  const layers = [
+    { scale: 1, depth: 4, tint: 'bg-canvas', turn: 8 },
+    { scale: 0.7, depth: 9, tint: 'bg-panel-mid', turn: -12 },
+    { scale: 0.44, depth: 15, tint: 'bg-ink', turn: 18 },
+  ]
+  return (
+    <span
+      ref={box}
+      aria-hidden
+      data-start-art={hot ? 'hot' : step}
+      className="relative grid aspect-square w-full max-w-[340px] cursor-pointer touch-manipulation select-none place-items-center justify-self-center"
+      style={{ '--lean-x': '0', '--lean-y': '0' } as CSSProperties}
+      onPointerDown={() => {
+        setPressed(true)
+        haptic('tap')
+      }}
+      onPointerUp={() => {
+        if (!pressed) return
+        setPressed(false)
+        setStep((value) => value + 1)
+      }}
+      onPointerLeave={() => setPressed(false)}
+      onPointerCancel={() => setPressed(false)}
+    >
+      {layers.map((layer, index) => (
+        <span
+          key={index}
+          className="shape-in absolute"
+          style={{ width: `${layer.scale * 100}%`, height: `${layer.scale * 100}%`, animationDelay: `${index * 70}ms` }}
+        >
+          <span
+            className={`shape-morph absolute inset-0 ${layer.tint}`}
+            style={{
+              clipPath: shapePath(shapes[index]),
+              rotate: `${layer.turn}deg`,
+              transform: `translate(calc(var(--lean-x) * ${layer.depth}px), calc(var(--lean-y) * ${layer.depth}px)) scale(${index === 0 ? squeeze : 1 + (squeeze - 1) * (1 + index * 0.4)})`,
+              transitionDelay: `${index * 30}ms`,
+            }}
+          />
+        </span>
+      ))}
+      <span
+        className="relative w-[17%] text-on-ink transition-transform duration-300 ease-[var(--ease-spring)] motion-reduce:transition-none"
+        style={{ transform: `translate(calc(var(--lean-x) * 18px), calc(var(--lean-y) * 18px)) scale(${squeeze})` }}
+      >
+        <Mark className="h-auto w-full" />
+      </span>
+      {(small ? [] : SATELLITES).map((satellite, index) => (
+        <span
+          key={satellite.shape}
+          className={`shape-in absolute grid place-items-center ${satellite.size}`}
+          style={{ ...satellite.at, animationDelay: `${240 + index * 80}ms` }}
+        >
+          <span
+            className="grid size-full place-items-center transition-transform duration-500 ease-[var(--ease-spring)] motion-reduce:transition-none"
+            style={{ transform: `translate(calc(var(--lean-x) * ${satellite.depth}px), calc(var(--lean-y) * ${satellite.depth}px)) scale(${hot ? 1.12 : 1})` }}
+          >
+            <span className="shape-morph absolute inset-0 bg-panel-mid" style={{ clipPath: shapePath(hot ? 'squircle' : satellite.shape) }} />
+            <svg viewBox="0 0 24 24" className="relative size-[46%] text-ink" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+              {satellite.glyph}
+            </svg>
+          </span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
 /**
  * Without a file: one block that says what Sondra does and opens a file —
  * and takes one dropped on it anywhere. Before, a headline box with a
@@ -160,10 +327,13 @@ function WayIn({
   const setPanel = useSession((state) => state.setPanel)
   const { ingest } = useIngestFiles()
   const [dragging, setDragging] = useState(false)
+  const block = useRef<HTMLElement>(null)
 
   return (
     <section
+      ref={block}
       aria-label="Datei öffnen"
+      data-start-way
       onDragEnter={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
@@ -187,13 +357,19 @@ function WayIn({
         setDragging(false)
         if (event.dataTransfer.files.length) void ingest(event.dataTransfer.files, 'hierher gezogen')
       }}
-      className={`grid grid-cols-[minmax(0,1fr)] items-center gap-[24px] overflow-hidden rounded-card p-[20px] transition-colors duration-[var(--dur-fast)] sm:p-[28px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-[48px] lg:py-[40px] xl:px-[48px] ${
-        dragging ? 'bg-panel-mid ring-2 ring-inset ring-ink' : 'bg-panel-soft ring-1 ring-inset ring-line'
+      className={`grid grid-cols-[minmax(0,1fr)] items-center gap-[20px] overflow-hidden rounded-card p-[20px] transition-colors duration-[var(--dur-fast)] sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] sm:p-[28px] lg:gap-[48px] lg:py-[36px] xl:px-[48px] ${
+        dragging ? 'bg-panel-mid ring-2 ring-inset ring-ink' : 'bg-panel-soft'
       }`}
     >
       <div className="flex min-w-0 flex-col gap-[18px]">
         <div className="flex flex-col gap-[10px]">
-          <h2 className="display-md sm:display-lg max-w-[14em]">{dragging ? 'Loslassen zum Öffnen' : 'Ton, Video und Bilder bearbeiten'}</h2>
+          {/* On a phone the picture stands small beside the heading; the block keeps its height. */}
+          <div className="flex items-center gap-[14px]">
+            <span className="w-[76px] shrink-0 sm:hidden">
+              <WayInArt area={block} hot={dragging} small />
+            </span>
+            <h2 className="display-md sm:display-lg max-w-[14em]">{dragging ? 'Loslassen zum Öffnen' : 'Ton, Video und Bilder bearbeiten'}</h2>
+          </div>
           <p className="text-body leading-[1.55] text-prose">
             Schneiden, umwandeln, Untertitel, Lautstärke — gerechnet wird auf Ihrem Gerät, keine Datei wird hochgeladen.
           </p>
@@ -221,14 +397,53 @@ function WayIn({
           </button>
         </p>
       </div>
-      {/* The picture says what the block is for before a word is read; a
-          phone keeps its height for the things below. */}
-      <HeroArt className="rise hidden h-auto w-full max-w-[620px] justify-self-center sm:block lg:justify-self-end" />
+      {/* The picture says what the block is for before a word is read. */}
+      <span className="hidden w-full justify-self-center sm:grid">
+        <WayInArt area={block} hot={dragging} />
+      </span>
     </section>
   )
 }
 
 /* -- films, series and manga --------------------------------------------- */
+
+/** The sign of each of the six, and the shape it slides into — the same family as the parts of the settings. */
+type MediaId = 'merkliste' | 'reader' | 'player' | 'folder' | 'downloader' | 'calendar'
+const MEDIA_SIGNS: Record<MediaId, { shape: ShapeName; rest: ShapeName; outer: ShapeName; glyph: ReactNode }> = {
+  merkliste: { shape: 'cookie9', rest: 'clover', outer: 'cookie7', glyph: <path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-3.6L6 20V5.5a1 1 0 0 1 1-1z" /> },
+  reader: { shape: 'burst', rest: 'cookie4', outer: 'gem', glyph: <path d="M4 6.5c2.8-1 5.5-.8 8 1 2.5-1.8 5.2-2 8-1V18c-2.8-1-5.5-.8-8 1-2.5-1.8-5.2-2-8-1zM12 7.5V19" /> },
+  player: { shape: 'flower', rest: 'cookie9', outer: 'cookie5', glyph: <path d="M9 7.5v9l7.5-4.5z" /> },
+  folder: { shape: 'clover', rest: 'gem', outer: 'cookie9', glyph: <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /> },
+  downloader: { shape: 'cookie4', rest: 'flower', outer: 'burst', glyph: <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" /> },
+  calendar: { shape: 'gem', rest: 'cookie5', outer: 'clover', glyph: <path d="M5.5 6h13a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4.5 10h15M8.5 4v4M15.5 4v4" /> },
+}
+
+/**
+ * The picture of a tile: three shapes like the head of a part in the settings, the sign in the ink core. Touched
+ * (the tile is the `group`), the layers give way on the spring — the outer turns one way, the middle the other, the
+ * core slides into the tile's own shape. Still until then.
+ */
+function TileArt({ sign }: { sign: { shape: ShapeName; rest: ShapeName; outer: ShapeName; glyph: ReactNode } }) {
+  return (
+    <span aria-hidden className="relative grid size-[72px] shrink-0 place-items-center sm:size-[84px]">
+      <span
+        className="shape-morph absolute inset-0 rotate-[8deg] bg-canvas group-hover:rotate-[-6deg] group-hover:scale-[1.06]"
+        style={{ clipPath: shapePath(sign.outer) }}
+      />
+      <span
+        className="shape-morph absolute size-[72%] rotate-[-12deg] bg-panel-mid group-hover:rotate-[16deg] group-hover:scale-[1.05]"
+        style={{ clipPath: shapePath(sign.rest), transitionDelay: '30ms' }}
+      />
+      <span
+        className="shape-morph absolute size-[44%] bg-ink [clip-path:var(--core-rest)] group-hover:scale-[1.1] group-hover:[clip-path:var(--core-hover)] group-active:scale-90"
+        style={{ '--core-rest': shapePath('squircle'), '--core-hover': shapePath(sign.shape), transitionDelay: '60ms' } as CSSProperties}
+      />
+      <svg viewBox="0 0 24 24" className="relative size-[22%] text-on-ink transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-110 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        {sign.glyph}
+      </svg>
+    </span>
+  )
+}
 
 /**
  * What Sondra is opened for besides a file: the Merkliste (with what comes
@@ -248,7 +463,7 @@ function MediaTiles() {
   const calendarLine = todays.length
     ? `Heute: ${todays[0].time ? `${todays[0].time} ` : ''}${todays[0].title}${todays.length > 1 ? ` und ${todays.length - 1} weitere` : ''}`
     : 'Sendetage und eigene Termine'
-  const tiles: { id: SceneId & PanelId; label: string; line: string }[] = [
+  const tiles: { id: MediaId & PanelId; label: string; line: string }[] = [
     {
       id: 'merkliste',
       label: 'Merkliste',
@@ -266,34 +481,34 @@ function MediaTiles() {
   ]
   return (
     <section aria-labelledby="start-filme" className="flex flex-col gap-[12px]">
-      <h2 id="start-filme" className="text-subheading text-ink">
+      <h2 id="start-filme" className="flex items-center gap-[10px] text-subheading text-ink">
+        <ShapeMark shape="cookie9" tint="bg-ink" className="size-[15px]" />
         Filme, Serien und Manga
       </h2>
       <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-3 xl:grid-cols-6">
         {tiles.map((tile, index) => {
-          const Picture = SCENES[tile.id]
+          const sign = MEDIA_SIGNS[tile.id]
           return (
             <button
               key={tile.id}
               type="button"
+              data-start-tile={tile.id}
               onClick={() => {
                 // „Weiter: …“ goes on where you stopped: straight to that series.
                 if (tile.id === 'merkliste' && next) requestOpenSeries(next.id)
                 setPanel(tile.id)
               }}
               style={stagger(index)}
-              className="rise press group flex min-w-0 flex-col gap-[10px] rounded-card bg-panel-soft p-[10px] text-left ring-1 ring-inset ring-line transition-[box-shadow,background-color] duration-[var(--dur-fast)] hover:ring-rule sm:p-[12px]"
+              className="rise press group relative flex min-w-0 flex-col gap-[12px] rounded-card bg-panel-soft p-[14px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[16px]"
             >
-              <span className="block aspect-[16/9] w-full overflow-hidden transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:scale-[1.04]">
-                <Picture />
-              </span>
-              <span className="flex min-w-0 flex-col gap-[2px] px-[4px] pb-[2px]">
-                <span className="flex items-center gap-[6px] text-body font-semibold leading-[1.25] text-ink">
-                  {tile.label}
-                  <span className="opacity-0 transition-[opacity,transform] duration-[var(--dur-fast)] group-hover:translate-x-[2px] group-hover:opacity-100">
-                    <ArrowRight />
-                  </span>
+              <span className="relative flex items-start justify-between gap-[8px]">
+                <TileArt sign={sign} />
+                <span className="mt-[4px] text-prose opacity-0 transition-[opacity,transform] duration-[var(--dur-fast)] group-hover:translate-x-[2px] group-hover:opacity-100 group-focus-visible:opacity-100">
+                  <ArrowRight />
                 </span>
+              </span>
+              <span className="relative flex min-w-0 flex-col gap-[2px]">
+                <span className="text-body font-semibold leading-[1.25] text-ink">{tile.label}</span>
                 <span className="line-clamp-2 text-small leading-[1.4] text-prose" title={tile.line}>
                   {tile.line}
                 </span>
@@ -316,7 +531,7 @@ function FileCard({ onOpen, onOpenProject }: { onOpen: () => void; onOpenProject
   const fits = actionsFor(active.kind).slice(0, 4)
 
   return (
-    <div className="flex flex-col gap-[12px] rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line sm:p-[20px]">
+    <div className="flex flex-col gap-[12px] rounded-card bg-panel-soft p-[16px] sm:p-[20px]">
       <p className="text-small text-prose">Weiter mit</p>
       {fits.length > 0 ? (
         <div className="grid gap-[8px] sm:grid-cols-2">
@@ -325,10 +540,12 @@ function FileCard({ onOpen, onOpenProject }: { onOpen: () => void; onOpenProject
               key={action.id}
               type="button"
               onClick={() => setPanel(action.panel)}
-              className="press flex items-center justify-between gap-[8px] rounded-nav bg-raised px-[14px] py-[12px] text-left text-small font-medium text-ink ring-1 ring-inset ring-line hover:ring-ink"
+              className="press group flex items-center justify-between gap-[8px] rounded-card bg-canvas px-[10px] py-[8px] text-left text-small font-medium text-ink hover:bg-panel-mid"
             >
-              <span className="flex min-w-0 items-center gap-[8px]">
-                <ToolIcon>{iconFor(action)}</ToolIcon>
+              <span className="flex min-w-0 items-center gap-[10px]">
+                <TouchMark shape={GROUP_SHAPE[action.group]} size={32}>
+                  <ToolIcon>{iconFor(action)}</ToolIcon>
+                </TouchMark>
                 <span className="truncate">{action.label}</span>
               </span>
               <ArrowRight />
@@ -438,7 +655,8 @@ export function Home() {
       {/* -- the tools ------------------------------------------------------ */}
       <section aria-labelledby="start-werkzeuge" className="flex flex-col gap-[16px]">
         <div className="flex flex-col gap-[12px] border-b border-line pb-[14px] md:flex-row md:items-center md:justify-between">
-          <h2 id="start-werkzeuge" className="text-subheading text-ink">
+          <h2 id="start-werkzeuge" className="flex items-center gap-[10px] text-subheading text-ink">
+            <ShapeMark shape="clover" tint="bg-ink" className="size-[15px]" />
             Werkzeuge
           </h2>
           <div className="flex flex-col-reverse gap-[10px] md:flex-row md:items-center">
@@ -459,10 +677,11 @@ export function Home() {
                       setQuery('')
                       setFilter(group)
                     }}
-                    className={`press rounded-pill px-[12px] py-[6px] text-small font-medium transition-colors duration-[var(--dur-fast)] ${
-                      on ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
+                    className={`press flex items-center gap-[7px] rounded-pill px-[12px] py-[6px] text-small transition-colors duration-[var(--dur-fast)] ${
+                      on ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'
                     }`}
                   >
+                    {group === 'alle' ? null : <ShapeMark shape={GROUP_SHAPE[group]} tint={on ? 'bg-on-ink' : 'bg-ink'} className="size-[10px]" />}
                     {group === 'alle' ? 'Alle' : GROUP_LABEL[group]}
                   </button>
                 )
@@ -514,7 +733,8 @@ export function Home() {
               const rest = actions.length - shown.length
               return (
                 <section key={group} aria-labelledby={`start-${group}`} className="flex flex-col gap-[10px]">
-                  <h3 id={`start-${group}`} className="flex items-baseline gap-[8px] text-body font-semibold text-ink">
+                  <h3 id={`start-${group}`} className="flex items-center gap-[8px] text-body font-semibold text-ink">
+                    <ShapeMark shape={GROUP_SHAPE[group]} tint="bg-ink" className="size-[12px]" />
                     {GROUP_LABEL[group]}
                     <span className="value text-small font-normal text-prose">{actions.length}</span>
                   </h3>

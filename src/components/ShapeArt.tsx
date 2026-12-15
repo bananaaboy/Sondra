@@ -78,3 +78,37 @@ export function stateShape(state: string): ShapeName {
       return 'circle'
   }
 }
+
+/**
+ * A shape with a sign that a hand touches (1.3.5, the start page: „im neuen Design … wie in den Einstellungen und
+ * Lockscreen“): a squircle at rest; pointed at — the nearest `group` is the trigger — it slides into its own shape
+ * on the spring and takes the ink, pressed it gives way. The same as a part of the settings (`PartMark`). Still
+ * until touched, so a page of them costs nothing while it scrolls.
+ */
+export function TouchMark({
+  shape,
+  rest = 'squircle',
+  size = 40,
+  on = false,
+  tint = 'bg-panel-mid',
+  children,
+}: {
+  shape: ShapeName
+  rest?: ShapeName
+  size?: number
+  /** Chosen: in ink and its own shape already. */
+  on?: boolean
+  /** The fill at rest; on a tinted tile the page's own colour keeps it seen. */
+  tint?: string
+  children: ReactNode
+}) {
+  return (
+    <span aria-hidden className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+      <span
+        className={`shape-morph absolute inset-0 [clip-path:var(--mark-rest)] group-hover:[clip-path:var(--mark-hover)] group-hover:scale-[1.06] group-focus-visible:[clip-path:var(--mark-hover)] group-active:scale-90 ${on ? 'bg-ink' : `${tint} group-hover:bg-ink group-focus-visible:bg-ink`}`}
+        style={{ '--mark-rest': shapePath(on ? shape : rest), '--mark-hover': shapePath(shape) } as CSSProperties}
+      />
+      <span className={`relative grid place-items-center transition-[color,transform] duration-200 group-active:scale-90 ${on ? 'text-on-ink' : 'text-ink group-hover:text-on-ink group-focus-visible:text-on-ink'}`}>{children}</span>
+    </span>
+  )
+}
