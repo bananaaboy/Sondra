@@ -6,13 +6,15 @@
       "date": "2026-12-15",
       "items": [
         "Die Leseeinstellungen in „Lesen“ gelten jetzt wirklich getrennt für Computer und Handy: was am Handy umgestellt wird, ändert den Computer nicht und umgekehrt, auch über Google Drive. Auch der Zoom bleibt jetzt je Serie und Gerät gemerkt — wer am Handy mit 150 % liest, liest dort beim nächsten Mal wieder so. Unter Einstellungen → Lesen gibt es dazu eine Vorgabe für Serien, deren Art Sondra nicht erkennt.",
-        "Der Leser ist aufgeräumt: rechts steht nur noch, wie diese Serie gelesen wird (Ansicht, Breite oder Richtung, Zoom); wo die Seitenleiste steht und ob ein Kapitel im Vollbild öffnet, liegt hinter „Gerät“. Das Seitenband unten ist schmaler und nennt die Seite daneben, die Leisten sind nicht mehr durchscheinend.",
+        "Der Leser ist neu gestaltet, in den Formen der Einstellungen und der Sperre: rechts steht nur, wie diese Serie gelesen wird (Ansicht, Breite oder Richtung, Zoom), die gewählte Wahl nimmt ihre eigene Form an. „Mehr“ öffnet daneben alle Leseeinstellungen mit kleinen Bildern, die zeigen, wie die Seite dann aussieht — getrennt in „Nur diese Serie“ und „Auf diesem Gerät, für alle Serien“. Am Handy steht dasselbe im Blatt von unten. Das Seitenband ist schmaler und nennt die Seite daneben, die Leisten sind nicht mehr durchscheinend.",
+  "Einstellungen → Lesen ist neu: die Seitenleiste wählen Sie an Bildern, und die Vorgaben für Manga, Manhwa, Comic und „Nicht erkannt“ stehen als Zeilen mit Vorschau, die sich zum Ändern aufklappen — je für Computer und Handy.",
         "Merkliste und „Lesen“ haben eine neue Ansicht „Als Kacheln“: das Cover füllt die ganze Kachel, Name, Stand und +1 stehen auf einer Platte darüber, alle Serien zusammen ohne Regale.",
         "Die Galerie lädt alle Bilder aus „Sondra/Dateien/Bilder“ in Drive, auch wenn es dort zwei gleichnamige Ordner gibt oder ein Bild keine Endung hat.",
         "Die Galerie zeigt alle Bilder zusammen statt nach Tagen getrennt. Datum, Uhrzeit, Grösse, Abmessungen und Ordner stehen beim geöffneten Bild unter „Infos“ (Taste I).",
         "Sondra Wrapped nimmt jetzt alles mit: Sondra schreibt auf diesem Gerät mit, wann eine Folge gesehen, ein Kapitel fertig gelesen, etwas heruntergeladen oder ein Screenshot gemacht wurde — auch wenn eine Serie später entfernt wird. Abschalten und Löschen unter Einstellungen → Über Sondra.",
         "Jede Szene von Wrapped bewegt sich anders: ein Filmstreifen für die Folgen, aufgefächerte Seiten für die Kapitel, ein Ziffernrad für die Monate, eine Kette für die Strähne, eine Uhr für die Lieblingszeit, und zwischen den Szenen wechselt der Übergang.",
-        "Grosse Zahlen in Wrapped passen in ihre Form: eine lange Zahl wird kleiner statt über den Rand zu laufen oder abgeschnitten zu werden."
+        "Grosse Zahlen in Wrapped passen in ihre Form: eine lange Zahl wird kleiner statt über den Rand zu laufen oder abgeschnitten zu werden.",
+  "Wrapped endet mit einer Zusammenfassung: alle Zahlen des Jahres auf einer Seite — Folgen, Sehzeit, Kapitel, Seiten, Tage, Downloads, Bilder —, dazu stärkster Monat und Tag, was für ein Typ Sie sind und Ihre meistgeschauten Serien und Manga. Von dort geht es noch einmal von vorn oder zurück zur letzten Szene."
       ]
     },
     {

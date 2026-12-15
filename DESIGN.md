@@ -1223,10 +1223,19 @@ getönt; daneben die Seite in der Wertschrift. Es berichtet, wie weit man ist,
 statt einen Regler zu zeigen. Ausgeblendet bleibt es als feine Linie am Fuss.
 Ab `sm` hält eine Schiene rechts, wie **diese Serie** gelesen wird (Symbol über
 dem Namen, wie die Werkzeugschiene der Studios; oben „Diese Serie“), am Handy ein
-Blatt von unten. Was dem Gerät gehört (wo das Band steht, Vollbild beim Öffnen),
-steht seit 1.3.5 nicht mehr in der Schiene — es mischte sich dort mit dem der
-Serie —, sondern hinter „Gerät“ an ihrem Fuss, als kleines Feld daneben (`pop`,
-schliesst bei Klick daneben und Escape). Die Kapseln sind deckend: über einer
+Blatt von unten. **Seit 1.3.5 in der Sprache der Sperre und der Einstellungen:**
+jede Wahl der Schiene ist ein Squircle, das gewählte füllt sich mit Tinte und
+nimmt seine eigene Form an (Streifen `cookie9`, Seite `gem`, Doppelseite
+`clover`, Breiten `cookie5`/`flower`/`burst`); die Form gleitet nur beim Wählen
+und beim Darüberfahren, nie von selbst. Am Fuss „Mehr“: daneben ein Feld
+(`data-reader-panel`, `pop`, schliesst bei Klick daneben und Escape) mit allen
+Leseeinstellungen als **Bildkacheln** (`ReadChoices.tsx`, `TileChoice`: ein
+kleines SVG auf der Bühne zeigt, wie die Seite dann liegt), in zwei Gruppen mit
+Formzeichen — „Nur diese Serie“ und „Auf diesem Gerät, für alle Serien“ (wo das
+Band steht, Vollbild beim Öffnen). Am Handy ist dasselbe Feld das Blatt.
+Dieselben Kacheln stehen unter Einstellungen → Lesen, die Vorgaben je Art dort
+als einklappbare Zeilen mit Vorschau (`KindPreset`). Die Bilder sind statisch
+(kein Laden, keine Bewegung), das Feld wird erst beim Öffnen gezeichnet. Die Kapseln sind deckend: über einer
 hellen Seite wurde `canvas/95` mit Unschärfe milchig. Das Band nennt die Seite
 rechts neben sich, ohne das Wort „Seite“ darüber. Hier liegt — als
 bewusste Ausnahme von der Umwandlungszeile — ein `<select>` mit Deckkraft 0 über

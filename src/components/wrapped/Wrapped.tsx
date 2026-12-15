@@ -1,7 +1,9 @@
 /**
  * Sondra Wrapped on the screen: the scenes of `scenes.ts` one after another like stories — a tap on the right or
  * → goes on, on the left or ← back, holding (or Space) pauses, Escape closes. Below: the scenes as pictures (a ZIP,
- * or the one shown) and as a video (recorded from the same drawing). Loaded only when opened.
+ * or the one shown) and as a video (recorded from the same drawing). After the last scene — on its own when it has
+ * played, or with → — the whole year stands on one page (`WrappedSummary`); ← goes back to the scenes. Loaded only
+ * when opened.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -17,6 +19,7 @@ import { allRecords, SCREENSHOTS } from '../../lib/gallery'
 import { actsOf } from '../../lib/wrappedLog'
 import { merkItems } from '../../lib/merkliste'
 import { H, readPalette, scenesFor, W, wipe, type Palette, type Scene } from './scenes'
+import { WrappedSummary } from './WrappedSummary'
 
 async function gather(year: number): Promise<WrappedData> {
   const profile = activeProfile()
@@ -81,6 +84,8 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
   const scenes = useMemo(() => (data ? scenesFor(data) : []), [data])
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
+  /** The page after the last scene: everything at once. */
+  const [summary, setSummary] = useState(false)
   const [held, setHeld] = useState(false)
   const [work, setWork] = useState<{ kind: 'bilder' | 'video' | 'bild'; done: number } | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -109,6 +114,15 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
 
   const go = useCallback(
     (step: number) => {
+      if (summary) {
+        if (step < 0) setSummary(false)
+        return
+      }
+      if (step > 0 && index >= scenes.length - 1 && scenes.length) {
+        haptic('tick')
+        setSummary(true)
+        return
+      }
       setIndex((was) => {
         const next = Math.max(0, Math.min(scenes.length - 1, was + step))
         if (next !== was) {
@@ -118,7 +132,7 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
         return next
       })
     },
-    [scenes.length],
+    [scenes.length, summary, index],
   )
 
   // The frame loop: the scene shown, at its time; at its end, the next one (the last one stays).
@@ -126,7 +140,7 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
   useEffect(() => {
     const node = canvas.current
     const scene = scenes[index]
-    if (!node || !scene) return undefined
+    if (!node || !scene || summary) return undefined
     let frame = 0
     let last = performance.now()
     const tick = (now: number) => {
@@ -136,7 +150,8 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
       const at = still ? scene.duration : Math.min(time.current, scene.duration)
       paint(node, scene, at, palette, index)
       if (progress.current) progress.current.style.transform = `scaleX(${Math.min(1, time.current / scene.duration)})`
-      if (time.current >= scene.duration && index < scenes.length - 1 && !stopped) {
+      if (time.current >= scene.duration && !stopped) {
+        // The last one, played to its end, gives way to the summary.
         go(1)
         return
       }
@@ -144,7 +159,7 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [scenes, index, stopped, still, palette, go])
+  }, [scenes, index, stopped, still, palette, go, summary])
 
   // The canvas in device pixels, as large as fits.
   useEffect(() => {
@@ -160,7 +175,7 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
     const observer = new ResizeObserver(size)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [data])
+  }, [data, summary])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -293,7 +308,7 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
                 <span
                   ref={at === index ? progress : undefined}
                   className="absolute inset-0 origin-left bg-stage-ink"
-                  style={{ transform: `scaleX(${at < index ? 1 : 0})` }}
+                  style={{ transform: `scaleX(${at < index || summary ? 1 : 0})` }}
                 />
               </span>
             ))}
@@ -321,8 +336,27 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
           </button>
         </div>
 
-        <div className="relative aspect-[9/16] h-[min(calc(100dvh-150px),calc((100vw-24px)*16/9))] max-w-full overflow-hidden rounded-card bg-stage-soft">
-          {data ? (
+        <div
+          className={
+            summary
+              ? 'relative h-[calc(100dvh-150px)] w-full max-w-[680px] overflow-hidden rounded-card bg-stage'
+              : 'relative aspect-[9/16] h-[min(calc(100dvh-150px),calc((100vw-24px)*16/9))] max-w-full overflow-hidden rounded-card bg-stage-soft'
+          }
+        >
+          {data && summary ? (
+            <WrappedSummary
+              data={data}
+              onAgain={() => {
+                time.current = 0
+                setIndex(0)
+                setSummary(false)
+              }}
+              onBack={() => {
+                time.current = 0
+                setSummary(false)
+              }}
+            />
+          ) : data ? (
             <canvas
               ref={canvas}
               className="block size-full touch-none select-none"
@@ -343,7 +377,7 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
           )}
           {/* What the scene says, for screen readers (the canvas is a picture). */}
           <p className="sr-only" aria-live="polite" data-wrapped-text>
-            {scene ? scene.text : ''}
+            {summary ? 'Zusammenfassung' : scene ? scene.text : ''}
           </p>
         </div>
 
@@ -357,9 +391,11 @@ export default function Wrapped({ year, onClose }: { year: number; onClose: () =
               <button type="button" disabled={!scenes.length} onClick={() => void savePictures()} className="press rounded-pill bg-stage-soft px-[14px] py-[7px] text-small font-semibold text-stage-ink ring-1 ring-inset ring-stage-line hover:bg-stage-line" data-wrapped-save="bilder">
                 Als Bilder speichern
               </button>
-              <button type="button" disabled={!scene} onClick={() => scene && void savePictures(scene)} className="press rounded-pill bg-stage-soft px-[14px] py-[7px] text-small font-semibold text-stage-ink ring-1 ring-inset ring-stage-line hover:bg-stage-line" data-wrapped-save="bild">
+              {summary ? null : (
+                <button type="button" disabled={!scene} onClick={() => scene && void savePictures(scene)} className="press rounded-pill bg-stage-soft px-[14px] py-[7px] text-small font-semibold text-stage-ink ring-1 ring-inset ring-stage-line hover:bg-stage-line" data-wrapped-save="bild">
                 Dieses Bild
-              </button>
+                </button>
+              )}
               <button type="button" disabled={!scenes.length} onClick={() => void saveVideo()} className="press rounded-pill bg-stage-accent px-[14px] py-[7px] text-small font-semibold text-stage hover:opacity-90" data-wrapped-save="video">
                 Als Video speichern
               </button>

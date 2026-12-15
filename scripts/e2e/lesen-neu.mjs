@@ -218,7 +218,7 @@ check('Über 400 % hinaus gezogen, federt es auf 400 % zurück', capped === 400,
 
 // Pages: two fingers zoom and move together; the page does not turn, and two taps go back to 100 %.
 await phone.page.locator('[data-reader]').getByRole('button', { name: 'Leseeinstellungen' }).first().click()
-await phone.page.locator('[data-reader]').getByRole('button', { name: 'Seite', exact: true }).click()
+await phone.page.locator('[data-reader]').getByRole('radio', { name: 'Seite', exact: true }).click()
 await phone.page.keyboard.press('Escape')
 await phone.page.waitForTimeout(600)
 const pageNow = () => phone.page.locator('[data-reader] [data-page-slider]').first().getAttribute('aria-valuenow').catch(() => null)

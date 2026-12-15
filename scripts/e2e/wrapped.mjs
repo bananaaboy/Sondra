@@ -98,7 +98,7 @@ const sceneText = (page) => page.locator('[data-wrapped-text]').textContent()
   await page.keyboard.press('ArrowLeft')
   check('←: zurück', /^Gelesen/.test(await sceneText(page)))
   const texts = []
-  for (let index = 0; index < 8; index += 1) {
+  for (let index = 0; index < 6; index += 1) {
     texts.push(await sceneText(page))
     await page.keyboard.press('ArrowRight')
   }
@@ -110,6 +110,8 @@ const sceneText = (page) => page.locator('[data-wrapped-text]').textContent()
   check('Am Ende: die Zusammenfassung mit der liebsten Serie', /Am liebsten: Frieren/.test(await sceneText(page)))
   await page.waitForTimeout(2200)
   await page.screenshot({ path: `${OUT}wrapped-ende.png` })
+  // Held still, so the last scene does not give way to the summary while its pictures are made.
+  await page.keyboard.press(' ')
 
   const one = page.waitForEvent('download')
   await page.locator('[data-wrapped-save="bild"]').click()
@@ -130,6 +132,25 @@ const sceneText = (page) => page.locator('[data-wrapped-text]').textContent()
   const videoBytes = readFileSync(await video.path())
   check('„Als Video speichern“: ein Video, nicht leer', /^Sondra-Wrapped-2026\.(webm|mp4)$/.test(video.suggestedFilename()) && videoBytes.length > 20_000, `${video.suggestedFilename()} ${videoBytes.length} Bytes`)
   await page.locator('[data-wrapped-note]').waitFor({ timeout: 5000 })
+
+  // After the last scene: the whole year on one page.
+  await page.keyboard.press('ArrowRight')
+  const summary = page.locator('[data-wrapped-summary]')
+  await summary.waitFor({ timeout: 5000 })
+  const facts = await summary.locator('[data-wrapped-fact]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-wrapped-fact') + ':' + node.textContent))
+  check('Zusammenfassung: alle Zahlen auf einer Seite', ['folgen', 'kapitel', 'seiten', 'am-stueck', 'downloads'].every((key) => facts.some((fact) => fact.startsWith(key + ':'))) && facts.some((fact) => /^folgen:5/.test(fact)), facts.join(' | '))
+  const summaryText = await summary.innerText()
+  check('… mit Serien, Manga, Monat und Typ', /Frieren/.test(summaryText) && /Solo Leveling/.test(summaryText) && /März/.test(summaryText) && /Nachteule/.test(summaryText), summaryText.slice(0, 200))
+  check('… „Dieses Bild“ gibt es dort nicht', (await page.locator('[data-wrapped-save="bild"]').count()) === 0)
+  const fits = await summary.evaluate((node) => [...node.querySelectorAll('[data-wrapped-fact]')].every((fact) => fact.scrollWidth <= fact.clientWidth + 1))
+  check('… keine Zahl läuft aus ihrer Kachel', fits)
+  await page.screenshot({ path: `${OUT}wrapped-zusammenfassung.png` })
+  await page.keyboard.press('ArrowLeft')
+  await summary.waitFor({ state: 'detached', timeout: 5000 })
+  check('←: zurück zur letzten Szene', /Am liebsten: Frieren/.test(await sceneText(page)))
+  await page.keyboard.press('ArrowRight')
+  await page.locator('[data-wrapped-again]').click()
+  check('„Noch einmal ansehen“ beginnt von vorn', /^Sondra Wrapped 2026/.test(await sceneText(page)), await sceneText(page))
   await page.keyboard.press('Escape')
   await page.locator('[data-wrapped]').waitFor({ state: 'detached', timeout: 5000 })
   check('Escape schliesst', (await page.locator('[data-wrapped]').count()) === 0)
