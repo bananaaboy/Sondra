@@ -1739,6 +1739,30 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   gedrosselten Handy. Ungedrosselt und 2× gedrosselt liegt danach jede der vier Ansichten im Median bei 17 ms je
   Bild (p90 bis 27 ms bei Poster 2×), also bei 60 Bildern je Sekunde. **Nicht gelaufen:** gegen echtes Google Drive (Galerie über Geräte), auf einem
   Telefon, das Video im Android-WebView (ob MediaRecorder dort ein Canvas aufnimmt, ist offen).
+- **1.3.5** (15.12.2026; Szenarien „lesen“, „lesen-neu“, „galerie“, „merkliste“, „wrapped“, „einstellungen“,
+  „quellen“; `verify:lesen-drive`, `verify:wrapped`): **Leser-Vorgaben je Hand** (`lib/mangaSeries.ts`): am Handy gilt
+  nur `reader.phone`, nie die Einstellung des Schreibtischs (vorher borgte das Handy sie); Drive führt `desk` und
+  `phone` getrennt zusammen (`mergeSeriesReader` in `mangaSeries.ts`, aufgerufen aus `lesenMerge.ts`, je Hand die spätere), und eine Serie ohne erkannte
+  Art nimmt die Vorgabe „Nicht erkannt“ (`PresetKind` `other`). **Der Leser** (`MangaReader.tsx`): die Schiene trägt
+  nur, was der Serie gehört (oben „Diese Serie“); Seitenleiste und „Vollbild beim Öffnen“ stehen hinter „Gerät“
+  (`data-reader-device`, Klick daneben und Escape schliessen nur das Feld); Kapseln deckend `bg-canvas` ohne
+  Unschärfe; das Band ohne das Wort „Seite“, die Zahl daneben, höchstens 560 px. **„Als Kacheln“** (`KachelFrame` in
+  `MerkParts.tsx`, `MerkKachel`, `SeriesKachel`; `data-merk-tiles`, `data-lesen-tiles`): 4:5, Cover über die ganze
+  Kachel, Stand als Marke oben, eine Platte mit Name, Stand, +1 und Balken — die Platte lässt Tipps zur Kachel durch
+  (`pointer-events-none`, nur +1 nimmt sie); alle Serien zusammen, ohne Regale. **Galerie:** Drive kann zwei
+  gleichnamige Ordner „Bilder“ halten (zwei Geräte legten sie zugleich an); `tree` liest jetzt alle (`allFoldersAt`),
+  und ein Bild zählt nach Endung oder `image/*` (`isDrivePicture`, auch ohne Endung). Keine Tagesgruppen mehr; Datum,
+  Grösse, Abmessungen, Ordner stehen im Betrachter unter „Infos“ (`FileInfo`, Taste I, gemerkt in
+  `sondra:galerie:infos`; am Handy ein Blatt). **Tagebuch für Wrapped** (`lib/wrappedLog.ts`,
+  `sondra:lesen:tagebuch`, reist wie die Stände von „Lesen“, unter dem PIN): je Gerät festgehalten, wann eine Folge
+  gesehen (`updateMerkItem`; mehr als drei auf einmal gelten als Nachtrag und zählen nicht), ein Kapitel fertig
+  gelesen, etwas geladen oder ein Screenshot gemacht wurde; drei Jahre. Wrapped nimmt die Vereinigung aus Tagebuch und
+  den alten Quellen — so zählen auch entfernte Serien, gelöschte Bilder und Downloads vor 1.3.4. Schalter und
+  „Festgehaltenes löschen“ unter Einstellungen → Über Sondra (`sondra:wrapped:aus`). **Nicht gelöst:** das Tagebuch
+  ist je Gerät, und der Verlauf der Merkliste wird über Geräte weiter als ganzer Eintrag zusammengeführt. **Jede Szene
+  mit eigener Bewegung** (`scenes.ts`): Filmstreifen, aufgefächerte Seiten, Ziffernrad, Kette, Uhrzeiger, Konfetti;
+  vier Übergänge im Wechsel. **Nicht gelaufen:** gegen echtes Google Drive (doppelte Ordner, Leser-Vorgaben über
+  Geräte), auf einem Telefon.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

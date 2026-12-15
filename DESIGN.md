@@ -1219,10 +1219,16 @@ Bühne; was darüber schwebt, ist das Blatt selbst — Kapseln in `canvas`/`ink`
 die dem Thema folgen, `rounded-pill`, die eine Schattenstufe. Oben links der
 Name und das Kapitel, oben rechts die Werkzeuge, unten **das Seitenband**: jede
 Seite ein Segment, Gelesenes halb, das Gezeigte voll und etwas höher, der Rest
-getönt; darüber die Seite in der Wertschrift. Es berichtet, wie weit man ist,
+getönt; daneben die Seite in der Wertschrift. Es berichtet, wie weit man ist,
 statt einen Regler zu zeigen. Ausgeblendet bleibt es als feine Linie am Fuss.
-Ab `sm` hält eine Schiene rechts, wie gelesen wird (Symbol über dem Namen, wie
-die Werkzeugschiene der Studios), am Handy ein Blatt von unten. Hier liegt — als
+Ab `sm` hält eine Schiene rechts, wie **diese Serie** gelesen wird (Symbol über
+dem Namen, wie die Werkzeugschiene der Studios; oben „Diese Serie“), am Handy ein
+Blatt von unten. Was dem Gerät gehört (wo das Band steht, Vollbild beim Öffnen),
+steht seit 1.3.5 nicht mehr in der Schiene — es mischte sich dort mit dem der
+Serie —, sondern hinter „Gerät“ an ihrem Fuss, als kleines Feld daneben (`pop`,
+schliesst bei Klick daneben und Escape). Die Kapseln sind deckend: über einer
+hellen Seite wurde `canvas/95` mit Unschärfe milchig. Das Band nennt die Seite
+rechts neben sich, ohne das Wort „Seite“ darüber. Hier liegt — als
 bewusste Ausnahme von der Umwandlungszeile — ein `<select>` mit Deckkraft 0 über
 dem Kapitelnamen: eine lange Kapitelliste ist im nativen Wähler (am Handy das
 Rad des Systems) besser aufgehoben als in einer nachgebauten.
