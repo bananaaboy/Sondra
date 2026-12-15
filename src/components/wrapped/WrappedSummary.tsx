@@ -5,6 +5,7 @@
  * Courier, words in Public Sans. Plain DOM: it scrolls, it is read by screen readers, and it costs nothing once drawn.
  */
 import { shapePath, type ShapeName } from '../../lib/shapes'
+import { Mark as SondraMark } from '../AppShell'
 import { dayLabel, MONTHS, PERSONA, sinceLabel, sizeLabel, timeLabel, type Wrapped } from '../../lib/wrapped'
 
 const number = (value: number) => Math.round(value).toLocaleString('de-CH')
@@ -85,6 +86,7 @@ export function WrappedSummary({ data, onAgain, onBack }: { data: Wrapped; onAga
             <Mark shape="cookie9" className="absolute inset-0 size-full" tint="bg-stage-line" />
             <Mark shape="flower" className="absolute size-[70%]" tint="bg-stage-muted" />
             <Mark shape="cookie4" className="absolute size-[42%]" />
+            <SondraMark className="relative h-auto w-[24%] text-stage" />
           </span>
           <div className="min-w-0">
             <h2 className="m-0 text-[24px] font-bold leading-tight text-stage-ink sm:text-[28px]">Ihr Jahr in Sondra</h2>

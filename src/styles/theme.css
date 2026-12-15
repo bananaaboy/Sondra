@@ -968,9 +968,12 @@ table,
 }
 
 .shape-morph {
+  /* `scale` and `rotate` too: Tailwind's `scale-*`/`rotate-*` set those properties, not `transform`. */
   transition:
     clip-path 420ms var(--ease-spring),
     transform 360ms var(--ease-spring),
+    scale 360ms var(--ease-spring),
+    rotate 420ms var(--ease-spring),
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
 }
