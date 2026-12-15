@@ -127,7 +127,7 @@ import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { ProfileBulk, ProfileSwitch } from '../Profiles'
 import { openSettings } from '../Settings'
 import { PinDialog } from '../PinDialog'
-import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, PageHead, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, StatePills, Stars, TagPills, ViewChoice, SortHead, MoreRows, useGrowingRows, asMerkView, pillClass, type MerkView } from '../MerkParts'
+import { ContinueCard, Figures, KachelFrame, MenuItem, MoreMenu, NamePoster, PageHead, ProgressBar, Rating, SeriesStage, ShelfDivider, StarIcon, StatePills, Stars, TagPills, ViewChoice, SortHead, MoreRows, useGrowingRows, asMerkView, pillClass, type MerkView } from '../MerkParts'
 import { archivedBy, useArchiveRules, REASON_TEXT, type ArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
 import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
@@ -961,6 +961,14 @@ export function MerklistePanel() {
         <p className="text-small text-prose">Keine Serien gefunden für die gewählten Filter.</p>
       ) : view === 'tabelle' ? (
         <MerkTable rows={tableRows} sortBy={sortBy} reversed={reversed} onSort={sortTable} onOpen={openSeries} chosen={pick.chosen} />
+      ) : view === 'kacheln' ? (
+        <div onPointerDown={() => setFocusedId(null)} data-merk-tiles className="rise-list grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-[12px] sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] sm:gap-[14px]">
+          {groups.flatMap((group) => group.entries).map((item) => (
+            <Pickable key={item.id} id={item.id} chosen={pick.chosen.has(item.id)}>
+              <MerkKachel item={item} onOpen={() => openSeries(item.id)} />
+            </Pickable>
+          ))}
+        </div>
       ) : view === 'kompakt' ? (
         <div onPointerDown={() => setFocusedId(null)} data-merk-compact className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] items-end gap-x-[10px] gap-y-[18px] sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))] sm:gap-x-[12px]">
           {groups.map((group) => (
@@ -2343,6 +2351,65 @@ function SeriesTile({
         </div>}
       </div>
     </div>
+  )
+}
+
+/**
+ * A series as a tile of the „Kacheln“ view (1.3.5): the cover fills the tile, the state is a mark at its top,
+ * and a plate at its foot says the name, where one stands, the share seen — with +1 at hand.
+ */
+function MerkKachel({ item, onOpen }: { item: SavedLinkItem; onOpen: () => void }) {
+  const progress = itemProgress(item)
+  const cover = seriesCover(item)
+  const [broken, setBroken] = useState<string | null>(null)
+  const poster = useCoversShown() && cover && cover.src !== broken ? cover : null
+  const done = caughtUp(seasonsOf(item))
+  const stand = standLabel(item)
+  const canAdvance = !done && item.episode !== null
+  const status = statusOf(item)
+  const stateLabel = STATUS_OPTIONS.find((option) => option.value === status)?.label ?? 'Später'
+  const share = progress.fraction !== null ? `${Math.round(progress.fraction * 100)} %` : progress.watched > 0 ? `${progress.watched} gesehen` : ''
+
+  return (
+    <KachelFrame
+      label={`${item.title}: ${stand}, ${progress.total ? `${progress.watched} von ${progress.total} gesehen` : `${progress.watched} gesehen`}`}
+      onOpen={onOpen}
+      fallback={item.title}
+      cover={poster ? <CoverImage src={poster.src} frame={poster.frame} onError={() => setBroken(poster.src)} /> : null}
+      stateLabel={stateLabel}
+      stateMark={<ShapeMark shape={stateShape(status)} tint="bg-ink" className="size-[9px]" />}
+      rating={item.rating}
+      plate={
+        <>
+          <span className="truncate text-small font-semibold leading-snug text-ink" title={item.title}>
+            {item.title}
+          </span>
+          <span className="flex min-w-0 items-center justify-between gap-[6px] text-micro text-prose">
+            <span className="flex min-w-0 items-center gap-[5px]">
+              {done ? <RowMark state="done" /> : null}
+              <span className="truncate">{stand}</span>
+            </span>
+            {canAdvance ? (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  markSeen(item)
+                }}
+                aria-label={`${hereLabel(item)} von ${item.title} als gesehen markieren`}
+                title={`${hereLabel(item)} als gesehen markieren`}
+                className="press pointer-events-auto shrink-0 rounded-pill bg-ink px-[8px] py-[1px] text-micro font-semibold text-on-ink hover:bg-ink-hover"
+              >
+                +1
+              </button>
+            ) : share ? (
+              <span className="value shrink-0">{share}</span>
+            ) : null}
+          </span>
+          <ProgressBar fraction={progress.fraction ?? (progress.watched > 0 ? null : 0)} label={`${item.title}: gesehen`} />
+        </>
+      }
+    />
   )
 }
 
