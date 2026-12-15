@@ -130,8 +130,8 @@ const encodedFormats = Object.fromEntries(Object.entries(formatFiles).map(([path
 
 const browser = await launch()
 const errors = []
-const open = async (viewport = { width: 1280, height: 900 }, { remembered = false, colorScheme = 'light', tree = encoded } = {}) => {
-  const context = await browser.newContext({ viewport, serviceWorkers: 'block', colorScheme })
+const open = async (viewport = { width: 1280, height: 900 }, { remembered = false, colorScheme = 'light', tree = encoded, touch = false } = {}) => {
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block', colorScheme, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
   await context.addInitScript(({ tree, remember }) => {
     // A folder kept in memory, with what the folder API gives for listing and reading.
     const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
@@ -404,6 +404,15 @@ async function saveKeepsHeader(page, label) {
   check('Handy: oben „Zurück“ und Name, unten der Schieber für die Seite — gleich zu sehen', back !== null && back.y < 80 && slider !== null && slider.y > 844 - 160, JSON.stringify({ back, slider }))
   check('Handy: die Einstellungen stehen nicht offen in der Leiste', (await dialog(page).getByRole('button', { name: 'Streifen' }).count()) === 0)
   check('Handy: der Leser passt in den Bildschirm', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+  await page.waitForTimeout(500)
+  // 1.3.5: the capsules are paper, not see-through — over a light page they read as milky blobs before.
+  const capsuleLook = await dialog(page).getByRole('button', { name: 'Schliessen' }).evaluate((node) => {
+    const capsule = node.parentElement
+    let opacity = 1
+    for (let at = capsule; at; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity)
+    return { bg: getComputedStyle(capsule).backgroundColor, opacity }
+  })
+  check('Handy: die Kapseln sind deckend (nach dem Ankommen)', !/rgba\(.*,\s*0?\.\d+\)/.test(capsuleLook.bg) && capsuleLook.opacity > 0.99, JSON.stringify(capsuleLook))
   await page.screenshot({ path: `${OUT}lesen-handy-leser.png` })
   await dialog(page).getByRole('button', { name: 'Leseeinstellungen' }).click()
   await dialog(page).getByRole('button', { name: 'Streifen' }).waitFor()
@@ -825,6 +834,27 @@ async function saveKeepsHeader(page, label) {
   await dialog(page).getByRole('button', { name: 'Auf diesem Gerät' }).click()
   await dialog(page).locator('[data-reader-device]').waitFor({ timeout: 3000 })
   check('„Gerät“ öffnet daneben die Einstellungen dieses Geräts', (await dialog(page).locator('[data-reader-device]').getByRole('button', { name: 'Rechts', exact: true }).count()) === 1 && (await dialog(page).locator('[data-reader-device]').getByRole('button', { name: 'Vollbild beim Öffnen' }).count()) === 1)
+  await page.waitForTimeout(400)
+  const dimInPanel = await dialog(page).locator('[data-reader-device]').evaluate((root) => {
+    const rgba = (text) => (text.match(/[\d.]+/g) ?? []).map(Number).concat([1]).slice(0, 4)
+    const lum = ([r, g, b]) => [r, g, b].map((c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ground = (node) => {
+      for (let at = node; at; at = at.parentElement) {
+        const [r, g, b, a] = rgba(getComputedStyle(at).backgroundColor)
+        if (a > 0.5) return [r, g, b]
+      }
+      return [0, 0, 0]
+    }
+    const bad = []
+    for (const node of root.querySelectorAll('p, button, span')) {
+      if (!node.textContent?.trim() || node.children.length > 2) continue
+      const [l1, l2] = [lum(rgba(getComputedStyle(node).color)), lum(ground(node))].sort((x, y) => y - x)
+      const ratio = (l1 + 0.05) / (l2 + 0.05)
+      if (ratio < 3.2) bad.push(`${node.textContent.trim().slice(0, 20)} ${ratio.toFixed(1)}`)
+    }
+    return bad
+  })
+  check('Dunkles Thema: im Feld „Gerät“ ist jede Beschriftung lesbar (Kontrast ≥ 3,2)', dimInPanel.length === 0, dimInPanel.join(' | '))
   await page.screenshot({ path: `${OUT}lesen-leser-geraet.png` })
   await page.keyboard.press('Escape')
   await page.waitForTimeout(150)
@@ -873,9 +903,19 @@ async function saveKeepsHeader(page, label) {
   await page.keyboard.press('+')
   await page.waitForTimeout(400)
   check('Taste „+“ vergrössert (100 → 156 %)', (await zoomText()) === '156 %', await zoomText())
+  // 1.3.5: the zoom is kept for the series, on this device („pro Gerät merken … auch der Zoom“).
+  const keptZooms = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}')).map((series) => series?.reader?.zoom).filter(Boolean))
+  await page.waitForTimeout(900)
+  check('Zoom: gemerkt für die Serie, am Computer', (await keptZooms()).some((zoom) => Math.abs(zoom - 1.5625) < 0.01), JSON.stringify(await keptZooms()))
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: /^(Lesen: Kapitel|Weiterlesen)/ }).first().click()
+  await dialog(page).waitFor()
+  await page.waitForTimeout(300)
+  check('Zoom: wieder geöffnet, liest die Serie bei 156 % weiter', (await zoomText()) === '156 %', await zoomText())
   await page.keyboard.press('0')
-  await page.waitForTimeout(400)
-  check('Taste „0“ setzt zurück', (await zoomText()) === '100 %')
+  await page.waitForTimeout(900)
+  check('Taste „0“ setzt zurück — und gemerkt ist dann nichts mehr', (await zoomText()) === '100 %' && (await keptZooms()).length === 0, JSON.stringify(await keptZooms()))
 
   // Zoom, on a page: the plain wheel zooms around the pointer, a drag moves the picture, a double click toggles.
   await page.keyboard.press('Home')
@@ -1791,6 +1831,50 @@ async function saveKeepsHeader(page, label) {
   await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 5_000 }).catch(() => undefined)
   check('Archiv: „Zurückholen“ bringt Berserk wieder in die Bibliothek', (await page.getByRole('radio', { name: /^Alle\s*3/ }).count()) === 1)
   await context.close()
+}
+
+// 1.3.5: the presets per hand reach a series whose kind Sondra does not recognise (Berserk: plain name, pages 2:3),
+// and what the phone changes stays the phone's — the bug „Desktop und Handy getrennt … funktioniert nicht“.
+{
+  const presetHere = async (page, hand, mode) => {
+    await page.locator('header [data-settings-button]').click()
+    const sheet = page.locator('[data-settings]')
+    await sheet.waitFor()
+    await sheet.locator('[data-settings-nav="lesen"]').click()
+    await sheet.getByRole('radio', { name: hand === 'desk' ? /^Computer/ : /^Handy/ }).first().click()
+    await sheet.locator(`[data-kind-presets="${hand}"] [data-kind-preset="other"]`).getByRole('radio', { name: mode, exact: true }).click()
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' }).catch(() => undefined)
+  }
+  const openBerserk = async (page) => {
+    await page.goto(`${BASE}#lesen`)
+    await toLibrary(page, 15_000)
+    await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+    await page.getByRole('button', { name: /^(Lesen: Kapitel|Weiterlesen)/ }).first().click()
+    await dialog(page).waitFor()
+  }
+  const desk = await open({ width: 1280, height: 900 }, { remembered: true })
+  await desk.page.goto(`${BASE}#lesen`)
+  await toLibrary(desk.page, 15_000)
+  await presetHere(desk.page, 'desk', 'Doppelseite')
+  await presetHere(desk.page, 'phone', 'Seite')
+  await openBerserk(desk.page)
+  check('Computer: eine nicht erkannte Serie liest sich nach der Vorgabe „Nicht erkannt“ (Doppelseite)', (await dialog(desk.page).getByRole('button', { name: 'Doppelseite' }).getAttribute('aria-pressed')) === 'true')
+  await desk.context.close()
+
+  const phone = await open({ width: 390, height: 844 }, { remembered: true, touch: true })
+  await phone.page.goto(`${BASE}#lesen`)
+  await toLibrary(phone.page, 15_000)
+  await presetHere(phone.page, 'desk', 'Doppelseite')
+  await presetHere(phone.page, 'phone', 'Seite')
+  await openBerserk(phone.page)
+  await dialog(phone.page).getByRole('button', { name: 'Leseeinstellungen' }).first().click()
+  check('Handy: dieselbe Serie liest sich nach der Vorgabe des Handys (Seite), nicht nach der des Computers', (await dialog(phone.page).getByRole('button', { name: 'Seite', exact: true }).getAttribute('aria-pressed')) === 'true' && (await dialog(phone.page).getByRole('button', { name: 'Doppelseite' }).getAttribute('aria-pressed')) === 'false')
+  await dialog(phone.page).getByRole('button', { name: 'Streifen' }).click()
+  const reader = await phone.page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}').berserk?.reader ?? null)
+  check('Handy: was im Leser umgestellt wird, gilt nur für das Handy', reader?.phone?.mode === 'strip' && reader?.mode === undefined, JSON.stringify(reader))
+  await phone.page.screenshot({ path: `${OUT}lesen-handy-blatt.png` })
+  await phone.context.close()
 }
 
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))

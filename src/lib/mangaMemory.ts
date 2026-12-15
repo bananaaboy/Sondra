@@ -65,6 +65,11 @@ export interface ReaderSettings {
   fit: 'height' | 'width'
   /** Strip: the width of a page, in percent of the window (30–100). */
   width: number
+  /**
+   * 1.3.5: the zoom a series was last read at, per hand like the rest (1 = none; 0.25–4). Only a series carries it —
+   * never the general setting or a kind's preset — and it alone does not make a series „read its own way“.
+   */
+  zoom?: number
 }
 
 const KEY = 'sondra:lesen:einstellungen'
