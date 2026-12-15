@@ -604,7 +604,10 @@ ruhiger Bewegung stehen die Szenen still in ihrem letzten Bild.
 die Profile tragen eine Form als Marke). Dort bewegen sie sich nicht — kein
 Morphen, kein Drehen, kein Neigen: ein statischer `clip-path` kostet beim
 Scrollen nichts, und eine Seite voller Kacheln ist kein Ort für Bewegung. Die
-Feder (`--ease-spring`) und das Ineinandergleiten bleiben der Sperre. Die
+Feder (`--ease-spring`) und das Ineinandergleiten gehören der Sperre und dem,
+was man dort selbst anfasst: der Liste der Einstellungen, „Was ist neu“ und
+(seit 1.3.5) der Schiene des Lesers — die Form gleitet beim Darüberfahren und
+Wählen, nie von selbst, und nie auf einer Seite voller Kacheln. Die
 Flächen der Seite (Blöcke, Kacheln, Knöpfe) bleiben bei
 `rounded-card`/`-nav`/`-pill`; Formen sind Zeichen, nie Behälter. Die
 Einstellungen wechseln ihre Teile ohne Drehung (`part-in`: einblenden, 8 px

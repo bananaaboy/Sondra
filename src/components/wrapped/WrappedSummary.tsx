@@ -133,7 +133,7 @@ export function WrappedSummary({ data, onAgain, onBack }: { data: Wrapped; onAga
             Zur letzten Szene
           </button>
         </div>
-        <p className="m-0 text-small text-stage-muted">Gezählt auf diesem Gerät. Nichts davon hat es verlassen.</p>
+        <p className="m-0 text-small text-stage-muted">Gerechnet auf diesem Gerät. Die Zusammenfassung wird nirgends hochgeladen.</p>
       </div>
     </div>
   )
