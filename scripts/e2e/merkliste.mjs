@@ -361,6 +361,15 @@ await broken.close()
     await desk.getByRole('radio', { name }).click()
     await desk.keyboard.press('Escape')
   }
+  // 1.3.5: Kacheln — all together, the cover fills the tile, a plate carries name and +1.
+  await pickView('Als Kacheln')
+  await panel.locator('[data-merk-tiles]').waitFor({ timeout: 5000 }).catch(() => undefined)
+  check('Ansicht „Als Kacheln“: alle Serien als Kachel mit Platte, ohne Regale', (await panel.locator('[data-merk-tiles] [data-kachel]').count()) === 3 && (await panel.locator('[data-merk-tiles] section').count()) === 0)
+  {
+    const box = await panel.locator('[data-merk-tiles] [data-kachel]').first().boundingBox()
+    check('Kachel: 4:5, nicht das Poster 2:3', !!box && Math.abs(box.width / box.height - 0.8) < 0.03)
+  }
+  await desk.screenshot({ path: `${OUT}merkliste-kacheln.png` })
   await pickView('Kompakt')
   await panel.locator('[data-merk-compact]').waitFor({ timeout: 5000 }).catch(() => undefined)
   check('Ansicht „Kompakt“: alle Serien klein auf einem Regal, keine breiten Karten', (await panel.locator('[data-merk-compact] [data-pick]').count()) === 3 && (await panel.locator('[data-merk-compact] .group').count()) === 3)

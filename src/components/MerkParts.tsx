@@ -199,15 +199,16 @@ export function Stars({ value, size = 'size-[13px]' }: { value?: number; size?: 
 }
 
 /**
- * How an overview shows its series (1.3.4: four ways): posters on a shelf (the one in the
- * middle of comes first as wide cards), compact (only small posters, many to a row), a
- * list of lines, or a table with columns.
+ * How an overview shows its series (1.3.4: four ways; 1.3.5: five): posters on a shelf (the one in the
+ * middle of comes first as wide cards), tiles (the cover fills a broad tile, name and progress on a plate
+ * over it, the state as a mark — all together, no shelves), compact (only small posters, many to a row),
+ * a list of lines, or a table with columns.
  */
-export type MerkView = 'poster' | 'kompakt' | 'liste' | 'tabelle'
+export type MerkView = 'poster' | 'kacheln' | 'kompakt' | 'liste' | 'tabelle'
 
-export const MERK_VIEWS: readonly MerkView[] = ['poster', 'kompakt', 'liste', 'tabelle']
+export const MERK_VIEWS: readonly MerkView[] = ['poster', 'kacheln', 'kompakt', 'liste', 'tabelle']
 
-const VIEW_LABELS: Record<MerkView, string> = { poster: 'Als Poster', kompakt: 'Kompakt', liste: 'Als Liste', tabelle: 'Als Tabelle' }
+const VIEW_LABELS: Record<MerkView, string> = { poster: 'Als Poster', kacheln: 'Als Kacheln', kompakt: 'Kompakt', liste: 'Als Liste', tabelle: 'Als Tabelle' }
 
 /** A stored choice back as a view; anything else is the posters. */
 export function asMerkView(raw: unknown): MerkView {
@@ -222,6 +223,14 @@ function ViewIcon({ view }: { view: MerkView }) {
           <rect x="2.5" y="2.5" width="4.5" height="6.5" rx="1" />
           <rect x="9" y="2.5" width="4.5" height="6.5" rx="1" />
           <path d="M2.5 12h4.5M9 12h4.5" />
+        </>
+      ) : view === 'kacheln' ? (
+        <>
+          <rect x="2" y="2" width="5.5" height="5.5" rx="1.4" />
+          <rect x="8.5" y="2" width="5.5" height="5.5" rx="1.4" />
+          <rect x="2" y="8.5" width="5.5" height="5.5" rx="1.4" />
+          <rect x="8.5" y="8.5" width="5.5" height="5.5" rx="1.4" />
+          <path d="M3.3 6h2.9M9.8 6h2.9M3.3 12.5h2.9M9.8 12.5h2.9" />
         </>
       ) : view === 'kompakt' ? (
         <>
@@ -595,5 +604,58 @@ export function MoreRows({ left, columns, sentinel }: { left: number; columns: n
         Noch {left} …
       </td>
     </tr>
+  )
+}
+
+/**
+ * A tile of the „Kacheln“ view (1.3.5): the cover fills the whole tile, a plate at its foot carries the name,
+ * where one stands, +1 and the bar; the state sits at the top as a small mark. The plate lets taps through to the
+ * tile (it opens the series) — only what is meant to be pressed on it takes them (`pointer-events-auto`). Shared by Merkliste and „Lesen“.
+ */
+export function KachelFrame({
+  cover,
+  fallback,
+  stateLabel,
+  stateMark,
+  rating,
+  label,
+  onOpen,
+  plate,
+  holder,
+}: {
+  /** The tile's button, for whoever must see when it comes into view (the covers of „Lesen“ are made then). */
+  holder?: React.Ref<HTMLButtonElement>
+  cover: ReactNode
+  fallback: string
+  stateLabel: string
+  stateMark: ReactNode
+  rating?: number
+  label: string
+  onOpen: () => void
+  plate: ReactNode
+}) {
+  return (
+    <div className="group relative flex aspect-[4/5] min-w-0 flex-col overflow-hidden rounded-card bg-panel-mid focus-within:ring-2 focus-within:ring-ink focus-within:ring-offset-2 focus-within:ring-offset-canvas" data-kachel>
+      <button ref={holder} type="button" onClick={onOpen} aria-label={label} className="press absolute inset-0 block overflow-hidden text-left">
+        {cover ?? (
+          <span aria-hidden className="absolute inset-x-0 top-0 bottom-[38%] flex items-center justify-center p-[12%] text-center text-subheading font-semibold leading-[1.15] text-ink/45">
+            <span className="line-clamp-3 break-words">{fallback}</span>
+          </span>
+        )}
+      </button>
+      <span className="pointer-events-none absolute left-[8px] top-[8px] z-10 flex max-w-[calc(100%-16px)] items-center gap-[5px] rounded-pill bg-canvas px-[8px] py-[3px] text-micro font-semibold text-ink">
+        {stateMark}
+        <span className="truncate">{stateLabel}</span>
+      </span>
+      {rating ? (
+        <span className="pointer-events-none absolute right-[8px] top-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/90 px-[6px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">
+          <span className="text-stage-accent">★</span>
+          <span>{rating}</span>
+        </span>
+      ) : null}
+      <div className="pointer-events-none relative z-10 mt-auto m-[8px] flex min-w-0 flex-col gap-[5px] rounded-nav bg-canvas px-[10px] pb-[9px] pt-[8px] transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:-translate-y-[3px]">
+        {plate}
+      </div>
+    </div>
   )
 }

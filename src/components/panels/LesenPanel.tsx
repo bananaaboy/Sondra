@@ -37,7 +37,7 @@ import { MihonImport } from './reader/MihonImport'
 import { useSession } from '../../state/store'
 import { MangaReader } from './reader/MangaReader'
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
-import { LesenTable, ReadingCard, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
+import { LesenTable, ReadingCard, SeriesKachel, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
 import { checkBooks, requestBook, requestMigrate, usePendingAddress, type QBook } from '../../lib/quellenLibrary'
 import { mihonDriveScan, mihonRootFrom, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
@@ -937,6 +937,14 @@ function LesenLibrary({
               ) : (
                 view.layout === 'tabelle' ? (
                   <LesenTable root={root} rows={tableRows} stands={stands} sort={view.sort} reversed={reversed} onSort={sortTable} onOpen={setOpenId} chosen={pick.chosen} />
+                ) : view.layout === 'kacheln' ? (
+                  <div data-lesen-tiles className="rise-list grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-[12px] sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] sm:gap-[14px]">
+                    {groups.flatMap((group) => group.entries).map((series) => (
+                      <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
+                        <SeriesKachel root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                      </Pickable>
+                    ))}
+                  </div>
                 ) : view.layout === 'kompakt' ? (
                   <div data-lesen-compact className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] items-end gap-x-[10px] gap-y-[18px] sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))] sm:gap-x-[12px]">
                     {groups.map((group) => (

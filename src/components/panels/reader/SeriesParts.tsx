@@ -49,9 +49,10 @@ import type { TileFormat } from '../../../lib/merkliste'
 import { SaveLesen, SaveLesenLine } from './SaveLesen'
 import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
 import { CoverImage } from '../../CoverImage'
+import { ShapeMark, stateShape } from '../../ShapeArt'
 import { ChoiceRow } from '../../editor/EditorShell'
 import { Button, Select, TextInput } from '../../ui/primitives'
-import { ContinueCard, Figures, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, SortHead, Stars, MoreRows, useGrowingRows } from '../../MerkParts'
+import { ContinueCard, Figures, KachelFrame, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, SortHead, Stars, MoreRows, useGrowingRows } from '../../MerkParts'
 import { Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
 import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
@@ -237,6 +238,82 @@ export function SeriesTile({
         </div>}
       </div>
     </div>
+  )
+}
+
+/** A series as a tile of the „Kacheln“ view (1.3.5): the cover fills it, a plate at its foot carries the rest. */
+export function SeriesKachel({
+  root,
+  series,
+  stands,
+  onOpen,
+  onMark,
+}: {
+  root: MangaRoot
+  series: Series
+  stands: Record<string, ReadStand>
+  onOpen: () => void
+  onMark: (chapter: Chapter) => void
+}) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const [holder, cover] = useCover(root, series, prefs)
+  const [broken, setBroken] = useState<string | null>(null)
+  const poster = useCoversShown() && cover && cover !== broken ? cover : null
+  const next = nextChapter(series, stands)
+  const nextIndex = next ? series.chapters.indexOf(next) : 0
+  const stand = next ? stands[standKey(series.title, next.title)] : undefined
+  const unread = unreadCount(series, stands)
+  const total = series.chapters.length
+  const read = total - unread
+  const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
+  const name = displayName(series.title, prefs)
+  const fraction = total ? read / total : 0
+  const done = unread === 0
+  const begun = series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)])
+  const status = statusFor(prefs, unread, total, begun)
+  const stateLabel = READ_STATUS_OPTIONS.find((option) => option.value === status)?.label ?? 'Später'
+  const stateLine = done ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
+  return (
+    <KachelFrame
+      holder={holder as React.RefObject<HTMLButtonElement>}
+      label={`${name}: ${stateLine}, ${read} von ${total} gelesen`}
+      onOpen={onOpen}
+      fallback={name}
+      cover={poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : null}
+      stateLabel={unread > 0 && read > 0 ? `${stateLabel} · ${unread} offen` : stateLabel}
+      stateMark={<ShapeMark shape={stateShape(status)} tint="bg-ink" className="size-[9px]" />}
+      rating={prefs.rating}
+      plate={
+        <>
+          <span className="truncate text-small font-semibold leading-snug text-ink" title={name}>
+            {name}
+          </span>
+          <span className="flex min-w-0 items-center justify-between gap-[6px] text-micro text-prose">
+            <span className="flex min-w-0 items-center gap-[5px]">
+              {done ? <RowMark state="done" /> : null}
+              <span className="truncate">{stateLine}</span>
+            </span>
+            {!done && next ? (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onMark(next)
+                }}
+                aria-label={`${nextLabel} von ${name} als gelesen markieren`}
+                title={`${nextLabel} als gelesen markieren`}
+                className="press pointer-events-auto shrink-0 rounded-pill bg-ink px-[8px] py-[1px] text-micro font-semibold text-on-ink hover:bg-ink-hover"
+              >
+                +1
+              </button>
+            ) : (
+              <span className="value shrink-0">{Math.round(fraction * 100)} %</span>
+            )}
+          </span>
+          <ProgressBar fraction={fraction} label={`${name}: gelesen`} />
+        </>
+      }
+    />
   )
 }
 

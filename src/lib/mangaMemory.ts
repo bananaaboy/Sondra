@@ -102,9 +102,9 @@ const VIEW_KEY = 'sondra:lesen:ansicht'
 
 export type LibraryFilter = 'all' | ReadStatus | 'archive'
 export type LibrarySort = 'recent' | 'name' | 'unread' | 'rating'
-/** 1.3.4: four ways, as in the Merkliste (`MerkView`). */
-export type LibraryLayout = 'poster' | 'kompakt' | 'liste' | 'tabelle'
-const LAYOUTS: readonly string[] = ['poster', 'kompakt', 'liste', 'tabelle']
+/** 1.3.4: four ways, as in the Merkliste (`MerkView`); 1.3.5: five, with the tiles. */
+export type LibraryLayout = 'poster' | 'kacheln' | 'kompakt' | 'liste' | 'tabelle'
+const LAYOUTS: readonly string[] = ['poster', 'kacheln', 'kompakt', 'liste', 'tabelle']
 
 export interface LibraryView {
   filter: LibraryFilter

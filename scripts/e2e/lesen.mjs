@@ -1065,6 +1065,13 @@ async function saveKeepsHeader(page, label) {
   await page.keyboard.press('Escape')
   check('Ansicht „Als Liste“: eine Zeile je Serie, kein Poster-Raster', (await page.locator('main ul li').count()) === 3 && (await page.locator('main div.group > button.rounded-card').count()) === 0)
   await page.screenshot({ path: `${OUT}lesen-liste.png` })
+  // 1.3.5: Kacheln.
+  await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('radio', { name: 'Als Kacheln' }).click()
+  await page.keyboard.press('Escape')
+  await page.locator('main [data-lesen-tiles]').waitFor({ timeout: 5000 }).catch(() => undefined)
+  check('Ansicht „Als Kacheln“: alle drei Serien als Kachel', (await page.locator('main [data-lesen-tiles] [data-kachel]').count()) === 3)
+  await page.screenshot({ path: `${OUT}lesen-kacheln.png` })
   // 1.3.4: Kompakt and Tabelle.
   await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('radio', { name: 'Kompakt' }).click()
