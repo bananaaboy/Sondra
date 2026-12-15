@@ -64,8 +64,61 @@ function Icon({ children, className = 'size-[16px]' }: { children: ReactNode; cl
   )
 }
 
-const DAY = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'long', year: 'numeric' })
 const TIME = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+const INFO_KEY = 'sondra:galerie:infos'
+
+const bytesText = (bytes: number) =>
+  bytes < 1024 ? `${bytes} Byte` : bytes < 1024 * 1024 ? `${(bytes / 1024).toLocaleString('de-DE', { maximumFractionDigits: 0 })} KB` : `${(bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`
+
+const typeText = (blob: Blob | null, name: string) => {
+  const mime = blob?.type || mimeOf(name)
+  const sub = mime.split('/')[1] ?? ''
+  return sub ? sub.replace('jpeg', 'JPEG').replace(/^png$/, 'PNG').replace(/^webp$/, 'WebP').replace(/^gif$/, 'GIF').replace(/^avif$/, 'AVIF').replace(/^bmp$/, 'BMP') : 'Bild'
+}
+
+/** What is known of one picture: a side column on a wide screen, a sheet from below on a phone. */
+function FileInfo({ item, folder, blob, width, height, onClose }: { item: GalleryItem; folder: GalleryFolder; blob: Blob | null; width?: number; height?: number; onClose: () => void }) {
+  const parts = item.name.split('/')
+  const where =
+    folder.kind === 'device'
+      ? `Ordner „${folder.name}“ auf diesem Gerät${parts.length > 1 ? ` · ${parts.slice(0, -1).join(' / ')}` : ''}`
+      : item.driveId
+        ? `Google Drive · Sondra/Dateien/Bilder${folder.id === SCREENSHOTS ? '' : `/${folder.name}`} — auf allen Geräten`
+        : 'Nur auf diesem Gerät'
+  const rows: [string, ReactNode][] = [
+    ['Name', <span className="break-all">{parts[parts.length - 1]}</span>],
+    ['Ordner', folder.name],
+    [folder.kind === 'device' ? 'Geändert' : 'Hinzugefügt', item.createdAt ? TIME.format(item.createdAt) : 'unbekannt'],
+    ['Abmessungen', width && height ? `${width} × ${height} Pixel` : 'wird gemessen …'],
+    ['Grösse', blob ? bytesText(blob.size) : item.remote ? 'liegt in Drive, noch nicht geholt' : '…'],
+    ['Art', typeText(blob, item.name)],
+    ['Liegt', where],
+    ...(item.from ? ([['Aus', item.from]] as [string, ReactNode][]) : []),
+  ]
+  return (
+    <aside
+      aria-label="Infos zur Datei"
+      data-gallery-info
+      className="z-[2] flex flex-col gap-[12px] overflow-y-auto bg-stage px-[16px] py-[14px] max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[60%] max-sm:rounded-t-card max-sm:border-t max-sm:border-white/15 max-sm:pb-[max(14px,var(--edge-bottom))] max-sm:shadow-[var(--shadow-lift)] sheet sm:w-[300px] sm:shrink-0 sm:border-l sm:border-white/10"
+    >
+      <div className="flex items-center justify-between gap-[8px]">
+        <h3 className="m-0 text-body font-semibold text-stage-ink">Infos</h3>
+        <button type="button" onClick={onClose} className="press rounded-nav px-[8px] py-[4px] text-small text-stage-ink/85 hover:bg-white/10">
+          Ausblenden
+        </button>
+      </div>
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-[14px] gap-y-[9px] text-small">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-stage-ink/70">{label}</dt>
+            <dd className={`m-0 text-stage-ink ${label === 'Name' || label === 'Hinzugefügt' || label === 'Geändert' || label === 'Abmessungen' || label === 'Grösse' ? 'value' : ''}`}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </aside>
+  )
+}
 
 function Viewer({
   items,
@@ -96,6 +149,16 @@ function Viewer({
   /** What „Als Cover verwenden“ did, said in the viewer itself. */
   const [said, setSaid] = useState<string | null>(null)
   const swipe = useRef<{ x: number; y: number } | null>(null)
+  /** The file's details beside the picture (1.3.5): when, how large, where it lies. Remembered on this device. */
+  const [info, setInfo] = useState(() => localStorage.getItem(INFO_KEY) === '1')
+  const showInfo = (on: boolean) => {
+    setInfo(on)
+    try {
+      localStorage.setItem(INFO_KEY, on ? '1' : '0')
+    } catch {
+      /* only for this visit */
+    }
+  }
   useEffect(() => {
     let live = true
     setBlob(null)
@@ -142,6 +205,7 @@ function Viewer({
         else if (event.key === 'End') onIndex(items.length - 1)
         else if (event.key === 'Delete' && editable) setAsking(true)
         else if (event.key === 'z' || event.key === 'Z') setZoom((on) => !on)
+        else if (event.key === 'i' || event.key === 'I') showInfo(!info)
       }}
       className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink outline-none"
     >
@@ -161,6 +225,13 @@ function Viewer({
             {width && height ? ` · ${width} × ${height}` : ''}
           </span>
         </span>
+        <button type="button" aria-pressed={info} onClick={() => showInfo(!info)} className={`${btn} ${info ? 'bg-white/25' : ''}`} data-gallery-info-toggle>
+          <Icon>
+            <circle cx="8" cy="8" r="6" />
+            <path d="M8 7.2v3.8M8 5.1v.1" />
+          </Icon>
+          <span className="max-sm:sr-only">Infos</span>
+        </button>
         <button type="button" disabled={!blob} onClick={() => setCovering(true)} className={`${btn} font-semibold`}>
           <Icon>
             <rect x="3.5" y="2" width="9" height="12" rx="1.5" />
@@ -248,7 +319,8 @@ function Viewer({
           {said}
         </p>
       ) : null}
-      <div className="relative min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1">
+      <div className="relative min-h-0 min-w-0 flex-1">
         <div
           className={`absolute inset-0 flex p-[12px] ${zoom ? 'items-start justify-start overflow-auto' : 'items-center justify-center overflow-hidden'}`}
           onPointerDown={(event) => {
@@ -286,10 +358,10 @@ function Viewer({
           </Icon>
         </button>
       </div>
-      <p className="m-0 flex max-w-none flex-wrap gap-x-[14px] border-t border-white/10 px-[max(12px,var(--edge-left))] pb-[max(8px,var(--edge-bottom))] pt-[8px] text-small opacity-80">
-        {item.createdAt ? <span>{TIME.format(item.createdAt)}</span> : null}
-        {item.from ? <span>aus {item.from}</span> : null}
-        <span className="max-sm:hidden">← → blättern · Z vergrössern · Esc schliesst</span>
+      {info ? <FileInfo item={item} folder={folder} blob={blob} width={width} height={height} onClose={() => showInfo(false)} /> : null}
+      </div>
+      <p className="m-0 flex max-w-none flex-wrap gap-x-[14px] border-t border-white/10 px-[max(12px,var(--edge-left))] pb-[max(8px,var(--edge-bottom))] pt-[8px] text-small opacity-80 max-sm:hidden">
+        <span>← → blättern · Z vergrössern · I Infos · Esc schliesst</span>
       </p>
       {covering ? (
         <CoverTarget
@@ -328,15 +400,6 @@ function readLook(): Look {
 /** Tiles drawn at once; more come as the end comes near (a folder of thousands stays light). */
 const PAGE = 240
 
-/** „Heute“, „Gestern“, else the date: the heading of a day's pictures. */
-function dayLabel(at: number): string {
-  if (!at) return 'Ohne Datum'
-  const day = new Date(at)
-  const today = new Date()
-  const start = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-  const days = Math.round((start(today) - start(day)) / 86_400_000)
-  return days === 0 ? 'Heute' : days === 1 ? 'Gestern' : DAY.format(day)
-}
 
 function usePhone(): boolean {
   const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640)
@@ -578,15 +641,8 @@ export function GalleryPanel() {
           ? a.createdAt - b.createdAt
           : b.createdAt - a.createdAt,
     )
-  // Days for what was taken here, subfolders for a folder of this device; one group needs no heading.
-  const groups: { label: string; items: GalleryItem[] }[] = []
-  for (const item of shown.slice(0, limit)) {
-    const label =
-      folder?.kind === 'device' ? item.name.split('/').slice(0, -1).join(' / ') || folder.name : sort === 'name' ? '' : dayLabel(item.createdAt)
-    const last = groups[groups.length - 1]
-    if (last && last.label === label) last.items.push(item)
-    else groups.push({ label, items: [item] })
-  }
+  // All pictures together, without headings by day (1.3.5): when one was made stands under „Infos“ in the viewer.
+  const groups: { label: string; items: GalleryItem[] }[] = [{ label: '', items: shown.slice(0, limit) }]
   const rowHeight = look.size === 'gross' ? (phone ? 180 : 260) : phone ? 112 : 168
   const editable = folder?.kind === 'app'
   const chosenItems = shown.filter((item) => chosen.has(item.id))
@@ -996,7 +1052,7 @@ export function GalleryPanel() {
                               <button type="button" onClick={open} aria-pressed={choosing ? picked : undefined} className="press flex min-w-0 flex-1 flex-col items-start rounded-nav px-[4px] py-[2px] text-left hover:bg-panel-soft">
                                 <span className="w-full truncate text-body text-ink">{item.name.split('/').pop()}</span>
                                 <span className="value w-full truncate text-small text-prose">
-                                  {[item.createdAt ? TIME.format(item.createdAt) : '', item.width && item.height ? `${item.width} × ${item.height}` : '', item.from ? `aus ${item.from}` : '', item.remote ? 'in Drive' : ''].filter(Boolean).join(' · ')}
+                                  {[item.width && item.height ? `${item.width} × ${item.height}` : '', item.from ? `aus ${item.from}` : '', item.remote ? 'in Drive' : ''].filter(Boolean).join(' · ')}
                                 </span>
                               </button>
                             </li>
