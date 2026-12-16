@@ -998,20 +998,56 @@ table,
   animation: pin-out 200ms var(--ease-out) forwards;
 }
 
-/* Snow (1.3.1; as elements since 1.3.2, `components/Snow.tsx`): each flake falls
-   and sways by `transform` alone (Web Animations in pixels), so the compositor
-   moves it and the page's thread has nothing to do per frame. Fainter on paper
-   than on the dark page. */
-.snow-sky {
+/* Seasonal overlays (`components/Festtage.tsx`, extending `Snow` from 1.3.1/1.3.2):
+   every flake and seasonal actor moves by `transform` and `opacity` alone (Web
+   Animations in pixels, no `var()` inside keyframes), so the compositor moves
+   them and the page's thread stays idle. Fainter on paper than on dark forest. */
+.snow-sky,
+.fest-sky {
   contain: strict;
   --snow-k: 0.3;
+  --fest-k: 0.72;
+  --fest-gold: #b8841e;
+  --fest-red: #b92b27;
+  --fest-orange: #c85e16;
+  --fest-blush: #c95d74;
+  --fest-pine: #1d5e35;
+  --fest-ghost: #5a7062;
+  --fest-bat: #25332b;
+  --fest-bunny: #8a735c;
+  --fest-egg-a: #3f8463;
+  --fest-egg-b: #c78338;
 }
-:root[data-theme='dark'] .snow-sky {
+:root[data-theme='dark'] .snow-sky,
+:root[data-theme='dark'] .fest-sky {
   --snow-k: 0.55;
+  --fest-k: 0.85;
+  --fest-gold: #f2c66d;
+  --fest-red: #ef6b63;
+  --fest-orange: #f2934b;
+  --fest-blush: #f094a8;
+  --fest-pine: #78c790;
+  --fest-ghost: #cfe0d5;
+  --fest-bat: #b8cdbf;
+  --fest-bunny: #d9c7b2;
+  --fest-egg-a: #7cc6a3;
+  --fest-egg-b: #e6b267;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .snow-sky {
+  :root:not([data-theme='light']) .snow-sky,
+  :root:not([data-theme='light']) .fest-sky {
     --snow-k: 0.55;
+    --fest-k: 0.85;
+    --fest-gold: #f2c66d;
+    --fest-red: #ef6b63;
+    --fest-orange: #f2934b;
+    --fest-blush: #f094a8;
+    --fest-pine: #78c790;
+    --fest-ghost: #cfe0d5;
+    --fest-bat: #b8cdbf;
+    --fest-bunny: #d9c7b2;
+    --fest-egg-a: #7cc6a3;
+    --fest-egg-b: #e6b267;
   }
 }
 .snow-fall {
@@ -1024,6 +1060,20 @@ table,
   border-radius: 50%;
   background: currentColor;
   opacity: calc(var(--snow-a) * var(--snow-k));
+}
+.fest-decor {
+  position: absolute;
+  opacity: calc(var(--fest-a, 0.58) * var(--fest-k));
+}
+.fest-actor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+}
+.fest-tint {
+  display: block;
+  opacity: calc(var(--fest-a, 0.65) * var(--fest-k));
 }
 
 /* A shape arriving without turning (1.3.2): it swells into place. Uses `scale`, so a
