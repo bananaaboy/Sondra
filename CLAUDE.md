@@ -230,7 +230,7 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   leeren Seite eine Taste je Ordner („„Musik“ öffnen“), auf dem Handy im
   Blatt; auch sie werden nie still gelesen, nur angeboten. **Der Ordner-Tab
   liest den gemerkten Ordner genau einmal von selbst** (`triedHandle`,
-  `triedDrive`): ein Ordner, der inzwischen fehlt, ließ die Wirkung vorher
+  `triedDrive`): ein Ordner, der inzwischen fehlt, liess die Wirkung vorher
   ohne Ende neu lesen. Szenarien „ordner-handy“ (390 × 844, Touch) und
   „ordner-zuletzt“ (echte Ordner im Dateisystem der Seite). Das Verhalten
   des Fingers ist in einem simulierten Chromium (`hasTouch`, CDP-Touch)
@@ -1643,7 +1643,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „offen“, gesehen und PIN, Entfernen nur für nicht offene) und die **Vibrations-Demo** (`VibrationDemo.tsx`:
   drei kleine Animationen, die Stösse genau auf ihren Schlägen). **Schnee** (`lib/snow.ts`, `Snow.tsx`,
   `sondra:schnee`: Dezember — die Vorgabe —, Immer, Aus): ein Canvas über allem, das keinen Klick fängt, ruht im
-  Hintergrund und bei ruhiger Bewegung. **„Was ist neu“** neu gestaltet (`WhatsNew.tsx`): Kopf mit den Formen,
+  Hintergrund und bei ruhiger Bewegung (ab 16.12.2026 erweitert auf sieben **Festtage**, s. unter 1.3.5). **„Was ist neu“** neu gestaltet (`WhatsNew.tsx`): Kopf mit den Formen,
   Suche, Pillen je Linie, die zwei neuesten offen, ältere gefaltet. **Nicht gelaufen:** gegen echtes Google
   Drive (Galerie, PIN über Geräte, „Sondra/Lesen“), auf einem Telefon (Pinch nur per CDP nachgestellt, nie in einem
   echten WebView; Vibrationen gespürt), „Laden“ im Leser gegen echte Erweiterungen.
@@ -1819,6 +1819,18 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Dekodieren beim ersten Zeichnen ruckt — **dort nicht gemessen.** Szenarien „lesen“ (Feld, Wachhalten, Schicht,
   Fuge, Automatisch und Taste A) und „lesen-neu“ (Wischen folgt dem Finger, kurzer Zug federt zurück, links weiter,
   rechts zurück, gleitet herein). Auf keinem Telefon gewischt; der Bildschirm-Wachhalter ist nur als Aufruf geprüft.
+  **Festtage** (16.12.2026, Wunsch: saisonale Dekorationen als Erweiterung von `Schnee`; `lib/festtage.ts`,
+  `components/Festtage.tsx` — re-exportiert als `Snow` in `Snow.tsx` —, `SettingsDialog.tsx`): sieben Anlässe
+  (`neujahr` 31.12.–2.1., `valentin` 14.2., `ostern` Karfreitag–Ostermontag nach Gauss/Meeus, `bundesfeier` 1.8.,
+  `halloween` 29.–31.10., `schnee` 1.–31.12. mit Priorität 1 hinter Weihnachten/Neujahr, `weihnachten` 24.–26.12.
+  mit Schnee). Unter Einstellungen → Darstellung je Festtag wählbar als „Zur Zeit“, „Immer“ oder „Nie“ (plus „Alle
+  zur Zeit“ / „Alle aus“): höchstens ein Festtag steht auf „Immer“ (setzt alle anderen sechs auf „Nie“; ein anderer
+  auf „Zur Zeit“ stuft ein bestehendes „Immer“ auf „Zur Zeit“ zurück). Gespeichert in `sondra:festtage` samt
+  Migration und Rückspiegelung von `sondra:schnee` (`useSnow`/`setSnow` bleiben kompatibel). Dezente Inline-SVGs
+  (keine Emojis) auf `z-30` (`pointer-events: none`, unter Leser, Player und Dialogen); jede Bewegung läuft per WAAPI
+  ausschliesslich auf `transform` und `opacity` ohne `var()` in Keyframes, pausiert beim Scrollen (250 ms Nachlauf)
+  sowie bei `document.hidden` und bleibt unter `prefers-reduced-motion: reduce` ausgeblendet. Geprüft über
+  `verify:festtage` sowie Szenarien „einstellungen“ und „bewegung“.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

@@ -55,14 +55,199 @@ const entry = await sheet.locator('[data-settings-part="drive"]').evaluate((node
 check('Ein Teil kommt ruhig herein, ohne Drehung', entry.name === 'part-in' && !/rotate/.test(entry.frames), JSON.stringify(entry))
 await nav('darstellung')
 
-// Snow (1.3.1): in December by default, „Aus“ takes it away, „Immer“ brings it back.
-const december = await page.evaluate(() => new Date().getMonth() === 11)
-check('Im Dezember schneit es über der Seite (sonst nicht)', (await page.locator('[data-snow]').count()) === (december ? 1 : 0))
-await sheet.getByRole('radio', { name: 'Aus' }).click()
-check('Schnee „Aus“: weg und gemerkt', (await page.locator('[data-snow]').count()) === 0 && (await page.evaluate(() => localStorage.getItem('sondra:schnee'))) === 'off')
-await sheet.getByRole('radio', { name: 'Immer' }).click()
-check('Schnee „Immer“: er fällt, und fängt keinen Klick', (await page.locator('[data-snow]').count()) === 1 && (await page.locator('[data-snow]').evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none')
-await sheet.getByRole('radio', { name: 'Im Dezember' }).click()
+// Festtage (erweitert Schnee aus 1.3.1): Standardzustand nach Datum, Verriegelung bei „Immer“, Zurückstufen und WAAPI-Keyframes.
+const FESTTAG_TITLES = [
+  ['neujahr', 'Silvester & Neujahr'],
+  ['valentin', 'Valentinstag'],
+  ['ostern', 'Ostern'],
+  ['bundesfeier', '1. August'],
+  ['halloween', 'Halloween'],
+  ['schnee', 'Schnee'],
+  ['weihnachten', 'Weihnachten'],
+]
+const festtagGroup = (title) => sheet.getByRole('radiogroup', { name: title })
+const allFesttagModes = async () => {
+  const modes = {}
+  for (const [id, title] of FESTTAG_TITLES) {
+    const group = festtagGroup(title)
+    for (const label of ['Zur Zeit', 'Immer', 'Nie']) {
+      if ((await group.getByRole('radio', { name: label }).getAttribute('aria-checked')) === 'true') {
+        modes[id] = label
+      }
+    }
+  }
+  return modes
+}
+
+const season = await page.evaluate(() => {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = now.getMonth() + 1
+  const d = now.getDate()
+  const a = y % 19
+  const b = Math.floor(y / 100)
+  const c = y % 100
+  const q = Math.floor(b / 4)
+  const e = b % 4
+  const f = Math.floor((b + 8) / 25)
+  const g = Math.floor((b - f + 1) / 3)
+  const h = (19 * a + b - q - g + 15) % 30
+  const i = Math.floor(c / 4)
+  const k = c % 4
+  const l = (32 + 2 * e + 2 * i - h - k) % 7
+  const r = Math.floor((a + 11 * h + 22 * l) / 451)
+  const em = Math.floor((h + l - 7 * r + 114) / 31)
+  const ed = ((h + l - 7 * r + 114) % 31) + 1
+  const diff = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, em - 1, ed)) / 86_400_000)
+  let active = null
+  if ((m === 12 && d === 31) || (m === 1 && d >= 1 && d <= 2)) active = 'neujahr'
+  else if (m === 2 && d === 14) active = 'valentin'
+  else if (diff >= -2 && diff <= 1) active = 'ostern'
+  else if (m === 8 && d === 1) active = 'bundesfeier'
+  else if (m === 10 && d >= 29 && d <= 31) active = 'halloween'
+  else if (m === 12 && d >= 24 && d <= 26) active = 'weihnachten'
+  else if (m === 12) active = 'schnee'
+  return { month: m, day: d, active, snow: active === 'schnee' || active === 'weihnachten' }
+})
+
+const defaultModes = await allFesttagModes()
+check(
+  'Standardzustand: alle 7 Festtage auf „Zur Zeit“ und passendes Overlay sichtbar',
+  (await sheet.locator('[data-festtag-row]').count()) === 7 &&
+    FESTTAG_TITLES.every(([id]) => defaultModes[id] === 'Zur Zeit') &&
+    (season.active === null
+      ? (await page.locator('[data-festtag]').count()) === 0
+      : (await page.locator(`[data-festtag="${season.active}"]`).count()) === 1 &&
+        (await page.locator(`[data-festtag="${season.active}"]`).evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none') &&
+    (await page.locator('[data-snow]').count()) === (season.snow ? 1 : 0) &&
+    (!season.snow || (await page.locator('[data-snow]').evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none'),
+  JSON.stringify({ season, defaultModes }),
+)
+
+await festtagGroup('Halloween').getByRole('radio', { name: 'Immer' }).click()
+const halloweenModes = await allFesttagModes()
+check(
+  'Halloween „Immer“: Spooky-Overlay ohne Schnee und alle anderen 6 Festtage auf „Nie“',
+  (await page.locator('[data-festtag="halloween"]').count()) === 1 &&
+    (await page.locator('[data-festtag="halloween"] [data-fest-decor]').count()) >= 1 &&
+    (await page.locator('[data-festtag="halloween"] [data-fest-actor="ghost"]').count()) >= 1 &&
+    (await page.locator('[data-snow]').count()) === 0 &&
+    (await page.locator('[data-festtag="halloween"]').evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none' &&
+    FESTTAG_TITLES.every(([id]) => halloweenModes[id] === (id === 'halloween' ? 'Immer' : 'Nie')),
+  JSON.stringify(halloweenModes),
+)
+
+const halloweenAnims = await page.evaluate(() => {
+  const root = document.querySelector('[data-festtag="halloween"]')
+  if (!root) return { ok: false, count: 0, bad: ['kein [data-festtag="halloween"]'] }
+  const anims = document.getAnimations().filter((anim) => {
+    const target = anim.effect && 'target' in anim.effect ? anim.effect.target : null
+    return target instanceof Element && root.contains(target)
+  })
+  const meta = new Set(['offset', 'computedOffset', 'easing', 'composite'])
+  const bad = []
+  for (const anim of anims) {
+    for (const frame of anim.effect.getKeyframes()) {
+      for (const [prop, value] of Object.entries(frame)) {
+        if (meta.has(prop)) continue
+        if (prop !== 'transform' && prop !== 'opacity') bad.push(`${prop}:${value}`)
+        if (typeof value === 'string' && /var\(/i.test(value)) bad.push(`var:${prop}:${value}`)
+      }
+    }
+  }
+  return { ok: anims.length > 0 && bad.length === 0, count: anims.length, bad }
+})
+check(
+  'Halloween-Animationen laufen via WAAPI nur auf transform/opacity ohne var()',
+  halloweenAnims.ok,
+  `${halloweenAnims.count} Animationen${halloweenAnims.bad.length ? ` (${halloweenAnims.bad.join(', ')})` : ''}`,
+)
+
+const spiderThread = await page.evaluate(() => {
+  const root = document.querySelector('[data-festtag="halloween"]')
+  const spider = root?.querySelector('[data-fest-decor="spider"]')
+  const line = spider?.querySelector('svg line')
+  const body = spider?.querySelector('svg circle')
+  if (!root || !spider || !line || !body) return { ok: false, reason: 'Element fehlt' }
+  const anim = document.getAnimations().find((item) => item.effect && 'target' in item.effect && item.effect.target === spider)
+  if (!anim) return { ok: false, reason: 'keine Spinnen-Animation' }
+  const rootTop = root.getBoundingClientRect().top
+  const timing = anim.effect.getComputedTiming()
+  const duration = Number(timing.duration) || 14500
+  const savedTime = anim.currentTime
+  const bad = []
+  let maxTop = -Infinity
+  let minBottom = Infinity
+  let maxGapToBody = -Infinity
+  const steps = 24
+  for (let i = 0; i <= steps; i += 1) {
+    anim.currentTime = (duration * i) / steps
+    const lineRect = line.getBoundingClientRect()
+    const bodyRect = body.getBoundingClientRect()
+    maxTop = Math.max(maxTop, lineRect.top)
+    minBottom = Math.min(minBottom, lineRect.bottom)
+    maxGapToBody = Math.max(maxGapToBody, bodyRect.top - lineRect.bottom)
+    if (lineRect.top > rootTop || lineRect.bottom <= rootTop + 10 || bodyRect.top > lineRect.bottom + 2) {
+      bad.push({ step: i, lineTop: Number(lineRect.top.toFixed(1)), lineBottom: Number(lineRect.bottom.toFixed(1)), bodyTop: Number(bodyRect.top.toFixed(1)) })
+    }
+  }
+  anim.currentTime = savedTime
+  return {
+    ok: bad.length === 0 && maxTop <= rootTop && minBottom > rootTop + 10 && maxGapToBody <= 2,
+    rootTop: Number(rootTop.toFixed(1)),
+    maxTop: Number(maxTop.toFixed(1)),
+    minBottom: Number(minBottom.toFixed(1)),
+    maxGapToBody: Number(maxGapToBody.toFixed(1)),
+    bad,
+  }
+})
+check(
+  'Halloween-Spinnenfaden reicht über den ganzen Ablauf bis zur Oberkante ohne Lücke',
+  spiderThread.ok,
+  JSON.stringify(spiderThread),
+)
+
+await festtagGroup('Schnee').getByRole('radio', { name: 'Immer' }).click()
+const schneeModes = await allFesttagModes()
+check(
+  'Schnee „Immer“: Schnee sichtbar, fängt keinen Klick, Halloween und alle anderen auf „Nie“',
+  (await page.locator('[data-festtag="schnee"]').count()) === 1 &&
+    (await page.locator('[data-snow]').count()) === 1 &&
+    (await page.locator('[data-snow]').evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none' &&
+    FESTTAG_TITLES.every(([id]) => schneeModes[id] === (id === 'schnee' ? 'Immer' : 'Nie')),
+  JSON.stringify(schneeModes),
+)
+
+await festtagGroup('Ostern').getByRole('radio', { name: 'Zur Zeit' }).click()
+const osternModes = await allFesttagModes()
+check(
+  'Ostern „Zur Zeit“ während Schnee „Immer“: Schnee stuft automatisch auf „Zur Zeit“ zurück',
+  osternModes.schnee === 'Zur Zeit' && osternModes.ostern === 'Zur Zeit',
+  JSON.stringify(osternModes),
+)
+
+await sheet.locator('[data-festtage-all="off"]').click()
+const offModes = await allFesttagModes()
+check(
+  '„Alle aus“: kein [data-festtag] im DOM und alle 7 stehen auf „Nie“',
+  (await page.locator('[data-festtag]').count()) === 0 &&
+    (await page.locator('[data-snow]').count()) === 0 &&
+    FESTTAG_TITLES.every(([id]) => offModes[id] === 'Nie'),
+  JSON.stringify(offModes),
+)
+
+await sheet.locator('[data-festtage-all="season"]').click()
+const seasonResetModes = await allFesttagModes()
+const storedKeys = await page.evaluate(() => [localStorage.getItem('sondra:festtage'), localStorage.getItem('sondra:schnee')])
+check(
+  '„Alle zur Zeit“: alle 7 zurück auf „Zur Zeit“ und Speicher sauber gelöscht',
+  FESTTAG_TITLES.every(([id]) => seasonResetModes[id] === 'Zur Zeit') &&
+    storedKeys[0] === null &&
+    storedKeys[1] === null &&
+    (await page.locator('[data-snow]').count()) === (season.snow ? 1 : 0),
+  JSON.stringify({ seasonResetModes, storedKeys }),
+)
+await page.waitForTimeout(200)
 await page.screenshot({ path: `${OUT}einstellungen-computer.png` })
 
 await sheet.getByRole('radio', { name: 'Dunkel' }).click()

@@ -13,7 +13,7 @@ import { useKeptSession } from './hooks/useKeptSession'
 import { useNewEpisodes } from './hooks/useNewEpisodes'
 import { usePanelRoute } from './hooks/usePanelRoute'
 import { useTheme } from './hooks/useTheme'
-import { Snow } from './components/Snow'
+import { Festtage } from './components/Festtage'
 import { WrappedHost } from './components/wrapped/WrappedHost'
 import { PinShareLine } from './components/PinShareLine'
 import { SharedListDialog } from './components/MerklisteShare'
@@ -76,7 +76,7 @@ export default function App() {
         <SharedListDialog />
         <DeviceInbox />
         <ReminderLines />
-        <Snow />
+        <Festtage />
         <WrappedHost />
       </div>
     </ErrorBoundary>

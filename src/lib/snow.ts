@@ -1,37 +1,30 @@
 /**
  * Snow in December (1.3.1: „jetzt wo es Dezember ist soll es ein bisschen in Sondra schneien“). A few flakes drift
  * over the page — never over the reader, the player filling the window or a dialog (they sit above), never catching a
- * click. Pure rules here, the drawing in `components/Snow.tsx`.
- *
- * „Im Dezember“ is the default: from the 1st to the 31st, by the device's calendar. „Immer“ and „Aus“ are a choice in
- * „Einstellungen“ → „Darstellung“. A device that asks for less motion gets none, whatever is chosen — and the setting
- * says so instead of seeming broken.
+ * click. Flake geometry and reduced-motion check live here; seasonal state and persistence moved to `lib/festtage.ts`,
+ * with `SnowChoice`, `useSnow`, `setSnow` and `snowing` kept compatible for callers.
  */
 import { create } from 'zustand'
+import { setFesttagChoice, useFesttage, type FesttagMode } from './festtage'
 
 export type SnowChoice = 'december' | 'always' | 'off'
 
-const KEY = 'sondra:schnee'
+const toSnowChoice = (mode: FesttagMode): SnowChoice => (mode === 'season' ? 'december' : mode)
+const toFesttagMode = (choice: SnowChoice): FesttagMode => (choice === 'december' ? 'season' : choice)
 
-function read(): SnowChoice {
-  try {
-    const value = localStorage.getItem(KEY)
-    return value === 'always' || value === 'off' ? value : 'december'
-  } catch {
-    return 'december'
+export const useSnow = create<{ choice: SnowChoice }>(() => ({
+  choice: toSnowChoice(useFesttage.getState().choices.schnee),
+}))
+
+useFesttage.subscribe((state) => {
+  const next = toSnowChoice(state.choices.schnee)
+  if (useSnow.getState().choice !== next) {
+    useSnow.setState({ choice: next })
   }
-}
-
-export const useSnow = create<{ choice: SnowChoice }>(() => ({ choice: read() }))
+})
 
 export function setSnow(choice: SnowChoice): void {
-  try {
-    if (choice === 'december') localStorage.removeItem(KEY)
-    else localStorage.setItem(KEY, choice)
-  } catch {
-    /* for this visit */
-  }
-  useSnow.setState({ choice })
+  setFesttagChoice('schnee', toFesttagMode(choice))
 }
 
 /** Whether the season and the choice let it snow (motion aside). */
