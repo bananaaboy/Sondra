@@ -537,6 +537,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
 
 ## Betrieb
 
+- **Nur auf `main` arbeiten** (Wunsch vom 16.12.2026: „nur noch auf main
+  schaffen“): direkt auf `main` committen und pushen — keine Arbeits- oder
+  Neben-Branches (wie `gurt/…`) anlegen oder nutzen.
 - `npm run dev` · `npm run build` · `npm run typecheck`
 - Offline: `public/coi-serviceworker.js` hält nach einem Besuch alle Dateien
   aus `offline.json` (ein Vite-Plugin schreibt die Liste beim Build) und
