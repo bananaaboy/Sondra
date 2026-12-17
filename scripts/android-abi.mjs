@@ -223,10 +223,15 @@ if (!appApk || extensions.length === 0) {
 }
 
 const app = parse(dump(appApk)).classes
-// Keiyoushi's core (12.2026) names chapter thumbnails of a newer source-api, but only touches them when the app's
-// SChapter has `getThumbnail` (`keiyoushi.source.internal.AppSupport`, asked by reflection — minified, so it is found
-// by the method name it asks for). Without it the reference is never resolved — ART resolves lazily.
-const GUARDED = { 'Leu/kanade/tachiyomi/source/model/SChapter$Thumbnail;': 'getThumbnail' }
+// Keiyoushi's core (12.2026) names newer tachiyomix 1.7 types, but only touches each when the app defines its
+// getter (`keiyoushi.source.internal.AppSupport`, asked by reflection — minified, so it is found by the method name
+// it asks for). Without it the reference is never resolved — ART resolves lazily.
+const GUARDED = {
+  'Leu/kanade/tachiyomi/source/model/SChapter$Thumbnail;': 'getThumbnail',
+  'Leu/kanade/tachiyomi/source/model/SManga$ContentRating;': 'getContentRating',
+  'Leu/kanade/tachiyomi/source/model/SManga$ReadingMode;': 'getReadingMode',
+  'Leu/kanade/tachiyomi/source/model/SManga$Tracker;': 'getTrackers',
+}
 // Mihon's image decoder (native) is not in Sondra: the few extensions that unscramble pages with it fail there. Known
 // and said, not hidden — but no reason to stop a build that did not change it.
 const KNOWN_GAP = /^L(tachiyomi\/decoder|ca\/mpreg\/imagedecoder)\//

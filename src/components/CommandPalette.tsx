@@ -20,6 +20,7 @@ import {
   openCommandPalette,
   searchGlobal,
   type GalerieSearchFolder,
+  type GlobalSearchOutput,
   type GlobalSearchResult,
   type LesenScanSeriesLike,
   type LesenStandLike,
@@ -38,6 +39,7 @@ export { OPEN_PALETTE_EVENT, openCommandPalette }
 
 const SUGGESTIONS = ['Festtage', 'Sicherung', 'Screenshots', 'mp3', 'Video schneiden', 'Tonart'] as const
 const FALLBACK_FOLDERS: GalerieSearchFolder[] = [{ id: 'screenshots', name: 'Screenshots', kind: 'app' }]
+const EMPTY_SEARCH_OUTPUT: GlobalSearchOutput = { query: '', isQuickPick: true, groups: [], flat: [] }
 
 /** Cached parsed scan series keyed by `<scanKey>@<timestamp>` so reopening is instant. */
 let cachedScanResult: { stamp: string; series: LesenScanSeriesLike[] } | null = null
@@ -285,28 +287,32 @@ export function CommandPalette() {
   /* -- Build searchable Lesen list & run ranked global search --------------- */
   const lesenItems = useMemo(
     () =>
-      collectLesenItems({
-        scanSeries,
-        titles: rememberedTitles,
-        prefsMap,
-        stands,
-        standPrefix: standPrefix(),
-        isVisible: (key) => shows(activeProfile.lesen, key),
-      }),
-    [scanSeries, rememberedTitles, prefsMap, stands, activeProfile],
+      open
+        ? collectLesenItems({
+            scanSeries,
+            titles: rememberedTitles,
+            prefsMap,
+            stands,
+            standPrefix: standPrefix(),
+            isVisible: (key) => shows(activeProfile.lesen, key),
+          })
+        : [],
+    [open, scanSeries, rememberedTitles, prefsMap, stands, activeProfile],
   )
 
   const output = useMemo(
     () =>
-      searchGlobal(query, {
-        merkliste,
-        lesen: lesenItems,
-        galerie: folders,
-        files: assets,
-        activeFileId: activeId,
-        activeFileKind: activeAsset?.kind ?? null,
-      }),
-    [query, merkliste, lesenItems, folders, assets, activeId, activeAsset],
+      open
+        ? searchGlobal(query, {
+            merkliste,
+            lesen: lesenItems,
+            galerie: folders,
+            files: assets,
+            activeFileId: activeId,
+            activeFileKind: activeAsset?.kind ?? null,
+          })
+        : EMPTY_SEARCH_OUTPUT,
+    [open, query, merkliste, lesenItems, folders, assets, activeId, activeAsset],
   )
 
   useEffect(() => {
@@ -324,6 +330,8 @@ export function CommandPalette() {
   const closePalette = () => {
     dialogRef.current?.close()
     setOpen(false)
+    setQuery('')
+    setCursor(0)
   }
 
   const choose = (index: number) => {
@@ -385,7 +393,11 @@ export function CommandPalette() {
       data-command-palette
       data-open={open ? 'true' : 'false'}
       aria-label="Schnellsuche"
-      onClose={() => setOpen(false)}
+      onClose={() => {
+        setOpen(false)
+        setQuery('')
+        setCursor(0)
+      }}
       onClick={(event) => {
         if (event.target === dialogRef.current) closePalette()
       }}
@@ -418,7 +430,8 @@ export function CommandPalette() {
       }}
       className="m-auto w-[min(680px,calc(100vw-20px))] overflow-hidden rounded-card bg-canvas p-0 text-prose ring-1 ring-line backdrop:bg-ink/45"
     >
-      <div className="part-in flex max-h-[min(80dvh,640px)] flex-col">
+      {open ? (
+        <div className="part-in flex max-h-[min(80dvh,640px)] flex-col">
         {/* Search header */}
         <div className="flex items-center gap-[10px] border-b border-line bg-panel-soft/60 px-[14px] py-[12px] sm:gap-[12px] sm:px-[18px] sm:py-[14px]">
           <ShapeMark shape="squircle" tint="bg-panel-mid" className="size-[34px]">
@@ -612,7 +625,8 @@ export function CommandPalette() {
             {output.isQuickPick ? 'Schnellauswahl' : `${output.flat.length} Treffer`}
           </span>
         </div>
-      </div>
+        </div>
+      ) : null}
     </dialog>
   )
 }
