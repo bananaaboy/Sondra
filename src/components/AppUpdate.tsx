@@ -22,7 +22,8 @@ import { ANDROID_APK, APP_BRIDGE, IN_ANDROID_APP, WINDOWS_SETUP, type UpdateStat
 import { keepSession } from '../lib/sessionStore'
 import { APP_VERSION } from '../lib/version'
 
-const BASE = 'press flex items-center gap-[8px] rounded-nav px-[12px] py-[8px] text-small'
+const BASE =
+  'press flex shrink-0 items-center gap-[4px] whitespace-nowrap rounded-nav px-[8px] py-[6px] text-small min-[380px]:gap-[5px] sm:gap-[8px] sm:px-[12px] sm:py-[8px]'
 
 
 function DownloadIcon() {
@@ -154,7 +155,7 @@ export function AppUpdateButton() {
     )
     if (state.channel !== 'apk' || !installHint) return button
     return (
-      <span className="relative">
+      <span className="relative shrink-0">
         {button}
         {/* Under the button, over the page: beside it, the header of a phone had no room. */}
         <span role="status" className="drop elevate-lift absolute right-0 top-[calc(100%+8px)] z-30 w-[min(240px,calc(100vw-32px))] rounded-card bg-raised p-[12px] text-small leading-[1.4] text-ink ring-1 ring-inset ring-line">

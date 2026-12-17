@@ -58,9 +58,9 @@ export function Mark({ className = 'h-[26px] w-[26px]' }: { className?: string }
 export function Logo({ as = 'h1' }: { as?: 'h1' | 'span' }) {
   const Tag = as
   return (
-    <Tag className="m-0 flex items-center gap-[8px] text-ink">
-      <Mark />
-      <span className="font-wordmark text-[25px] font-light tracking-[-0.01em]">Sondra</span>
+    <Tag className="m-0 flex shrink-0 items-center gap-[5px] text-ink min-[380px]:gap-[6px] sm:gap-[8px]">
+      <Mark className="h-[20px] w-[20px] min-[380px]:h-[22px] min-[380px]:w-[22px] sm:h-[26px] sm:w-[26px]" />
+      <span className="font-wordmark text-[20px] font-light tracking-[-0.01em] min-[380px]:text-[22px] sm:text-[25px]">Sondra</span>
       {/* On a phone it gives way to the buttons; the footer still names the version. */}
       {IN_DESKTOP_APP ? null : (
         <button
@@ -135,7 +135,7 @@ function SearchButton() {
       aria-label="Schnellsuche"
       aria-haspopup="dialog"
       data-open-search
-      className="press flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-nav text-ink hover:bg-panel-soft sm:h-[32px] sm:w-auto sm:gap-[6px] sm:rounded-pill sm:bg-panel-soft sm:px-[10px] sm:hover:bg-panel-mid"
+      className="press flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-nav text-ink hover:bg-panel-soft sm:w-auto sm:gap-[6px] sm:rounded-pill sm:bg-panel-soft sm:px-[10px] sm:hover:bg-panel-mid"
     >
       <svg
         viewBox="0 0 16 16"
@@ -185,17 +185,19 @@ export function Header({
 }) {
   return (
     <header className="sticky top-0 z-30 border-b-2 border-rule bg-canvas">
-      <div className="shell flex items-center justify-between gap-[8px] pt-[10px] min-[360px]:gap-[12px] sm:gap-[24px] sm:pt-[12px]">
+      <div className="shell flex items-center justify-between gap-[4px] pt-[10px] min-[380px]:gap-[8px] sm:gap-[24px] sm:pt-[12px]">
         <Logo />
-        <div className="flex min-w-0 items-center gap-[2px] min-[360px]:gap-[4px] sm:gap-[8px]">
+        <div className="flex min-w-0 items-center gap-[2px] min-[380px]:gap-[4px] sm:gap-[8px]">
           <SessionMenu />
           {/* Right of the file menu: its arrival note opens to the left. */}
           <DriveButton />
           <GetAppButton />
           <AppUpdateButton />
-          <SearchButton />
-          <ThemeToggle choice={themeChoice} onChange={onThemeChange} />
-          <SettingsButton themeChoice={themeChoice} onThemeChange={onThemeChange} />
+          <div className="flex shrink-0 items-center gap-[1px] min-[380px]:gap-[2px] sm:gap-[8px] max-sm:[&>button]:h-[32px] max-sm:[&>button]:w-[32px]">
+            <SearchButton />
+            <ThemeToggle choice={themeChoice} onChange={onThemeChange} />
+            <SettingsButton themeChoice={themeChoice} onThemeChange={onThemeChange} />
+          </div>
         </div>
       </div>
       {/* On every page, the start included: on a phone it was hidden there
