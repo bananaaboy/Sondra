@@ -100,7 +100,7 @@ echo "Sondra startet ohne Absturz."
 # The app has no store built in — this address is the test's.
 adb logcat -c
 adb shell am broadcast -n "$pkg/.quellen.QuellenProbe" \
-  --es store "https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json" \
+  --es store "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb" \
   --es pkg "eu.kanade.tachiyomi.extension.all.mangadex" > /dev/null
 probe=""
 for _ in $(seq 1 600); do
