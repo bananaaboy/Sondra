@@ -160,7 +160,9 @@ function* protoFields(buf) {
 }
 
 async function storeApks(address) {
-  let bytes = Buffer.from(await (await fetch(address)).arrayBuffer())
+  const res = await fetch(address)
+  if (!res.ok) throw new Error(`HTTP ${res.status} für ${address}`)
+  let bytes = Buffer.from(await res.arrayBuffer())
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = gunzipSync(bytes)
   if (bytes[0] === 0x7b) {
     const repo = JSON.parse(bytes.toString('utf8'))

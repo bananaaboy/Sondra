@@ -168,7 +168,7 @@ jobs:
       - name: Check the app against extensions
         run: |
           set -euo pipefail
-          node scripts/android-abi.mjs --index https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json --sample 60 \
+          node scripts/android-abi.mjs --index https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb --sample 60 \
             android/app/build/outputs/apk/release/app-universal-release.apk
 
       - uses: actions/upload-artifact@v5
