@@ -499,7 +499,7 @@ function PumpkinDecor() {
   return (
     <div
       data-fest-decor="pumpkin"
-      className="fest-decor bottom-[var(--edge-bottom,0px)] left-[max(4px,var(--edge-left,0px))] w-[32px] sm:left-[max(10px,var(--edge-left,0px))] sm:w-[50px]"
+      className="fest-decor bottom-[calc(var(--edge-bottom,0px)+6px)] left-[max(4px,var(--edge-left,0px))] w-[32px] sm:left-[max(10px,var(--edge-left,0px))] sm:w-[50px]"
       style={{ '--fest-a': 0.72 } as CSSProperties}
     >
       <div className="relative">
@@ -601,7 +601,7 @@ function EggsDecor() {
   return (
     <div
       data-fest-decor="eggs"
-      className="fest-decor bottom-[var(--edge-bottom,0px)] right-[max(6px,var(--edge-right,0px))] w-[40px] sm:right-[max(12px,var(--edge-right,0px))] sm:w-[60px]"
+      className="fest-decor bottom-[calc(var(--edge-bottom,0px)+6px)] right-[max(6px,var(--edge-right,0px))] w-[40px] sm:right-[max(12px,var(--edge-right,0px))] sm:w-[60px]"
       style={{ '--fest-a': 0.72 } as CSSProperties}
     >
       <svg viewBox="0 0 82 52" className="block h-auto w-full" fill="none">
@@ -823,9 +823,20 @@ export function Festtage() {
   }, [on, active, w, skyH])
 
   const sky = useRef<HTMLDivElement>(null)
+  const edge = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const node = sky.current
-    if (!node || !on) return undefined
+    const behind = sky.current
+    const rim = edge.current
+    if (!behind || !rim || !on) return undefined
+    // Both layers are searched as one: the behind layer holds flakes, confetti and actors, the rim the ornaments.
+    const node = {
+      querySelectorAll: <E extends Element>(selector: string): E[] => [
+        ...Array.from(behind.querySelectorAll<E & Element>(selector)),
+        ...Array.from(rim.querySelectorAll<E & Element>(selector)),
+      ],
+      querySelector: <E extends Element>(selector: string): E | null =>
+        behind.querySelector<E & Element>(selector) ?? rim.querySelector<E & Element>(selector),
+    }
     const running: Animation[] = []
 
     node.querySelectorAll<HTMLElement>('[data-flake]').forEach((fall, index) => {
@@ -1022,14 +1033,46 @@ export function Festtage() {
 
   if (!on || active === null) return null
 
+  const top = headerBottom !== null ? headerBottom : 'var(--edge-top, 0px)'
   return (
+    <>
+    {/* Behind the page (1.3.7): the wandering figures (stars, ghosts, bats, sparks, hearts, petals, the bunny, the
+        pumpkin, the eggs) pass under every block, heading and button, so they never stand on text — a tinted block
+        hides them, the gaps between show them. The shell is `isolate`, so `z-[-1]` is above its canvas and below
+        everything in it. */}
     <div
       ref={sky}
       aria-hidden
+      data-fest-behind={active}
+      className="fest-sky pointer-events-none fixed inset-x-0 bottom-0 z-[-1] overflow-hidden text-ink"
+      style={{ top }}
+    >
+      {actors.map((actor, index) => (
+        <span
+          key={actor.id}
+          data-fest-actor={actor.kind}
+          data-fest-actor-idx={index}
+          className="fest-actor"
+          style={{ width: actor.size, ...actor.style }}
+        >
+          <span className="fest-tint" style={{ '--fest-a': actor.alpha } as CSSProperties}>
+            <ActorSvg actor={actor} />
+          </span>
+        </span>
+      ))}
+      {active === 'halloween' ? <PumpkinDecor /> : null}
+      {active === 'ostern' ? <EggsDecor /> : null}
+    </div>
+
+    {/* Above the page: what hangs from the header's rule, and the flakes and confetti — a few pixels each, they never
+        hide a word. */}
+    <div
+      ref={edge}
+      aria-hidden
       data-festtag={active}
-      data-snow={active === 'schnee' || active === 'weihnachten' ? '' : undefined}
+      data-snow={hasSnow ? '' : undefined}
       className="fest-sky pointer-events-none fixed inset-x-0 bottom-0 z-[15] overflow-hidden text-ink"
-      style={{ top: headerBottom !== null ? headerBottom : 'var(--edge-top, 0px)' }}
+      style={{ top }}
     >
       {hasSnow
         ? flakes.map((flake, index) => (
@@ -1118,7 +1161,6 @@ export function Festtage() {
           >
             <SpiderSvg />
           </div>
-          <PumpkinDecor />
         </>
       ) : null}
 
@@ -1182,7 +1224,6 @@ export function Festtage() {
           >
             <BranchCornerSvg right />
           </div>
-          <EggsDecor />
         </>
       ) : null}
 
@@ -1207,19 +1248,7 @@ export function Festtage() {
         </>
       ) : null}
 
-      {actors.map((actor, index) => (
-        <span
-          key={actor.id}
-          data-fest-actor={actor.kind}
-          data-fest-actor-idx={index}
-          className="fest-actor"
-          style={{ width: actor.size, ...actor.style }}
-        >
-          <span className="fest-tint" style={{ '--fest-a': actor.alpha } as CSSProperties}>
-            <ActorSvg actor={actor} />
-          </span>
-        </span>
-      ))}
     </div>
+    </>
   )
 }

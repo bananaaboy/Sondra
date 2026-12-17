@@ -62,7 +62,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <div className="flex min-h-dvh flex-col bg-canvas">
+      <div className="isolate flex min-h-dvh flex-col bg-canvas">
         <Header themeChoice={choice} onThemeChange={setChoice} />
         <WhatsNewLine />
         <PinShareLine />

@@ -131,7 +131,7 @@ check(
   'Halloween „Immer“: Spooky-Overlay ohne Schnee und alle anderen 6 Festtage auf „Nie“',
   (await page.locator('[data-festtag="halloween"]').count()) === 1 &&
     (await page.locator('[data-festtag="halloween"] [data-fest-decor]').count()) >= 1 &&
-    (await page.locator('[data-festtag="halloween"] [data-fest-actor="ghost"]').count()) >= 1 &&
+    (await page.locator('[data-fest-behind="halloween"] [data-fest-actor="ghost"]').count()) >= 1 &&
     (await page.locator('[data-snow]').count()) === 0 &&
     (await page.locator('[data-festtag="halloween"]').evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none' &&
     FESTTAG_TITLES.every(([id]) => halloweenModes[id] === (id === 'halloween' ? 'Immer' : 'Nie')),
@@ -140,10 +140,11 @@ check(
 
 const halloweenAnims = await page.evaluate(() => {
   const root = document.querySelector('[data-festtag="halloween"]')
-  if (!root) return { ok: false, count: 0, bad: ['kein [data-festtag="halloween"]'] }
+  const behind = document.querySelector('[data-fest-behind="halloween"]')
+  if (!root || !behind) return { ok: false, count: 0, bad: ['kein [data-festtag="halloween"] / [data-fest-behind]'] }
   const anims = document.getAnimations().filter((anim) => {
     const target = anim.effect && 'target' in anim.effect ? anim.effect.target : null
-    return target instanceof Element && root.contains(target)
+    return target instanceof Element && (root.contains(target) || behind.contains(target))
   })
   const meta = new Set(['offset', 'computedOffset', 'easing', 'composite'])
   const bad = []
@@ -163,6 +164,36 @@ check(
   halloweenAnims.ok,
   `${halloweenAnims.count} Animationen${halloweenAnims.bad.length ? ` (${halloweenAnims.bad.join(', ')})` : ''}`,
 )
+
+// 1.3.7: the figures pass behind the page — never over a heading, a word or a button.
+const behindPage = await page.evaluate(() => {
+  const behind = document.querySelector('[data-fest-behind="halloween"]')
+  const shell = document.querySelector('#root > div')
+  if (!behind || !shell) return { ok: false, reason: 'fehlt' }
+  const covered = []
+  for (const actor of behind.querySelectorAll('[data-fest-actor]')) {
+    const animation = document.getAnimations().find((item) => item.effect && 'target' in item.effect && item.effect.target === actor)
+    if (!animation) continue
+    const timing = animation.effect.getComputedTiming()
+    const saved = animation.currentTime
+    animation.currentTime = Number(timing.duration) * 0.84 - Number(timing.delay || 0)
+    const box = actor.getBoundingClientRect()
+    const stack = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    const at = stack.findIndex((node) => actor.contains(node) || node === actor)
+    const textAbove = stack.slice(0, Math.max(0, at)).some((node) => node.closest('main') || node.closest('header'))
+    const firstMain = stack.findIndex((node) => node.closest('main'))
+    if (at !== -1 && firstMain !== -1 && at < firstMain) covered.push(actor.dataset.festActor)
+    animation.currentTime = saved
+    void textAbove
+  }
+  return {
+    ok: getComputedStyle(behind).zIndex === '-1' && getComputedStyle(shell).isolation === 'isolate' && covered.length === 0,
+    z: getComputedStyle(behind).zIndex,
+    isolation: getComputedStyle(shell).isolation,
+    covered,
+  }
+})
+check('Figuren laufen hinter der Seite, nie über Inhalt', behindPage.ok, JSON.stringify(behindPage))
 
 const spiderThread = await page.evaluate(() => {
   const root = document.querySelector('[data-festtag="halloween"]')
