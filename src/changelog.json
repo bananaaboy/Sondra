@@ -2,6 +2,15 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.7",
+      "date": "2026-12-17",
+      "items": [
+        "Die Festtage stören nicht mehr beim Lesen: Gespenster, Fledermäuse, Herzen, Blüten, der Kürbis und die Ostereier ziehen jetzt hinter der Seite vorbei statt über Überschriften und Text — besonders am Handy lagen sie vorher mitten im Inhalt. Schnee, Konfetti und was an der Kopfzeile hängt, bleiben vorne.",
+        "Sondra scrollt leichter: Die Formen auf der Startseite und im Fenster „App herunterladen“ verwandeln sich nicht mehr unter einem stehenden Zeiger, während die Seite darunter vorbeizieht, und die Festtage laufen beim Scrollen weiter, statt jedes Mal anzuhalten — das Anhalten kostete mehr, als es sparte.",
+        "Jede Seite hat jetzt den Kopf aus dem neuen Design: Kalender, Galerie, Abspielen, Ordner, Geräte, Handy spiegeln und alle Werkzeuge zeigen oben einen getönten Block mit einem Bild aus Formen, dem Namen und einem Satz, was die Seite tut. Die Dateiformate stehen als eine ruhige Zeile darunter statt als Reihe kleiner Kästchen, und was ein Werkzeug kann, steht als Liste mit Formen statt in Kästen."
+      ]
+    },
+    {
       "version": "1.3.6",
       "date": "2026-12-17",
       "items": [

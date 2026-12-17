@@ -32,6 +32,7 @@ import { useActiveAsset, useSession, type Asset } from '../../state/store'
 import { FileDrop } from '../FileDrop'
 import { ArrowRight, Badge, Button, Card, Field, Notice, Progress, SectionHead, Select } from '../ui/primitives'
 import { DriveSaveButton } from '../GoogleDrive'
+import { ToolHead, Feature, Features } from '../PageHead'
 
 const MODEL_KEY = 'sondra:sprachmodell'
 const LANGUAGE_KEY = 'sondra:sprache'
@@ -243,23 +244,9 @@ export function SubtitlesPanel() {
 
   return (
     <div className="flex flex-col gap-[16px]">
-      <Card tone="cream">
+      <Card tone="sheet">
         <div className="flex flex-col gap-[20px]">
-          <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line/50 pb-[14px]">
-            <div>
-              <h2 className="display-md">Was gesagt wird, als Text und Untertitel</h2>
-              <p className="mt-[2px] text-small text-muted">
-                Automatische Spracherkennung läuft vollständig auf Ihrem Gerät — kein Upload zu externen Servern.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-[6px]">
-              {['SRT', 'VTT', 'TXT', 'JSON'].map((fmt) => (
-                <span key={fmt} className="rounded-pill bg-panel-soft px-[8px] py-[3px] text-micro font-semibold text-prose ring-1 ring-inset ring-line/60">
-                  {fmt}
-                </span>
-              ))}
-            </div>
-          </div>
+          <ToolHead panel="subtitles" title="Was gesagt wird, als Text und Untertitel" line="Automatische Spracherkennung läuft vollständig auf Ihrem Gerät — kein Upload zu externen Servern." formats={['SRT', 'VTT', 'TXT', 'JSON']} />
 
           {!asset ? (
             <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-[20px] items-start">
@@ -270,43 +257,19 @@ export function SubtitlesPanel() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-[10px]">
-                <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                  <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                    <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <Features>
+                <Feature index={0} title="Lokale Spracherkennung" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M10 2a3 3 0 00-3 3v6a3 3 0 006 0V5a3 3 0 00-3-3zM5 10a5 5 0 0010 0M10 15v3" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-small font-semibold text-ink">Lokale Spracherkennung</h4>
-                    <p className="text-micro text-muted leading-relaxed">WebGPU-beschleunigtes Whisper-Modell für Deutsch, Englisch und 90+ Sprachen.</p>
-                  </div>
-                </div>
+                    </svg>}>WebGPU-beschleunigtes Whisper-Modell für Deutsch, Englisch und 90+ Sprachen.</Feature>
 
-                <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                  <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                    <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <Feature index={1} title="SRT- & VTT-Export" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M4 4h12v12H4zM7 8h6M7 11h4" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-small font-semibold text-ink">SRT- &amp; VTT-Export</h4>
-                    <p className="text-micro text-muted leading-relaxed">Exakte Zeitstempel für YouTube, Premiere, DaVinci Resolve oder den Sondra Player.</p>
-                  </div>
-                </div>
+                    </svg>}>Exakte Zeitstempel für YouTube, Premiere, DaVinci Resolve oder den Sondra Player.</Feature>
 
-                <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                  <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                    <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <Feature index={2} title="Transkript-Text" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M4 6h12M4 10h12M4 14h8" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-small font-semibold text-ink">Transkript-Text</h4>
-                    <p className="text-micro text-muted leading-relaxed">Reinen Fließtext ohne Zeitmarken für Protokolle, Notizen oder Zusammenfassungen kopieren.</p>
-                  </div>
-                </div>
-              </div>
+                    </svg>}>Reinen Fließtext ohne Zeitmarken für Protokolle, Notizen oder Zusammenfassungen kopieren.</Feature>
+              </Features>
             </div>
           ) : (
           <>

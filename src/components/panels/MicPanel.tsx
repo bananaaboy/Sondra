@@ -35,6 +35,7 @@ import { useAssetsOfKind, useSession } from '../../state/store'
 import { AudioPreview } from '../AudioPreview'
 import { ArrowRight, Button, Field, Notice, Progress, Select, Stat, Toggle } from '../ui/primitives'
 import { DriveSaveButton } from '../GoogleDrive'
+import { ToolHead, Feature, Features } from '../PageHead'
 
 const NOISE_SECONDS = 3
 const SPEECH_SECONDS = 8
@@ -407,15 +408,8 @@ export function MicPanel() {
   if (!session) {
     return (
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-[20px] items-start">
-        <div className="flex flex-col gap-[20px] rounded-card bg-panel-soft/40 p-[24px] ring-1 ring-line/60">
-          <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line/50 pb-[14px]">
-            <div>
-              <h2 className="display-md">Mikrofon testen &amp; einstellen</h2>
-              <p className="mt-[2px] text-small text-muted">
-                Pegel prüfen, Raumakustik messen und Rauschen/Brummen automatisch herausfiltern.
-              </p>
-            </div>
-          </div>
+        <div className="flex flex-col gap-[20px]">
+          <ToolHead panel="mic" title="Mikrofon testen & einstellen" line="Pegel prüfen, Raumakustik messen und Rauschen/Brummen automatisch herausfiltern." />
 
           <p className="text-body leading-[1.55] text-prose">
             Drei Sekunden Ruhe, acht Sekunden sprechen — Sondra misst den Raum, filtert Störgeräusche
@@ -442,43 +436,19 @@ export function MicPanel() {
           ) : null}
         </div>
 
-        <div className="grid grid-cols-1 gap-[10px]">
-          <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-            <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-              <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <Features>
+          <Feature index={0} title="Geräte- & Pegelcheck" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M10 2a3 3 0 00-3 3v6a3 3 0 006 0V5a3 3 0 00-3-3zM5 10a5 5 0 0010 0M10 15v3" />
-              </svg>
-            </div>
-            <div className="min-w-0 flex-1">
-              <h4 className="text-small font-semibold text-ink">Geräte- &amp; Pegelcheck</h4>
-              <p className="text-micro text-muted leading-relaxed">Echtzeit-Pegelanzeige mit Spitzenwert-Warnung gegen Übersteuerungen.</p>
-            </div>
-          </div>
+              </svg>}>Echtzeit-Pegelanzeige mit Spitzenwert-Warnung gegen Übersteuerungen.</Feature>
 
-          <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-            <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-              <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <Feature index={1} title="Automatische Rauschbefreiung" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M3 10h2l2-6 3 12 3-8 2 4h2" />
-              </svg>
-            </div>
-            <div className="min-w-0 flex-1">
-              <h4 className="text-small font-semibold text-ink">Automatische Rauschbefreiung</h4>
-              <p className="text-micro text-muted leading-relaxed">Erkennt Lüftersurren, Raumhall und Netzbrummen und berechnet Korrekturfilter.</p>
-            </div>
-          </div>
+              </svg>}>Erkennt Lüftersurren, Raumhall und Netzbrummen und berechnet Korrekturfilter.</Feature>
 
-          <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-            <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-              <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <Feature index={2} title="Zielprofile" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M4 6h12M4 10h12M4 14h12" />
-              </svg>
-            </div>
-            <div className="min-w-0 flex-1">
-              <h4 className="text-small font-semibold text-ink">Zielprofile</h4>
-              <p className="text-micro text-muted leading-relaxed">Optimierte Profile für Podcast, Videocall, Live-Streaming oder Gesangsaufnahmen.</p>
-            </div>
-          </div>
-        </div>
+              </svg>}>Optimierte Profile für Podcast, Videocall, Live-Streaming oder Gesangsaufnahmen.</Feature>
+        </Features>
       </div>
     )
   }

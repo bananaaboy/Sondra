@@ -632,6 +632,21 @@ rechts die wenigen Knöpfe. Darunter **eine** Leiste: Stand als Pillen mit Zahl
 Filter-Pillen; Schlagwörter in einer zweiten, nur wenn es welche gibt. Kein
 Block mit Kennzahlen mehr zwischen Kopf und Liste.
 
+**Jede Seite hat diesen Kopf** (17.12.2026, 1.3.7: „auf allen restlichen Seiten das
+neue Design übertragen“; `components/PageHead.tsx`): Kalender, Galerie, Abspielen,
+Ordner, Geräte, Handy spiegeln und alle Werkzeuge — auch die leere Ansicht, bevor
+eine Datei da ist (`NothingLoaded` in `Dashboard.tsx`). `ToolHead panel=…` setzt
+das Bild der Seite (`PageArt`: drei Formen je Seite aus `PAGE_SHAPES`, in der Mitte
+das Zeichen, das sie in der Reiterzeile trägt). Was eine Seite liest oder schreibt,
+steht als **eine** Zeile in Courier darunter (`formats`, „MP4 · MOV · MKV“) — die
+Reihe gerahmter Format-Chips ist weg. Ein Werkzeug, das zeigt, was es kann, tut das
+mit `Features`/`Feature`: je Zeile eine stille Form (`ShapeMark`) mit dem Symbol,
+Titel und ein Satz, getrennt durch Luft — die gerahmten Kästchen mit Icon-Kachel
+daneben sind weg. Ein Abschnitt, der mit diesem Kopf beginnt, braucht keine Linie
+darüber (`Card tone="sheet"`): der getönte Kopf ist seine Kante. `PageHead` liegt
+in einer eigenen kleinen Datei, weil jedes Werkzeug-Chunk sie lädt; `MerkParts`
+reicht sie nur weiter.
+
 **Mehrteilige Einstellungen** (1.3.3, Herunterladen): ein Block auf `canvas`
 mit den Teilen als Pillen (`role="tablist"`), immer nur einer offen, „Fertig“
 rechts — statt aller Felder untereinander. Eine Wahl mit Erklärung ist eine

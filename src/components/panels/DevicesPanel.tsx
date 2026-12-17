@@ -32,6 +32,7 @@ import { useSession } from '../../state/store'
 import { DeviceGlyph, TransferRow } from '../DeviceSend'
 import { Button, Card, Field, Notice, Reveal, SectionHead, TextInput } from '../ui/primitives'
 import { serverProblem, setServers, useServers } from '../../lib/deviceServers'
+import { ToolHead } from '../PageHead'
 
 function seenLabel(device: DeviceRecord, now: number): string {
   if (isOnline(device, now)) return 'offen'
@@ -455,10 +456,15 @@ export function DevicesPanel() {
 
   return (
     <div className="flex flex-col gap-[28px]">
-      <header className="flex flex-col gap-[8px]">
-        <h2 className="m-0 text-subheading font-semibold text-ink">Ihre Geräte</h2>
-        <p className="text-body leading-[1.55] text-prose">
-          Dateien von hier direkt auf Ihr Handy, Ihren Laptop oder einen anderen Rechner — und zurück. Gefunden werden die Geräte über
+      <header className="flex flex-col gap-[14px]">
+        <ToolHead
+          panel="devices"
+          title="Ihre Geräte"
+          line="Dateien direkt an Ihr Handy oder Ihren Rechner senden — und zurück."
+          facts={configured && enabled && devices.length > 0 ? [{ value: String(open.length), label: open.length === 1 ? 'Gerät offen' : 'Geräte offen' }, ...(away.length > 0 ? [{ value: String(away.length), label: 'nicht offen' }] : [])] : undefined}
+        />
+        <p className="max-w-[72ch] text-body leading-[1.55] text-prose">
+          Gefunden werden die Geräte über
           Ihr Google-Konto; die Dateien gehen von Gerät zu Gerät, verschlüsselt und im selben WLAN, ohne das Netz zu verlassen.
         </p>
       </header>

@@ -491,45 +491,8 @@ export function SeriesStage({ backdrop, children }: { backdrop: ReactNode | null
   )
 }
 
-/**
- * The head of Merkliste and „Lesen“ (1.3.3: „sehen nicht wie das neue Design vom Lockscreen und den Release Notes
- * aus und sind sehr cluttered“): one tinted block as in „Was ist neu“ — the page's shapes, its name, where it
- * comes from, and the figures as one line of words instead of a row of big numbers — with the few actions at its
- * right. Everything else (filters, search) stands in one calm bar under it.
- */
-export function PageHead({
-  art,
-  title,
-  line,
-  facts,
-  actions,
-}: {
-  art: ReactNode
-  title: string
-  line?: ReactNode
-  facts?: { value: string; label: string }[]
-  actions?: ReactNode
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[14px] rounded-card bg-panel-soft px-[16px] py-[16px] sm:px-[22px] sm:py-[20px]" data-page-head>
-      {art}
-      <div className="min-w-0 flex-1 basis-[220px]">
-        <h2 className="display-md">{title}</h2>
-        {line ? <p className="m-0 mt-[2px] text-body text-prose">{line}</p> : null}
-        {facts && facts.length > 0 ? (
-          <p className="m-0 mt-[8px] flex flex-wrap gap-x-[16px] gap-y-[2px] text-small text-prose" data-page-facts>
-            {facts.map((fact) => (
-              <span key={fact.label}>
-                <span className="value font-semibold text-ink">{fact.value}</span> {fact.label}
-              </span>
-            ))}
-          </p>
-        ) : null}
-      </div>
-      {actions ? <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">{actions}</div> : null}
-    </div>
-  )
-}
+/** The head of a page lives in `PageHead.tsx` (1.3.7: every page wears it); kept here for the lists' imports. */
+export { PageHead } from './PageHead'
 
 /** A pill of the bar under the head: tinted, ink when chosen — no ring, as in „Was ist neu“. */
 export const pillClass = (active: boolean) =>

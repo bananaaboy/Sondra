@@ -75,6 +75,7 @@ import { useIngestFiles } from '../../hooks/useIngest'
 import { KIND_LABEL, useSession } from '../../state/store'
 import { Button, Dialog, Notice } from '../ui/primitives'
 import { haptic } from '../../lib/haptics'
+import { ToolHead } from '../PageHead'
 
 type View = 'kacheln' | 'liste'
 interface Preferences {
@@ -1439,8 +1440,8 @@ export function FolderPanel() {
     return (
       <div className="flex flex-col gap-[20px]">
         {fallbackInput}
+        <ToolHead panel="folder" title="Ordner" line="Ihre Dateien, aus einem Ordner auf diesem Gerät oder aus Google Drive — ansehen, auswählen, weiterschauen." />
         <div className="flex max-w-[640px] flex-col items-start gap-[14px]">
-          <h2 className="m-0 text-subheading font-semibold text-ink">Ihre Dateien, aus einem Ordner</h2>
           <p className="text-body leading-[1.55] text-prose">
             Wählen Sie einen Ordner auf diesem Gerät. Sondra zeigt, was darin liegt — Filme und Fotos mit Vorschaubild, Folgen Ihrer
             Merkliste mit Staffel und Folge — und Sie wählen aus, was abgespielt, bearbeitet oder gespeichert wird. Gelesen wird nur, was Sie

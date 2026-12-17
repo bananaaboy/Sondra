@@ -37,6 +37,7 @@ import {
 import { ChoiceRow } from '../editor/EditorShell'
 import { ZipSave } from '../ZipSave'
 import { DriveSaveButton } from '../GoogleDrive'
+import { ToolHead } from '../PageHead'
 
 /** Horizontal LUFS gauge: measured value against the target. */
 const BATCH_KINDS = ['audio', 'video'] as const
@@ -257,9 +258,9 @@ export function NormalizePanel() {
   return (
     <div className="grid gap-[20px] lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="flex flex-col gap-[20px]">
-        <Card tone="keylime">
-          <h2 className="display-md mt-[8px] mb-[12px]">So laut wie im Radio</h2>
-          <details className="max-w-[60ch]">
+        <Card tone="sheet">
+          <ToolHead panel="normalize" title="So laut wie im Radio" line="Misst, wie laut eine Datei wirklich ist, und bringt sie auf einen Zielwert, ohne zu übersteuern." />
+          <details className="mt-[14px] max-w-[60ch]">
             <summary className="cursor-pointer list-none text-small text-muted underline underline-offset-2 hover:text-ink">
               Wie gemessen wird
             </summary>
