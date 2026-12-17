@@ -1831,6 +1831,33 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   ausschliesslich auf `transform` und `opacity` ohne `var()` in Keyframes, pausiert beim Scrollen (250 ms Nachlauf)
   sowie bei `document.hidden` und bleibt unter `prefers-reduced-motion: reduce` ausgeblendet. Geprüft über
   `verify:festtage` sowie Szenarien „einstellungen“ und „bewegung“.
+- **1.3.6** (17.12.2026; Szenarien „einstellungen“, „bewegung“, „abspielen“, „galerie“, „lesen“, „merkliste“;
+  `verify:festtage`, `verify:search`, `verify:reader-extras`, `verify:player-gestures`, `verify:gallery-extras`,
+  `verify:full-backup`): **Festtage-Verankerung** (`Festtage.tsx`): Overlay auf `z-[15]` direkt unter der klebenden
+  Kopfzeile (`useHeaderBottom` per `ResizeObserver`), sodass Spinnweben, Tannenzweige, Girlanden und Lampions bündig
+  an der unteren Header-Linie ansetzen (oben und beim Scrollen) und weder Wortmarke noch Reiter überdecken; der
+  Spinnenfaden schliesst über den gesamten Ablauf lückenlos oben ab. **Globale Schnellsuche** (`lib/globalSearch.ts`,
+  `CommandPalette.tsx`, `SearchButton` in `AppShell.tsx`): in den Formen der Einstellungen gestaltet, erreichbar über
+  `Strg+K` / `⌘K` und den Such-Knopf in der Kopfzeile (am Handy als Lupe); sucht über Werkzeuge, offene Sitzungsdateien,
+  Merkliste, „Lesen“-Serien, Galerie-Ordner und Einstellungsbereiche und springt direkt zum Ziel (`requestOpenSeries`,
+  `openSettings`, Galerie-Ordner). **Leser-Erweiterungen** (`lib/mangaSeries.ts`, `lib/lesenMerge.ts`,
+  `lib/readerTrim.ts`, `lib/readerDevice.ts`, `MangaReader.tsx`, `ReaderComfort.tsx`, `SeriesParts.tsx`,
+  `LesenPanel.tsx`): Seiten-Lesezeichen mit Notiz (Taste B oder Knopf oben, `[data-reader-bookmark-popover]`, obere
+  Leiste auf `z-30` über der `z-20`-Seitenleiste, offenes „Mehr“-Feld auf `z-[35]`), auf der Serienseite
+  (`[data-series-bookmarks]`) und im Leser abrufbar und über Google Drive gemergt (`mergeSeriesBookmarks`); dazu
+  Auto-Randbeschnitt (`trimMargins` in `sondra:leser:geraet`, `detectTrimMargins` in `readerTrim.ts`) gegen breite
+  weisse oder schwarze Scan-Ränder. **Player-Wischgesten** (`components/player/usePlayerGestures.ts`,
+  `PlayerPanel.tsx`): am Handy (`touch`/`pen`, bei 100 % Zoom) vertikales Wischen links (Helligkeit) und rechts
+  (Lautstärke), horizontales Ziehen zum Spulen mit Zeitvorschau sowie Doppel-Tipp links/rechts (±10 s, mehrfach
+  stapelbar) mit eigenem HUD. **Galerie-Erweiterungen** (`lib/gallery.ts`, `lib/galleryDrive.ts`, `GalleryPanel.tsx`,
+  `ImagePanel.tsx`): Favoriten mit Stern und Filter-Pille (`GALLERY_META_FILE = .sondra-galerie.json`, Tombstone-Merge
+  über Google Drive), Diashow im Vollbild mit Tempo-Wahl (3/5/8/12 s) und Fortschrittsbalken, Zoom (Pinch, Doppel-Tipp,
+  `+`/`−`/`0` bis 400 %) sowie Rückspeichern aus dem Bild-Werkzeug als Kopie oder Ersatz. **Komplett-Sicherung**
+  (`lib/fullBackup.ts`, `SettingsDialog.tsx`): unter Einstellungen → Über Sondra Export/Import als `.sondra`-Datei
+  (`kind: 'sondra-komplett'`, ohne OAuth-/Token-/PIN-Daten, optional verschlüsselt via PBKDF2-SHA256 +
+  XChaCha20-Poly1305) mit Vorschau und verlustfreiem Merge in Merkliste, „Lesen“, Profile, Kalender, Galerie-Favoriten,
+  Einstellungen und Wrapped-Tagebuch. **Nicht gelaufen:** gegen echtes Google Drive (Lesezeichen- und Favoriten-Abgleich
+  über Geräte) sowie auf einem echten Telefon.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

@@ -2,6 +2,18 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.6",
+      "date": "2026-12-17",
+      "items": [
+        "Festtage fürs ganze Jahr: Neben dem Schnee im Dezember gibt es jetzt feine Dekorationen für Silvester und Neujahr, Valentinstag, Ostern, den 1. August, Halloween und Weihnachten — bündig unter der Kopfzeile angesetzt, ohne Text oder Reiter zu verdecken. Unter Einstellungen → Darstellung stellen Sie jeden Festtag einzeln auf „Zur Zeit“, „Immer“ oder „Nie“ oder wechseln über „Alle zur Zeit“ und „Alle aus“ alle auf einmal. Beim Scrollen halten die Bewegungen inne, und bei weniger Bewegung bleiben sie aus.",
+        "Globale Schnellsuche in den Formen der Einstellungen: Über den neuen Such-Knopf in der Kopfzeile (am Handy als Lupe) oder mit Strg+K bzw. ⌘K finden Sie neben Werkzeugen und offenen Dateien jetzt auch Serien aus Ihrer Merkliste, Manga aus „Lesen“, Galerie-Ordner und Einstellungen und springen direkt dorthin.",
+        "Seiten-Lesezeichen und Randbeschnitt im Leser: Mit dem Lesezeichen-Knopf oben oder der Taste B merken Sie sich einzelne Seiten samt kurzer Notiz; alle gemerkten Stellen stehen auf der Serienseite und im Leser zum direkten Hinspringen bereit und reisen über Google Drive mit. Neu unter „Auf diesem Gerät“ ist ausserdem „Ränder abschneiden“, das breite weisse oder schwarze Scan-Ränder automatisch wegblendet.",
+        "Wischgesten im Player am Handy: Links hoch und runter regeln Sie die Helligkeit, rechts die Lautstärke, ein Querzug spult mit Zeitvorschau durch das Video, und ein Doppel-Tipp links oder rechts springt zehn Sekunden zurück oder vor — mehrmals tippen zählt die Sekunden zusammen.",
+        "Galerie erweitert: Markieren Sie Bilder mit dem Stern als Favoriten und filtern Sie danach (über Google Drive auf allen Geräten gleich), öffnen Sie ein Bild direkt im Bild-Werkzeug und speichern Sie es bearbeitet als Kopie oder Ersatz zurück in die Galerie. Im Vollbild laufen Bilder auf Wunsch als Diashow mit wählbarem Tempo und lassen sich mit zwei Fingern oder einem Doppel-Tipp vergrössern.",
+        "Komplett-Sicherung in den Einstellungen: Unter Einstellungen → Über Sondra sichern Sie Merkliste, „Lesen“, Profile, Kalender, Galerie-Favoriten, Einstellungen und Tagebuch zusammen in einer einzigen .sondra-Datei — auf Wunsch mit Passwort oder PIN verschlüsselt. Beim Einlesen auf einem anderen Gerät wird alles verlustfrei zusammengeführt, ohne neueren Stand zu überschreiben."
+      ]
+    },
+    {
       "version": "1.3.5",
       "date": "2026-12-15",
       "items": [
