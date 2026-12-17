@@ -65,6 +65,7 @@ import { SCENES } from '../StartArt'
 import { createZip } from '../../lib/zip'
 import { MenuItem, MoreMenu } from '../MerkParts'
 import { Button, Dialog, Select, TextInput } from '../ui/primitives'
+import { ToolHead } from '../PageHead'
 
 export {
   clampGalleryPan,
@@ -1305,14 +1306,12 @@ export function GalleryPanel() {
       ) : null}
 
       {/* -- head: what this is, and the two ways to fill it ------------------------ */}
-      <header className="flex flex-wrap items-center justify-between gap-x-[20px] gap-y-[12px] border-b border-line pb-[16px]">
-        <div className="flex min-w-0 items-center gap-[16px]">
-          <span className="hidden h-[64px] w-[114px] shrink-0 sm:block" aria-hidden>
-            <GalleryArt />
-          </span>
-          <div className="min-w-0">
-            <h2 className="display-md">Galerie</h2>
-            <p className="mt-[2px] text-small text-prose" data-gallery-state>
+      <header>
+        <ToolHead
+          panel="gallery"
+          title="Galerie"
+          line={
+            <span data-gallery-state>
               {!linked
                 ? 'Nur auf diesem Gerät — mit Google Drive steht dieselbe Galerie auf allen Geräten'
                 : syncing.running
@@ -1323,10 +1322,10 @@ export function GalleryPanel() {
                     ? `Drive: ${syncing.problem}`
                     : `Auf allen Geräten gleich, über Drive${syncing.at ? ` · abgeglichen um ${new Date(syncing.at).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })}` : ''}`}
               {deviceCount > 0 ? ` · ${deviceCount === 1 ? 'ein Ordner' : `${deviceCount} Ordner`} nur auf diesem Gerät` : ''}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-[8px]">
+            </span>
+          }
+          actions={
+            <>
           {linked && syncing.wantsSignIn && !syncing.running ? (
             <Button size="sm" onClick={() => void connectDrive().then((ok) => ok && void reloadAll())}>
               Drive anmelden
@@ -1380,7 +1379,9 @@ export function GalleryPanel() {
               </div>
             ) : null}
           </MoreMenu>
-        </div>
+            </>
+          }
+        />
       </header>
 
       {/* -- the folders, each a tab ------------------------------------------------ */}

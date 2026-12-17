@@ -38,6 +38,7 @@ import { ChoiceRow } from '../editor/EditorShell'
 import { requestNotificationPermission } from '../../lib/notifications'
 import { PushSettingsLink } from '../PushSettings'
 import { Button, Dialog, Field, Select, TextInput } from '../ui/primitives'
+import { ToolHead } from '../PageHead'
 
 /** Ticks each half minute, so „heute“ moves on at midnight with the page open. */
 function useToday(): string {
@@ -328,27 +329,33 @@ export function CalendarPanel() {
 
   return (
     <div className="flex flex-col gap-[20px]">
-      <header className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[10px]">
-        <div className="flex min-w-0 flex-col gap-[2px]">
-          <h2 className="m-0 text-subheading font-semibold text-ink">Kalender</h2>
-          <p className="m-0 text-small text-prose" aria-live="polite">
-            {weekLabel(start)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-[8px]">
-          <Button size="sm" variant="quiet" aria-label="Eine Woche zurück" onClick={() => setStart(addDays(start, -7))}>
-            ‹
-          </Button>
-          <Button size="sm" variant="quiet" disabled={isThisWeek} onClick={() => setStart(weekStart(today))}>
-            Heute
-          </Button>
-          <Button size="sm" variant="quiet" aria-label="Eine Woche weiter" onClick={() => setStart(addDays(start, 7))}>
-            ›
-          </Button>
-          <Button size="sm" onClick={() => addOn(isThisWeek ? today : start)}>
-            Eintrag
-          </Button>
-        </div>
+      <header>
+        <ToolHead
+          panel="calendar"
+          title="Kalender"
+          line={weekLabel(start)}
+          live
+          facts={(() => {
+            const count = week.reduce((sum, day) => sum + day.items.length, 0)
+            return count > 0 ? [{ value: String(count), label: count === 1 ? 'Eintrag in dieser Woche' : 'Einträge in dieser Woche' }] : undefined
+          })()}
+          actions={
+            <>
+              <Button size="sm" variant="quiet" aria-label="Eine Woche zurück" onClick={() => setStart(addDays(start, -7))}>
+                ‹
+              </Button>
+              <Button size="sm" variant="quiet" disabled={isThisWeek} onClick={() => setStart(weekStart(today))}>
+                Heute
+              </Button>
+              <Button size="sm" variant="quiet" aria-label="Eine Woche weiter" onClick={() => setStart(addDays(start, 7))}>
+                ›
+              </Button>
+              <Button size="sm" onClick={() => addOn(isThisWeek ? today : start)}>
+                Eintrag
+              </Button>
+            </>
+          }
+        />
       </header>
 
       {saveFailed ? (

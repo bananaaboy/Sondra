@@ -39,6 +39,7 @@ import {
   Stat,
   Toggle,
 } from '../ui/primitives'
+import { ToolHead } from '../PageHead'
 
 /** Camelot neighbours: the keys that mix with this one. */
 function neighbours(camelot: string): string[] {
@@ -221,6 +222,8 @@ export function HarmonyPanel() {
   const confident = (result?.key.confidence ?? 0) >= 0.4
 
   return (
+    <div className="flex flex-col gap-[20px]">
+    <ToolHead panel="harmony" title="Tonart, Tempo und Akkorde" line="Hört ein Lied ab: Tonart, Tempo, die Akkorde und die Melodie als MIDI-Datei." />
     <div className="grid gap-[16px] lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="flex flex-col gap-[16px]">
         <Card tone="keylime" size="compact">
@@ -529,6 +532,7 @@ export function HarmonyPanel() {
         ) : null}
 
       </aside>
+    </div>
     </div>
   )
 }

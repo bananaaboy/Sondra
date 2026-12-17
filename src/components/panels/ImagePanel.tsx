@@ -60,6 +60,7 @@ import { DriveSaveButton } from '../GoogleDrive'
 import { saveEditedToGallery, SCREENSHOTS, useGalleryEditLink, type GalleryEditLink } from '../../lib/gallery'
 import { syncGalleryWithDrive } from '../../lib/galleryDrive'
 import { driveLinked } from '../../lib/googleDrive'
+import { ToolHead, Feature, Features } from '../PageHead'
 
 type ToolId = 'crop' | 'transform' | 'size' | 'color' | 'sharpen' | 'export' | 'batch'
 
@@ -444,23 +445,9 @@ export function ImagePanel() {
   /* -- nothing to edit ------------------------------------------------------ */
   if (!asset) {
     return (
-      <Card tone="cream">
+      <Card tone="sheet">
         <div className="flex flex-col gap-[20px]">
-          <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line/50 pb-[14px]">
-            <div>
-              <h2 className="display-md">Bilder bearbeiten, skalieren &amp; umwandeln</h2>
-              <p className="mt-[2px] text-small text-muted">
-                Einzelbilder oder ganze Fotostapel verarbeiten — pixelgenau, ohne Cloud-Übertragung.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-[6px]">
-              {['WEBP', 'PNG', 'JPEG', 'AVIF', 'GIF', 'HEIC'].map((fmt) => (
-                <span key={fmt} className="rounded-pill bg-panel-soft px-[8px] py-[3px] text-micro font-semibold text-prose ring-1 ring-inset ring-line/60">
-                  {fmt}
-                </span>
-              ))}
-            </div>
-          </div>
+          <ToolHead panel="images" title="Bilder bearbeiten, skalieren & umwandeln" line="Einzelbilder oder ganze Fotostapel verarbeiten — pixelgenau, ohne Cloud-Übertragung." formats={['WEBP', 'PNG', 'JPEG', 'AVIF', 'GIF', 'HEIC']} />
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-[20px] items-start">
             <div className="flex flex-col gap-[12px]">
@@ -470,56 +457,24 @@ export function ImagePanel() {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-[10px]">
-              <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                  <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <Features>
+              <Feature index={0} title="Zuschnitt & Verhältnisse" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <path d="M4 6h12v10H4zM8 4v4M12 4v4" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-small font-semibold text-ink">Zuschnitt &amp; Verhältnisse</h4>
-                  <p className="text-micro text-muted leading-relaxed">Freies Freistellen oder genormte Seitenverhältnisse (16:9, 4:3, 1:1, Social Formate).</p>
-                </div>
-              </div>
+                  </svg>}>Freies Freistellen oder genormte Seitenverhältnisse (16:9, 4:3, 1:1, Social Formate).</Feature>
 
-              <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                  <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <Feature index={1} title="Pixelgenaue Skalierung" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <path d="M3 17l6-6M9 17H3v-6M17 3l-6 6M11 3h6v6" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-small font-semibold text-ink">Pixelgenaue Skalierung</h4>
-                  <p className="text-micro text-muted leading-relaxed">Exakte Auflösung in Pixeln oder Prozent vorgeben mit hochqualitativer Interpolation.</p>
-                </div>
-              </div>
+                  </svg>}>Exakte Auflösung in Pixeln oder Prozent vorgeben mit hochqualitativer Interpolation.</Feature>
 
-              <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                  <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <Feature index={2} title="Farbe, Helligkeit & Schärfe" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <circle cx="10" cy="10" r="5" />
                     <path d="M10 2v3M10 15v3M2 10h3M15 10h3" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-small font-semibold text-ink">Farbe, Helligkeit &amp; Schärfe</h4>
-                  <p className="text-micro text-muted leading-relaxed">Kontrast, Farbsättigung, Weichzeichner oder selektive Scharfzeichnung.</p>
-                </div>
-              </div>
+                  </svg>}>Kontrast, Farbsättigung, Weichzeichner oder selektive Scharfzeichnung.</Feature>
 
-              <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                  <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <Feature index={3} title="Stapelverarbeitung (Batch)" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <path d="M4 4h10v10H4zM8 8h10v10H8z" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-small font-semibold text-ink">Stapelverarbeitung (Batch)</h4>
-                  <p className="text-micro text-muted leading-relaxed">Mehrere Bilder in einem Rutsch umwandeln, verkleinern und gesammelt als ZIP speichern.</p>
-                </div>
-              </div>
-            </div>
+                  </svg>}>Mehrere Bilder in einem Rutsch umwandeln, verkleinern und gesammelt als ZIP speichern.</Feature>
+            </Features>
           </div>
         </div>
       </Card>

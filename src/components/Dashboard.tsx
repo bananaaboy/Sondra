@@ -11,7 +11,7 @@ import { onServiceConnection, serviceConnection, type ServiceConnection } from '
 import { loadFfmpeg, onFfmpegStatus, type FfmpegStatus } from '../lib/ffmpegClient'
 import type { ResolvedTheme } from '../lib/theme'
 import { FETCH_LIGHT } from '../lib/desktop'
-import { useSession } from '../state/store'
+import { useSession, type PanelId } from '../state/store'
 /*
  * Each tool is its own chunk, fetched when it is opened. The start screen used
  * to wait for all eleven — some 620 KB of script, parsed before the first
@@ -99,7 +99,8 @@ import { Home } from './Home'
 import { FamilySwitch } from './FamilySwitch'
 import { RestoreOffer } from './RestoreOffer'
 import { PANELS } from './panelMeta'
-import { Button, Card } from './ui/primitives'
+import { ToolHead } from './PageHead'
+import { Button } from './ui/primitives'
 
 /* -------------------------------------------------------------------------- */
 /* Machine readout                                                             */
@@ -296,22 +297,18 @@ function MachineRow() {
  * sidebar, and the library saying "nothing loaded" underneath. Three ways to do
  * one thing, surrounded by settings for material that did not exist.
  */
-function NothingLoaded({ label, summary }: { label: string; summary: string }) {
+function NothingLoaded({ panel, label, summary }: { panel: PanelId; label: string; summary: string }) {
   const setPanel = useSession((state) => state.setPanel)
 
   return (
-    <Card tone="cream" className="rise">
+    <div className="rise flex flex-col gap-[20px]">
+      {/* The head of every page (1.3.7): the tool's shapes, its name and what it does. */}
+      <ToolHead panel={panel} title={label} line={summary} />
       {/* The whole width: words on the left, the place to drop on the right
           (2.12.2026 — a 560px column in the middle left most of a desk bare). */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-[20px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-[40px]">
-        {/* The tool's name stood above this in small type — an eyebrow over
-            the real heading, and the tab bar right above says the name
-            already. The summary is the heading. */}
         <div className="flex flex-col items-start gap-[12px]">
-          <h2 className="text-subheading font-semibold text-ink" aria-label={`${label}: ${summary}`}>
-            {summary}
-          </h2>
-          <p className="text-body leading-[1.55] text-prose/85">
+          <p className="text-body leading-[1.55] text-prose">
             Dafür braucht es erst eine Datei. Alles, was Sie hinzufügen, bleibt auf diesem Gerät.
           </p>
           <p className="text-small text-prose">
@@ -330,7 +327,7 @@ function NothingLoaded({ label, summary }: { label: string; summary: string }) {
           <FileDrop />
         </div>
       </div>
-    </Card>
+    </div>
   )
 }
 
@@ -400,7 +397,7 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
       {panel === 'player' || panel === 'downloader' ? null : (
         <div key={panel} role="tabpanel" aria-label={current?.label} className="panel-root rise flex min-w-0 flex-col gap-[16px]">
           {!ready ? (
-            <NothingLoaded label={current?.label ?? ''} summary={current?.summary ?? ''} />
+            <NothingLoaded panel={panel} label={current?.label ?? ''} summary={current?.summary ?? ''} />
           ) : (
             <ErrorBoundary panel={panel}>
               <Suspense fallback={<ToolLoading />}>

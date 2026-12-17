@@ -1828,8 +1828,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   auf „Zur Zeit“ stuft ein bestehendes „Immer“ auf „Zur Zeit“ zurück). Gespeichert in `sondra:festtage` samt
   Migration und Rückspiegelung von `sondra:schnee` (`useSnow`/`setSnow` bleiben kompatibel). Dezente Inline-SVGs
   (keine Emojis) auf `z-30` (`pointer-events: none`, unter Leser, Player und Dialogen); jede Bewegung läuft per WAAPI
-  ausschliesslich auf `transform` und `opacity` ohne `var()` in Keyframes, pausiert beim Scrollen (250 ms Nachlauf)
-  sowie bei `document.hidden` und bleibt unter `prefers-reduced-motion: reduce` ausgeblendet. Geprüft über
+  ausschliesslich auf `transform` und `opacity` ohne `var()` in Keyframes, pausiert bei `document.hidden`
+  (bis 1.3.6 auch beim Scrollen — seit 1.3.7 nicht mehr, s. dort) und bleibt unter `prefers-reduced-motion: reduce` ausgeblendet. Geprüft über
   `verify:festtage` sowie Szenarien „einstellungen“ und „bewegung“.
 - **1.3.6** (17.12.2026; Szenarien „einstellungen“, „bewegung“, „abspielen“, „galerie“, „lesen“, „merkliste“;
   `verify:festtage`, `verify:search`, `verify:reader-extras`, `verify:player-gestures`, `verify:gallery-extras`,
@@ -1858,6 +1858,28 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   XChaCha20-Poly1305) mit Vorschau und verlustfreiem Merge in Merkliste, „Lesen“, Profile, Kalender, Galerie-Favoriten,
   Einstellungen und Wrapped-Tagebuch. **Nicht gelaufen:** gegen echtes Google Drive (Lesezeichen- und Favoriten-Abgleich
   über Geräte) sowie auf einem echten Telefon.
+- **1.3.7** (17.12.2026; Wunsch: „Dekorationen im UI reparieren, Performance des neuen Designs verbessern und auf
+  allen restlichen Seiten das neue Design übertragen“; Szenarien „einstellungen“, „bewegung“, „kalender“, „galerie“,
+  „spiegeln“, „abspielen“, „ordner“, „merkliste“, „geraete“): **Festtage in zwei Schichten** (`Festtage.tsx`): was
+  durch die Seite zieht (Gespenster, Fledermäuse, Funken, Herzen, Blüten, Sterne, Hase, Kürbis, Eier) liegt **hinter**
+  dem Inhalt (`data-fest-behind`, `z-[-1]`; die Hülle in `App.tsx` ist `isolate`, also malt die Schicht über ihrem
+  `bg-canvas` und unter allem anderen) — vorher lag es auf `z-[15]` über Überschriften und Text, am Handy mitten im
+  Inhalt. Schnee, Konfetti und was an der Kopfzeile hängt (Tannenzweig, Spinnweben, Girlanden, Lampions) bleiben vorne
+  (`data-festtag`, `z-[15]`). Das Szenario „einstellungen“ prüft, dass keine Figur über `main` liegt
+  (`elementsFromPoint`). **Beim Scrollen halten die Festtage nicht mehr an:** eine angehaltene WAAPI-Animation
+  verlässt den Compositor, und jede Flocke kostete dann je gescrolltem Bild einen Stil-Durchgang (gemessen, Weihnachten,
+  CPU 4× gedrosselt, ein Rad-Scroll: BeginMainFrame 2 378 ms mit Anhalten, 1 367 ms ohne, 494 ms ohne Festtage).
+  **Keine Hover-Morphe beim Scrollen** (`lib/scrolling.ts`: `data-scrolling` an `<html>` bis 160 ms nach dem letzten
+  Scroll; `theme.css`: `.hover-still` nimmt dann keinen Zeiger an, `.shape-morph` gleitet nicht): eine Kachel, die
+  unter dem stehenden Zeiger vorbeizog, morphte ihren `clip-path` und malte jedes Bild neu — die Startseite mit dem
+  Zeiger über den Kacheln kostete 1,3–1,4 s je Scroll, danach 0,3–0,46 s (4× gedrosselt). `WayInArt` und `PartArt`
+  lesen ihre Lage erst im Animationsbild. **Der Kopf auf jeder Seite** (`components/PageHead.tsx`: `PageHead`,
+  `ToolHead`, `PageArt`, `Features`, `Feature`; DESIGN.md, „Jede Seite hat diesen Kopf“): Kalender (Woche als Zeile,
+  Knöpfe rechts), Galerie, Abspielen, Ordner (leer), Geräte, Handy spiegeln, alle Werkzeuge und die gemeinsame leere
+  Ansicht (`NothingLoaded`). Format-Chips → eine Courier-Zeile, Feature-Kästen → `Feature` mit `ShapeMark`,
+  `Card tone="sheet"` ohne Linie über dem Kopf. `PageHead` wanderte aus `MerkParts.tsx` (das ihn weiterreicht), damit
+  kein Werkzeug-Chunk die Teile der Merkliste lädt. **Nicht gelaufen:** auf einem Telefon (Scroll-Kosten nur
+  gedrosselt in Chromium gemessen).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

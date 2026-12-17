@@ -42,6 +42,7 @@ import {
 } from '../ui/primitives'
 import { ChoiceRow } from '../editor/EditorShell'
 import { ZipSave } from '../ZipSave'
+import { ToolHead } from '../PageHead'
 
 type Stems = Record<StemId, AudioData>
 
@@ -205,9 +206,9 @@ export function StemsPanel() {
   return (
     <div className="grid gap-[20px] lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="flex flex-col gap-[20px]">
-        <Card tone="keylime">
-          <h2 className="display-md mt-[8px] mb-[12px]">Gesang, Schlagzeug, Bass und Rest</h2>
-          <details className="max-w-[60ch]">
+        <Card tone="sheet">
+          <ToolHead panel="stems" title="Gesang, Schlagzeug, Bass und Rest" line="Trennt ein Lied in vier Spuren, die sich zusammen wieder genau zum Original ergeben." />
+          <details className="mt-[14px] max-w-[60ch]">
             <summary className="cursor-pointer list-none text-small text-muted underline underline-offset-2 hover:text-ink">
               Wie die Trennung rechnet
             </summary>

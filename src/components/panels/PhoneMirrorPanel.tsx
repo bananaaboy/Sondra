@@ -23,6 +23,7 @@ import {
 } from '../../lib/phoneMirror'
 import { Button, Notice, Reveal, Select, Toggle } from '../ui/primitives'
 import { MirrorView } from './phone/MirrorView'
+import { ToolHead } from '../PageHead'
 
 const SETTINGS_KEY = 'sondra:spiegeln'
 
@@ -307,9 +308,9 @@ export function PhoneMirrorPanel() {
 
   return (
     <div className="flex flex-col gap-[24px]">
+      <ToolHead panel="phone" title="Handy spiegeln" line="Der Bildschirm Ihres Android-Handys hier, mit Ton; Maus und Tastatur dieses Computers steuern es. Das Bild läuft nur über das USB-Kabel, nichts wird hochgeladen." />
       {!support.ok ? (
         <div>
-          <h2 className="display-md mt-[8px] mb-[12px]">Handy spiegeln</h2>
           <Notice tone="warn" title="Hier nicht möglich">
             {UNSUPPORTED_TEXT[support.why]}
           </Notice>
@@ -318,11 +319,6 @@ export function PhoneMirrorPanel() {
         <>
           <div className={`grid gap-[32px] lg:gap-[48px] ${running ? 'lg:grid-cols-[minmax(0,1fr)_auto]' : 'lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]'}`}>
             <div className="min-w-0">
-              <h2 className="display-md mt-[8px] mb-[12px]">Handy spiegeln</h2>
-              <p className="mb-[24px] max-w-[60ch] text-body leading-[1.55] text-prose">
-                Zeigt den Bildschirm Ihres Android-Handys in einem Fenster hier, mit Ton. Maus und Tastatur dieses Computers steuern das Handy. Das Bild
-                läuft nur über das USB-Kabel; es wird nichts hochgeladen.
-              </p>
               {running ? (
                 <div className="rounded-card bg-panel-soft p-[20px] ring-1 ring-inset ring-line/70">
                   <p className="flex items-center gap-[10px] text-body font-semibold text-ink" role="status">

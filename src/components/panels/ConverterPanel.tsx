@@ -62,6 +62,7 @@ import {
   RowMark,
 } from '../ui/primitives'
 import { ZipSave } from '../ZipSave'
+import { ToolHead } from '../PageHead'
 
 /** The extension a file already carries, for the badge on the left. */
 function extensionOf(name: string): string {
@@ -835,9 +836,9 @@ export function ConverterPanel() {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-[20px]">
       <div className="flex flex-col gap-[20px]">
-        <Card tone="keylime">
-          <h2 className="display-md mt-[8px] mb-[12px]">In ein anderes Format bringen</h2>
-          <details className="max-w-[56ch]">
+        <Card tone="sheet">
+          <ToolHead panel="converter" title="In ein anderes Format bringen" line="Ton und Video in ein anderes Dateiformat — etwa ein Video zu MP3, mit Vorlagen für WhatsApp, Reels und E-Mail." />
+          <details className="mt-[14px] max-w-[56ch]">
             <summary className="cursor-pointer list-none text-small text-muted underline underline-offset-2 hover:text-ink">
               Wie das funktioniert
             </summary>

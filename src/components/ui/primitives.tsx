@@ -25,7 +25,7 @@ import { createPortal } from 'react-dom'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { haptic } from '../../lib/haptics'
 
-type Tone = 'cream' | 'keylime' | 'mint' | 'sage' | 'slate'
+type Tone = 'cream' | 'keylime' | 'sheet' | 'mint' | 'sage' | 'slate'
 
 /**
  * A region of the sheet.
@@ -34,11 +34,13 @@ type Tone = 'cream' | 'keylime' | 'mint' | 'sage' | 'slate'
  * then air, then the content. No fill, no border, no shadow — the rule and the
  * space are the whole separation. The other three are blocks set *into* a
  * section, which take a tint so the eye reads them as inset rather than as
- * another object stacked on the page.
+ * another object stacked on the page. `sheet` is a top-level section that opens with a
+ * tinted page head (1.3.7) — the head is its own edge, so no rule above it.
  */
 const TONE_CLASS: Record<Tone, string> = {
   cream: 'border-t-2 border-rule pt-[20px]',
   keylime: 'border-t-2 border-rule pt-[20px]',
+  sheet: '',
   mint: 'rounded-card bg-panel-soft ring-1 ring-inset ring-line/70',
   sage: 'rounded-card bg-panel-mid ring-1 ring-inset ring-line/70',
   slate: 'rounded-card bg-panel-cool ring-1 ring-inset ring-line/70',

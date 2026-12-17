@@ -25,6 +25,8 @@ import { AudioPreview } from '../AudioPreview'
 import { ArrowRight, Button, Card, Field, Notice, Progress, Select, Slider, Toggle } from '../ui/primitives'
 import { ZipSave } from '../ZipSave'
 import { DriveSaveButton } from '../GoogleDrive'
+import { ToolHead, Feature, Features } from '../PageHead'
+import { ShapeMark } from '../ShapeArt'
 
 const SETTINGS_KEY = 'sondra:mischen'
 
@@ -216,32 +218,25 @@ export function MixPanel() {
   return (
     <div className="flex flex-col gap-[16px]">
       {picker.input}
-      <Card tone="cream">
+      <Card tone="sheet">
         <div className="flex flex-col gap-[20px]">
-          <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line/50 pb-[14px]">
-            <div>
-              <h2 className="display-md">Stimme und Musik mischen</h2>
-              <p className="mt-[2px] text-small text-muted">
-                Die Musik läuft unter der Stimme und duckt sich automatisch, sobald gesprochen wird — wie im Rundfunk.
-              </p>
-            </div>
-          </div>
+          <ToolHead panel="mix" title="Stimme und Musik mischen" line="Die Musik läuft unter der Stimme und duckt sich automatisch, sobald gesprochen wird — wie im Rundfunk." />
 
           {candidates.length < 2 ? (
             <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-[20px] items-start">
-              <div className="flex flex-col gap-[14px] rounded-card bg-panel-soft/60 p-[24px] ring-1 ring-line/60">
-                <div className="grid size-[44px] place-items-center rounded-pill bg-raised ring-1 ring-line text-ink">
+              <div className="flex flex-col gap-[14px] rounded-card bg-panel-soft p-[24px]">
+                <ShapeMark shape="cookie7" tint="bg-canvas" className="size-[48px] text-ink">
                   <svg viewBox="0 0 20 20" className="size-[20px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <path d="M4 3h12v14H4zM2 8h16M2 12h16" />
                   </svg>
-                </div>
+                </ShapeMark>
                 <div>
                   <h4 className="text-body font-semibold text-ink">
                     {candidates.length === 0
                       ? 'Zwei Tonspuren benötigt'
                       : `Noch eine Musikspur hinzufügen (Stimme: ${candidates[0].name})`}
                   </h4>
-                  <p className="mt-[4px] text-small text-muted leading-relaxed">
+                  <p className="mt-[4px] text-small text-prose leading-relaxed">
                     Wählen Sie eine Aufnahme mit Stimme (Podcast, Kommentar) und eine zweite mit Musik oder Atmosphäre.
                   </p>
                 </div>
@@ -253,43 +248,19 @@ export function MixPanel() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-[10px]">
-                <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                  <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                    <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <Features>
+                <Feature index={0} title="Automatisches Ducking" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M4 14l4-8 4 8 4-4" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-small font-semibold text-ink">Automatisches Ducking</h4>
-                    <p className="text-micro text-muted leading-relaxed">Musikpegel sinkt sanft um z.B. 12 dB ab, sobald Pegel auf der Stimmspur anliegt.</p>
-                  </div>
-                </div>
+                    </svg>}>Musikpegel sinkt sanft um z.B. 12 dB ab, sobald Pegel auf der Stimmspur anliegt.</Feature>
 
-                <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                  <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                    <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <Feature index={1} title="Weiche Blenden" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M3 10h14M3 6h10M3 14h6" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-small font-semibold text-ink">Weiche Blenden</h4>
-                    <p className="text-micro text-muted leading-relaxed">Regulierbare Einschwing- und Rückkehrzeiten verhindern abruptes Pumpen.</p>
-                  </div>
-                </div>
+                    </svg>}>Regulierbare Einschwing- und Rückkehrzeiten verhindern abruptes Pumpen.</Feature>
 
-                <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                  <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                    <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <Feature index={2} title="Export als Sendemischung" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M12 4v10a3 3 0 11-3-3h3V4zM12 7l5-2v8" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-small font-semibold text-ink">Export als Sendemischung</h4>
-                    <p className="text-micro text-muted leading-relaxed">Verlustfreie WAV- oder MP3-Ausgabe direkt bereit zur Veröffentlichung.</p>
-                  </div>
-                </div>
-              </div>
+                    </svg>}>Verlustfreie WAV- oder MP3-Ausgabe direkt bereit zur Veröffentlichung.</Feature>
+              </Features>
             </div>
           ) : (
           <>

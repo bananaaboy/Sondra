@@ -25,6 +25,7 @@ import { holdScreenAwake } from '../../lib/wakeLock'
 import { useSession, type Asset } from '../../state/store'
 import { ArrowRight, Button, Card, Field, Notice, Progress, Select, Toggle } from '../ui/primitives'
 import { DriveSaveButton } from '../GoogleDrive'
+import { ToolHead } from '../PageHead'
 
 const SETTINGS_KEY = 'sondra:bildschirm'
 
@@ -188,8 +189,9 @@ export function ScreenPanel() {
 
   if (!supported) {
     return (
-      <Card tone="cream">
-        <h2 className="display-md mt-[8px] mb-[12px]">Bildschirm aufnehmen</h2>
+      <Card tone="sheet">
+        <ToolHead panel="screen" title="Bildschirm aufnehmen" line="Den ganzen Bildschirm oder ein Fenster als Video aufnehmen, mit dem Ton des Rechners." />
+        <div className="h-[16px]" />
         <Notice tone="warn" title="Hier nicht möglich">
           Dieser Browser kann den Bildschirm nicht aufnehmen — auf Telefonen und Tablets geht das meist nicht. Am Rechner in
           Edge, Chrome oder Firefox, oder in der App.
@@ -205,8 +207,9 @@ export function ScreenPanel() {
 
   return (
     <div className="flex flex-col gap-[16px]">
-      <Card tone="cream">
-        <h2 className="display-md mt-[8px] mb-[12px]">Bildschirm aufnehmen</h2>
+      <Card tone="sheet">
+        <ToolHead panel="screen" title="Bildschirm aufnehmen" line="Den ganzen Bildschirm oder ein Fenster als Video aufnehmen, mit dem Ton des Rechners." />
+        <div className="h-[20px]" />
 
         {/* Live: the picture being recorded, and how long and how big. */}
         <div className={recording ? 'flex flex-col gap-[16px]' : 'hidden'}>

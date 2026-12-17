@@ -56,6 +56,7 @@ import { ChoiceRow, IconButton } from '../editor/EditorShell'
 import { IconPause, IconPlay, IconStop, IconZoomIn, IconZoomOut } from '../editor/icons'
 import { ArrowRight, Button, Card, Progress, Slider, Toggle } from '../ui/primitives'
 import { ZipSave } from '../ZipSave'
+import { ToolHead, Feature, Features } from '../PageHead'
 
 
 /** Four rows of four, in the order they sit on the keyboard. */
@@ -929,23 +930,9 @@ export function SamplerPanel(_props: { theme: ResolvedTheme }) {
 
   if (!asset) {
     return (
-      <Card tone="keylime">
+      <Card tone="sheet">
         <div className="flex flex-col gap-[20px]">
-          <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line/50 pb-[14px]">
-            <div>
-              <h2 className="display-md">Zerlegen und auf Tasten legen</h2>
-              <p className="mt-[2px] text-small text-muted">
-                Loops und Breaks an Schlägen, Pausen oder Takten zerschneiden und per Step-Sequencer abspielen.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-[6px]">
-              {['WAV', 'MP3', 'FLAC', 'AIFF', 'OGG'].map((fmt) => (
-                <span key={fmt} className="rounded-pill bg-panel-soft px-[8px] py-[3px] text-micro font-semibold text-prose ring-1 ring-inset ring-line/60">
-                  {fmt}
-                </span>
-              ))}
-            </div>
-          </div>
+          <ToolHead panel="sampler" title="Zerlegen und auf Tasten legen" line="Loops und Breaks an Schlägen, Pausen oder Takten zerschneiden und per Step-Sequencer abspielen." formats={['WAV', 'MP3', 'FLAC', 'AIFF', 'OGG']} />
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-[20px] items-start">
             <div className="flex flex-col gap-[12px]">
@@ -955,43 +942,19 @@ export function SamplerPanel(_props: { theme: ResolvedTheme }) {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-[10px]">
-              <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                  <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <Features>
+              <Feature index={0} title="Transienten-Erkennung" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <path d="M4 14l4-8 4 8 4-4" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-small font-semibold text-ink">Transienten-Erkennung</h4>
-                  <p className="text-micro text-muted leading-relaxed">Findet automatisch Kick, Snare, Hi-Hat und perkussive Schläge mit Nulldurchgang-Snap.</p>
-                </div>
-              </div>
+                  </svg>}>Findet automatisch Kick, Snare, Hi-Hat und perkussive Schläge mit Nulldurchgang-Snap.</Feature>
 
-              <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                  <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <Feature index={1} title="16-Pad Matrix & Sequencer" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <path d="M3 4h14v12H3zM3 10h14M8 4v12M13 4v12" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-small font-semibold text-ink">16-Pad Matrix &amp; Sequencer</h4>
-                  <p className="text-micro text-muted leading-relaxed">Schnitte direkt auf Pads legen und im integrierten 16-Step-Lauflicht arrangieren.</p>
-                </div>
-              </div>
+                  </svg>}>Schnitte direkt auf Pads legen und im integrierten 16-Step-Lauflicht arrangieren.</Feature>
 
-              <div className="flex items-start gap-[12px] rounded-card bg-panel-soft/60 p-[12px] ring-1 ring-inset ring-line/50">
-                <div className="grid size-[32px] shrink-0 place-items-center rounded-nav bg-raised ring-1 ring-line/70 text-ink">
-                  <svg viewBox="0 0 20 20" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <Feature index={2} title="Piano-Roll & MIDI" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <path d="M4 5h12v10H4zM7 9h6M7 12h4" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-small font-semibold text-ink">Piano-Roll &amp; MIDI</h4>
-                  <p className="text-micro text-muted leading-relaxed">Pads tonal über Tastatur oder USB-MIDI-Keyboard spielen und als MIDI exportieren.</p>
-                </div>
-              </div>
-            </div>
+                  </svg>}>Pads tonal über Tastatur oder USB-MIDI-Keyboard spielen und als MIDI exportieren.</Feature>
+            </Features>
           </div>
         </div>
       </Card>
