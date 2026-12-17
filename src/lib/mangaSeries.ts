@@ -30,6 +30,21 @@ export const READ_STATUS_OPTIONS: { value: ReadStatus; label: string }[] = [
   { value: 'dropped', label: 'Abgebrochen' },
 ]
 
+/** A marked page inside a chapter of a series (1.3.6). Travels in `extra_json` and Drive sync. */
+export interface PageBookmark {
+  id: string
+  /** Chapter title (`chapter.title`), stable across folders and Drive. */
+  chapter: string
+  /** 0-based page index inside the chapter. */
+  page: number
+  /** Optional short note. */
+  note?: string
+  createdAt: number
+  updatedAt: number
+  /** Tombstone timestamp when removed, so Drive sync does not bring it back. */
+  deletedAt?: number
+}
+
 export interface SeriesPrefs {
   /** An address or a small data URL; the folder's own `cover.jpg` is used when absent. */
   cover?: string
@@ -55,6 +70,8 @@ export interface SeriesPrefs {
   updatedAt?: number
   /** 1.3.3: put into the archive or taken out by hand (`lib/archive.ts`); travels in `extra_json`. */
   archive?: ArchiveMark
+  /** 1.3.6: marked pages in chapters of this series (including tombstones for sync); travels in `extra_json`. */
+  bookmarks?: PageBookmark[]
 }
 
 const KEY = 'sondra:lesen:serien'
@@ -104,7 +121,8 @@ export function setSeriesPrefs(title: string, patch: Partial<SeriesPrefs>): void
       next[field] === '' ||
       next[field] === 0 ||
       (field === 'reader' && Object.keys(next.reader ?? {}).length === 0) ||
-      (field === 'tags' && (next.tags ?? []).length === 0)
+      (field === 'tags' && (next.tags ?? []).length === 0) ||
+      (field === 'bookmarks' && (next.bookmarks ?? []).length === 0)
     ) {
       delete next[field]
     }
@@ -128,7 +146,15 @@ export function setManySeriesPrefs(titles: string[], patch: (prefs: SeriesPrefs)
     if (!change) continue
     const next: SeriesPrefs = { ...before, ...change }
     for (const field of Object.keys(next) as (keyof SeriesPrefs)[]) {
-      if (next[field] === undefined || next[field] === '' || next[field] === 0 || (field === 'tags' && (next.tags ?? []).length === 0)) delete next[field]
+      if (
+        next[field] === undefined ||
+        next[field] === '' ||
+        next[field] === 0 ||
+        (field === 'tags' && (next.tags ?? []).length === 0) ||
+        (field === 'bookmarks' && (next.bookmarks ?? []).length === 0)
+      ) {
+        delete next[field]
+      }
     }
     delete next.updatedAt
     map[key] = { ...next, updatedAt: now }
@@ -370,3 +396,201 @@ export function lesenTitles(): string[] {
     return []
   }
 }
+
+/* -- Page bookmarks („Stellen merken“, 1.3.6) ------------------------------------------------------------------- */
+
+const MAX_BOOKMARKS_PER_SERIES = 500
+
+/** Stable id for one page of one chapter, so two devices marking the same page merge cleanly. */
+export const bookmarkId = (chapter: string, page: number): string => `${seriesKey(chapter)}#${Math.max(0, Math.floor(page))}`
+
+const bookmarkStamp = (bookmark: PageBookmark): number => Math.max(bookmark.updatedAt || 0, bookmark.deletedAt || 0)
+
+function sanitizeBookmark(raw: unknown): PageBookmark | null {
+  if (!raw || typeof raw !== 'object') return null
+  const entry = raw as Partial<PageBookmark>
+  if (typeof entry.id !== 'string' || !entry.id || typeof entry.chapter !== 'string' || !entry.chapter) return null
+  if (typeof entry.page !== 'number' || !Number.isFinite(entry.page)) return null
+  const page = Math.max(0, Math.floor(entry.page))
+  const updatedAt = typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0
+  const createdAt = typeof entry.createdAt === 'number' && Number.isFinite(entry.createdAt) ? entry.createdAt : updatedAt
+  const deletedAt = typeof entry.deletedAt === 'number' && Number.isFinite(entry.deletedAt) ? entry.deletedAt : undefined
+  const note = typeof entry.note === 'string' ? entry.note.trim() : ''
+  return {
+    id: entry.id,
+    chapter: entry.chapter,
+    page,
+    ...(deletedAt === undefined && note ? { note } : {}),
+    createdAt,
+    updatedAt,
+    ...(deletedAt !== undefined ? { deletedAt } : {}),
+  }
+}
+
+function capBookmarks(list: PageBookmark[]): PageBookmark[] {
+  if (list.length <= MAX_BOOKMARKS_PER_SERIES) return list
+  const active = list.filter((entry) => entry.deletedAt === undefined)
+  const tombstones = list.filter((entry) => entry.deletedAt !== undefined).sort((a, b) => bookmarkStamp(b) - bookmarkStamp(a))
+  const kept = [...active, ...tombstones.slice(0, Math.max(0, MAX_BOOKMARKS_PER_SERIES - active.length))]
+  return kept.slice(0, MAX_BOOKMARKS_PER_SERIES).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+/**
+ * Merges two bookmark lists of one series by `id`.
+ * Newer `updatedAt` (or `deletedAt`) wins; tombstones stay tombstones so removed
+ * bookmarks are not brought back from another device.
+ */
+export function mergePageBookmarks(a: PageBookmark[] | undefined, b: PageBookmark[] | undefined): PageBookmark[] | undefined {
+  if (!a && !b) return undefined
+  if (!b) return a && a.length > 0 ? a : undefined
+  if (!a) return b.length > 0 ? b : undefined
+  if (JSON.stringify(a) === JSON.stringify(b)) return a.length > 0 ? a : undefined
+  const merged = new Map<string, PageBookmark>()
+  const consider = (raw: PageBookmark) => {
+    const item = sanitizeBookmark(raw)
+    if (!item) return
+    const prev = merged.get(item.id)
+    if (!prev) {
+      merged.set(item.id, item)
+      return
+    }
+    const prevStamp = bookmarkStamp(prev)
+    const nextStamp = bookmarkStamp(item)
+    if (nextStamp > prevStamp) merged.set(item.id, item)
+    else if (nextStamp === prevStamp && item.deletedAt !== undefined && prev.deletedAt === undefined) merged.set(item.id, item)
+  }
+  for (const item of a) consider(item)
+  for (const item of b) consider(item)
+  const sorted = [...merged.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))
+  return sorted.length > 0 ? capBookmarks(sorted) : undefined
+}
+
+/**
+ * Active (non-deleted) bookmarks of a series.
+ * When `chapters` is given, sorted in reading order (chapter index, then page);
+ * otherwise sorted newest first (`updatedAt` descending).
+ */
+export function activeBookmarks(prefs: SeriesPrefs | undefined, chapters?: readonly { title: string }[]): PageBookmark[] {
+  const active = (prefs?.bookmarks ?? []).filter((entry): entry is PageBookmark => Boolean(entry && typeof entry.id === 'string' && entry.deletedAt === undefined))
+  if (chapters && chapters.length > 0) {
+    const order = new Map<string, number>()
+    chapters.forEach((chapter, index) => {
+      const key = seriesKey(chapter.title)
+      if (!order.has(key)) order.set(key, index)
+    })
+    return [...active].sort((a, b) => {
+      const ca = order.get(seriesKey(a.chapter)) ?? Number.MAX_SAFE_INTEGER
+      const cb = order.get(seriesKey(b.chapter)) ?? Number.MAX_SAFE_INTEGER
+      if (ca !== cb) return ca - cb
+      if (a.page !== b.page) return a.page - b.page
+      return a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    })
+  }
+  return [...active].sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+/** Active bookmarks of one series from the store, sorted. */
+export function listSeriesBookmarks(title: string, chapters?: readonly { title: string }[]): PageBookmark[] {
+  return activeBookmarks(prefsOf(title), chapters)
+}
+
+/** Finds an active bookmark at a specific chapter and 0-based page inside `prefs`. */
+export function bookmarkAt(prefs: SeriesPrefs | undefined, chapter: string, page: number): PageBookmark | null {
+  const pageIndex = Math.max(0, Math.floor(page))
+  const id = bookmarkId(chapter, pageIndex)
+  const chapterNorm = seriesKey(chapter)
+  return (
+    (prefs?.bookmarks ?? []).find(
+      (entry) => entry && entry.deletedAt === undefined && (entry.id === id || (seriesKey(entry.chapter) === chapterNorm && entry.page === pageIndex)),
+    ) ?? null
+  )
+}
+
+/** Finds an active bookmark at a specific chapter and 0-based page from the store. */
+export function findSeriesBookmark(title: string, chapter: string, page: number): PageBookmark | null {
+  return bookmarkAt(prefsOf(title), chapter, page)
+}
+
+/**
+ * Creates or updates a page bookmark for a series.
+ * Passing `note: ''` clears an existing note; omitting `note` keeps the current
+ * note on an existing active bookmark or leaves it unset on a new one.
+ */
+export function setSeriesBookmark(title: string, chapter: string, page: number, note?: string): PageBookmark {
+  const pageIndex = Math.max(0, Math.floor(page))
+  const id = bookmarkId(chapter, pageIndex)
+  const chapterNorm = seriesKey(chapter)
+  const existingList = prefsOf(title).bookmarks ?? []
+  const matchIndex = existingList.findIndex((entry) => entry.id === id || (seriesKey(entry.chapter) === chapterNorm && entry.page === pageIndex))
+  const prev = matchIndex >= 0 ? existingList[matchIndex] : undefined
+  const now = Date.now()
+  const updatedAt = prev ? Math.max(now, bookmarkStamp(prev) + 1) : now
+  const createdAt = prev && prev.deletedAt === undefined ? prev.createdAt : updatedAt
+  const resolvedNote = note !== undefined ? note.trim() : prev && prev.deletedAt === undefined ? prev.note?.trim() : undefined
+  const saved: PageBookmark = {
+    id: prev?.id ?? id,
+    chapter,
+    page: pageIndex,
+    ...(resolvedNote ? { note: resolvedNote } : {}),
+    createdAt,
+    updatedAt,
+  }
+  const next = matchIndex >= 0 ? existingList.map((entry, idx) => (idx === matchIndex ? saved : entry)) : [...existingList, saved]
+  next.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  setSeriesPrefs(title, { bookmarks: capBookmarks(next) })
+  return saved
+}
+
+/** Updates only the optional note of an active bookmark by its `id`. */
+export function updateSeriesBookmarkNote(title: string, id: string, note: string): PageBookmark | null {
+  const existingList = prefsOf(title).bookmarks ?? []
+  const matchIndex = existingList.findIndex((entry) => entry.id === id && entry.deletedAt === undefined)
+  if (matchIndex < 0) return null
+  const prev = existingList[matchIndex]
+  const updatedAt = Math.max(Date.now(), bookmarkStamp(prev) + 1)
+  const trimmed = note.trim()
+  const saved: PageBookmark = {
+    id: prev.id,
+    chapter: prev.chapter,
+    page: prev.page,
+    ...(trimmed ? { note: trimmed } : {}),
+    createdAt: prev.createdAt,
+    updatedAt,
+  }
+  const next = existingList.map((entry, idx) => (idx === matchIndex ? saved : entry))
+  setSeriesPrefs(title, { bookmarks: next })
+  return saved
+}
+
+/**
+ * Removes a bookmark by `id` or by `(chapter, page)`, keeping a tombstone
+ * (`deletedAt`) so Drive sync propagates the removal to other devices.
+ */
+export function removeSeriesBookmark(title: string, idOrChapter: string, page?: number): boolean {
+  const existingList = prefsOf(title).bookmarks ?? []
+  const pageIndex = page !== undefined ? Math.max(0, Math.floor(page)) : undefined
+  const targetId = pageIndex !== undefined ? bookmarkId(idOrChapter, pageIndex) : idOrChapter
+  const chapterNorm = pageIndex !== undefined ? seriesKey(idOrChapter) : null
+  const matchIndex = existingList.findIndex((entry) =>
+    pageIndex === undefined
+      ? entry.id === targetId
+      : entry.id === targetId || (seriesKey(entry.chapter) === chapterNorm && entry.page === pageIndex),
+  )
+  if (matchIndex < 0) return false
+  const prev = existingList[matchIndex]
+  if (prev.deletedAt !== undefined) return false
+  const stamp = Math.max(Date.now(), bookmarkStamp(prev) + 1)
+  const tombstone: PageBookmark = {
+    id: prev.id,
+    chapter: prev.chapter,
+    page: prev.page,
+    createdAt: prev.createdAt,
+    updatedAt: stamp,
+    deletedAt: stamp,
+  }
+  const next = existingList.map((entry, idx) => (idx === matchIndex ? tombstone : entry))
+  next.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  setSeriesPrefs(title, { bookmarks: capBookmarks(next) })
+  return true
+}
+

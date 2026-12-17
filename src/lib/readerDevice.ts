@@ -21,12 +21,14 @@ export interface ReaderDevice {
   warm: boolean
   /** A gap between the pages of the strip (some read Manhwa as one road, some want to see where a page ends). */
   gap: boolean
+  /** Automatically trim uniform white or black scan margins around pages (1.3.6). */
+  trimMargins?: boolean
   /** The speed of scrolling by itself, 1–5. */
   autoSpeed: number
 }
 
 const KEY = 'sondra:leser:geraet'
-const DEFAULT: ReaderDevice = { band: 'bottom', fullscreen: false, awake: true, dim: 0, warm: false, gap: false, autoSpeed: 2 }
+const DEFAULT: ReaderDevice = { band: 'bottom', fullscreen: false, awake: true, dim: 0, warm: false, gap: false, trimMargins: false, autoSpeed: 2 }
 /** Pixels a second for each speed of scrolling by itself — measured against a phone held at reading distance. */
 export const AUTO_SPEEDS = [0, 28, 48, 80, 130, 210] as const
 const listeners = new Set<() => void>()
@@ -45,6 +47,7 @@ export function readReaderDevice(): ReaderDevice {
       dim,
       warm: parsed.warm === true,
       gap: parsed.gap === true,
+      trimMargins: parsed.trimMargins === true,
       autoSpeed: speed >= 1 && speed <= 5 ? speed : 2,
     }
   } catch {

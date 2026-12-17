@@ -29,6 +29,7 @@ import { diskPath, probeDisk, runFfmpegOnDisk, unloadFfmpeg, type DiskFacts, typ
 import { formatBytes } from '../../lib/format'
 import { MAX_ZOOM, zoomTransform } from '../../lib/playerZoom'
 import { usePlayerZoom } from '../player/usePlayerZoom'
+import { formatSignedSeconds, isInteractiveElement, usePlayerGestures } from '../player/usePlayerGestures'
 import {
   DIRECT_STREAM_THRESHOLD_BYTES,
   NATIVE_CONTAINER,
@@ -152,6 +153,12 @@ const VolumeIcon = ({ level }: { level: number }) => (
     <path d="M3.5 7.5h2.8L10.5 4v12l-4.2-3.5H3.5z" />
     {level === 0 ? <path d="M13.5 7.5l3.5 5M17 7.5l-3.5 5" /> : <path d="M13.5 7.4a3.6 3.6 0 010 5.2" />}
     {level > 0.5 ? <path d="M15.6 5.4a6.4 6.4 0 010 9.2" /> : null}
+  </Glyph>
+)
+const SunIcon = () => (
+  <Glyph>
+    <circle cx="10" cy="10" r="3.2" />
+    <path d="M10 2.6v1.8M10 15.6v1.8M2.6 10h1.8M15.6 10h1.8M4.8 4.8l1.3 1.3M13.9 13.9l1.3 1.3M15.2 4.8l-1.3 1.3M6.1 13.9l-1.3 1.3" />
   </Glyph>
 )
 const CaptionIcon = () => (
@@ -675,14 +682,8 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const [sleep, setSleep] = useState<SleepTimer | null>(null)
   /** This file's bookmarks, kept on this device by name and size. */
   const [marks, setMarks] = useState<PlayerMark[]>([])
-  /** Smart-prefetched next episode from the Merkliste once playback reaches 75%. */
-  const lastTapRef = useRef<{ time: number; x: number }>({ time: 0, x: 0 })
-  const touchHandledRef = useRef(false)
-  /** Whether the controls were up when the finger came down: a tap toggles from there, not from what the press itself woke. */
-  const shownAtTouchRef = useRef(false)
-  /** A single tap hides the controls only once no second tap has followed it. */
-  const tapHideTimer = useRef<number | null>(null)
   const [dismissedIntroId, setDismissedIntroId] = useState<string | null>(null)
+  /** Smart-prefetched next episode from the Merkliste once playback reaches 75%. */
   const [prefetchedNext, setPrefetchedNext] = useState<{
     key: string
     label: string
@@ -1966,12 +1967,73 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
   }
   useEffect(() => () => {
     if (idleTimer.current) window.clearTimeout(idleTimer.current)
-    if (tapHideTimer.current) window.clearTimeout(tapHideTimer.current)
   }, [])
   const controlsShown = !isVideo || !playing || !idle || menuOpen || eqDrawerOpen
   const wakeRef = useRef(wake)
   wakeRef.current = wake
   const zoomer = usePlayerZoom(stageRef, isVideo, current?.id, () => wakeRef.current())
+
+  const applyBrightnessGesture = useCallback((brightness: number, commit: boolean) => {
+    setSettings((value) => {
+      if (value.brightness === brightness && !commit) return value
+      const next = { ...value, brightness }
+      if (commit) rememberSettings(next)
+      return next
+    })
+  }, [])
+
+  const applyVolumeGesture = useCallback((volume: number, muted: boolean, commit: boolean) => {
+    const node = videoRef.current
+    if (node) {
+      node.volume = volume
+      node.muted = muted
+    }
+    setSettings((value) => {
+      if (value.volume === volume && value.muted === muted && !commit) return value
+      const next = { ...value, volume, muted }
+      if (commit) rememberSettings(next)
+      return next
+    })
+  }, [])
+
+  const gestureSuspended =
+    menuOpen ||
+    eqDrawerOpen ||
+    Boolean(fetching && current && fetching.id === current.id) ||
+    Boolean(version && version.reason === 'needed' && !version.url) ||
+    (failed && !version)
+
+  const gestures = usePlayerGestures(stageRef, {
+    enabled: Boolean(current) && !hidden,
+    suspended: gestureSuspended,
+    resetKey: current?.id,
+    zoomScale: zoomer.zoom.scale,
+    justZoomed: zoomer.justMoved,
+    brightnessEnabled: isVideo,
+    brightness: settings.brightness,
+    volume: settings.volume,
+    muted: settings.muted,
+    getCurrentTime: () => (version?.windowStart ?? 0) + (videoRef.current?.currentTime ?? time),
+    duration,
+    skipStep: settings.skip,
+    controlsShown,
+    onBrightnessChange: applyBrightnessGesture,
+    onVolumeChange: applyVolumeGesture,
+    onSeekCommit: seek,
+    onSkip: (delta) => {
+      const currentRealTime = (version?.windowStart ?? 0) + (videoRef.current?.currentTime ?? time)
+      seek(currentRealTime + delta)
+      haptic('tap')
+    },
+    onToggleChrome: (wasShown) => {
+      if (wasShown && playing) setIdle(true)
+      else wake()
+    },
+    onDoubleTapChrome: (wasShown) => {
+      if (wasShown) wake()
+    },
+  })
+
   const immersive = fullscreen || fill
 
   // How tall the frame is, for where the settings menu fits: over the picture
@@ -2740,10 +2802,11 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
               the window it leaves the column and covers the page. */}
           <div
             ref={frameRef}
-            onPointerMove={wake}
-            onPointerDown={() => {
-              shownAtTouchRef.current = controlsShown
-              wake()
+            onPointerMove={(event) => {
+              if (event.pointerType === 'mouse') wake()
+            }}
+            onPointerDown={(event) => {
+              if (event.pointerType === 'mouse' || isInteractiveElement(event.target)) wake()
             }}
             onPointerLeave={(event) => { if (event.pointerType === 'mouse' && playing) setIdle(true) }}
             onDragOver={(event) => {
@@ -2768,63 +2831,15 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
               className={`relative flex items-center justify-center overflow-hidden ${zoomer.zoom.scale > 1 ? 'cursor-grab active:cursor-grabbing' : ''} ${
                 immersive ? 'h-full' : isVideo ? (theater ? 'aspect-video max-h-[82vh] w-full' : 'aspect-video max-h-[72vh] w-full') : 'h-[300px] sm:h-[360px]'
               }`}
-              onTouchEnd={(event) => {
-                const touch = event.changedTouches[0]
-                if (!touch) return
-                // The end of a pinch or of moving a zoomed picture is not a tap.
-                if (zoomer.justMoved() || event.touches.length > 0) {
-                  touchHandledRef.current = true
-                  setTimeout(() => { touchHandledRef.current = false }, 400)
-                  lastTapRef.current = { time: 0, x: 0 }
-                  return
-                }
-                touchHandledRef.current = true
-                setTimeout(() => { touchHandledRef.current = false }, 400)
-
-                const now = Date.now()
-                const box = event.currentTarget.getBoundingClientRect()
-                const relX = (touch.clientX - box.left) / box.width
-                const dt = now - lastTapRef.current.time
-                const dist = Math.abs(touch.clientX - lastTapRef.current.x)
-
-                if (dt < 320 && dist < 45) {
-                  if (tapHideTimer.current) window.clearTimeout(tapHideTimer.current)
-                  tapHideTimer.current = null
-                  if (relX < 0.35) {
-                    skip(-settings.skip)
-                    haptic('tap')
-                    pulse('back')
-                  } else if (relX > 0.65) {
-                    skip(settings.skip)
-                    haptic('tap')
-                    pulse('forward')
-                  } else {
-                    toggle()
-                  }
-                  lastTapRef.current = { time: 0, x: 0 }
-                  wake()
-                } else {
-                  lastTapRef.current = { time: now, x: touch.clientX }
-                  // The press already woke the controls. Had they been up before it, this tap puts them away
-                  // (once a second tap, which skips, is ruled out); had they been hidden, they stay.
-                  if (tapHideTimer.current) window.clearTimeout(tapHideTimer.current)
-                  tapHideTimer.current = null
-                  if (shownAtTouchRef.current && playing) {
-                    tapHideTimer.current = window.setTimeout(() => {
-                      tapHideTimer.current = null
-                      setIdle(true)
-                    }, 320)
-                  } else wake()
-                }
-              }}
               onClick={(event) => {
-                if (touchHandledRef.current || zoomer.justMoved()) return
+                if (gestures.justInteracted() || zoomer.justMoved()) return
                 if (event.target !== event.currentTarget && event.target !== videoRef.current) return
                 toggle()
                 wake()
               }}
               onDoubleClick={(event) => {
-                if (event.target === videoRef.current && isVideo && !zoomer.justMoved()) toggleFullscreen()
+                if (gestures.justInteracted() || zoomer.justMoved()) return
+                if (event.target === videoRef.current && isVideo) toggleFullscreen()
               }}
             >
               <video
@@ -3049,9 +3064,97 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 </span>
               ) : null}
 
+              {/* Touch gesture HUD: opaque stage surface, GPU-composited bar and pop. */}
+              {gestures.hud && gestures.hud.kind !== 'skip' ? (
+                <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-[16px]" aria-hidden>
+                  {gestures.hud.kind === 'brightness' ? (
+                    <div
+                      data-player-gesture="brightness"
+                      className="pop flex min-w-[196px] items-center gap-[12px] rounded-card bg-stage/95 px-[16px] py-[12px] text-stage-ink shadow-lg ring-1 ring-inset ring-white/15"
+                    >
+                      <span className="shrink-0 text-stage-ink">
+                        <SunIcon />
+                      </span>
+                      <div className="relative h-[5px] flex-1 overflow-hidden rounded-pill bg-stage-line">
+                        <span className="absolute inset-y-0 left-1/2 w-[1px] bg-white/30" />
+                        <div
+                          className="h-full w-full origin-left rounded-pill bg-stage-accent will-change-transform"
+                          style={{ transform: `scaleX(${gestures.hud.ratio})` }}
+                        />
+                      </div>
+                      <span className="value min-w-[46px] text-right text-small font-semibold text-stage-ink">
+                        {Math.round(gestures.hud.value * 100)} %
+                      </span>
+                    </div>
+                  ) : gestures.hud.kind === 'volume' ? (
+                    <div
+                      data-player-gesture="volume"
+                      className="pop flex min-w-[202px] items-center gap-[12px] rounded-card bg-stage/95 px-[16px] py-[12px] text-stage-ink shadow-lg ring-1 ring-inset ring-white/15"
+                    >
+                      <span className="shrink-0 text-stage-ink">
+                        <VolumeIcon level={gestures.hud.muted ? 0 : gestures.hud.value} />
+                      </span>
+                      <div className="relative h-[5px] flex-1 overflow-hidden rounded-pill bg-stage-line">
+                        <div
+                          className="h-full w-full origin-left rounded-pill bg-stage-accent will-change-transform"
+                          style={{ transform: `scaleX(${gestures.hud.ratio})` }}
+                        />
+                      </div>
+                      <span className="value min-w-[50px] text-right text-small font-semibold text-stage-ink">
+                        {gestures.hud.muted || gestures.hud.value <= 0 ? 'Stumm' : `${Math.round(gestures.hud.value * 100)} %`}
+                      </span>
+                    </div>
+                  ) : (
+                    <div
+                      data-player-gesture="seek"
+                      className="pop flex min-w-[176px] flex-col items-center gap-[6px] rounded-card bg-stage/95 px-[18px] py-[12px] text-stage-ink shadow-lg ring-1 ring-inset ring-white/15"
+                    >
+                      <span className="value text-subheading font-semibold leading-none text-stage-ink">
+                        {formatSignedSeconds(gestures.hud.deltaSeconds)}
+                      </span>
+                      <span className="value text-small leading-none text-stage-muted">
+                        <span className="text-stage-ink">{clock(gestures.hud.targetTime)}</span>
+                        {' / '}
+                        {clock(gestures.hud.duration)}
+                      </span>
+                      {gestures.hud.duration > 0 ? (
+                        <div className="mt-[2px] h-[4px] w-full overflow-hidden rounded-pill bg-stage-line">
+                          <div
+                            className="h-full w-full origin-left rounded-pill bg-stage-accent will-change-transform"
+                            style={{ transform: `scaleX(${Math.min(1, Math.max(0, gestures.hud.targetTime / gestures.hud.duration))})` }}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {gestures.hud?.kind === 'skip' ? (
+                <div
+                  className={`pointer-events-none absolute inset-y-0 z-30 flex items-center ${
+                    gestures.hud.side === 'left' ? 'left-[10%] sm:left-[16%]' : 'right-[10%] sm:right-[16%]'
+                  }`}
+                  aria-hidden
+                >
+                  <div
+                    key={gestures.hud.pulseKey}
+                    data-player-gesture="skip"
+                    data-gesture-side={gestures.hud.side}
+                    className="pop flex items-center gap-[8px] rounded-pill bg-stage/95 px-[14px] py-[10px] text-stage-ink shadow-lg ring-1 ring-inset ring-white/15"
+                  >
+                    {gestures.hud.side === 'left' ? <BackIcon /> : null}
+                    <span className="value text-small font-semibold leading-none">
+                      {formatSignedSeconds(gestures.hud.totalSeconds)}
+                    </span>
+                    {gestures.hud.side === 'right' ? <ForwardIcon /> : null}
+                  </div>
+                </div>
+              ) : null}
+
               {/* Paused: one large way back in. A phone's bar already has its
                   play button right below, and the frame is too low for both. */}
-              {!playing && !waiting && isVideo && sourceUrl && !failed && duration > 0 && !flash ? (
+              {!playing && !waiting && isVideo && sourceUrl && !failed && duration > 0 && !flash && !gestures.hud ? (
                 <button
                   type="button"
                   aria-label="Abspielen"
@@ -3334,7 +3437,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 isVideo={isVideo}
                 onSeek={seek}
               />
-              <div className="flex items-center gap-[2px]">
+              <div data-player-controls className="flex items-center gap-[2px]">
                 <Control label="Vorheriges (P)" onClick={() => goTo(-1)} disabled={index <= 0} wideOnly>
                   <PrevIcon />
                 </Control>

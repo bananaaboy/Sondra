@@ -128,6 +128,127 @@ await page.locator('[data-player-zoom]').getByRole('button', { name: /Zurückset
 await page.waitForTimeout(400)
 check('„Zurücksetzen“ bringt 100 %', (await zoomOf()) === 1)
 
+// 1.3.6: Touch-Gesten auf der Player-Bühne (Helligkeit links, Lautstärke rechts, Spul-Vorschau horizontal, Doppel-Tipp rechts).
+await page.evaluate(async () => {
+  const video = document.querySelector('.sondra-player video')
+  if (!video) return
+  video.currentTime = 4
+  await video.play().catch(() => undefined)
+})
+await page.waitForFunction(() => {
+  const video = document.querySelector('.sondra-player video')
+  return video && !video.paused && video.currentTime >= 3.5 && video.currentTime < 10
+}, null, { timeout: 10_000 })
+if (await up()) {
+  const center = await at(0.5, 0.25)
+  await page.touchscreen.tap(center.x, center.y)
+  await page.waitForTimeout(450)
+}
+
+const sb = await page.locator('[data-player-stage]').boundingBox()
+const padY = Math.max(28, Math.round(sb.height * 0.16))
+const topY = sb.y + padY
+const botY = sb.y + sb.height - padY
+const brightnessOf = () =>
+  page.evaluate(() => {
+    const match = /brightness\(([\d.]+)\)/.exec(document.querySelector('.sondra-player video')?.style.filter ?? '')
+    return match ? Number(match[1]) : 1
+  })
+const volumeOf = () => page.evaluate(() => Number(document.querySelector('.sondra-player video')?.volume ?? 1))
+const swipeStage = async (startX, startY, endX, endY, whileHeld) => {
+  const steps = 10
+  await touch('touchStart', [[startX, startY]])
+  for (let step = 1; step <= steps; step += 1) {
+    const t = step / steps
+    await touch('touchMove', [[startX + (endX - startX) * t, startY + (endY - startY) * t]])
+    await page.waitForTimeout(20)
+  }
+  await page.waitForTimeout(40)
+  const mid = whileHeld ? await whileHeld() : null
+  await touch('touchEnd', [])
+  await page.waitForTimeout(150)
+  return mid
+}
+
+const brightnessBefore = await brightnessOf()
+const leftX = sb.x + sb.width * 0.18
+const brightHud = await swipeStage(leftX, botY, leftX, topY, async () => {
+  const el = page.locator('[data-player-gesture="brightness"]')
+  const visible = await el.isVisible()
+  return { visible, text: visible ? await el.innerText() : '' }
+})
+const brightnessAfter = await brightnessOf()
+check(
+  'Vertikales Wischen links ändert die Helligkeit und zeigt das Helligkeits-HUD',
+  brightHud.visible && brightnessAfter > brightnessBefore + 0.1,
+  JSON.stringify({ ...brightHud, brightnessBefore, brightnessAfter }),
+)
+
+const volumeBefore = await volumeOf()
+const rightX = sb.x + sb.width * 0.82
+const volHud = await swipeStage(rightX, topY, rightX, botY, async () => {
+  const el = page.locator('[data-player-gesture="volume"]')
+  const visible = await el.isVisible()
+  return { visible, text: visible ? await el.innerText() : '' }
+})
+const volumeAfter = await volumeOf()
+check(
+  'Vertikales Wischen rechts ändert die Lautstärke und zeigt das Lautstärke-HUD',
+  volHud.visible && volumeAfter < volumeBefore - 0.15,
+  JSON.stringify({ ...volHud, volumeBefore, volumeAfter }),
+)
+
+await page.evaluate(() => {
+  const video = document.querySelector('.sondra-player video')
+  if (video) video.currentTime = 4
+})
+await page.waitForTimeout(100)
+const seekBefore = await time()
+const midY = sb.y + sb.height * 0.45
+const seekHud = await swipeStage(sb.x + sb.width * 0.2, midY, sb.x + sb.width * 0.8, midY, async () => {
+  const el = page.locator('[data-player-gesture="seek"]')
+  const visible = await el.isVisible()
+  return { visible, text: visible ? await el.innerText() : '', timeWhileDragging: await time() }
+})
+const seekAfter = await time()
+check(
+  'Horizontales Ziehen zeigt die Spul-Vorschau und springt beim Loslassen',
+  seekHud.visible &&
+    /\+\d+\s*s/.test(seekHud.text) &&
+    Math.abs(seekHud.timeWhileDragging - seekBefore) < 3 &&
+    seekAfter - seekBefore >= 6,
+  JSON.stringify({ ...seekHud, seekBefore: Number(seekBefore.toFixed(1)), seekAfter: Number(seekAfter.toFixed(1)) }),
+)
+
+await page.evaluate(async () => {
+  const video = document.querySelector('.sondra-player video')
+  if (!video) return
+  video.currentTime = 4
+  await video.play().catch(() => undefined)
+})
+await page.waitForTimeout(150)
+const skipBefore = await time()
+const skipPoint = { x: sb.x + sb.width * 0.82, y: midY }
+await page.touchscreen.tap(skipPoint.x, skipPoint.y)
+await page.waitForTimeout(110)
+await page.touchscreen.tap(skipPoint.x, skipPoint.y)
+const skipHud = page.locator('[data-player-gesture="skip"]')
+await skipHud.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => undefined)
+const skipHudVisible = await skipHud.isVisible()
+const skipHudText = skipHudVisible ? await skipHud.innerText() : ''
+const skipHudSide = skipHudVisible ? await skipHud.getAttribute('data-gesture-side') : null
+await page.waitForTimeout(120)
+const skipAfter = await time()
+check(
+  'Doppel-Tipp rechts zeigt die Sprung-Anzeige (+10 s) und springt 10 s vor',
+  skipHudVisible &&
+    skipHudSide === 'right' &&
+    /\+10\s*s/.test(skipHudText) &&
+    skipAfter - skipBefore >= 8 &&
+    skipAfter - skipBefore <= 13,
+  JSON.stringify({ skipHudVisible, skipHudSide, skipHudText, delta: Number((skipAfter - skipBefore).toFixed(1)) }),
+)
+
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join(' | '))
 
 // At a desk: Ctrl + wheel zooms around the pointer, a drag moves the picture, + − 0 on the keyboard.

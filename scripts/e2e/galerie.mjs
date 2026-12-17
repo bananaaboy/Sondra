@@ -79,7 +79,7 @@ async function device(viewport, token = { token: 'tok', expiresAt: Date.now() + 
   await page.goto(`${BASE}#galerie`)
   return { context, page }
 }
-const panelOf = (page) => page.locator('[role="tabpanel"]')
+const panelOf = (page) => page.locator('[role="tabpanel"][aria-label="Galerie"]')
 const tabsOf = (page) => page.getByRole('tablist', { name: 'Ordner der Galerie' })
 const tilesOf = (page) => panelOf(page).getByRole('button', { name: / ansehen$/ })
 const settled = async (page) => {
@@ -230,6 +230,158 @@ check('… auch ein Bild ohne Endung, das Drive als Bild kennt', twinShots.some(
 await openTab(b.page, 'Ferien')
 await b.page.waitForTimeout(600)
 check('… und sein „Ferien“ ist derselbe Reiter wie das eigene', (await tabsOf(b.page).getByRole('tab', { name: /^Ferien/ }).count()) === 1 && (await tilesOf(b.page).count()) === 7)
+
+/* -- 1.3.6: favorites, slideshow, zoom, image-tool roundtrip and global search to a folder ------------------------------ */
+await reload(a.page)
+await openTab(a.page, 'Ferien')
+await a.page.waitForFunction(() => document.querySelectorAll('[role="tabpanel"] [aria-label$=" ansehen"]').length >= 7, null, { timeout: 15_000 }).catch(() => undefined)
+await a.page.waitForTimeout(300)
+
+// Favorites: star in viewer and on a tile, filter pill shows only favorites, removing empties the filtered list.
+{
+  const favPill = panelOf(a.page).locator('[data-gallery-filter="favorites"]')
+  const tilesWithFav = panelOf(a.page).locator('ul li:has([data-gallery-favorite])')
+  await tilesOf(a.page).first().click()
+  const viewer = a.page.getByRole('dialog', { name: 'Bild ansehen' })
+  await viewer.waitFor()
+  await viewer.locator('img').waitFor({ timeout: 10_000 })
+  const viewerStar = viewer.locator('[data-gallery-favorite]')
+  await viewerStar.click()
+  check('Favoriten: Stern im Betrachter markiert das Bild als Favorit', (await viewerStar.getAttribute('aria-pressed')) === 'true')
+  await a.page.keyboard.press('Escape')
+  await viewer.waitFor({ state: 'detached' })
+
+  const secondTile = tilesWithFav.nth(1)
+  await secondTile.hover()
+  await secondTile.locator('[data-gallery-favorite]').click()
+  await a.page.waitForTimeout(200)
+  const pillText = (await favPill.textContent()) ?? ''
+  check('Favoriten: Zähler auf der Filter-Pille wächst mit Viewer- und Kachel-Stern', /2/.test(pillText), pillText)
+
+  await favPill.click()
+  await a.page.waitForTimeout(200)
+  check('Favoriten: Filter-Pille zeigt nur die favorisierten Bilder', (await favPill.getAttribute('aria-pressed')) === 'true' && (await tilesOf(a.page).count()) === 2, String(await tilesOf(a.page).count()))
+
+  await tilesWithFav.first().locator('[data-gallery-favorite]').click()
+  await a.page.waitForTimeout(200)
+  check('Favoriten: Entfernen eines Favoriten aktualisiert die gefilterte Liste sofort', (await tilesOf(a.page).count()) === 1, String(await tilesOf(a.page).count()))
+  await tilesWithFav.first().locator('[data-gallery-favorite]').click()
+  await a.page.waitForTimeout(200)
+  const emptyFavText = (await panelOf(a.page).textContent()) ?? ''
+  check('Favoriten: ohne Favoriten ist die gefilterte Liste leer und bietet alle Bilder an', (await tilesOf(a.page).count()) === 0 && /noch keine Favoriten/.test(emptyFavText))
+  await panelOf(a.page).getByRole('button', { name: 'Alle Bilder zeigen' }).click()
+  await a.page.waitForTimeout(200)
+  check('Favoriten: „Alle Bilder zeigen“ hebt den Filter wieder auf', (await favPill.getAttribute('aria-pressed')) === 'false' && (await tilesOf(a.page).count()) === 7, String(await tilesOf(a.page).count()))
+}
+
+// Slideshow, zoom and editing in the image tool from the fullscreen viewer.
+{
+  const beforeCount = await tilesOf(a.page).count()
+  await tilesOf(a.page).first().click()
+  const viewer = a.page.getByRole('dialog', { name: 'Bild ansehen' })
+  await viewer.waitFor()
+  await viewer.locator('img').waitFor({ timeout: 10_000 })
+
+  const slideshowBtn = viewer.locator('[data-gallery-slideshow]')
+  const speedSelect = viewer.locator('[data-gallery-slideshow-speed]')
+  await slideshowBtn.click()
+  await speedSelect.waitFor({ timeout: 5_000 })
+  check(
+    'Diashow: im Vollbild gestartet, Tempo-Auswahl und Fortschrittsbalken sichtbar',
+    (await slideshowBtn.getAttribute('aria-pressed')) === 'true' &&
+      (await speedSelect.count()) === 1 &&
+      (await viewer.locator('[data-gallery-slideshow-progress]').count()) === 1,
+  )
+  await speedSelect.selectOption('3')
+  check('Diashow: Tempo lässt sich umstellen (3 s)', (await speedSelect.inputValue()) === '3')
+  await viewer.getByText(/2 von 7/).waitFor({ timeout: 6_000 }).catch(() => undefined)
+  check('Diashow: blättert nach dem Tempo selbständig weiter', /2 von 7/.test((await viewer.textContent()) ?? ''))
+  await slideshowBtn.click()
+  check(
+    'Diashow: Pause hält an, Tempo-Auswahl bleibt für „Weiter“',
+    (await slideshowBtn.getAttribute('aria-pressed')) === 'false' &&
+      /Weiter/.test((await slideshowBtn.textContent()) ?? '') &&
+      (await speedSelect.count()) === 1,
+  )
+  await a.page.keyboard.press('Escape')
+  await speedSelect.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  check('Diashow: Escape stoppt sauber, der Betrachter bleibt offen', (await speedSelect.count()) === 0 && (await viewer.count()) === 1)
+
+  const zoomBadge = viewer.locator('[data-gallery-zoom-badge]')
+  await viewer.locator('img').waitFor({ timeout: 10_000 })
+  await a.page
+    .waitForFunction(() => (document.querySelector('[role="dialog"][aria-label="Bild ansehen"] img')?.naturalWidth ?? 0) > 0, null, { timeout: 10_000 })
+    .catch(() => undefined)
+  check('Zoom: im Ruhezustand kein Zoom-Badge sichtbar', (await zoomBadge.count()) === 0)
+  await viewer.locator('img').dblclick()
+  await zoomBadge.waitFor({ timeout: 5_000 })
+  const zoomText = ((await zoomBadge.textContent()) ?? '').trim()
+  check('Zoom: Doppelklick im Vollbild aktiviert 250 %', /250\s*%/.test(zoomText), zoomText)
+  await viewer.focus()
+  await a.page.keyboard.press('0')
+  await zoomBadge.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  check('Zoom: Taste 0 setzt auf 100 % zurück', (await zoomBadge.count()) === 0)
+  await viewer.locator('img').dblclick()
+  await zoomBadge.waitFor({ timeout: 5_000 })
+  await zoomBadge.click()
+  await zoomBadge.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  check('Zoom: Klick auf das Zoom-Badge setzt ebenfalls auf 100 % zurück', (await zoomBadge.count()) === 0)
+
+  const editBtn = viewer.locator('[data-gallery-edit]')
+  await a.page
+    .waitForFunction(() => !document.querySelector('[role="dialog"][aria-label="Bild ansehen"] [data-gallery-edit]')?.hasAttribute('disabled'), null, { timeout: 10_000 })
+    .catch(() => undefined)
+  await editBtn.click()
+  const editBar = a.page.locator('[data-gallery-edit-bar]')
+  await editBar.waitFor({ timeout: 15_000 })
+  check('Bild-Werkzeug: „Im Bild-Werkzeug öffnen“ wechselt zu #bilder mit Rückspeicher-Leiste', a.page.url().endsWith('#bilder') && /Ferien/.test((await editBar.textContent()) ?? ''), a.page.url())
+  await a.page.waitForFunction(() => !document.querySelector('[data-gallery-save-copy]')?.hasAttribute('disabled'), null, { timeout: 15_000 }).catch(() => undefined)
+  await editBar.locator('[data-gallery-save-copy]').click()
+  await editBar.getByText(/Als Kopie .* in „Ferien“ gespeichert/).waitFor({ timeout: 15_000 })
+  check('Bild-Werkzeug: „Als Kopie in Galerie“ meldet das Speichern in „Ferien“', true)
+  await editBar.locator('[data-gallery-back]').click()
+  await tabsOf(a.page).waitFor({ timeout: 15_000 })
+  await settled(a.page)
+  await a.page
+    .waitForFunction((want) => document.querySelectorAll('[role="tabpanel"][aria-label="Galerie"] [aria-label$=" ansehen"]').length >= want, beforeCount + 1, { timeout: 15_000 })
+    .catch(() => undefined)
+  const afterLabels = await tilesOf(a.page).evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label') ?? ''))
+  const ferienSelected = await tabsOf(a.page).getByRole('tab', { name: /^Ferien/ }).getAttribute('aria-selected')
+  check(
+    'Bild-Werkzeug: zurück in der Galerie liegt die neue Kopie im Ordner „Ferien“',
+    ferienSelected === 'true' && afterLabels.length === beforeCount + 1 && afterLabels.some((label) => /\.webp ansehen$|bearbeitet/i.test(label)),
+    `${afterLabels.length} Bilder: ${afterLabels.join(' | ')}`,
+  )
+}
+
+// Global search: open via [data-open-search], search for folder „Ferien“ and jump directly into it.
+{
+  await openTab(a.page, 'Screenshots')
+  await a.page.locator('[data-tabrow]').getByRole('button', { name: 'Merkliste', exact: true }).click()
+  await a.page.waitForFunction(() => location.hash === '#merkliste', null, { timeout: 10_000 }).catch(() => undefined)
+  await a.page.locator('[data-open-search]').click()
+  const palette = a.page.locator('[data-command-palette][data-open="true"]')
+  await palette.waitFor({ timeout: 5_000 })
+  await palette.locator('[data-search-input]').fill('Ferien')
+  const folderHit = palette.locator('[data-search-category="galerie"]', { hasText: 'Ferien' }).first()
+  await folderHit.waitFor({ timeout: 10_000 })
+  await folderHit.click()
+  await a.page
+    .waitForFunction(
+      () =>
+        location.hash === '#galerie' &&
+        [...document.querySelectorAll('[aria-label="Ordner der Galerie"] [role="tab"]')].some(
+          (tab) => /^Ferien/.test(tab.textContent ?? '') && tab.getAttribute('aria-selected') === 'true',
+        ),
+      null,
+      { timeout: 10_000 },
+    )
+    .catch(() => undefined)
+  await settled(a.page)
+  const selected = await tabsOf(a.page).getByRole('tab', { name: /^Ferien/ }).getAttribute('aria-selected')
+  const countNow = await tilesOf(a.page).count()
+  check('Globale Suche: findet den Galerie-Ordner „Ferien“ und öffnet ihn direkt', a.page.url().endsWith('#galerie') && selected === 'true' && countNow >= 8, `${a.page.url()} · selected=${selected} · count=${countNow}`)
+}
 
 check('Keine Fehler in der Seite', errors.length === 0, errors.join(' | '))
 await browser.close()

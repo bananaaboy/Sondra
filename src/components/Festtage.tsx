@@ -1,13 +1,15 @@
 /**
  * Seasonal overlays („Festtage“, extending `Snow` from 1.3.1/1.3.2): one subtle, `pointer-events: none` layer over
- * the sheet (`z-30`, under the reader, player, popovers and dialogs), completely absent when `lessMotion()` holds.
+ * the sheet (`z-[15]`, anchored directly beneath the sticky `<header>` bottom rule so upper decorations attach cleanly
+ * to the header edge and never cover the wordmark, tabs, header menus, sticky toolbars, popovers, reader, player or
+ * dialogs), completely absent when `lessMotion()` holds.
  *
  * Every movement uses Web Animations (`element.animate`) strictly on `transform` (`translate3d` / `scale` / `rotate`
  * with concrete pixel/degree values — never `var()` inside keyframes) and concrete numeric `opacity`, so the
  * compositor moves everything without main-thread frame loops. All running animations pause immediately on `scroll`
  * (resuming 250 ms after the last scroll) and whenever `document.hidden` becomes true.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { activeFesttag, useFesttage, type FesttagId } from '../lib/festtage'
 import { flakeCount, lessMotion, makeFlake } from '../lib/snow'
 
@@ -76,6 +78,48 @@ function useViewport(on: boolean): { w: number; h: number } {
   return size
 }
 
+function findShellHeader(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>('#root > div > header') ??
+    document.querySelector<HTMLElement>('header.sticky')
+  )
+}
+
+function readHeaderBottom(): number | null {
+  const header = findShellHeader()
+  if (!header) return null
+  const rect = header.getBoundingClientRect()
+  if (rect.height <= 0) return 0
+  // Floor rather than round so fractional DPR heights tuck flush behind the 2 px header border rule.
+  return Math.max(0, Math.floor(rect.bottom))
+}
+
+function useHeaderBottom(on: boolean): number | null {
+  const [bottom, setBottom] = useState<number | null>(() => (on ? readHeaderBottom() : null))
+  useLayoutEffect(() => {
+    if (!on) return undefined
+    const measure = () => {
+      const next = readHeaderBottom()
+      setBottom((old) => (old === next ? old : next))
+    }
+    measure()
+    const header = findShellHeader()
+    const observer = header && typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    if (header && observer) observer.observe(header)
+    window.addEventListener('resize', measure)
+    let alive = true
+    void document.fonts?.ready.then(() => {
+      if (alive) measure()
+    })
+    return () => {
+      alive = false
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [on])
+  return bottom
+}
+
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0
   return () => {
@@ -120,6 +164,7 @@ function buildConfetti(w: number, h: number): ConfettiItem[] {
 function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec[] {
   if (!festtag || festtag === 'schnee') return []
   const actors: ActorSpec[] = []
+  const narrow = w < 640
 
   if (festtag === 'weihnachten') {
     const anchors = [
@@ -133,14 +178,15 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
       { xr: 0.69, yr: 0.13, size: 18, dur: 25000, delay: -17800, alpha: 0.68 },
     ]
     anchors.forEach((a, idx) => {
-      const x = px(Math.max(10, Math.min(w - a.size - 10, a.xr * w)))
-      const y = px(Math.max(12, Math.min(h - a.size - 12, a.yr * h)))
+      const size = narrow ? px(a.size * 0.82) : a.size
+      const x = px(Math.max(10, Math.min(w - size - 10, a.xr * w)))
+      const y = px(Math.max(12, Math.min(h - size - 12, a.yr * h)))
       actors.push({
         id: `star-${idx}`,
         kind: 'star',
         variant: idx % 2,
         alpha: a.alpha,
-        size: a.size,
+        size,
         keyframes: [
           { offset: 0, opacity: 0, transform: `translate3d(${x}px,${y}px,0) scale(0.35) rotate(-18deg)` },
           { offset: 0.7, opacity: 0, transform: `translate3d(${x}px,${y}px,0) scale(0.35) rotate(-18deg)`, easing: 'ease-out' },
@@ -163,13 +209,14 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
       { yr: 0.45, dir: 1, xr: 0.24, dur: 33000, delay: -3800, size: 40, alpha: 0.66 },
       { yr: 0.65, dir: -1, xr: 0.74, dur: 27000, delay: -21100, size: 35, alpha: 0.62 },
     ]
-    const waveSpan = Math.min(340, Math.max(120, w * 0.34))
+    const waveSpan = narrow ? Math.min(110, Math.max(84, w * 0.28)) : Math.min(340, Math.max(120, w * 0.34))
     ghostPlans.forEach((g, idx) => {
+      const size = narrow ? px(g.size * 0.76) : g.size
       const y = px(Math.max(48, Math.min(h - 90, g.yr * h)))
       const rawStart = g.xr * w
       const clampedStart = g.dir > 0
-        ? Math.min(w - waveSpan - g.size - 12, Math.max(12, rawStart))
-        : Math.max(waveSpan + 12, Math.min(w - g.size - 12, rawStart))
+        ? Math.min(w - waveSpan - size - 12, Math.max(10, rawStart))
+        : Math.max(waveSpan + 10, Math.min(w - size - 10, rawStart))
       const x0 = px(clampedStart)
       const x1 = px(x0 + g.dir * waveSpan * 0.2)
       const x2 = px(x0 + g.dir * waveSpan * 0.42)
@@ -180,8 +227,8 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
         id: `ghost-${idx}`,
         kind: 'ghost',
         variant: idx % 3,
-        alpha: g.alpha,
-        size: g.size,
+        alpha: narrow ? Number((g.alpha * 0.82).toFixed(2)) : g.alpha,
+        size,
         flipX: g.dir < 0,
         keyframes: [
           { offset: 0, opacity: 0, transform: `translate3d(${x0}px,${y}px,0) scale(0.84) rotate(0deg)` },
@@ -202,11 +249,12 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
       { yr: 0.15, dir: 1, dur: 23000, delay: -18900, size: 38, alpha: 0.64 },
       { yr: 0.27, dir: -1, dur: 27000, delay: -10800, size: 34, alpha: 0.58 },
     ]
-    const batSpan = Math.min(460, Math.max(180, w * 0.48))
+    const batSpan = narrow ? Math.min(200, Math.max(130, w * 0.44)) : Math.min(460, Math.max(180, w * 0.48))
     batPlans.forEach((b, idx) => {
+      const size = narrow ? px(b.size * 0.78) : b.size
       const y = px(Math.max(24, Math.min(h * 0.34, b.yr * h)))
-      const xStart = b.dir > 0 ? px(Math.max(16, w * 0.12)) : px(Math.min(w - b.size - 16, w * 0.88))
-      const xEnd = b.dir > 0 ? px(Math.min(w - b.size - 16, xStart + batSpan)) : px(Math.max(16, xStart - batSpan))
+      const xStart = b.dir > 0 ? px(Math.max(14, w * 0.1)) : px(Math.min(w - size - 14, w * 0.9))
+      const xEnd = b.dir > 0 ? px(Math.min(w - size - 14, xStart + batSpan)) : px(Math.max(14, xStart - batSpan))
       const x1 = px(xStart + (xEnd - xStart) * 0.24)
       const x2 = px(xStart + (xEnd - xStart) * 0.52)
       const x3 = px(xStart + (xEnd - xStart) * 0.78)
@@ -215,8 +263,8 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
         id: `bat-${idx}`,
         kind: 'bat',
         variant: idx,
-        alpha: b.alpha,
-        size: b.size,
+        alpha: narrow ? Number((b.alpha * 0.85).toFixed(2)) : b.alpha,
+        size,
         flipX: b.dir < 0,
         keyframes: [
           { offset: 0, opacity: 0, transform: `translate3d(${xStart}px,${y + 12}px,0) scale(0.8) rotate(${bank}deg)` },
@@ -237,24 +285,25 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
         ? ['var(--fest-gold)', 'var(--fest-red)', 'var(--fest-blush)', 'var(--fest-gold)']
         : ['var(--fest-gold)', 'var(--fest-orange)', 'var(--fest-red)', 'var(--fest-gold)']
     const plans = [
-      { xr: 0.14, yr: 0.22, dur: 21000, delay: -16800, size: 42, alpha: 0.76 },
-      { xr: 0.84, yr: 0.24, dur: 25000, delay: -7200, size: 38, alpha: 0.72 },
-      { xr: 0.26, yr: 0.44, dur: 28000, delay: -22400, size: 36, alpha: 0.68 },
-      { xr: 0.74, yr: 0.42, dur: 23000, delay: -12400, size: 44, alpha: 0.76 },
-      { xr: 0.12, yr: 0.64, dur: 29000, delay: -4800, size: 34, alpha: 0.66 },
-      { xr: 0.88, yr: 0.61, dur: 24000, delay: -19600, size: 40, alpha: 0.72 },
-      { xr: 0.46, yr: 0.18, dur: 31000, delay: -26000, size: 38, alpha: 0.7 },
-      { xr: 0.62, yr: 0.28, dur: 26000, delay: -14500, size: 35, alpha: 0.68 },
+      { xr: 0.11, yr: 0.2, dur: 21000, delay: -16800, size: 40, alpha: 0.72 },
+      { xr: 0.87, yr: 0.22, dur: 25000, delay: -7200, size: 36, alpha: 0.68 },
+      { xr: 0.19, yr: 0.46, dur: 28000, delay: -22400, size: 34, alpha: 0.64 },
+      { xr: 0.81, yr: 0.44, dur: 23000, delay: -12400, size: 42, alpha: 0.72 },
+      { xr: 0.1, yr: 0.68, dur: 29000, delay: -4800, size: 34, alpha: 0.62 },
+      { xr: 0.9, yr: 0.64, dur: 24000, delay: -19600, size: 38, alpha: 0.68 },
+      { xr: 0.38, yr: 0.16, dur: 31000, delay: -26000, size: 36, alpha: 0.64 },
+      { xr: 0.66, yr: 0.26, dur: 26000, delay: -14500, size: 34, alpha: 0.64 },
     ]
     plans.forEach((s, idx) => {
-      const x = px(Math.max(12, Math.min(w - s.size - 12, s.xr * w)))
-      const y = px(Math.max(36, Math.min(h - s.size - 32, s.yr * h)))
+      const size = narrow ? px(s.size * 0.74) : s.size
+      const x = px(Math.max(10, Math.min(w - size - 10, s.xr * w)))
+      const y = px(Math.max(24, Math.min(h - size - 28, s.yr * h)))
       actors.push({
         id: `spark-${idx}`,
         kind: 'spark',
         variant: idx % 2,
-        alpha: s.alpha,
-        size: s.size,
+        alpha: narrow ? Number((s.alpha * 0.82).toFixed(2)) : s.alpha,
+        size,
         color: palette[idx % palette.length],
         keyframes: [
           { offset: 0, opacity: 0, transform: `translate3d(${x}px,${y + 62}px,0) scale(0.18) rotate(0deg)` },
@@ -281,15 +330,16 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
       { xr: 0.65, yr: 0.86, rise: 190, drift: -15, dur: 23000, delay: -16600, size: 21, alpha: 0.62 },
     ]
     plans.forEach((p, idx) => {
-      const x = px(Math.max(10, Math.min(w - p.size - 10, p.xr * w)))
+      const size = narrow ? px(p.size * 0.82) : p.size
+      const x = px(Math.max(10, Math.min(w - size - 10, p.xr * w)))
       const y = px(Math.max(120, Math.min(h - 24, p.yr * h)))
-      const dy = Math.min(p.rise, Math.max(90, y - 48))
+      const dy = Math.min(p.rise, Math.max(90, y - 36))
       actors.push({
         id: `heart-${idx}`,
         kind: 'heart',
         variant: idx % 3,
         alpha: p.alpha,
-        size: p.size,
+        size,
         keyframes: [
           { offset: 0, opacity: 0, transform: `translate3d(${x}px,${y}px,0) scale(0.75) rotate(0deg)` },
           { offset: 0.68, opacity: 0, transform: `translate3d(${x}px,${y}px,0) scale(0.75) rotate(0deg)`, easing: 'ease-out' },
@@ -305,27 +355,28 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
 
   if (festtag === 'ostern') {
     const petalPlans = [
-      { xr: 0.12, yr: 0.12, dx: 64, dy: 240, dur: 19000, delay: -14600, size: 17, alpha: 0.68 },
-      { xr: 0.86, yr: 0.11, dx: -58, dy: 250, dur: 23000, delay: -5400, size: 16, alpha: 0.66 },
-      { xr: 0.25, yr: 0.18, dx: 72, dy: 230, dur: 26000, delay: -20200, size: 15, alpha: 0.62 },
-      { xr: 0.73, yr: 0.16, dx: -66, dy: 240, dur: 22000, delay: -11800, size: 18, alpha: 0.66 },
-      { xr: 0.08, yr: 0.36, dx: 54, dy: 210, dur: 25000, delay: -18600, size: 15, alpha: 0.6 },
-      { xr: 0.91, yr: 0.38, dx: -54, dy: 220, dur: 27000, delay: -3200, size: 16, alpha: 0.62 },
-      { xr: 0.42, yr: 0.1, dx: 58, dy: 250, dur: 24000, delay: -17200, size: 15, alpha: 0.6 },
-      { xr: 0.58, yr: 0.14, dx: -52, dy: 230, dur: 28000, delay: -22400, size: 17, alpha: 0.64 },
+      { xr: 0.12, yr: 0.08, dx: 64, dy: 240, dur: 19000, delay: -14600, size: 17, alpha: 0.68 },
+      { xr: 0.86, yr: 0.07, dx: -58, dy: 250, dur: 23000, delay: -5400, size: 16, alpha: 0.66 },
+      { xr: 0.25, yr: 0.14, dx: 72, dy: 230, dur: 26000, delay: -20200, size: 15, alpha: 0.62 },
+      { xr: 0.73, yr: 0.12, dx: -66, dy: 240, dur: 22000, delay: -11800, size: 18, alpha: 0.66 },
+      { xr: 0.08, yr: 0.34, dx: 54, dy: 210, dur: 25000, delay: -18600, size: 15, alpha: 0.6 },
+      { xr: 0.91, yr: 0.36, dx: -54, dy: 220, dur: 27000, delay: -3200, size: 16, alpha: 0.62 },
+      { xr: 0.42, yr: 0.06, dx: 58, dy: 250, dur: 24000, delay: -17200, size: 15, alpha: 0.6 },
+      { xr: 0.58, yr: 0.1, dx: -52, dy: 230, dur: 28000, delay: -22400, size: 17, alpha: 0.64 },
       { xr: 0.18, yr: 0.52, dx: 48, dy: 190, dur: 21000, delay: -8900, size: 16, alpha: 0.58 },
       { xr: 0.82, yr: 0.5, dx: -48, dy: 195, dur: 26000, delay: -19500, size: 15, alpha: 0.58 },
     ]
     petalPlans.forEach((p, idx) => {
+      const size = narrow ? px(p.size * 0.85) : p.size
       const x = px(Math.max(12, Math.min(w - 28, p.xr * w)))
-      const y = px(Math.max(16, Math.min(h - 140, p.yr * h)))
+      const y = px(Math.max(12, Math.min(h - 140, p.yr * h)))
       const dy = Math.min(p.dy, Math.max(90, h - y - 24))
       actors.push({
         id: `petal-${idx}`,
         kind: 'petal',
         variant: idx % 2,
         alpha: p.alpha,
-        size: p.size,
+        size,
         keyframes: [
           { offset: 0, opacity: 0, transform: `translate3d(${x}px,${y}px,0) scale(0.82) rotate(-14deg)` },
           { offset: 0.68, opacity: 0, transform: `translate3d(${x}px,${y}px,0) scale(0.82) rotate(-14deg)`, easing: 'ease-out' },
@@ -338,7 +389,7 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
       })
     })
 
-    const bunnySize = w < 640 ? 52 : 64
+    const bunnySize = narrow ? 38 : 54
     actors.push({
       id: 'bunny',
       kind: 'bunny',
@@ -347,19 +398,19 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
       size: bunnySize,
       style: {
         top: 'auto',
-        bottom: 0,
-        left: px(Math.max(18, w * 0.055)),
+        bottom: 'var(--edge-bottom, 0px)',
+        left: `max(${px(narrow ? 4 : Math.max(8, Math.min(18, w * 0.012)))}px, var(--edge-left, 0px))`,
         transformOrigin: '50% 100%',
       },
       keyframes: [
-        { offset: 0, opacity: 0, transform: 'translate3d(0,76px,0) scale(0.95) rotate(0deg)' },
-        { offset: 0.72, opacity: 0, transform: 'translate3d(0,76px,0) scale(0.95) rotate(0deg)', easing: 'ease-out' },
-        { offset: 0.76, opacity: 0.95, transform: 'translate3d(0,14px,0) scale(1) rotate(-1deg)', easing: 'ease-in-out' },
-        { offset: 0.81, opacity: 1, transform: 'translate3d(0,2px,0) scale(1) rotate(0deg)', easing: 'ease-in-out' },
-        { offset: 0.86, opacity: 1, transform: 'translate3d(0,4px,0) scale(1) rotate(3deg)', easing: 'ease-in-out' },
-        { offset: 0.91, opacity: 1, transform: 'translate3d(0,2px,0) scale(1) rotate(-2deg)', easing: 'ease-in-out' },
-        { offset: 0.96, opacity: 0.9, transform: 'translate3d(0,18px,0) scale(0.98) rotate(0deg)', easing: 'ease-in' },
-        { offset: 1, opacity: 0, transform: 'translate3d(0,76px,0) scale(0.95) rotate(0deg)' },
+        { offset: 0, opacity: 0, transform: 'translate3d(0,68px,0) scale(0.95) rotate(0deg)' },
+        { offset: 0.72, opacity: 0, transform: 'translate3d(0,68px,0) scale(0.95) rotate(0deg)', easing: 'ease-out' },
+        { offset: 0.76, opacity: 0.95, transform: 'translate3d(0,12px,0) scale(1) rotate(-1deg)', easing: 'ease-in-out' },
+        { offset: 0.81, opacity: 1, transform: 'translate3d(0,1px,0) scale(1) rotate(0deg)', easing: 'ease-in-out' },
+        { offset: 0.86, opacity: 1, transform: 'translate3d(0,3px,0) scale(1) rotate(2.5deg)', easing: 'ease-in-out' },
+        { offset: 0.91, opacity: 1, transform: 'translate3d(0,1px,0) scale(1) rotate(-2deg)', easing: 'ease-in-out' },
+        { offset: 0.96, opacity: 0.9, transform: 'translate3d(0,16px,0) scale(0.98) rotate(0deg)', easing: 'ease-in' },
+        { offset: 1, opacity: 0, transform: 'translate3d(0,68px,0) scale(0.95) rotate(0deg)' },
       ],
       options: { duration: 24000, delay: -18400, iterations: Infinity, fill: 'both' },
     })
@@ -370,54 +421,53 @@ function buildActors(festtag: FesttagId | null, w: number, h: number): ActorSpec
 
 function FirBranchSvg({ right = false }: { right?: boolean }) {
   return (
-    <svg viewBox="0 0 148 112" className={`h-auto w-full ${right ? '-scale-x-100' : ''}`} fill="none">
-      <path d="M-4 4 C28 16 68 25 118 32" stroke="var(--fest-pine)" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M18 11 C38 28 60 44 86 58" stroke="var(--fest-pine)" strokeWidth="1.35" strokeLinecap="round" />
+    <svg viewBox="0 0 148 86" className={`block h-auto w-full overflow-visible ${right ? '-scale-x-100' : ''}`} fill="none">
+      <path d="M-6 -2 C24 10 66 18 122 22" stroke="var(--fest-pine)" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M18 6 C34 24 52 38 74 48" stroke="var(--fest-pine)" strokeWidth="1.35" strokeLinecap="round" />
       <path
-        d="M8 6 l8 10 M16 8 l6 12 M28 13 l7 11 M40 16 l6 12 M54 19 l6 12 M68 23 l6 11 M82 26 l6 10 M96 29 l6 9 M110 31 l7 7"
+        d="M5.3 2.1 l6 9 M13.5 4.7 l6 10 M22.1 7.1 l6 10 M31.2 9.4 l6 10 M40.7 11.5 l6 10 M50.8 13.5 l6 10 M61.4 15.3 l6 9.5 M72.5 16.9 l6 9 M84.1 18.4 l6 8.5 M96.2 19.8 l6 8 M108.8 21 l6 7"
         stroke="var(--fest-pine)"
         strokeWidth="1.25"
         strokeLinecap="round"
       />
       <path
-        d="M14 4 l12 -3 M26 11 l13 -4 M42 15 l13 -4 M58 19 l13 -4 M74 22 l12 -3 M90 26 l12 -3 M105 29 l12 -2"
+        d="M13.5 4.7 l10 -3.5 M22.1 7.1 l11 -3.8 M31.2 9.4 l11 -3.8 M40.7 11.5 l11 -3.8 M50.8 13.5 l11 -3.6 M61.4 15.3 l11 -3.4 M72.5 16.9 l11 -3.2 M84.1 18.4 l11 -3 M96.2 19.8 l10 -2.6 M108.8 21 l10 -2.2"
         stroke="var(--fest-pine)"
         strokeWidth="1.2"
         strokeLinecap="round"
       />
       <path
-        d="M26 18 l-2 12 M38 27 l-1 12 M52 36 l0 11 M66 45 l2 10 M78 53 l4 9"
+        d="M26.8 15.3 l-2 11 M35.1 23 l-1 10.5 M43.8 30 l0 10 M52.9 36.4 l2 9.5 M62.5 42.2 l4 8.5"
         stroke="var(--fest-pine)"
         strokeWidth="1.2"
         strokeLinecap="round"
       />
-      <line x1="48" y1="20" x2="48" y2="41" stroke="currentColor" strokeWidth="1" opacity="0.7" />
-      <circle cx="48" cy="48" r="7.5" fill="var(--fest-red)" />
-      <path d="M45.5 45.2 a3 3 0 0 1 2.2 -1" stroke="#ffffff" strokeWidth="1.1" strokeLinecap="round" opacity="0.65" />
-      <line x1="94" y1="29" x2="94" y2="54" stroke="currentColor" strokeWidth="1" opacity="0.7" />
-      <circle cx="94" cy="60" r="6.2" fill="var(--fest-gold)" />
-      <path d="M92 57.6 a2.5 2.5 0 0 1 1.8 -0.8" stroke="#ffffff" strokeWidth="1" strokeLinecap="round" opacity="0.65" />
-      <line x1="72" y1="50" x2="72" y2="66" stroke="currentColor" strokeWidth="1" opacity="0.65" />
-      <path d="M72 67 L73.9 72.1 L79 74 L73.9 75.9 L72 81 L70.1 75.9 L65 74 L70.1 72.1 Z" fill="var(--fest-gold)" />
+      <line x1="40.7" y1="11.5" x2="40.7" y2="33.5" stroke="currentColor" strokeWidth="1" opacity="0.7" />
+      <circle cx="40.7" cy="40.5" r="7" fill="var(--fest-red)" />
+      <path d="M38.4 37.9 a2.8 2.8 0 0 1 2 -0.9" stroke="#ffffff" strokeWidth="1.1" strokeLinecap="round" opacity="0.65" />
+      <line x1="84.1" y1="18.4" x2="84.1" y2="37.5" stroke="currentColor" strokeWidth="1" opacity="0.7" />
+      <circle cx="84.1" cy="43.5" r="5.8" fill="var(--fest-gold)" />
+      <path d="M82.2 41.3 a2.4 2.4 0 0 1 1.7 -0.8" stroke="#ffffff" strokeWidth="1" strokeLinecap="round" opacity="0.65" />
+      <line x1="62.5" y1="42.2" x2="62.5" y2="56" stroke="currentColor" strokeWidth="1" opacity="0.65" />
+      <path d="M62.5 55.5 L64.3 60.2 L69 62 L64.3 63.8 L62.5 68.5 L60.7 63.8 L56 62 L60.7 60.2 Z" fill="var(--fest-gold)" />
     </svg>
   )
 }
 
 function CobwebSvg({ right = false }: { right?: boolean }) {
   return (
-    <svg viewBox="0 0 144 144" className={`h-auto w-full ${right ? '-scale-x-100' : ''}`} fill="none" stroke="currentColor">
+    <svg viewBox="0 0 128 128" className={`block h-auto w-full overflow-visible ${right ? '-scale-x-100' : ''}`} fill="none" stroke="currentColor">
       <g strokeWidth="1.15" strokeLinecap="round">
-        <line x1="0" y1="0" x2="136" y2="18" />
-        <line x1="0" y1="0" x2="118" y2="54" />
-        <line x1="0" y1="0" x2="88" y2="88" />
-        <line x1="0" y1="0" x2="52" y2="118" />
-        <line x1="0" y1="0" x2="18" y2="136" />
+        <line x1="-1" y1="-1" x2="117.9" y2="38.3" />
+        <line x1="-1" y1="-1" x2="100.3" y2="72.9" />
+        <line x1="-1" y1="-1" x2="72.9" y2="100.3" />
+        <line x1="-1" y1="-1" x2="38.3" y2="117.9" />
       </g>
       <g strokeWidth="1.05" opacity="0.85">
-        <path d="M28 4 Q23 13 24 11 Q17 20 19 19 Q11 26 4 28" />
-        <path d="M56 7 Q46 21 48 22 Q36 36 36 36 Q22 46 20 48 Q12 52 7 56" />
-        <path d="M88 12 Q74 34 75 35 Q56 56 56 56 Q34 74 33 75 Q20 82 12 88" />
-        <path d="M122 16 Q102 45 104 47 Q77 77 77 77 Q46 102 45 104 Q28 114 16 122" />
+        <path d="M26 -1 Q21.6 3.4 24.7 8 Q19.5 9.9 21 15.3 Q15.4 15.4 15.3 21 Q9.9 19.5 8 24.7 Q3.4 21.6 -1 26" />
+        <path d="M54 -1 Q44.8 7.1 51.4 16.7 Q40.4 20.6 43.7 31.7 Q32.1 32.1 31.7 43.7 Q20.6 40.4 16.7 51.4 Q7.1 44.8 -1 54" />
+        <path d="M84 -1 Q69.7 11 79.9 26 Q62.9 32 68 49.4 Q49.9 49.9 49.4 68 Q32 62.9 26 79.9 Q11 69.7 -1 84" />
+        <path d="M114 -1 Q94.6 15 108.4 35.2 Q85.3 43.5 92.2 67 Q67.7 67.7 67 92.2 Q43.5 85.3 35.2 108.4 Q15 94.6 -1 114" />
       </g>
     </svg>
   )
@@ -425,8 +475,8 @@ function CobwebSvg({ right = false }: { right?: boolean }) {
 
 function SpiderSvg() {
   return (
-    <svg viewBox="0 0 40 144" className="h-auto w-full" fill="none">
-      <line x1="20" y1="0" x2="20" y2="114" stroke="currentColor" strokeWidth="1.1" opacity="0.7" />
+    <svg viewBox="0 0 40 144" className="block h-auto w-full overflow-visible" fill="none">
+      <line x1="20" y1="-6" x2="20" y2="114" stroke="currentColor" strokeWidth="1.1" opacity="0.7" />
       <g stroke="var(--fest-bat)" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
         <path d="M17 119 L8 112 L5 119" />
         <path d="M16 122 L6 120 L4 128" />
@@ -449,18 +499,18 @@ function PumpkinDecor() {
   return (
     <div
       data-fest-decor="pumpkin"
-      className="fest-decor bottom-[max(8px,var(--edge-bottom))] left-[max(14px,2.2vw)] w-[48px] sm:w-[62px]"
+      className="fest-decor bottom-[var(--edge-bottom,0px)] left-[max(4px,var(--edge-left,0px))] w-[32px] sm:left-[max(10px,var(--edge-left,0px))] sm:w-[50px]"
       style={{ '--fest-a': 0.72 } as CSSProperties}
     >
       <div className="relative">
-        <svg viewBox="0 0 68 58" className="block h-auto w-full" fill="none">
+        <svg viewBox="0 0 68 53" className="block h-auto w-full" fill="none">
           <path d="M32 14 C31 7 35 4 39 5 C37 8 36 11 36 15" stroke="var(--fest-pine)" strokeWidth="3.2" strokeLinecap="round" />
           <ellipse cx="22" cy="34" rx="14" ry="18" fill="var(--fest-orange)" stroke="var(--fest-bat)" strokeWidth="1.1" />
           <ellipse cx="46" cy="34" rx="14" ry="18" fill="var(--fest-orange)" stroke="var(--fest-bat)" strokeWidth="1.1" />
           <ellipse cx="34" cy="34" rx="13" ry="19" fill="var(--fest-orange)" stroke="var(--fest-bat)" strokeWidth="1.15" />
         </svg>
         <span data-fest-glow className="pointer-events-none absolute inset-0">
-          <svg viewBox="0 0 68 58" className="block h-auto w-full" fill="var(--fest-gold)">
+          <svg viewBox="0 0 68 53" className="block h-auto w-full" fill="var(--fest-gold)">
             <polygon points="22,29 28,24 29,30" />
             <polygon points="46,29 40,24 39,30" />
             <polygon points="34,32 31.8,36 36.2,36" />
@@ -474,38 +524,38 @@ function PumpkinDecor() {
 
 function GarlandSvg({ right = false }: { right?: boolean }) {
   return (
-    <svg viewBox="0 0 156 96" className={`h-auto w-full ${right ? '-scale-x-100' : ''}`} fill="none">
-      <path d="M-4 8 Q56 42 148 16" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-      <polygon points="18,17 28,20 20,34" fill="var(--fest-gold)" />
-      <polygon points="44,24 55,26 47,40" fill="var(--fest-red)" />
-      <polygon points="72,27 83,27 77,42" fill="var(--fest-pine)" />
-      <polygon points="100,25 111,23 106,38" fill="var(--fest-gold)" />
-      <polygon points="126,20 137,17 134,32" fill="var(--fest-blush)" />
-      <line x1="60" y1="26" x2="60" y2="50" stroke="currentColor" strokeWidth="0.9" opacity="0.7" />
-      <path d="M60 51 L62.1 56.9 L68 59 L62.1 61.1 L60 67 L57.9 61.1 L52 59 L57.9 56.9 Z" fill="var(--fest-gold)" />
-      <line x1="114" y1="22" x2="114" y2="42" stroke="currentColor" strokeWidth="0.9" opacity="0.7" />
-      <path d="M114 43 L115.6 47.4 L120 49 L115.6 50.6 L114 55 L112.4 50.6 L108 49 L112.4 47.4 Z" fill="var(--fest-gold)" />
+    <svg viewBox="0 0 156 76" className={`block h-auto w-full overflow-visible ${right ? '-scale-x-100' : ''}`} fill="none">
+      <path d="M-10 44 Q68 48 154 -9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      <polygon points="12,43.9 24.7,42.8 19,57" fill="var(--fest-gold)" />
+      <polygon points="34.3,41.5 47.2,39 42.5,53.5" fill="var(--fest-red)" />
+      <polygon points="60.2,35.7 73.3,31.7 69.5,46.5" fill="var(--fest-pine)" />
+      <polygon points="86.5,26.8 99.8,21.2 97,36.5" fill="var(--fest-gold)" />
+      <polygon points="113.2,14.8 126.7,7.7 124.5,22.5" fill="var(--fest-blush)" />
+      <line x1="53.7" y1="37.5" x2="53.7" y2="57" stroke="currentColor" strokeWidth="0.9" opacity="0.7" />
+      <path d="M53.7 57 L55.6 62.2 L60.8 64.1 L55.6 66 L53.7 71.2 L51.8 66 L46.6 64.1 L51.8 62.2 Z" fill="var(--fest-gold)" />
+      <line x1="106.5" y1="18.1" x2="106.5" y2="35.5" stroke="currentColor" strokeWidth="0.9" opacity="0.7" />
+      <path d="M106.5 35.5 L108 39.6 L112.1 41.1 L108 42.6 L106.5 46.7 L105 42.6 L100.9 41.1 L105 39.6 Z" fill="var(--fest-gold)" />
     </svg>
   )
 }
 
 function HeartsCornerSvg({ right = false }: { right?: boolean }) {
   return (
-    <svg viewBox="0 0 132 112" className={`h-auto w-full ${right ? '-scale-x-100' : ''}`} fill="none">
-      <path d="M-4 10 Q48 36 122 14" stroke="var(--fest-blush)" strokeWidth="1.25" strokeLinecap="round" />
-      <line x1="30" y1="21" x2="30" y2="46" stroke="var(--fest-blush)" strokeWidth="1" opacity="0.75" />
+    <svg viewBox="0 0 132 72" className={`block h-auto w-full overflow-visible ${right ? '-scale-x-100' : ''}`} fill="none">
+      <path d="M-10 38 Q58 42 132 -9" stroke="var(--fest-blush)" strokeWidth="1.25" strokeLinecap="round" />
+      <line x1="25.8" y1="36.4" x2="25.8" y2="52" stroke="var(--fest-blush)" strokeWidth="1" opacity="0.75" />
       <path
-        d="M30 62 C30 62 20 55.6 20 49.4 C20 46.4 22.4 44.3 25.1 44.3 C27 44.3 28.6 45.3 30 46.8 C31.4 45.3 33 44.3 34.9 44.3 C37.6 44.3 40 46.4 40 49.4 C40 55.6 30 62 30 62 Z"
+        d="M25.8 67 C25.8 67 16.3 60.9 16.3 55 C16.3 52.1 18.6 50.1 21.1 50.1 C22.9 50.1 24.5 51.1 25.8 52.5 C27.1 51.1 28.7 50.1 30.5 50.1 C33 50.1 35.3 52.1 35.3 55 C35.3 60.9 25.8 67 25.8 67 Z"
         fill="var(--fest-blush)"
       />
-      <line x1="68" y1="24" x2="68" y2="56" stroke="var(--fest-red)" strokeWidth="1" opacity="0.7" />
+      <line x1="62.3" y1="27.3" x2="62.3" y2="45" stroke="var(--fest-red)" strokeWidth="1" opacity="0.7" />
       <path
-        d="M68 76 C68 76 55.5 68 55.5 60.4 C55.5 56.6 58.5 54 61.9 54 C64.2 54 66.2 55.2 68 57.1 C69.8 55.2 71.8 54 74.1 54 C77.5 54 80.5 56.6 80.5 60.4 C80.5 68 68 76 68 76 Z"
+        d="M62.3 64 C62.3 64 50.8 56.6 50.8 49.5 C50.8 46 53.6 43.6 56.7 43.6 C58.8 43.6 60.7 44.7 62.3 46.5 C63.9 44.7 65.8 43.6 67.9 43.6 C71 43.6 73.8 46 73.8 49.5 C73.8 56.6 62.3 64 62.3 64 Z"
         fill="var(--fest-red)"
       />
-      <line x1="102" y1="19" x2="102" y2="38" stroke="var(--fest-blush)" strokeWidth="1" opacity="0.75" />
+      <line x1="95.4" y1="13.1" x2="95.4" y2="25" stroke="var(--fest-blush)" strokeWidth="1" opacity="0.75" />
       <path
-        d="M102 51 C102 51 94 45.8 94 41 C94 38.6 95.9 37 98.1 37 C99.6 37 100.9 37.8 102 39 C103.1 37.8 104.4 37 105.9 37 C108.1 37 110 38.6 110 41 C110 45.8 102 51 102 51 Z"
+        d="M95.4 37.5 C95.4 37.5 87.9 32.6 87.9 28 C87.9 25.7 89.7 24.2 91.8 24.2 C93.2 24.2 94.4 25 95.4 26.1 C96.4 25 97.6 24.2 99 24.2 C101.1 24.2 102.9 25.7 102.9 28 C102.9 32.6 95.4 37.5 95.4 37.5 Z"
         stroke="var(--fest-red)"
         strokeWidth="1.4"
       />
@@ -515,18 +565,18 @@ function HeartsCornerSvg({ right = false }: { right?: boolean }) {
 
 function BranchCornerSvg({ right = false }: { right?: boolean }) {
   const blossoms = [
-    { cx: 42, cy: 20, r: 10 },
-    { cx: 92, cy: 28, r: 9 },
-    { cx: 64, cy: 48, r: 8.5 },
+    { cx: 36, cy: 10, r: 9.5 },
+    { cx: 86, cy: 17, r: 8.8 },
+    { cx: 58, cy: 37, r: 8.2 },
   ]
   return (
-    <svg viewBox="0 0 152 108" className={`h-auto w-full ${right ? '-scale-x-100' : ''}`} fill="none">
-      <path d="M-4 8 C34 16 78 24 134 26" stroke="var(--fest-bunny)" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="M32 16 C48 28 60 40 78 52" stroke="var(--fest-bunny)" strokeWidth="1.3" strokeLinecap="round" />
-      <path d="M22 14 C20 6 28 3 32 11 Z" fill="var(--fest-pine)" />
-      <path d="M68 22 C72 13 80 14 78 22 Z" fill="var(--fest-pine)" />
-      <path d="M114 25 C120 17 128 19 124 27 Z" fill="var(--fest-pine)" />
-      <path d="M46 30 C39 36 42 44 50 38 Z" fill="var(--fest-pine)" />
+    <svg viewBox="0 0 148 70" className={`block h-auto w-full overflow-visible ${right ? '-scale-x-100' : ''}`} fill="none">
+      <path d="M-6 -2 C28 10 72 18 130 20" stroke="var(--fest-bunny)" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M25 7.1 C39 19.5 52 32.5 68 44" stroke="var(--fest-bunny)" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M16 5 C19 -2 27 -1 26 7 Z" fill="var(--fest-pine)" />
+      <path d="M58 13.5 C63 5.5 71 7.5 68 15.2 Z" fill="var(--fest-pine)" />
+      <path d="M106 18.8 C112 11 120 13 116 19.8 Z" fill="var(--fest-pine)" />
+      <path d="M39.5 20.3 C32 26.5 34.5 33.5 43.5 26.5 Z" fill="var(--fest-pine)" />
       {blossoms.map((b, i) => (
         <g key={i} transform={`translate(${b.cx} ${b.cy})`}>
           {[0, 72, 144, 216, 288].map((deg) => (
@@ -551,25 +601,25 @@ function EggsDecor() {
   return (
     <div
       data-fest-decor="eggs"
-      className="fest-decor bottom-[max(6px,var(--edge-bottom))] right-[max(14px,2.2vw)] w-[58px] sm:w-[76px]"
+      className="fest-decor bottom-[var(--edge-bottom,0px)] right-[max(6px,var(--edge-right,0px))] w-[40px] sm:right-[max(12px,var(--edge-right,0px))] sm:w-[60px]"
       style={{ '--fest-a': 0.72 } as CSSProperties}
     >
-      <svg viewBox="0 0 82 56" className="block h-auto w-full" fill="none">
-        <g transform="rotate(-10 27 32)">
-          <path d="M27 10 C36 10 41 24 41 34 C41 44 35 50 27 50 C19 50 13 44 13 34 C13 24 18 10 27 10 Z" fill="var(--fest-egg-a)" />
-          <path d="M15 29 L21 25 L27 29 L33 25 L39 29" stroke="var(--color-canvas)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="21" cy="38" r="1.7" fill="var(--color-canvas)" />
-          <circle cx="27" cy="38" r="1.7" fill="var(--color-canvas)" />
-          <circle cx="33" cy="38" r="1.7" fill="var(--color-canvas)" />
+      <svg viewBox="0 0 82 52" className="block h-auto w-full" fill="none">
+        <g transform="translate(0 1.2) rotate(-10 27 33)">
+          <path d="M27 11 C36 11 41 25 41 35 C41 45 35 51 27 51 C19 51 13 45 13 35 C13 25 18 11 27 11 Z" fill="var(--fest-egg-a)" />
+          <path d="M15 30 L21 26 L27 30 L33 26 L39 30" stroke="var(--color-canvas)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="21" cy="39" r="1.7" fill="var(--color-canvas)" />
+          <circle cx="27" cy="39" r="1.7" fill="var(--color-canvas)" />
+          <circle cx="33" cy="39" r="1.7" fill="var(--color-canvas)" />
         </g>
-        <g transform="rotate(11 54 33)">
-          <path d="M54 11 C62.5 11 67.5 24 67.5 34 C67.5 43.5 61.5 49.5 54 49.5 C46.5 49.5 40.5 43.5 40.5 34 C40.5 24 45.5 11 54 11 Z" fill="var(--fest-egg-b)" />
-          <line x1="42" y1="28" x2="66" y2="28" stroke="var(--color-canvas)" strokeWidth="1.6" />
-          <line x1="42" y1="36" x2="66" y2="36" stroke="var(--color-canvas)" strokeWidth="1.6" />
-          <polygon points="54,29.5 56.5,32 54,34.5 51.5,32" fill="var(--color-canvas)" />
+        <g transform="translate(0 1.5) rotate(11 54 34)">
+          <path d="M54 12 C62.5 12 67.5 25 67.5 35 C67.5 44.5 61.5 50.5 54 50.5 C46.5 50.5 40.5 44.5 40.5 35 C40.5 25 45.5 12 54 12 Z" fill="var(--fest-egg-b)" />
+          <line x1="42" y1="29" x2="66" y2="29" stroke="var(--color-canvas)" strokeWidth="1.6" />
+          <line x1="42" y1="37" x2="66" y2="37" stroke="var(--color-canvas)" strokeWidth="1.6" />
+          <polygon points="54,30.5 56.5,33 54,35.5 51.5,33" fill="var(--color-canvas)" />
         </g>
         <path
-          d="M10 54 C11 46 14 42 15 39 M18 54 C19 47 17 44 16 41 M40 54 C40 46 42 42 44 40 M66 54 C67 47 70 43 72 41"
+          d="M10 53 C11 45 14 40 15 37 M18 53 C19 46 17 42 16 39 M40 53 C40 45 42 41 44 38 M66 53 C67 46 70 42 72 39"
           stroke="var(--fest-pine)"
           strokeWidth="1.5"
           strokeLinecap="round"
@@ -581,21 +631,21 @@ function EggsDecor() {
 
 function LampionSvg({ right = false }: { right?: boolean }) {
   return (
-    <svg viewBox="0 0 132 138" className={`h-auto w-full ${right ? '-scale-x-100' : ''}`} fill="none">
-      <line x1="42" y1="0" x2="42" y2="26" stroke="currentColor" strokeWidth="1.15" opacity="0.75" />
-      <rect x="34" y="25" width="16" height="3.2" rx="1.2" fill="currentColor" opacity="0.7" />
-      <rect x="23" y="28" width="38" height="44" rx="15" fill="var(--fest-red)" />
-      <path d="M33 29 C30 43 30 57 33 71 M51 29 C54 43 54 57 51 71" stroke="#ffffff" strokeWidth="0.9" opacity="0.25" />
-      <path d="M39.5 41.5 h5 v6 h6 v5 h-6 v6 h-5 v-6 h-6 v-5 h6 Z" fill="#ffffff" opacity="0.95" />
-      <rect x="34" y="72" width="16" height="3.2" rx="1.2" fill="currentColor" opacity="0.7" />
-      <path d="M42 75 L42 90 M39.5 75 L38 87 M44.5 75 L46 87" stroke="var(--fest-gold)" strokeWidth="1.15" strokeLinecap="round" />
+    <svg viewBox="0 0 124 80" className={`block h-auto w-full overflow-visible ${right ? '-scale-x-100' : ''}`} fill="none">
+      <line x1="34" y1="-12" x2="34" y2="18" stroke="currentColor" strokeWidth="1.15" opacity="0.75" />
+      <rect x="27" y="17" width="14" height="3" rx="1.1" fill="currentColor" opacity="0.7" />
+      <rect x="17" y="20" width="34" height="36" rx="13" fill="var(--fest-red)" />
+      <path d="M26 21 C23.5 33 23.5 43 26 55 M42 21 C44.5 33 44.5 43 42 55" stroke="#ffffff" strokeWidth="0.9" opacity="0.25" />
+      <path d="M31.8 30.5 h4.4 v5.3 h5.3 v4.4 h-5.3 v5.3 h-4.4 v-5.3 h-5.3 v-4.4 h5.3 Z" fill="#ffffff" opacity="0.95" />
+      <rect x="27" y="56" width="14" height="3" rx="1.1" fill="currentColor" opacity="0.7" />
+      <path d="M34 59 L34 72 M31.8 59 L30.5 69.5 M36.2 59 L37.5 69.5" stroke="var(--fest-gold)" strokeWidth="1.1" strokeLinecap="round" />
 
-      <line x1="94" y1="0" x2="94" y2="44" stroke="currentColor" strokeWidth="1.1" opacity="0.7" />
-      <rect x="88" y="43" width="12" height="2.6" rx="1" fill="currentColor" opacity="0.7" />
-      <rect x="80" y="45.5" width="28" height="33" rx="11" fill="var(--fest-red)" />
-      <path d="M92 55.5 h4 v4.5 h4.5 v4 h-4.5 v4.5 h-4 v-4.5 h-4.5 v-4 h4.5 Z" fill="#ffffff" opacity="0.95" />
-      <rect x="88" y="78.5" width="12" height="2.6" rx="1" fill="currentColor" opacity="0.7" />
-      <path d="M94 81 L94 92 M92 81 L91 90 M96 81 L97 90" stroke="var(--fest-gold)" strokeWidth="1.05" strokeLinecap="round" />
+      <line x1="84" y1="-12" x2="84" y2="30" stroke="currentColor" strokeWidth="1.1" opacity="0.7" />
+      <rect x="78.5" y="29" width="11" height="2.6" rx="1" fill="currentColor" opacity="0.7" />
+      <rect x="71" y="31.5" width="26" height="28.5" rx="10" fill="var(--fest-red)" />
+      <path d="M82.2 39.8 h3.6 v4.2 h4.2 v3.6 h-4.2 v4.2 h-3.6 v-4.2 h-4.2 v-3.6 h4.2 Z" fill="#ffffff" opacity="0.95" />
+      <rect x="78.5" y="60" width="11" height="2.6" rx="1" fill="currentColor" opacity="0.7" />
+      <path d="M84 62.5 L84 73.5 M82.2 62.5 L81.2 71.5 M85.8 62.5 L86.8 71.5" stroke="var(--fest-gold)" strokeWidth="1" strokeLinecap="round" />
     </svg>
   )
 }
@@ -604,7 +654,7 @@ function ActorSvg({ actor }: { actor: ActorSpec }) {
   switch (actor.kind) {
     case 'star':
       return (
-        <svg viewBox="0 0 24 24" className="h-auto w-full" fill="none">
+        <svg viewBox="0 0 24 24" className="block h-auto w-full" fill="none">
           <path d="M12 2 L14.1 9.9 L22 12 L14.1 14.1 L12 22 L9.9 14.1 L2 12 L9.9 9.9 Z" fill="var(--fest-gold)" />
           {actor.variant === 0 ? (
             <path d="M6.5 6.5 L9.2 9.2 M17.5 6.5 L14.8 9.2 M6.5 17.5 L9.2 14.8 M17.5 17.5 L14.8 14.8" stroke="var(--fest-gold)" strokeWidth="1.1" strokeLinecap="round" opacity="0.75" />
@@ -613,7 +663,7 @@ function ActorSvg({ actor }: { actor: ActorSpec }) {
       )
     case 'ghost':
       return (
-        <svg viewBox="0 0 44 52" className={`h-auto w-full ${actor.flipX ? '-scale-x-100' : ''}`} fill="none">
+        <svg viewBox="0 0 44 52" className={`block h-auto w-full ${actor.flipX ? '-scale-x-100' : ''}`} fill="none">
           <path
             d="M22 4 C11.5 4 7 12.2 7 22 L7 43 Q11.5 39 14.5 43 Q18.5 47 22 43 Q25.5 39 29.5 43 Q33.5 47 37 43 L37 22 C37 12.2 32.5 4 22 4 Z"
             fill="var(--fest-ghost)"
@@ -635,14 +685,14 @@ function ActorSvg({ actor }: { actor: ActorSpec }) {
     case 'bat':
       return (
         <span data-fest-wing className="block w-full">
-          <svg viewBox="0 0 56 28" className={`h-auto w-full ${actor.flipX ? '-scale-x-100' : ''}`} fill="var(--fest-bat)">
+          <svg viewBox="0 0 56 28" className={`block h-auto w-full ${actor.flipX ? '-scale-x-100' : ''}`} fill="var(--fest-bat)">
             <path d="M28 11 L25.5 6.5 L24 11 C19 6 10 5 2 10 C8 13 11 16.5 11 20 C15 17 19 17 22.5 19.5 C24.8 18 26.4 19 28 21.5 C29.6 19 31.2 18 33.5 19.5 C37 17 41 17 45 20 C45 16.5 48 13 54 10 C46 5 37 6 32 11 L30.5 6.5 Z" />
           </svg>
         </span>
       )
     case 'spark':
       return (
-        <svg viewBox="0 0 48 48" className="h-auto w-full" fill="none">
+        <svg viewBox="0 0 48 48" className="block h-auto w-full" fill="none">
           <g stroke={actor.color ?? 'var(--fest-gold)'} strokeWidth="1.5" strokeLinecap="round">
             <line x1="24" y1="6" x2="24" y2="16" />
             <line x1="24" y1="32" x2="24" y2="42" />
@@ -671,7 +721,7 @@ function ActorSvg({ actor }: { actor: ActorSpec }) {
       )
     case 'heart':
       return (
-        <svg viewBox="0 0 28 26" className="h-auto w-full" fill="none">
+        <svg viewBox="0 0 28 26" className="block h-auto w-full" fill="none">
           <path
             d="M14 23.2 C14 23.2 3 16.4 3 9.2 C3 5.5 5.9 3 9.2 3 C11.3 3 13.1 4.1 14 5.7 C14.9 4.1 16.7 3 18.8 3 C22.1 3 25 5.5 25 9.2 C25 16.4 14 23.2 14 23.2 Z"
             fill={actor.variant === 2 ? 'none' : actor.variant === 1 ? 'var(--fest-red)' : 'var(--fest-blush)'}
@@ -682,7 +732,7 @@ function ActorSvg({ actor }: { actor: ActorSpec }) {
       )
     case 'petal':
       return (
-        <svg viewBox="0 0 20 20" className="h-auto w-full" fill="none">
+        <svg viewBox="0 0 20 20" className="block h-auto w-full" fill="none">
           <path
             d={actor.variant === 0 ? 'M10 2 C14.8 6.4 15 13.2 10 18 C5 13.2 5.2 6.4 10 2 Z' : 'M10 2.5 C15 5 15.5 12.5 10 17.5 C6 13.5 5 7 10 2.5 Z'}
             fill="var(--fest-blush)"
@@ -692,7 +742,7 @@ function ActorSvg({ actor }: { actor: ActorSpec }) {
       )
     case 'bunny':
       return (
-        <svg viewBox="0 0 68 72" className="h-auto w-full" fill="none">
+        <svg viewBox="0 0 68 70" className="block h-auto w-full" fill="none">
           <path
             d="M23 32 C17 17 17 5 23 4 C29 3 31 15 30 30"
             fill="var(--color-canvas)"
@@ -712,7 +762,7 @@ function ActorSvg({ actor }: { actor: ActorSpec }) {
           />
           <path d="M40.5 27 C41.5 16 44.5 9.5 47.5 10.5 C50 11.5 47.5 19.5 43.5 28 Z" fill="var(--fest-blush)" opacity="0.6" />
           <path
-            d="M14 68 C13 46 21 30 34 30 C47 30 55 46 54 68 Z"
+            d="M14 72 C13 48 21 30 34 30 C47 30 55 48 54 72 Z"
             fill="var(--color-canvas)"
             stroke="var(--fest-bunny)"
             strokeWidth="1.8"
@@ -723,8 +773,8 @@ function ActorSvg({ actor }: { actor: ActorSpec }) {
           <polygon points="34,52.5 31.8,49.5 36.2,49.5" fill="var(--fest-blush)" />
           <path d="M34 52.5 L34 55.2 M31 55.2 Q34 57.5 37 55.2" stroke="var(--fest-bunny)" strokeWidth="1.35" strokeLinecap="round" />
           <path d="M18 50 L25 51 M17 54 L25 53.5 M50 50 L43 51 M51 54 L43 53.5" stroke="var(--fest-bunny)" strokeWidth="1" strokeLinecap="round" opacity="0.65" />
-          <ellipse cx="22" cy="65.5" rx="5.5" ry="3.6" fill="var(--color-canvas)" stroke="var(--fest-bunny)" strokeWidth="1.5" />
-          <ellipse cx="46" cy="65.5" rx="5.5" ry="3.6" fill="var(--color-canvas)" stroke="var(--fest-bunny)" strokeWidth="1.5" />
+          <ellipse cx="22" cy="67.5" rx="5.5" ry="3.6" fill="var(--color-canvas)" stroke="var(--fest-bunny)" strokeWidth="1.5" />
+          <ellipse cx="46" cy="67.5" rx="5.5" ry="3.6" fill="var(--color-canvas)" stroke="var(--fest-bunny)" strokeWidth="1.5" />
         </svg>
       )
   }
@@ -735,16 +785,19 @@ export function Festtage() {
   const active = activeFesttag(choices)
   const on = active !== null && !lessMotion()
   const { w, h } = useViewport(on)
+  const headerBottom = useHeaderBottom(on)
+  const skyTop = headerBottom ?? 0
+  const skyH = Math.max(240, h - skyTop)
   const hasSnow = active === 'schnee' || active === 'weihnachten'
 
   const flakes = useMemo<FlakeItem[]>(() => {
     if (!on || !hasSnow) return []
-    const count = flakeCount(w, h)
+    const count = flakeCount(w, skyH)
     return Array.from({ length: count }, () => {
-      const flake = makeFlake(w, h)
+      const flake = makeFlake(w, skyH)
       // One fall from above the top to below the bottom, begun somewhere along the way so the sky is full at once.
-      const fall = (h + 60) / flake.vy
-      const along = (flake.y + 30) / (h + 60)
+      const fall = (skyH + 60) / flake.vy
+      const along = (flake.y + 30) / (skyH + 60)
       const swing = 1 / flake.freq
       return {
         left: flake.x,
@@ -757,17 +810,17 @@ export function Festtage() {
         swingDelay: -(flake.phase / (2 * Math.PI)) * swing,
       }
     })
-  }, [on, hasSnow, w, h])
+  }, [on, hasSnow, w, skyH])
 
   const confetti = useMemo<ConfettiItem[]>(() => {
     if (!on || active !== 'neujahr') return []
-    return buildConfetti(w, h)
-  }, [on, active, w, h])
+    return buildConfetti(w, skyH)
+  }, [on, active, w, skyH])
 
   const actors = useMemo<ActorSpec[]>(() => {
     if (!on || active === null) return []
-    return buildActors(active, w, h)
-  }, [on, active, w, h])
+    return buildActors(active, w, skyH)
+  }, [on, active, w, skyH])
 
   const sky = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -781,7 +834,7 @@ export function Festtage() {
       if (!flake || !sway || typeof fall.animate !== 'function' || typeof sway.animate !== 'function') return
       running.push(
         fall.animate(
-          [{ transform: 'translate3d(0,-30px,0)' }, { transform: `translate3d(0,${Math.round(h + 30)}px,0)` }],
+          [{ transform: 'translate3d(0,-30px,0)' }, { transform: `translate3d(0,${Math.round(skyH + 30)}px,0)` }],
           {
             duration: flake.fall * 1000,
             delay: flake.fallDelay * 1000,
@@ -811,7 +864,7 @@ export function Festtage() {
       if (!piece || !sway || typeof fall.animate !== 'function' || typeof sway.animate !== 'function') return
       running.push(
         fall.animate(
-          [{ transform: 'translate3d(0,-30px,0)' }, { transform: `translate3d(0,${Math.round(h + 30)}px,0)` }],
+          [{ transform: 'translate3d(0,-30px,0)' }, { transform: `translate3d(0,${Math.round(skyH + 30)}px,0)` }],
           {
             duration: piece.fall * 1000,
             delay: piece.fallDelay * 1000,
@@ -965,7 +1018,7 @@ export function Festtage() {
       window.clearTimeout(still)
       running.forEach((animation) => animation.cancel())
     }
-  }, [on, active, flakes, confetti, actors, h])
+  }, [on, active, flakes, confetti, actors, skyH])
 
   if (!on || active === null) return null
 
@@ -975,7 +1028,8 @@ export function Festtage() {
       aria-hidden
       data-festtag={active}
       data-snow={active === 'schnee' || active === 'weihnachten' ? '' : undefined}
-      className="fest-sky pointer-events-none fixed inset-0 z-30 overflow-hidden text-ink"
+      className="fest-sky pointer-events-none fixed inset-x-0 bottom-0 z-[15] overflow-hidden text-ink"
+      style={{ top: headerBottom !== null ? headerBottom : 'var(--edge-top, 0px)' }}
     >
       {hasSnow
         ? flakes.map((flake, index) => (
@@ -1025,7 +1079,7 @@ export function Festtage() {
           <div
             data-fest-decor="fir-left"
             data-fest-sway="left"
-            className="fest-decor left-[var(--edge-left,0px)] top-[var(--edge-top,0px)] w-[82px] origin-top-left sm:w-[122px] lg:w-[146px]"
+            className="fest-decor left-[var(--edge-left,0px)] top-0 w-[74px] origin-top-left sm:w-[122px] lg:w-[146px]"
             style={{ '--fest-a': 0.54 } as CSSProperties}
           >
             <FirBranchSvg />
@@ -1033,7 +1087,7 @@ export function Festtage() {
           <div
             data-fest-decor="fir-right"
             data-fest-sway="right"
-            className="fest-decor right-[var(--edge-right,0px)] top-[var(--edge-top,0px)] w-[82px] origin-top-right sm:w-[122px] lg:w-[146px]"
+            className="fest-decor right-[var(--edge-right,0px)] top-0 w-[74px] origin-top-right sm:w-[122px] lg:w-[146px]"
             style={{ '--fest-a': 0.54 } as CSSProperties}
           >
             <FirBranchSvg right />
@@ -1045,21 +1099,21 @@ export function Festtage() {
         <>
           <div
             data-fest-decor="cobweb-left"
-            className="fest-decor left-[var(--edge-left,0px)] top-[var(--edge-top,0px)] w-[74px] sm:w-[110px] lg:w-[136px]"
+            className="fest-decor left-[var(--edge-left,0px)] top-0 w-[66px] sm:w-[110px] lg:w-[136px]"
             style={{ '--fest-a': 0.42 } as CSSProperties}
           >
             <CobwebSvg />
           </div>
           <div
             data-fest-decor="cobweb-right"
-            className="fest-decor right-[var(--edge-right,0px)] top-[var(--edge-top,0px)] w-[74px] sm:w-[110px] lg:w-[136px]"
+            className="fest-decor right-[var(--edge-right,0px)] top-0 w-[66px] sm:w-[110px] lg:w-[136px]"
             style={{ '--fest-a': 0.42 } as CSSProperties}
           >
             <CobwebSvg right />
           </div>
           <div
             data-fest-decor="spider"
-            className="fest-decor right-[42px] top-[var(--edge-top,0px)] w-[24px] origin-top sm:right-[74px] sm:w-[30px]"
+            className="fest-decor right-[calc(32px+var(--edge-right,0px))] top-0 w-[24px] origin-top sm:right-[calc(60px+var(--edge-right,0px))] sm:w-[28px] lg:right-[calc(74px+var(--edge-right,0px))] lg:w-[30px]"
             style={{ '--fest-a': 0.64 } as CSSProperties}
           >
             <SpiderSvg />
@@ -1073,7 +1127,7 @@ export function Festtage() {
           <div
             data-fest-decor="garland-left"
             data-fest-sway="left"
-            className="fest-decor left-[var(--edge-left,0px)] top-[var(--edge-top,0px)] w-[84px] origin-top-left sm:w-[124px] lg:w-[152px]"
+            className="fest-decor left-[var(--edge-left,0px)] top-0 w-[74px] origin-top-left sm:w-[124px] lg:w-[152px]"
             style={{ '--fest-a': 0.52 } as CSSProperties}
           >
             <GarlandSvg />
@@ -1081,7 +1135,7 @@ export function Festtage() {
           <div
             data-fest-decor="garland-right"
             data-fest-sway="right"
-            className="fest-decor right-[var(--edge-right,0px)] top-[var(--edge-top,0px)] w-[84px] origin-top-right sm:w-[124px] lg:w-[152px]"
+            className="fest-decor right-[var(--edge-right,0px)] top-0 w-[74px] origin-top-right sm:w-[124px] lg:w-[152px]"
             style={{ '--fest-a': 0.52 } as CSSProperties}
           >
             <GarlandSvg right />
@@ -1094,7 +1148,7 @@ export function Festtage() {
           <div
             data-fest-decor="hearts-left"
             data-fest-sway="left"
-            className="fest-decor left-[var(--edge-left,0px)] top-[var(--edge-top,0px)] w-[74px] origin-top-left sm:w-[112px] lg:w-[132px]"
+            className="fest-decor left-[var(--edge-left,0px)] top-0 w-[66px] origin-top-left sm:w-[112px] lg:w-[132px]"
             style={{ '--fest-a': 0.54 } as CSSProperties}
           >
             <HeartsCornerSvg />
@@ -1102,7 +1156,7 @@ export function Festtage() {
           <div
             data-fest-decor="hearts-right"
             data-fest-sway="right"
-            className="fest-decor right-[var(--edge-right,0px)] top-[var(--edge-top,0px)] w-[74px] origin-top-right sm:w-[112px] lg:w-[132px]"
+            className="fest-decor right-[var(--edge-right,0px)] top-0 w-[66px] origin-top-right sm:w-[112px] lg:w-[132px]"
             style={{ '--fest-a': 0.54 } as CSSProperties}
           >
             <HeartsCornerSvg right />
@@ -1115,7 +1169,7 @@ export function Festtage() {
           <div
             data-fest-decor="branch-left"
             data-fest-sway="left"
-            className="fest-decor left-[var(--edge-left,0px)] top-[var(--edge-top,0px)] w-[82px] origin-top-left sm:w-[124px] lg:w-[150px]"
+            className="fest-decor left-[var(--edge-left,0px)] top-0 w-[74px] origin-top-left sm:w-[124px] lg:w-[150px]"
             style={{ '--fest-a': 0.56 } as CSSProperties}
           >
             <BranchCornerSvg />
@@ -1123,7 +1177,7 @@ export function Festtage() {
           <div
             data-fest-decor="branch-right"
             data-fest-sway="right"
-            className="fest-decor right-[var(--edge-right,0px)] top-[var(--edge-top,0px)] w-[82px] origin-top-right sm:w-[124px] lg:w-[150px]"
+            className="fest-decor right-[var(--edge-right,0px)] top-0 w-[74px] origin-top-right sm:w-[124px] lg:w-[150px]"
             style={{ '--fest-a': 0.56 } as CSSProperties}
           >
             <BranchCornerSvg right />
@@ -1137,7 +1191,7 @@ export function Festtage() {
           <div
             data-fest-decor="lampion-left"
             data-fest-sway="pendulum-l"
-            className="fest-decor left-[max(6px,var(--edge-left,0px))] top-[var(--edge-top,0px)] w-[76px] origin-top sm:w-[108px] lg:w-[128px]"
+            className="fest-decor left-[max(2px,var(--edge-left,0px))] top-0 w-[60px] origin-top sm:left-[max(6px,var(--edge-left,0px))] sm:w-[106px] lg:w-[126px]"
             style={{ '--fest-a': 0.58 } as CSSProperties}
           >
             <LampionSvg />
@@ -1145,7 +1199,7 @@ export function Festtage() {
           <div
             data-fest-decor="lampion-right"
             data-fest-sway="pendulum-r"
-            className="fest-decor right-[max(6px,var(--edge-right,0px))] top-[var(--edge-top,0px)] w-[76px] origin-top sm:w-[108px] lg:w-[128px]"
+            className="fest-decor right-[max(2px,var(--edge-right,0px))] top-0 w-[60px] origin-top sm:right-[max(6px,var(--edge-right,0px))] sm:w-[106px] lg:w-[126px]"
             style={{ '--fest-a': 0.58 } as CSSProperties}
           >
             <LampionSvg right />

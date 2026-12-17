@@ -30,6 +30,14 @@ export function ReaderComfort({ wide = false }: { wide?: boolean }) {
       />
       <Toggle label="Warmes Licht" hint="Weniger Blau, für das Lesen am Abend." checked={device.warm} onChange={(warm) => setReaderDevice({ warm })} />
       <Toggle label="Abstand zwischen den Seiten" hint="Im Streifen: wo eine Seite endet, steht eine schmale Fuge." checked={device.gap} onChange={(gap) => setReaderDevice({ gap })} />
+      <div data-reader-trim-toggle>
+        <Toggle
+          label="Ränder abschneiden"
+          hint="Schneidet breite weisse oder schwarze Scan-Ränder automatisch ab."
+          checked={Boolean(device.trimMargins)}
+          onChange={(trimMargins) => setReaderDevice({ trimMargins })}
+        />
+      </div>
       <div className="flex flex-col gap-[8px]">
         <div className="flex items-baseline justify-between gap-[12px]">
           <span className="text-small text-prose" id="reader-auto-speed">

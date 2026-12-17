@@ -19,15 +19,27 @@ import { create } from 'zustand'
 import { IMAGE_EXT } from './manga'
 import {
   allRecords,
+  applyGalleryMeta,
   createFolder,
   deleteRecordQuietly,
+  driveSyncableMeta,
+  emptyGalleryMeta,
+  GALLERY_META_FILE,
+  galleryItemKey,
   listFolders,
+  mergeGalleryMeta,
   newImageId,
+  onGalleryMetaChange,
+  parseGalleryMeta,
+  promoteGalleryMetaKey,
   putFolder,
   putRecord,
+  readGalleryMeta,
   removeFolder,
+  sameGalleryMeta,
   SCREENSHOTS,
   setFolderRemovedListener,
+  setGallerySavedListener,
   setRemoteFetcher,
   setRemovedListener,
   type GalleryFolder,
@@ -38,6 +50,8 @@ import { driveLinked, driveProblemCode, driveProblemText, folderInSondra, moveIn
 
 /** Below „Sondra“: where the reader's pictures have gone since 1.2.7. */
 export const PICTURES_IN_DRIVE = ['Dateien', 'Bilder']
+/** Shared gallery metadata (favorites) synced as one small JSON file in „Sondra/Dateien/Bilder“. */
+export { driveSyncableMeta, GALLERY_META_FILE }
 /** Drive ids removed here and not yet taken out of Drive (Drive was not there): not fetched again, binned on the next round. */
 const REMOVED_KEY = 'sondra:galerie:entfernt'
 
@@ -99,12 +113,38 @@ async function binRemoved(): Promise<void> {
 }
 
 let round: Promise<void> | null = null
+let pendingRound = false
+let metaSyncTimer: ReturnType<typeof setTimeout> | null = null
 /** Listeners that want to read the gallery again after a round changed it. */
 const changed = new Set<() => void>()
 export function onGalleryChange(listener: () => void): () => void {
   changed.add(listener)
   return () => changed.delete(listener)
 }
+
+function requestFollowUpSync(): void {
+  if (!driveLinked()) return
+  if (round) {
+    pendingRound = true
+    return
+  }
+  void syncGalleryWithDrive()
+}
+
+function scheduleMetaSync(): void {
+  if (!driveLinked()) return
+  if (metaSyncTimer !== null) clearTimeout(metaSyncTimer)
+  metaSyncTimer = setTimeout(() => {
+    metaSyncTimer = null
+    requestFollowUpSync()
+  }, 1800)
+}
+
+onGalleryMetaChange(() => scheduleMetaSync())
+setGallerySavedListener(() => {
+  for (const listener of changed) listener()
+  requestFollowUpSync()
+})
 
 /**
  * One round with Drive. Quietly nothing without Drive (never a sign-in): the
@@ -114,6 +154,10 @@ export function syncGalleryWithDrive(): Promise<void> {
   if (!driveLinked()) return Promise.resolve()
   round ??= runRound().finally(() => {
     round = null
+    if (pendingRound) {
+      pendingRound = false
+      if (driveLinked() && !useGallerySync.getState().wantsSignIn) void syncGalleryWithDrive()
+    }
   })
   return round
 }
@@ -151,9 +195,48 @@ type TreeFile = { id: string; name: string; size: number | null; modifiedTime: s
 
 /** A picture the browser draws: by its ending, or by what Drive says it is („IMG_0042“ without one, „.jfif“). */
 export const isDrivePicture = (file: { name: string; mimeType?: string | null }) =>
-  IMAGE_EXT.test(file.name) || /^image\/(jpeg|pjpeg|png|webp|gif|avif|bmp)$/i.test(file.mimeType ?? '')
+  file.name !== GALLERY_META_FILE &&
+  (IMAGE_EXT.test(file.name) || /^image\/(jpeg|pjpeg|png|webp|gif|avif|bmp)$/i.test(file.mimeType ?? ''))
 
 const sameName = (a: string, b: string) => a.localeCompare(b, 'de', { sensitivity: 'accent' }) === 0
+
+async function syncMetaFromTree(files: TreeFile[], removed: ReadonlySet<string>, truncated: boolean): Promise<boolean> {
+  const metaFiles = files.filter((file) => file.name === GALLERY_META_FILE && !file.path.includes('/') && !removed.has(file.id))
+  let remoteMerged = emptyGalleryMeta()
+  const decoder = new TextDecoder()
+  for (const file of metaFiles) {
+    try {
+      const bytes = await readDriveFile(file.id)
+      remoteMerged = mergeGalleryMeta(remoteMerged, parseGalleryMeta(decoder.decode(bytes)))
+    } catch {
+      /* ignore unreadable or missing metadata copies so picture sync never fails */
+    }
+  }
+  const local = readGalleryMeta()
+  const merged = mergeGalleryMeta(local, remoteMerged)
+  const localChanged = !sameGalleryMeta(local, merged)
+  if (localChanged) applyGalleryMeta(merged, { notifyLocal: false })
+
+  const remoteIn = driveSyncableMeta(remoteMerged)
+  const remoteOut = driveSyncableMeta(merged)
+  const needsUpload =
+    (metaFiles.length === 0 && Object.keys(remoteOut.items).length > 0) ||
+    (metaFiles.length > 0 && (!sameGalleryMeta(remoteIn, remoteOut) || metaFiles.length > 1))
+
+  if (needsUpload) {
+    try {
+      const blob = new Blob([JSON.stringify(remoteOut)], { type: 'application/json' })
+      const put = await putIntoSondra(PICTURES_IN_DRIVE, GALLERY_META_FILE, blob, 'application/json', 'replace')
+      if (!truncated && metaFiles.length > 1) {
+        const extras = metaFiles.map((file) => file.id).filter((id) => id !== put.id)
+        if (extras.length > 0) await trashDriveFiles(extras).catch(() => undefined)
+      }
+    } catch {
+      /* metadata upload retries on the next round; local favorites remain intact */
+    }
+  }
+  return localChanged
+}
 
 async function runRound(): Promise<void> {
   useGallerySync.setState({ running: true, problem: null, wantsSignIn: false, sending: null })
@@ -246,6 +329,9 @@ async function runRound(): Promise<void> {
     for (const record of records) {
       if (!record.driveId) continue
       const target = copyOf.get(record.driveId) ?? record.driveId
+      if (target !== record.driveId) {
+        promoteGalleryMetaKey(galleryItemKey({ driveId: record.driveId }), galleryItemKey({ driveId: target }))
+      }
       const first = byDrive.get(target)
       if (!first) {
         const moved = target !== record.driveId ? { ...record, driveId: target } : record
@@ -318,6 +404,7 @@ async function runRound(): Promise<void> {
       const named = namesIn.get(record.folder)?.get(record.name)
       const twin = (sum ? sumsIn.get(record.folder)?.get(sum) : undefined) ?? (named && !named.md5Checksum && (named.size === null || named.size === record.blob.size) ? named : undefined)
       if (twin) {
+        promoteGalleryMetaKey(galleryItemKey({ id: record.id }), galleryItemKey({ driveId: twin.id }))
         if (known.has(twin.id)) {
           await removeLocal(record.id)
           dropped += 1
@@ -343,6 +430,7 @@ async function runRound(): Promise<void> {
         const put = await putIntoSondra(pathOf(folder), name, blob, blob.type || mimeOf(name))
         names.set(name, { id: put.id, name, size: put.size, modifiedTime: null, path: name, ...(sum ? { md5Checksum: sum } : {}) })
         await putRecord({ ...record, name, driveId: put.id, syncedFolder: record.folder })
+        promoteGalleryMetaKey(galleryItemKey({ id: record.id }), galleryItemKey({ driveId: put.id }))
         known.add(put.id)
         sent += 1
         useGallerySync.setState({ sending: { done: sent, of: toSend.length } })
@@ -372,6 +460,7 @@ async function runRound(): Promise<void> {
       await putRecord(record)
       added += 1
     }
+    await syncMetaFromTree(files as TreeFile[], removed, truncated)
     useGallerySync.setState({ at: Date.now(), added, sent })
   } catch (error) {
     const code = driveProblemCode(error)

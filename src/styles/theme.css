@@ -1063,12 +1063,14 @@ table,
 }
 .fest-decor {
   position: absolute;
+  line-height: 0;
   opacity: calc(var(--fest-a, 0.58) * var(--fest-k));
 }
 .fest-actor {
   position: absolute;
   top: 0;
   left: 0;
+  line-height: 0;
   opacity: 0;
 }
 .fest-tint {

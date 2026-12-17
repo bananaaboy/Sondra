@@ -72,13 +72,70 @@ let keptPart: 'library' | 'quellen' = 'library'
 /** A kept Drive scan from before 1.3.2 has no dates; the fresh one replaces it even with the same names. */
 const datedScan = (drive: Record<string, unknown[]> | undefined): boolean => !drive || Object.values(drive).some((entry) => entry.length > 2)
 
+interface OpenLesenRequest {
+  title?: string
+  seriesId?: string
+}
+
+const OPEN_LESEN_STORAGE_KEY = 'sondra:open-lesen'
+const OPEN_LESEN_EVENT = 'sondra:lesen-open'
+
+function parseOpenLesen(raw: unknown): OpenLesenRequest | null {
+  if (!raw || typeof raw !== 'object') return null
+  const data = raw as { title?: unknown; seriesId?: unknown }
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : undefined
+  const seriesId = typeof data.seriesId === 'string' && data.seriesId.trim() ? data.seriesId.trim() : undefined
+  return title || seriesId ? { title, seriesId } : null
+}
+
+function readOpenLesenSession(): OpenLesenRequest | null {
+  try {
+    const text = sessionStorage.getItem(OPEN_LESEN_STORAGE_KEY)
+    if (!text) return null
+    return parseOpenLesen(JSON.parse(text))
+  } catch {
+    return null
+  }
+}
+
+function clearOpenLesenSession(): void {
+  try {
+    sessionStorage.removeItem(OPEN_LESEN_STORAGE_KEY)
+  } catch {
+    // Ignore restricted sessionStorage.
+  }
+}
+
+function peekOpenLesenSession(): boolean {
+  try {
+    return Boolean(sessionStorage.getItem(OPEN_LESEN_STORAGE_KEY))
+  } catch {
+    return false
+  }
+}
+
+function consumeOpenLesenSession(): OpenLesenRequest | null {
+  const parsed = readOpenLesenSession()
+  clearOpenLesenSession()
+  return parsed
+}
+
 export function LesenPanel() {
-  const [part, setPart] = useState<'library' | 'quellen'>(() => (QUELLEN_HERE ? (usePendingAddress.getState().url ? 'quellen' : keptPart) : 'library'))
+  const [part, setPart] = useState<'library' | 'quellen'>(() =>
+    QUELLEN_HERE ? (peekOpenLesenSession() ? 'library' : usePendingAddress.getState().url ? 'quellen' : keptPart) : 'library',
+  )
   // A link shared with Sondra (1.2.20) is opened by „Quellen“, whichever half was open.
   const pendingAddress = usePendingAddress((state) => state.url)
   useEffect(() => {
     if (pendingAddress && QUELLEN_HERE) setPart('quellen')
   }, [pendingAddress])
+  // A jump from global search opens the library half even if „Quellen“ was active on Android.
+  useEffect(() => {
+    if (!QUELLEN_HERE) return undefined
+    const onOpen = () => setPart('library')
+    window.addEventListener(OPEN_LESEN_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_LESEN_EVENT, onOpen)
+  }, [])
   /** Counts up each time „Quellen“ asks the library to show what is on the phone. */
   const [phoneAsk, setPhoneAsk] = useState(0)
   useEffect(() => {
@@ -153,6 +210,7 @@ function LesenLibrary({
   const [remembered, setRemembered] = useState<DirectoryHandle | null>(null)
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
+  const [pendingOpen, setPendingOpen] = useState<OpenLesenRequest | null>(() => readOpenLesenSession())
   useEffect(() => {
     kept.root = root
     kept.source = source
@@ -160,12 +218,13 @@ function LesenLibrary({
   const [reading, setReading] = useState<{
     series: Series
     start: number
+    startPage?: number
   } | null>(null)
   const [stands, setStands] = useState(readStands)
 
   // Where „Lesen“ was left (1.3.3: „genau an der Stelle, wo man aufgehört hat“): the series, the reader, the scroll —
   // back once the library stands. Until then nothing here is written over it.
-  const restoring = useRef<LesenPlace | null>(lesenPlace())
+  const restoring = useRef<LesenPlace | null>(pendingOpen ? null : lesenPlace())
   const restoredOpen = useRef(false)
   const openRef = useRef<string | null>(null)
   const readingOpen = useRef(false)
@@ -524,6 +583,45 @@ function LesenLibrary({
 
   const opened = library?.series.find((series) => series.id === openId) ?? null
 
+  // Global search integration: consume any queued `sondra:open-lesen` entry on mount and listen to `sondra:lesen-open`.
+  useEffect(() => {
+    if (peekOpenLesenSession()) {
+      const queued = consumeOpenLesenSession()
+      if (queued) {
+        restoring.current = null
+        setPendingOpen((current) => current ?? queued)
+      }
+    }
+    const onOpenEvent = (event: Event) => {
+      const fromSession = consumeOpenLesenSession()
+      const detail = event instanceof CustomEvent ? parseOpenLesen(event.detail) : null
+      const next = detail ?? fromSession
+      if (!next) return
+      restoring.current = null
+      setPendingOpen(next)
+    }
+    window.addEventListener(OPEN_LESEN_EVENT, onOpenEvent)
+    return () => window.removeEventListener(OPEN_LESEN_EVENT, onOpenEvent)
+  }, [])
+  useEffect(() => {
+    if (!library) return
+    const target = pendingOpen ?? consumeOpenLesenSession()
+    if (!target) return
+    const match =
+      (target.seriesId ? library.series.find((series) => series.id === target.seriesId) : undefined) ??
+      (target.title ? library.series.find((series) => seriesKey(series.title) === seriesKey(target.title!)) : undefined) ??
+      (target.title ? library.series.find((series) => seriesKey(displayName(series.title, prefsMap[seriesKey(series.title)] ?? {})) === seriesKey(target.title!)) : undefined) ??
+      (target.seriesId ? library.series.find((series) => seriesKey(series.title) === seriesKey(target.seriesId!)) : undefined)
+    if (match) {
+      setPendingOpen(null)
+      setReading(null)
+      setDialog(null)
+      setOpenId(match.id)
+    } else if (!refreshing) {
+      setPendingOpen(null)
+    }
+  }, [library, pendingOpen, prefsMap, refreshing])
+
   // Before the first paint of the library: it must not flash before the series that was open comes back.
   useLayoutEffect(() => {
     const want = restoring.current
@@ -694,10 +792,28 @@ function LesenLibrary({
         aria-hidden
         tabIndex={-1}
       />
-      {reading && root ? <MangaReader root={root} series={reading.series} chapters={reading.series.chapters} start={reading.start} onClose={() => setReading(null)} onGallery={() => (setReading(null), useSession.getState().setPanel('gallery'))} /> : null}
+      {reading && root ? (
+        <MangaReader
+          root={root}
+          series={reading.series}
+          chapters={reading.series.chapters}
+          start={reading.start}
+          startPage={reading.startPage}
+          onClose={() => setReading(null)}
+          onGallery={() => (setReading(null), useSession.getState().setPanel('gallery'))}
+        />
+      ) : null}
 
       {opened && root ? (
-        <SeriesPage root={root} series={opened} stands={stands} onStands={() => setStands(readStands())} onBack={() => setOpenId(null)} onRead={(start) => setReading({ series: opened, start })} onMigrate={onMigrate ? () => onMigrate(opened, stands) : undefined} />
+        <SeriesPage
+          root={root}
+          series={opened}
+          stands={stands}
+          onStands={() => setStands(readStands())}
+          onBack={() => setOpenId(null)}
+          onRead={(start, startPage) => setReading({ series: opened, start, startPage })}
+          onMigrate={onMigrate ? () => onMigrate(opened, stands) : undefined}
+        />
       ) : (
         <>
           <header className="flex flex-col gap-[16px]">
