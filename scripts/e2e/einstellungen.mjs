@@ -3,6 +3,7 @@
 // session, „Über Sondra“. What it changes is what the places of old change (the same keys).
 // Vibration (`src/lib/haptics.ts`): in the app every buzz goes to the app as `{type: 'haptic', kind}` — here a
 // stand-in for the app counts them: keys of the PIN pad, a wrong PIN, a switch, a pill; with „Vibration“ off, none.
+import fs from 'node:fs'
 import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
 
 const browser = await launch()
@@ -207,6 +208,56 @@ check(
   JSON.stringify(spiderThread),
 )
 
+// 1.3.6: Overlay sitzt bündig unter <header>, oben wie auch nach dem Scrollen.
+const measureFesttagAnchor = () =>
+  page.evaluate(() => {
+    const header = document.querySelector('#root > div > header') ?? document.querySelector('header.sticky')
+    const root = document.querySelector('[data-festtag="halloween"]')
+    if (!header || !root) return null
+    const headerBottom = header.getBoundingClientRect().bottom
+    const rootTop = root.getBoundingClientRect().top
+    return {
+      scrollY: Math.round(window.scrollY),
+      headerBottom: Number(headerBottom.toFixed(2)),
+      rootTop: Number(rootTop.toFixed(2)),
+      diff: Number(Math.abs(rootTop - headerBottom).toFixed(2)),
+    }
+  })
+const anchorTop = await measureFesttagAnchor()
+await page.keyboard.press('Escape')
+await sheet.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined)
+await page.evaluate(() => {
+  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+  if (maxScroll < 160) {
+    document.body.dataset.e2eScrollPad = '1'
+    document.body.style.minHeight = `${window.innerHeight + 500}px`
+  }
+  window.scrollTo({ top: 260, behavior: 'instant' })
+})
+await page.waitForTimeout(100)
+const anchorScrolled = await measureFesttagAnchor()
+await page.evaluate(() => {
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  if (document.body.dataset.e2eScrollPad) {
+    document.body.style.minHeight = ''
+    delete document.body.dataset.e2eScrollPad
+  }
+})
+await gear.click()
+await sheet.waitFor()
+check(
+  'Halloween-Overlay sitzt exakt unter der Kopfzeile — oben und nach dem Scrollen',
+  Boolean(
+    anchorTop &&
+      anchorScrolled &&
+      anchorTop.headerBottom > 0 &&
+      anchorTop.diff <= 1.5 &&
+      anchorScrolled.scrollY > 0 &&
+      anchorScrolled.diff <= 1.5,
+  ),
+  JSON.stringify({ top: anchorTop, scrolled: anchorScrolled }),
+)
+
 await festtagGroup('Schnee').getByRole('radio', { name: 'Immer' }).click()
 const schneeModes = await allFesttagModes()
 check(
@@ -317,6 +368,203 @@ await news.getByRole('radio', { name: '1.1' }).click()
 check('… und eine Pille je Reihe von Fassungen', (await news.locator('[data-release]').evaluateAll((rows) => rows.every((row) => row.getAttribute('data-release').startsWith('1.1.')))) === true)
 await page.screenshot({ path: `${OUT}was-ist-neu.png` })
 await desk.close()
+
+/* -- 1.3.6: Globale Schnellsuche & Komplett-Sicherung ------------------------------------------------------------- */
+const searchBackup = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+  acceptDownloads: true,
+  serviceWorkers: 'block',
+})
+await searchBackup.addInitScript(() => {
+  if (sessionStorage.getItem('e2e:search-backup-seeded')) return
+  sessionStorage.setItem('e2e:search-backup-seeded', '1')
+  localStorage.setItem(
+    'sondra:saved_links',
+    JSON.stringify([
+      {
+        id: 'e2e-frieren',
+        title: 'Frieren: Nach dem Ende der Reise',
+        url: '',
+        season: 1,
+        episode: 4,
+        status: 'watching',
+        updatedAt: Date.now(),
+      },
+    ]),
+  )
+})
+const sbPage = await searchBackup.newPage()
+watch(sbPage)
+await sbPage.goto(BASE)
+const searchBtn = sbPage.locator('header [data-open-search]')
+await searchBtn.waitFor({ timeout: 15_000 })
+
+const palette = sbPage.locator('[data-command-palette]')
+const searchInput = palette.locator('[data-search-input]')
+const sbSheet = sbPage.locator('[data-settings]')
+
+await searchBtn.click()
+await searchInput.waitFor({ state: 'visible', timeout: 5_000 })
+check(
+  'Kopfzeilen-Suchknopf öffnet die globale Schnellsuche',
+  (await palette.getAttribute('data-open')) === 'true' && (await palette.isVisible()),
+)
+
+await searchInput.fill('Festtage')
+const festtageHit = palette.locator('[data-search-result]', { hasText: 'Darstellung & Festtage' }).first()
+await festtageHit.waitFor({ state: 'visible', timeout: 5_000 })
+check(
+  'Suche nach „Festtage“ zeigt den passenden Einstellungs-Treffer',
+  (await festtageHit.count()) === 1 && (await festtageHit.getAttribute('data-search-category')) === 'einstellungen',
+)
+await searchInput.press('Enter')
+await sbSheet.locator('[data-settings-part="darstellung"]').waitFor({ state: 'visible', timeout: 10_000 })
+check(
+  'Enter auf „Festtage“ schliesst die Suche und springt in die Darstellung-Einstellungen',
+  (await palette.getAttribute('data-open')) === 'false' && (await sbSheet.locator('[data-settings-part="darstellung"]').isVisible()),
+)
+await sbPage.keyboard.press('Escape')
+await sbSheet.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined)
+await sbPage.waitForTimeout(200)
+
+await sbPage.keyboard.press('Control+k')
+await searchInput.waitFor({ state: 'visible', timeout: 5_000 })
+check(
+  'Strg+K öffnet die Schnellsuche',
+  (await palette.getAttribute('data-open')) === 'true' && (await palette.isVisible()),
+)
+await sbPage.keyboard.press('Escape')
+await palette.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined)
+check(
+  'Escape schliesst die Schnellsuche',
+  (await palette.getAttribute('data-open')) === 'false' && !(await palette.isVisible()),
+)
+
+await sbPage.keyboard.press('Control+k')
+await searchInput.waitFor({ state: 'visible', timeout: 5_000 })
+await searchInput.fill('Frieren')
+const merkHit = palette.locator('[data-search-result][data-search-category="merkliste"]', { hasText: 'Frieren' }).first()
+await merkHit.waitFor({ state: 'visible', timeout: 5_000 })
+const merkHitText = await merkHit.innerText()
+check('Schnellsuche findet die Merkliste-Serie samt Stand', /Frieren/.test(merkHitText) && /S1 · F4/.test(merkHitText), merkHitText)
+await merkHit.click()
+const seriesHeading = sbPage.getByRole('heading', { name: 'Frieren: Nach dem Ende der Reise' })
+await seriesHeading.waitFor({ state: 'visible', timeout: 10_000 })
+check(
+  'Klick auf den Merkliste-Treffer öffnet die Serie direkt',
+  sbPage.url().includes('#merkliste') &&
+    (await seriesHeading.isVisible()) &&
+    (await sbPage.getByText(/Staffel 1, Folge 4/).isVisible()),
+  sbPage.url(),
+)
+
+await searchBtn.click()
+await searchInput.waitFor({ state: 'visible', timeout: 5_000 })
+await searchInput.fill('Sicherung')
+const sicherungHit = palette.locator('[data-search-result]', { hasText: 'Über Sondra & Sicherung' }).first()
+await sicherungHit.waitFor({ state: 'visible', timeout: 5_000 })
+await sicherungHit.click()
+const backup = sbSheet.locator('[data-full-backup]')
+await backup.waitFor({ state: 'visible', timeout: 10_000 })
+check(
+  'Suche nach „Sicherung“ öffnet „Über Sondra“ mit der Komplett-Sicherung',
+  (await sbSheet.locator('[data-settings-part="ueber"]').isVisible()) &&
+    (await backup.locator('[data-backup-export]').isVisible()) &&
+    (await backup.locator('[data-backup-import]').isVisible()),
+)
+
+const [plainDl] = await Promise.all([
+  sbPage.waitForEvent('download'),
+  backup.locator('[data-backup-export]').click(),
+])
+const plainPath = await plainDl.path()
+const plainName = plainDl.suggestedFilename()
+const plainText = plainPath ? fs.readFileSync(plainPath, 'utf8') : ''
+const plainJson = plainText ? JSON.parse(plainText) : null
+await backup.locator('[data-backup-export-status]').waitFor({ state: 'visible', timeout: 5_000 })
+check(
+  'Komplett-Sicherung unverschlüsselt: Download im .sondra-Format mit Merkliste-Bestand',
+  /^Sondra-Sicherung-\d{4}-\d{2}-\d{2}\.sondra$/.test(plainName) &&
+    plainJson?.kind === 'sondra-komplett' &&
+    plainJson?.encrypted === false &&
+    Boolean(plainJson?.payload?.merkliste?.items?.some((item) => item.id === 'e2e-frieren')),
+  plainName,
+)
+
+await backup.getByRole('switch', { name: 'Mit Passwort oder PIN verschlüsseln' }).click()
+await backup.locator('[data-backup-export-password]').fill('geheim123')
+const [encDl] = await Promise.all([
+  sbPage.waitForEvent('download'),
+  backup.locator('[data-backup-export]').click(),
+])
+const encPath = await encDl.path()
+const encName = encDl.suggestedFilename()
+const encBytes = encPath ? fs.readFileSync(encPath) : Buffer.alloc(0)
+const encText = encBytes.toString('utf8')
+const encJson = encText ? JSON.parse(encText) : null
+await backup.locator('[data-backup-export-status]', { hasText: 'verschlüsselt' }).waitFor({ state: 'visible', timeout: 5_000 })
+check(
+  'Komplett-Sicherung verschlüsselt: Download verschlüsselt ohne Klartext-Titel',
+  /^Sondra-Sicherung-\d{4}-\d{2}-\d{2}\.sondra$/.test(encName) &&
+    encJson?.kind === 'sondra-komplett' &&
+    encJson?.encrypted === true &&
+    typeof encJson?.ciphertext === 'string' &&
+    encJson.ciphertext.length > 20 &&
+    !encText.includes('Frieren'),
+  encName,
+)
+
+// Clear local storage and reload so the encrypted import restores into an empty local state.
+await sbPage.evaluate(() => localStorage.clear())
+await sbPage.goto(BASE)
+await sbPage.locator('header [data-settings-button]').waitFor({ timeout: 15_000 })
+await sbPage.locator('header [data-settings-button]').click()
+await sbSheet.waitFor({ state: 'visible', timeout: 10_000 })
+await sbSheet.locator('[data-settings-nav="ueber"]').click()
+await backup.waitFor({ state: 'visible', timeout: 10_000 })
+
+const [chooser] = await Promise.all([
+  sbPage.waitForEvent('filechooser'),
+  backup.locator('[data-backup-import]').click(),
+])
+await chooser.setFiles({ name: encName, mimeType: 'application/json', buffer: encBytes })
+await backup.locator('[data-backup-locked]').waitFor({ state: 'visible', timeout: 10_000 })
+
+await backup.locator('[data-backup-unlock-password]').fill('falsch999')
+await backup.locator('[data-backup-unlock]').click()
+const backupError = backup.locator('[data-backup-error]')
+await backupError.waitFor({ state: 'visible', timeout: 15_000 })
+const errorText = await backupError.innerText()
+check(
+  'Verschlüsselte Sicherung mit falschem Passwort zeigt eine Fehlermeldung',
+  errorText.trim().length > 0 && (await backup.locator('[data-backup-preview]').count()) === 0,
+  errorText,
+)
+
+await backup.locator('[data-backup-unlock-password]').fill('geheim123')
+await backup.locator('[data-backup-unlock]').click()
+const preview = backup.locator('[data-backup-preview]')
+await preview.waitFor({ state: 'visible', timeout: 15_000 })
+const previewText = (await preview.innerText()).replace(/\s+/g, ' ')
+check(
+  'Richtiges Passwort öffnet die Vorschau mit Zählern',
+  /verschlüsselt/i.test(previewText) && /Merkliste\s+1\b/.test(previewText) && /Einstellungen\s+enthalten/.test(previewText),
+  previewText,
+)
+
+await backup.locator('[data-backup-apply]').click()
+const backupResult = backup.locator('[data-backup-result]')
+await backupResult.waitFor({ state: 'visible', timeout: 10_000 })
+const resultText = await backupResult.innerText()
+const restoredRaw = await sbPage.evaluate(() => localStorage.getItem('sondra:saved_links') ?? '')
+check(
+  'Zusammenführen stellt die Sicherung wieder her und zeigt die Erfolgszeile',
+  /Zusammengeführt:/.test(resultText) &&
+    /Merkliste \(1 neu\)/.test(resultText) &&
+    restoredRaw.includes('Frieren: Nach dem Ende der Reise'),
+  resultText,
+)
+await searchBackup.close()
 
 /* -- In the app: vibration ---------------------------------------------------------------------------------------- */
 const app = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })

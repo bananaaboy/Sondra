@@ -23,29 +23,61 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
   addDeviceFolder,
+  clampGalleryPan,
+  clampGalleryZoom,
   createFolder,
+  DEFAULT_SLIDESHOW_SECONDS,
   folderReadable,
+  formatGalleryZoom,
   importImages,
+  isGalleryFavorite,
   listFolders,
   listItems,
   moveImage,
+  nextSlideshowIndex,
+  pinchGalleryTransform,
   removeFolder,
   removeImage,
   renameFolder,
   SCREENSHOTS,
+  setGalleryEditLink,
+  SLIDESHOW_SECONDS,
+  slideshowProgress,
+  stepGalleryZoom,
+  toggleDoubleTapZoom,
+  toggleGalleryFavorite,
+  useGalleryMeta,
+  zoomAroundPoint,
   type FileSystemDirectoryHandleLike,
   type GalleryFolder,
   type GalleryItem,
+  type GalleryMetaTarget,
+  type GalleryViewTransform,
+  type SlideshowSeconds,
 } from '../../lib/gallery'
 import { saveBytes } from '../../lib/download'
 import { connectDrive, driveLinked, saveResultToDrive, useDrive } from '../../lib/googleDrive'
 import { onGalleryChange, syncGalleryWithDrive, useGallerySync } from '../../lib/galleryDrive'
+import { useSession } from '../../state/store'
 import { CoverTarget } from '../GalleryPicker'
 import { GalleryThumb, ratioOf, useObjectUrl } from '../GalleryThumb'
 import { SCENES } from '../StartArt'
 import { createZip } from '../../lib/zip'
 import { MenuItem, MoreMenu } from '../MerkParts'
 import { Button, Dialog, Select, TextInput } from '../ui/primitives'
+
+export {
+  clampGalleryPan,
+  clampGalleryZoom,
+  formatGalleryZoom,
+  nextSlideshowIndex,
+  pinchGalleryTransform,
+  SLIDESHOW_SECONDS,
+  slideshowProgress,
+  stepGalleryZoom,
+  toggleDoubleTapZoom,
+  zoomAroundPoint,
+}
 
 type PickerWindow = Window & { showDirectoryPicker?: (options?: { mode?: 'read' }) => Promise<FileSystemDirectoryHandleLike> }
 const canPick = typeof window !== 'undefined' && typeof (window as PickerWindow).showDirectoryPicker === 'function'
@@ -56,6 +88,15 @@ const fileName = (item: GalleryItem) => {
   return /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(base) ? base : `${base}.png`
 }
 
+const favoriteTargetOf = (item: GalleryItem, folder: GalleryFolder | null): GalleryMetaTarget => ({
+  id: item.id,
+  driveId: item.driveId,
+  name: item.name,
+  folderId: folder?.id,
+  folderKind: folder?.kind,
+  folderName: folder?.name,
+})
+
 function Icon({ children, className = 'size-[16px]' }: { children: ReactNode; className?: string }) {
   return (
     <svg viewBox="0 0 16 16" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -64,9 +105,39 @@ function Icon({ children, className = 'size-[16px]' }: { children: ReactNode; cl
   )
 }
 
+function StarIcon({ filled, className = 'size-[15px]' }: { filled: boolean; className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className}
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M8 2.2l1.75 3.55 3.92.57-2.83 2.76.67 3.9L8 11.14 4.49 12.98l.67-3.9-2.83-2.76 3.92-.57z" />
+    </svg>
+  )
+}
+
 const TIME = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 const INFO_KEY = 'sondra:galerie:infos'
+const SLIDESHOW_KEY = 'sondra:galerie:diashow'
+const OPEN_GALERIE_KEY = 'sondra:open-galerie'
+const OPEN_GALERIE_EVENT = 'sondra:galerie-open'
+
+function readSlideshowSeconds(): SlideshowSeconds {
+  try {
+    const raw = Number(localStorage.getItem(SLIDESHOW_KEY))
+    if ((SLIDESHOW_SECONDS as readonly number[]).includes(raw)) return raw as SlideshowSeconds
+  } catch {
+    /* ignore storage errors */
+  }
+  return DEFAULT_SLIDESHOW_SECONDS
+}
 
 const bytesText = (bytes: number) =>
   bytes < 1024 ? `${bytes} Byte` : bytes < 1024 * 1024 ? `${(bytes / 1024).toLocaleString('de-DE', { maximumFractionDigits: 0 })} KB` : `${(bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`
@@ -125,30 +196,61 @@ function Viewer({
   index,
   folders,
   folder,
+  initialSlideshow = false,
   onIndex,
   onClose,
   onChanged,
   onNote,
+  onOpenEditor,
 }: {
   items: GalleryItem[]
   index: number
   folders: GalleryFolder[]
   folder: GalleryFolder
+  initialSlideshow?: boolean
   onIndex: (index: number) => void
   onClose: () => void
   onChanged: () => void
   onNote: (text: string) => void
+  onOpenEditor: (item: GalleryItem, blob: Blob) => Promise<void>
 }) {
   const item = items[index]
+  const meta = useGalleryMeta()
   const [blob, setBlob] = useState<Blob | null>(null)
   const [asking, setAsking] = useState(false)
   const [covering, setCovering] = useState(false)
-  /** Fitted to the window, or at its own size to look closely (a click on the picture). */
-  const [zoom, setZoom] = useState(false)
+  const [openingEditor, setOpeningEditor] = useState(false)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   /** What „Als Cover verwenden“ did, said in the viewer itself. */
   const [said, setSaid] = useState<string | null>(null)
-  const swipe = useRef<{ x: number; y: number } | null>(null)
+  /** Slideshow state: off, playing, or paused; speed remembered on this device. */
+  const [slideshow, setSlideshow] = useState<'off' | 'playing' | 'paused'>(() => (initialSlideshow && items.length > 1 ? 'playing' : 'off'))
+  const [slideshowSeconds, setSlideshowSeconds] = useState<SlideshowSeconds>(readSlideshowSeconds)
+  /** Pinch-zoom & pan transform (GPU-composited translate3d + scale). */
+  const [view, setView] = useState<GalleryViewTransform>({ scale: 1, x: 0, y: 0 })
+  const [swipeOffset, setSwipeOffset] = useState(0)
+  const [interacting, setInteracting] = useState(false)
+  const viewRef = useRef(view)
+  viewRef.current = view
+
+  const stageRef = useRef<HTMLDivElement>(null)
+  const imgRef = useRef<HTMLImageElement>(null)
+  const progressBarRef = useRef<HTMLDivElement>(null)
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const pinchRef = useRef<{ startView: GalleryViewTransform; startMid: { x: number; y: number }; startDist: number } | null>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    viewX: number
+    viewY: number
+    moved: boolean
+    downAt: number
+    pointerType: string
+  } | null>(null)
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
+  const touchDoubleTapAtRef = useRef(0)
+
   /** The file's details beside the picture (1.3.5): when, how large, where it lies. Remembered on this device. */
   const [info, setInfo] = useState(() => localStorage.getItem(INFO_KEY) === '1')
   const showInfo = (on: boolean) => {
@@ -159,26 +261,155 @@ function Viewer({
       /* only for this visit */
     }
   }
+  const changeSlideshowSpeed = (seconds: SlideshowSeconds) => {
+    setSlideshowSeconds(seconds)
+    try {
+      localStorage.setItem(SLIDESHOW_KEY, String(seconds))
+    } catch {
+      /* only for this visit */
+    }
+  }
+  const stopSlideshow = useCallback(() => setSlideshow('off'), [])
+  const toggleSlideshow = useCallback(() => {
+    if (items.length <= 1) return
+    setView({ scale: 1, x: 0, y: 0 })
+    setSlideshow((state) => (state === 'playing' ? 'paused' : 'playing'))
+  }, [items.length])
+
+  const stageMetrics = useCallback(() => {
+    const stage = stageRef.current
+    if (!stage) return null
+    const rect = stage.getBoundingClientRect()
+    const viewport = { width: rect.width, height: rect.height }
+    const center = { x: rect.width / 2, y: rect.height / 2 }
+    const img = imgRef.current
+    const content = img && img.offsetWidth > 0 && img.offsetHeight > 0 ? { width: img.offsetWidth, height: img.offsetHeight } : viewport
+    return { rect, viewport, center, content }
+  }, [])
+
   useEffect(() => {
     let live = true
     setBlob(null)
     setAsking(false)
-    setZoom(false)
+    setView({ scale: 1, x: 0, y: 0 })
+    setSwipeOffset(0)
+    setInteracting(false)
+    pointersRef.current.clear()
+    pinchRef.current = null
+    dragRef.current = null
     setSize(null)
     void item?.blob().then((value) => live && setBlob(value))
     return () => {
       live = false
     }
   }, [item])
+
+  // Re-clamp pan when the window resizes while zoomed in.
+  useEffect(() => {
+    const onResize = () => {
+      const current = viewRef.current
+      if (current.scale <= 1.01) return
+      const metrics = stageMetrics()
+      if (!metrics) return
+      const clamped = clampGalleryPan(current, current.scale, metrics.viewport, metrics.content)
+      setView({ scale: current.scale, x: clamped.x, y: clamped.y })
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [stageMetrics])
+
+  // Stop slideshow when the tab/window hides or only one picture remains.
+  useEffect(() => {
+    if (items.length <= 1 && slideshow !== 'off') setSlideshow('off')
+  }, [items.length, slideshow])
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) setSlideshow((state) => (state === 'playing' ? 'paused' : state))
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  // Slideshow timer + GPU-composited progress bar animation.
+  const slideshowRunning = slideshow === 'playing' && Boolean(blob) && items.length > 1 && !covering && !asking
+  useEffect(() => {
+    const bar = progressBarRef.current
+    let animation: Animation | null = null
+    if (!slideshowRunning) {
+      if (bar) bar.style.transform = slideshow === 'paused' ? 'scaleX(0.35)' : 'scaleX(0)'
+      return undefined
+    }
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (bar) {
+      if (!reduced && typeof bar.animate === 'function') {
+        animation = bar.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
+          duration: slideshowSeconds * 1000,
+          easing: 'linear',
+          fill: 'forwards',
+        })
+      } else {
+        bar.style.transform = 'scaleX(1)'
+      }
+    }
+    const timer = window.setTimeout(() => {
+      const next = nextSlideshowIndex(index, items.length, true)
+      if (next !== null) onIndex(next)
+    }, slideshowSeconds * 1000)
+    return () => {
+      window.clearTimeout(timer)
+      animation?.cancel()
+    }
+  }, [slideshowRunning, slideshow, slideshowSeconds, index, items.length, onIndex])
+
   const url = useObjectUrl(blob)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => root.current?.focus(), [])
 
   if (!item) return null
-  const go = (step: number) => onIndex(Math.min(items.length - 1, Math.max(0, index + step)))
+  const fav = isGalleryFavorite(favoriteTargetOf(item, folder), meta)
+  const toggleFav = () => toggleGalleryFavorite(favoriteTargetOf(item, folder))
+  const zoomed = view.scale > 1.01
+  const goManual = (step: number) => {
+    stopSlideshow()
+    onIndex(Math.min(items.length - 1, Math.max(0, index + step)))
+  }
+  const jumpManual = (targetIndex: number) => {
+    stopSlideshow()
+    onIndex(Math.min(items.length - 1, Math.max(0, targetIndex)))
+  }
+  const resetZoom = () => setView({ scale: 1, x: 0, y: 0 })
+  const applyZoomStep = (nextScale: number, clientPoint?: { x: number; y: number }) => {
+    const metrics = stageMetrics()
+    if (!metrics) {
+      const clamped = clampGalleryZoom(nextScale)
+      setView({ scale: clamped, x: 0, y: 0 })
+      if (clamped > 1.01) stopSlideshow()
+      return
+    }
+    const point = clientPoint ? { x: clientPoint.x - metrics.rect.left, y: clientPoint.y - metrics.rect.top } : metrics.center
+    const next = zoomAroundPoint(viewRef.current, nextScale, point, metrics.center, metrics.viewport, metrics.content)
+    setView(next)
+    if (next.scale > 1.01) stopSlideshow()
+  }
+  const applyDoubleTap = (clientPoint?: { x: number; y: number }) => {
+    const metrics = stageMetrics()
+    if (!metrics) {
+      const nextScale = viewRef.current.scale > 1.05 ? 1 : 2.5
+      setView({ scale: nextScale, x: 0, y: 0 })
+      if (nextScale > 1.01) stopSlideshow()
+      return
+    }
+    const point = clientPoint ? { x: clientPoint.x - metrics.rect.left, y: clientPoint.y - metrics.rect.top } : metrics.center
+    const next = toggleDoubleTapZoom(viewRef.current, point, metrics.center, metrics.viewport, metrics.content)
+    setView(next)
+    if (next.scale > 1.01) stopSlideshow()
+  }
+
   const editable = folder.kind === 'app'
   const targets = folders.filter((other) => other.kind === 'app' && other.id !== folder.id)
   const after = () => {
+    stopSlideshow()
     onChanged()
     if (items.length <= 1) onClose()
     else onIndex(Math.min(index, items.length - 2))
@@ -187,7 +418,7 @@ function Viewer({
   const height = item.height ?? size?.h
   const btn = 'press inline-flex items-center gap-[7px] rounded-nav bg-white/10 px-[10px] py-[7px] hover:bg-white/20 disabled:opacity-40 max-sm:px-[9px] max-sm:py-[9px]'
   const side =
-    'press absolute top-1/2 z-[1] grid size-[48px] -translate-y-1/2 place-items-center rounded-pill bg-black/45 text-white backdrop-blur-[2px] transition-opacity hover:bg-black/65 disabled:pointer-events-none disabled:opacity-0'
+    'press absolute top-1/2 z-[1] grid size-[48px] -translate-y-1/2 place-items-center rounded-pill bg-black/55 text-white transition-opacity hover:bg-black/75 disabled:pointer-events-none disabled:opacity-0'
   return (
     <div
       ref={root}
@@ -197,15 +428,28 @@ function Viewer({
       tabIndex={-1}
       onKeyDown={(event) => {
         if (covering) return
-        if ((event.target as HTMLElement).tagName === 'SELECT') return
-        if (event.key === 'Escape') (zoom ? setZoom(false) : onClose())
-        else if (event.key === 'ArrowLeft') go(-1)
-        else if (event.key === 'ArrowRight') go(1)
-        else if (event.key === 'Home') onIndex(0)
-        else if (event.key === 'End') onIndex(items.length - 1)
-        else if (event.key === 'Delete' && editable) setAsking(true)
-        else if (event.key === 'z' || event.key === 'Z') setZoom((on) => !on)
-        else if (event.key === 'i' || event.key === 'I') showInfo(!info)
+        const tag = (event.target as HTMLElement).tagName
+        if (tag === 'SELECT') return
+        if (event.key === 'Escape') {
+          if (slideshow !== 'off') stopSlideshow()
+          else if (zoomed) resetZoom()
+          else onClose()
+        } else if (event.key === 'ArrowLeft') goManual(-1)
+        else if (event.key === 'ArrowRight') goManual(1)
+        else if (event.key === 'Home') jumpManual(0)
+        else if (event.key === 'End') jumpManual(items.length - 1)
+        else if (event.key === 'Delete' && editable) {
+          stopSlideshow()
+          setAsking(true)
+        } else if (event.key === 'z' || event.key === 'Z') applyDoubleTap()
+        else if (event.key === '+' || event.key === '=') applyZoomStep(stepGalleryZoom(viewRef.current.scale, 'in'))
+        else if (event.key === '-' || event.key === '_') applyZoomStep(stepGalleryZoom(viewRef.current.scale, 'out'))
+        else if (event.key === '0') resetZoom()
+        else if (event.key === 'f' || event.key === 'F') toggleFav()
+        else if (event.key === ' ' && tag !== 'BUTTON' && tag !== 'INPUT') {
+          event.preventDefault()
+          toggleSlideshow()
+        } else if (event.key === 'i' || event.key === 'I') showInfo(!info)
       }}
       className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink outline-none"
     >
@@ -225,6 +469,77 @@ function Viewer({
             {width && height ? ` · ${width} × ${height}` : ''}
           </span>
         </span>
+        <button
+          type="button"
+          data-gallery-favorite
+          aria-pressed={fav}
+          onClick={toggleFav}
+          title={fav ? 'Aus Favoriten entfernen (F)' : 'Als Favorit markieren (F)'}
+          className={`${btn} ${fav ? 'bg-white/25 text-amber-300' : ''}`}
+        >
+          <StarIcon filled={fav} className="size-[16px]" />
+          <span className="max-sm:sr-only">Favorit</span>
+        </button>
+        {items.length > 1 ? (
+          <>
+            <button
+              type="button"
+              data-gallery-slideshow
+              aria-pressed={slideshow === 'playing'}
+              onClick={toggleSlideshow}
+              title={slideshow === 'playing' ? 'Diashow pausieren (Leertaste)' : 'Diashow starten (Leertaste)'}
+              className={`${btn} ${slideshow === 'playing' ? 'bg-white/25 font-semibold' : ''}`}
+            >
+              <Icon>
+                {slideshow === 'playing' ? (
+                  <>
+                    <path d="M5.5 3.5v9M10.5 3.5v9" />
+                  </>
+                ) : (
+                  <path d="M5 3.5l7.5 4.5L5 12.5z" />
+                )}
+              </Icon>
+              <span className="max-sm:sr-only">{slideshow === 'playing' ? 'Pause' : slideshow === 'paused' ? 'Weiter' : 'Diashow'}</span>
+            </button>
+            {slideshow !== 'off' ? (
+              <select
+                aria-label="Diashow-Tempo"
+                data-gallery-slideshow-speed
+                value={slideshowSeconds}
+                onChange={(event) => changeSlideshowSpeed(Number(event.target.value) as SlideshowSeconds)}
+                className="press value rounded-nav bg-white/10 px-[8px] py-[7px] text-stage-ink"
+              >
+                {SLIDESHOW_SECONDS.map((sec) => (
+                  <option key={sec} value={sec} className="text-black">
+                    {sec} s
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </>
+        ) : null}
+        <button
+          type="button"
+          data-gallery-edit
+          disabled={!blob || openingEditor}
+          onClick={async () => {
+            if (!blob) return
+            stopSlideshow()
+            setOpeningEditor(true)
+            try {
+              await onOpenEditor(item, blob)
+            } finally {
+              setOpeningEditor(false)
+            }
+          }}
+          className={btn}
+        >
+          <Icon>
+            <path d="M11.5 2.5l2 2-7.5 7.5-2.8.8.8-2.8z" />
+            <path d="M9.8 4.2l2 2" />
+          </Icon>
+          <span className="max-sm:sr-only">Im Bild-Werkzeug öffnen</span>
+        </button>
         <button type="button" aria-pressed={info} onClick={() => showInfo(!info)} className={`${btn} ${info ? 'bg-white/25' : ''}`} data-gallery-info-toggle>
           <Icon>
             <circle cx="8" cy="8" r="6" />
@@ -232,7 +547,7 @@ function Viewer({
           </Icon>
           <span className="max-sm:sr-only">Infos</span>
         </button>
-        <button type="button" disabled={!blob} onClick={() => setCovering(true)} className={`${btn} font-semibold`}>
+        <button type="button" disabled={!blob} onClick={() => (stopSlideshow(), setCovering(true))} className={`${btn} font-semibold`}>
           <Icon>
             <rect x="3.5" y="2" width="9" height="12" rx="1.5" />
             <path d="M3.5 10.5l3-3 2.5 2.5 1.5-1.5 2 2" />
@@ -305,7 +620,7 @@ function Viewer({
               </button>
             </>
           ) : (
-            <button type="button" onClick={() => setAsking(true)} className={btn}>
+            <button type="button" onClick={() => (stopSlideshow(), setAsking(true))} className={btn}>
               <Icon>
                 <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5" />
               </Icon>
@@ -314,6 +629,16 @@ function Viewer({
           )
         ) : null}
       </div>
+      {slideshow !== 'off' ? (
+        <div className="h-[2px] w-full overflow-hidden bg-white/15" aria-hidden>
+          <div
+            ref={progressBarRef}
+            data-gallery-slideshow-progress
+            className="h-full w-full origin-left bg-stage-ink/85"
+            style={{ transform: 'scaleX(0)' }}
+          />
+        </div>
+      ) : null}
       {said ? (
         <p role="status" className="m-0 px-[max(12px,var(--edge-left))] pt-[8px] text-small">
           {said}
@@ -322,37 +647,179 @@ function Viewer({
       <div className="flex min-h-0 flex-1">
       <div className="relative min-h-0 min-w-0 flex-1">
         <div
-          className={`absolute inset-0 flex p-[12px] ${zoom ? 'items-start justify-start overflow-auto' : 'items-center justify-center overflow-hidden'}`}
+          ref={stageRef}
+          style={{ touchAction: 'none' }}
+          className="absolute inset-0 flex select-none items-center justify-center overflow-hidden p-[12px]"
+          onDoubleClick={(event) => {
+            if (Date.now() - touchDoubleTapAtRef.current < 450) return
+            applyDoubleTap({ x: event.clientX, y: event.clientY })
+          }}
           onPointerDown={(event) => {
-            if (event.pointerType === 'touch' && !zoom) swipe.current = { x: event.clientX, y: event.clientY }
+            if (event.pointerType === 'mouse' && event.button !== 0) return
+            const metrics = stageMetrics()
+            if (!metrics) return
+            pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+            event.currentTarget.setPointerCapture?.(event.pointerId)
+            if (pointersRef.current.size === 2) {
+              stopSlideshow()
+              dragRef.current = null
+              setSwipeOffset(0)
+              const [p1, p2] = [...pointersRef.current.values()]
+              const startMid = { x: (p1.x + p2.x) / 2 - metrics.rect.left, y: (p1.y + p2.y) / 2 - metrics.rect.top }
+              const startDist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y))
+              pinchRef.current = { startView: viewRef.current, startMid, startDist }
+              setInteracting(true)
+            } else if (pointersRef.current.size === 1) {
+              dragRef.current = {
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                viewX: viewRef.current.x,
+                viewY: viewRef.current.y,
+                moved: false,
+                downAt: Date.now(),
+                pointerType: event.pointerType,
+              }
+            }
+          }}
+          onPointerMove={(event) => {
+            if (!pointersRef.current.has(event.pointerId)) return
+            pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+            const metrics = stageMetrics()
+            if (!metrics) return
+            if (pointersRef.current.size >= 2 && pinchRef.current) {
+              const [p1, p2] = [...pointersRef.current.values()]
+              const currentMid = { x: (p1.x + p2.x) / 2 - metrics.rect.left, y: (p1.y + p2.y) / 2 - metrics.rect.top }
+              const currentDist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y))
+              const next = pinchGalleryTransform(
+                pinchRef.current.startView,
+                pinchRef.current.startMid,
+                currentMid,
+                currentDist / pinchRef.current.startDist,
+                metrics.center,
+                metrics.viewport,
+                metrics.content,
+              )
+              setView(next)
+              return
+            }
+            const drag = dragRef.current
+            if (!drag || drag.pointerId !== event.pointerId) return
+            const dx = event.clientX - drag.startX
+            const dy = event.clientY - drag.startY
+            if (!drag.moved && Math.hypot(dx, dy) > 6) {
+              drag.moved = true
+              setInteracting(true)
+            }
+            if (viewRef.current.scale > 1.01) {
+              const clamped = clampGalleryPan({ x: drag.viewX + dx, y: drag.viewY + dy }, viewRef.current.scale, metrics.viewport, metrics.content)
+              setView({ scale: viewRef.current.scale, x: clamped.x, y: clamped.y })
+            } else if (drag.pointerType === 'touch' && drag.moved) {
+              if (Math.abs(dx) > Math.abs(dy)) {
+                const atEdge = (index === 0 && dx > 0) || (index >= items.length - 1 && dx < 0)
+                setSwipeOffset(atEdge ? dx * 0.25 : dx)
+              } else {
+                setSwipeOffset(0)
+              }
+            }
           }}
           onPointerUp={(event) => {
-            const from = swipe.current
-            swipe.current = null
-            if (!from) return
-            const dx = event.clientX - from.x
-            if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(event.clientY - from.y)) go(dx < 0 ? 1 : -1)
+            pointersRef.current.delete(event.pointerId)
+            try {
+              event.currentTarget.releasePointerCapture?.(event.pointerId)
+            } catch {
+              /* pointer may not be captured */
+            }
+            if (pinchRef.current) {
+              if (pointersRef.current.size < 2) {
+                pinchRef.current = null
+                if (pointersRef.current.size === 1 && viewRef.current.scale > 1.01) {
+                  const [[remainingId, point]] = [...pointersRef.current.entries()]
+                  dragRef.current = {
+                    pointerId: remainingId,
+                    startX: point.x,
+                    startY: point.y,
+                    viewX: viewRef.current.x,
+                    viewY: viewRef.current.y,
+                    moved: true,
+                    downAt: Date.now(),
+                    pointerType: event.pointerType,
+                  }
+                } else {
+                  setInteracting(false)
+                }
+              }
+              return
+            }
+            const drag = dragRef.current
+            if (!drag || drag.pointerId !== event.pointerId) return
+            dragRef.current = null
+            const dx = event.clientX - drag.startX
+            const dy = event.clientY - drag.startY
+            setSwipeOffset(0)
+            setInteracting(false)
+            if (viewRef.current.scale <= 1.01 && drag.pointerType === 'touch' && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+              goManual(dx < 0 ? 1 : -1)
+              lastTapRef.current = null
+            } else if (drag.pointerType === 'touch' && !drag.moved && Date.now() - drag.downAt < 320) {
+              const now = Date.now()
+              const prev = lastTapRef.current
+              if (prev && now - prev.time < 320 && Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 36) {
+                lastTapRef.current = null
+                touchDoubleTapAtRef.current = now
+                applyDoubleTap({ x: event.clientX, y: event.clientY })
+              } else {
+                lastTapRef.current = { time: now, x: event.clientX, y: event.clientY }
+              }
+            }
+          }}
+          onPointerCancel={(event) => {
+            pointersRef.current.delete(event.pointerId)
+            if (pointersRef.current.size < 2) pinchRef.current = null
+            if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null
+            setSwipeOffset(0)
+            setInteracting(false)
           }}
         >
           {url ? (
             <img
+              ref={imgRef}
               src={url}
               alt={item.name}
+              draggable={false}
               onLoad={(event) => setSize({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })}
-              onClick={() => setZoom((on) => !on)}
-              title={zoom ? 'Einpassen (Z)' : 'In Originalgrösse ansehen (Z)'}
-              className={zoom ? 'm-auto max-w-none cursor-zoom-out' : 'max-h-full max-w-full cursor-zoom-in object-contain'}
+              title={zoomed ? 'Doppelklick zum Einpassen (0)' : 'Doppelklick zum Vergrössern (+/−)'}
+              style={{
+                transform: `translate3d(${view.x + swipeOffset}px, ${view.y}px, 0) scale(${view.scale})`,
+                transformOrigin: 'center center',
+                willChange: zoomed || interacting ? 'transform' : undefined,
+              }}
+              className={`max-h-full max-w-full object-contain ${
+                interacting ? 'transition-none' : 'transition-transform duration-[150ms] ease-out motion-reduce:transition-none'
+              } ${zoomed ? (interacting ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'}`}
             />
           ) : (
             <span className="m-auto text-small opacity-70">Lädt …</span>
           )}
         </div>
-        <button type="button" disabled={index === 0} onClick={() => go(-1)} className={`${side} left-[12px]`} aria-label="Voriges Bild">
+        {zoomed ? (
+          <button
+            type="button"
+            data-gallery-zoom-badge
+            onClick={resetZoom}
+            title="Zoom zurücksetzen (0)"
+            aria-label={`Zoom ${formatGalleryZoom(view.scale)}, klicken zum Zurücksetzen`}
+            className="press value absolute bottom-[14px] left-1/2 z-[2] -translate-x-1/2 rounded-pill bg-black/65 px-[12px] py-[5px] text-small font-semibold text-white hover:bg-black/80"
+          >
+            {formatGalleryZoom(view.scale)}
+          </button>
+        ) : null}
+        <button type="button" disabled={index === 0} onClick={() => goManual(-1)} className={`${side} left-[12px]`} aria-label="Voriges Bild">
           <Icon className="size-[20px]">
             <path d="M10 3.5 5.5 8l4.5 4.5" />
           </Icon>
         </button>
-        <button type="button" disabled={index >= items.length - 1} onClick={() => go(1)} className={`${side} right-[12px]`} aria-label="Nächstes Bild">
+        <button type="button" disabled={index >= items.length - 1} onClick={() => goManual(1)} className={`${side} right-[12px]`} aria-label="Nächstes Bild">
           <Icon className="size-[20px]">
             <path d="M6 3.5 10.5 8 6 12.5" />
           </Icon>
@@ -361,7 +828,7 @@ function Viewer({
       {info ? <FileInfo item={item} folder={folder} blob={blob} width={width} height={height} onClose={() => showInfo(false)} /> : null}
       </div>
       <p className="m-0 flex max-w-none flex-wrap gap-x-[14px] border-t border-white/10 px-[max(12px,var(--edge-left))] pb-[max(8px,var(--edge-bottom))] pt-[8px] text-small opacity-80 max-sm:hidden">
-        <span>← → blättern · Z vergrössern · I Infos · Esc schliesst</span>
+        <span>← → blättern · +/−/0 Zoom · F Favorit · Leertaste Diashow · I Infos · Esc schliesst</span>
       </p>
       {covering ? (
         <CoverTarget
@@ -413,20 +880,34 @@ function usePhone(): boolean {
 
 export function GalleryPanel() {
   const [folders, setFolders] = useState<GalleryFolder[]>([])
-  const [current, setCurrent] = useState<string>(SCREENSHOTS)
+  const [current, setCurrent] = useState<string>(() => {
+    try {
+      const pending = sessionStorage.getItem(OPEN_GALERIE_KEY)?.trim()
+      if (pending) return pending
+    } catch {
+      /* ignore storage errors */
+    }
+    return SCREENSHOTS
+  })
   const [items, setItems] = useState<GalleryItem[] | null>(null)
   const [viewing, setViewing] = useState<number | null>(null)
+  const [startSlideshow, setStartSlideshow] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [dialog, setDialog] = useState<'new' | 'rename' | 'remove' | null>(null)
   const [name, setName] = useState('')
   const [locked, setLocked] = useState(false)
   const [query, setQuery] = useState('')
+  const [onlyFavorites, setOnlyFavorites] = useState(false)
   const [look, setLook] = useState<Look>(readLook)
   const [choosing, setChoosing] = useState(false)
   const [chosen, setChosen] = useState<Set<string>>(() => new Set())
   const [askingMany, setAskingMany] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const meta = useGalleryMeta()
+  const addAsset = useSession((state) => state.addAsset)
+  const setActiveAsset = useSession((state) => state.setActiveAsset)
+  const setPanel = useSession((state) => state.setPanel)
   /** Bumped when a tile learns its form, so its row is laid out again. */
   const [, setMeasured] = useState(0)
   /** Many tiles learn their form at once as previews arrive: one new layout per frame, not one per tile. */
@@ -448,6 +929,37 @@ export function GalleryPanel() {
   const reloadFolders = useCallback(async () => setFolders(await listFolders()), [])
   useEffect(() => {
     void reloadFolders()
+  }, [reloadFolders])
+
+  // Global search & return-from-editor hook: switch directly to the requested gallery folder.
+  useEffect(() => {
+    const consumePending = (explicit?: string | null) => {
+      let target = explicit?.trim() || ''
+      try {
+        const stored = sessionStorage.getItem(OPEN_GALERIE_KEY)
+        if (stored) {
+          sessionStorage.removeItem(OPEN_GALERIE_KEY)
+          if (!target) target = stored.trim()
+        }
+      } catch {
+        /* ignore storage errors */
+      }
+      if (!target) return
+      setViewing(null)
+      setStartSlideshow(false)
+      setOnlyFavorites(false)
+      setQuery('')
+      setCurrent(target)
+      void reloadFolders()
+    }
+    consumePending()
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ folderId?: unknown } | string | null>).detail
+      const folderId = typeof detail === 'string' ? detail : typeof detail?.folderId === 'string' ? detail.folderId : null
+      consumePending(folderId)
+    }
+    window.addEventListener(OPEN_GALERIE_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_GALERIE_EVENT, onOpen)
   }, [reloadFolders])
 
   // Only the latest read may answer: a slow device folder that finishes after
@@ -474,6 +986,8 @@ export function GalleryPanel() {
   useEffect(() => {
     setItems(null)
     setViewing(null)
+    setStartSlideshow(false)
+    setOnlyFavorites(false)
     setChoosing(false)
     setChosen(new Set())
     setAskingMany(false)
@@ -630,10 +1144,12 @@ export function GalleryPanel() {
       /* the choice is for this visit then */
     }
   }
+  const isFav = (item: GalleryItem) => isGalleryFavorite(favoriteTargetOf(item, folder), meta)
+  const favoriteCount = (items ?? []).reduce((sum, item) => sum + (isFav(item) ? 1 : 0), 0)
   const needle = query.trim().toLowerCase()
   const sort: LookSort = folder?.kind === 'device' && look.sort !== 'name' ? 'name' : look.sort
   const shown = (items ?? [])
-    .filter((item) => !needle || item.name.toLowerCase().includes(needle) || (item.from ?? '').toLowerCase().includes(needle))
+    .filter((item) => (!onlyFavorites || isFav(item)) && (!needle || item.name.toLowerCase().includes(needle) || (item.from ?? '').toLowerCase().includes(needle)))
     .sort((a, b) =>
       sort === 'name'
         ? a.name.localeCompare(b.name, 'de', { numeric: true, sensitivity: 'base' })
@@ -646,6 +1162,52 @@ export function GalleryPanel() {
   const rowHeight = look.size === 'gross' ? (phone ? 180 : 260) : phone ? 112 : 168
   const editable = folder?.kind === 'app'
   const chosenItems = shown.filter((item) => chosen.has(item.id))
+  const openViewerAt = (idx: number, slideshow = false) => {
+    setStartSlideshow(slideshow)
+    setViewing(idx)
+  }
+  const launchSlideshow = () => {
+    if (shown.length === 0) return
+    const firstPicked = choosing && chosen.size > 0 ? shown.findIndex((item) => chosen.has(item.id)) : 0
+    openViewerAt(firstPicked >= 0 ? firstPicked : 0, true)
+  }
+  const openInImageTool = async (item: GalleryItem, loadedBlob?: Blob | null) => {
+    if (!folder) return
+    try {
+      setBusy('Öffnet im Bild-Werkzeug …')
+      const blob = loadedBlob ?? (await item.blob())
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      const mime = blob.type || mimeOf(item.name)
+      const asset = addAsset({
+        name: fileName(item),
+        bytes,
+        source: blob,
+        mime,
+        sizeBytes: bytes.byteLength,
+        kind: 'image',
+        audio: null,
+        durationSeconds: null,
+        origin: 'file',
+      })
+      setActiveAsset(asset.id)
+      setGalleryEditLink({
+        itemId: item.id,
+        folderId: folder.id,
+        folderKind: folder.kind,
+        folderName: folder.name,
+        name: item.name,
+        assetId: asset.id,
+        driveId: item.driveId,
+      })
+      setViewing(null)
+      setStartSlideshow(false)
+      setPanel('images')
+    } catch {
+      setNote('Das Bild liess sich nicht im Bild-Werkzeug öffnen.')
+    } finally {
+      setBusy(null)
+    }
+  }
   const toggle = (id: string) =>
     setChosen((current) => {
       const next = new Set(current)
@@ -902,8 +1464,23 @@ export function GalleryPanel() {
           {/* -- find, order, size, choose ---------------------------------------- */}
           <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[8px] text-small">
             <span className="value text-prose">
-              {needle ? `${shown.length} von ${items.length.toLocaleString('de-DE')}` : items.length.toLocaleString('de-DE')} {items.length === 1 ? 'Bild' : 'Bilder'}
+              {needle || onlyFavorites ? `${shown.length} von ${items.length.toLocaleString('de-DE')}` : items.length.toLocaleString('de-DE')} {items.length === 1 ? 'Bild' : 'Bilder'}
             </span>
+            <button
+              type="button"
+              data-gallery-filter="favorites"
+              aria-pressed={onlyFavorites}
+              onClick={() => setOnlyFavorites((on) => !on)}
+              className={`press inline-flex items-center gap-[6px] rounded-pill px-[11px] py-[5px] text-small transition-colors duration-[var(--dur-fast)] ${
+                onlyFavorites
+                  ? 'bg-ink font-semibold text-on-ink'
+                  : 'bg-raised font-medium text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'
+              }`}
+            >
+              <StarIcon filled={onlyFavorites || favoriteCount > 0} className={`size-[14px] ${onlyFavorites ? '' : favoriteCount > 0 ? 'text-amber-500' : ''}`} />
+              <span>Favoriten</span>
+              <span className={`value ${onlyFavorites ? 'opacity-85' : 'text-muted'}`}>{favoriteCount}</span>
+            </button>
             {items.length > 6 ? (
               <TextInput
                 type="search"
@@ -1019,6 +1596,12 @@ export function GalleryPanel() {
                 ))}
               </span>
               ) : null}
+              <Button size="sm" variant="quiet" data-gallery-slideshow disabled={shown.length === 0} onClick={launchSlideshow}>
+                <Icon className="size-[14px]">
+                  <path d="M5 3.5l7.5 4.5L5 12.5z" />
+                </Icon>
+                <span className="max-sm:sr-only">Diashow</span>
+              </Button>
               <Button size="sm" variant={choosing ? 'primary' : 'quiet'} aria-pressed={choosing} onClick={() => (choosing ? stopChoosing() : setChoosing(true))}>
                 {choosing ? 'Fertig' : 'Auswählen'}
               </Button>
@@ -1026,11 +1609,49 @@ export function GalleryPanel() {
           </div>
 
           {shown.length === 0 ? (
-            <p className="m-0 text-body text-prose">Kein Bild heisst so.</p>
+            onlyFavorites && !needle ? (
+              <div className="flex flex-col items-start gap-[10px] rounded-card bg-panel-soft p-[18px]">
+                <p className="m-0 text-body text-prose">
+                  In „{folder?.name ?? 'diesem Ordner'}“ gibt es noch keine Favoriten. Markieren Sie Bilder mit dem Stern, damit sie hier erscheinen.
+                </p>
+                <Button size="sm" variant="quiet" onClick={() => setOnlyFavorites(false)}>
+                  Alle Bilder zeigen
+                </Button>
+              </div>
+            ) : (
+              <p className="m-0 text-body text-prose">{onlyFavorites ? 'Kein Favorit heisst so.' : 'Kein Bild heisst so.'}</p>
+            )
           ) : (
             <div className="flex flex-col gap-[20px]">
               {groups.map((group, groupIndex) => {
                 const before = groups.slice(0, groupIndex).reduce((sum, entry) => sum + entry.items.length, 0)
+                const tileStar = (item: GalleryItem, fav: boolean) => (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    data-gallery-favorite
+                    aria-pressed={fav}
+                    aria-label={fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
+                    title={fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      toggleGalleryFavorite(favoriteTargetOf(item, folder))
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      toggleGalleryFavorite(favoriteTargetOf(item, folder))
+                    }}
+                    className={`press absolute left-[8px] top-[8px] z-[1] grid size-[28px] cursor-pointer place-items-center rounded-pill transition-opacity duration-[var(--dur-fast)] ${
+                      fav
+                        ? 'bg-black/60 text-amber-300 opacity-95 hover:bg-black/75'
+                        : 'bg-black/45 text-white/90 opacity-0 hover:bg-black/65 hover:text-white group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 focus-visible:opacity-100'
+                    }`}
+                  >
+                    <StarIcon filled={fav} className="size-[14px]" />
+                  </span>
+                )
                 return (
                   <section key={`${group.label}-${groupIndex}`} aria-label={group.label || undefined} className="flex flex-col gap-[10px]">
                     {group.label && groups.length > 1 ? (
@@ -1042,10 +1663,11 @@ export function GalleryPanel() {
                     {look.mode === 'liste' ? (
                       <ul className="m-0 flex max-w-none list-none flex-col p-0" data-gallery-list>
                         {group.items.map((item, index) => {
-                          const open = () => (choosing ? toggle(item.id) : setViewing(before + index))
+                          const open = () => (choosing ? toggle(item.id) : openViewerAt(before + index))
                           const picked = choosing && chosen.has(item.id)
+                          const fav = isFav(item)
                           return (
-                            <li key={item.id} className="cv-row flex max-w-none items-center gap-[12px] border-b border-line py-[8px] last:border-b-0">
+                            <li key={item.id} className="cv-row group/tile flex max-w-none items-center gap-[12px] border-b border-line py-[8px] last:border-b-0">
                               <span className="size-[52px] shrink-0">
                                 <GalleryThumb item={item} flow quiet selected={picked} onRatio={remeasure} onOpen={open} />
                               </span>
@@ -1055,6 +1677,31 @@ export function GalleryPanel() {
                                   {[item.width && item.height ? `${item.width} × ${item.height}` : '', item.from ? `aus ${item.from}` : '', item.remote ? 'in Drive' : ''].filter(Boolean).join(' · ')}
                                 </span>
                               </button>
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                data-gallery-favorite
+                                aria-pressed={fav}
+                                aria-label={fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
+                                title={fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  toggleGalleryFavorite(favoriteTargetOf(item, folder))
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key !== 'Enter' && event.key !== ' ') return
+                                  event.preventDefault()
+                                  event.stopPropagation()
+                                  toggleGalleryFavorite(favoriteTargetOf(item, folder))
+                                }}
+                                className={`press grid size-[32px] shrink-0 cursor-pointer place-items-center rounded-nav transition-opacity duration-[var(--dur-fast)] ${
+                                  fav
+                                    ? 'text-amber-500 opacity-100 hover:bg-panel-soft'
+                                    : 'text-muted opacity-0 hover:bg-panel-soft hover:text-ink group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 focus-visible:opacity-100'
+                                }`}
+                              >
+                                <StarIcon filled={fav} className="size-[16px]" />
+                              </span>
                             </li>
                           )
                         })}
@@ -1065,28 +1712,33 @@ export function GalleryPanel() {
                         style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${look.size === 'gross' ? (phone ? 150 : 220) : phone ? 96 : 140}px, 1fr))` }}
                         data-gallery-grid
                       >
-                        {group.items.map((item, index) => (
-                          <li key={item.id} className="aspect-square max-w-none">
-                            <GalleryThumb
-                              item={item}
-                              flow
-                              selected={choosing && chosen.has(item.id)}
-                              label={choosing ? `${item.name} ${chosen.has(item.id) ? 'abwählen' : 'auswählen'}` : undefined}
-                              onRatio={remeasure}
-                              onOpen={() => (choosing ? toggle(item.id) : setViewing(before + index))}
-                            />
-                          </li>
-                        ))}
+                        {group.items.map((item, index) => {
+                          const fav = isFav(item)
+                          return (
+                            <li key={item.id} className="group/tile relative aspect-square max-w-none">
+                              <GalleryThumb
+                                item={item}
+                                flow
+                                selected={choosing && chosen.has(item.id)}
+                                label={choosing ? `${item.name} ${chosen.has(item.id) ? 'abwählen' : 'auswählen'}` : undefined}
+                                onRatio={remeasure}
+                                onOpen={() => (choosing ? toggle(item.id) : openViewerAt(before + index))}
+                              />
+                              {tileStar(item, fav)}
+                            </li>
+                          )
+                        })}
                       </ul>
                     ) : (
                     /* Rows that keep each picture's form: a tile grows with its width, the last row does not stretch. */
                     <ul className="m-0 flex max-w-none list-none flex-wrap gap-[8px] p-0">
                       {group.items.map((item, index) => {
                         const ratio = Math.min(2.4, Math.max(0.45, ratioOf(item) ?? 0.75))
+                        const fav = isFav(item)
                         return (
                           <li
                             key={item.id}
-                            className="max-w-none"
+                            className="group/tile relative max-w-none"
                             style={{ flexGrow: ratio, flexBasis: `${Math.round(ratio * rowHeight)}px`, height: rowHeight, minWidth: 0 }}
                           >
                             <GalleryThumb
@@ -1095,8 +1747,9 @@ export function GalleryPanel() {
                               selected={choosing && chosen.has(item.id)}
                               label={choosing ? `${item.name} ${chosen.has(item.id) ? 'abwählen' : 'auswählen'}` : undefined}
                               onRatio={remeasure}
-                              onOpen={() => (choosing ? toggle(item.id) : setViewing(before + index))}
+                              onOpen={() => (choosing ? toggle(item.id) : openViewerAt(before + index))}
                             />
+                            {tileStar(item, fav)}
                           </li>
                         )
                       })}
@@ -1127,6 +1780,11 @@ export function GalleryPanel() {
           </Button>
           {chosen.size > 0 ? (
             <>
+              {chosenItems.length === 1 ? (
+                <Button size="sm" variant="quiet" data-gallery-edit onClick={() => void openInImageTool(chosenItems[0])}>
+                  Im Bild-Werkzeug öffnen
+                </Button>
+              ) : null}
               <Button size="sm" variant="quiet" onClick={() => void zipChosen()}>
                 Als ZIP speichern
               </Button>
@@ -1169,7 +1827,18 @@ export function GalleryPanel() {
       ) : null}
 
       {viewing !== null && shown.length > 0 && folder ? (
-        <Viewer items={shown} index={Math.min(viewing, shown.length - 1)} folders={folders} folder={folder} onIndex={setViewing} onClose={() => setViewing(null)} onChanged={() => void reloadItems()} onNote={setNote} />
+        <Viewer
+          items={shown}
+          index={Math.min(viewing, shown.length - 1)}
+          folders={folders}
+          folder={folder}
+          initialSlideshow={startSlideshow}
+          onIndex={setViewing}
+          onClose={() => (setViewing(null), setStartSlideshow(false))}
+          onChanged={() => void reloadItems()}
+          onNote={setNote}
+          onOpenEditor={(item, loadedBlob) => openInImageTool(item, loadedBlob)}
+        />
       ) : null}
 
       <Dialog open={dialog === 'new' || dialog === 'rename'} onClose={() => setDialog(null)} title={dialog === 'rename' ? 'Ordner umbenennen' : 'Neuer Ordner'} size="md">

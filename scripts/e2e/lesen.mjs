@@ -1930,6 +1930,151 @@ async function saveKeepsHeader(page, label) {
   await phone.context.close()
 }
 
+// 1.3.6: page bookmarks („Stellen merken“), auto margin trim („Ränder abschneiden“) and global search to a series.
+{
+  /** A PNG with a uniform border around coloured content so auto-trim detects all four edges cleanly. */
+  const borderedPng = (w, h, border, bg, fg) => {
+    const outer = Buffer.alloc(1 + w * 3)
+    const inner = Buffer.alloc(1 + w * 3)
+    for (let x = 0; x < w; x += 1) {
+      outer.set(bg, 1 + x * 3)
+      inner.set(x >= border && x < w - border ? fg : bg, 1 + x * 3)
+    }
+    const raw = Buffer.concat(Array.from({ length: h }, (_, y) => (y >= border && y < h - border ? inner : outer)))
+    const head = Buffer.alloc(13)
+    head.writeUInt32BE(w, 0)
+    head.writeUInt32BE(h, 4)
+    head.set([8, 2, 0, 0, 0], 8)
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+  }
+  const trimTree = {
+    ...encoded,
+    'downloads/MangaDex/Berserk/Chapter 1/001.png': borderedPng(400, 600, 60, [255, 255, 255], [40, 90, 180]).toString('base64'),
+    'downloads/MangaDex/Berserk/Chapter 1/002.png': borderedPng(400, 600, 60, [255, 255, 255], [180, 60, 50]).toString('base64'),
+    'downloads/MangaDex/Berserk/Chapter 1/003.png': borderedPng(400, 600, 60, [255, 255, 255], [40, 150, 80]).toString('base64'),
+  }
+  const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true, tree: trimTree })
+  await page.goto(`${BASE}#lesen`)
+  await toLibrary(page, 15_000)
+
+  // Page bookmarks: set bookmark with note on page 2, move on, verify series section, jump back, remove cleanly.
+  await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  check('Lesezeichen: ohne gemerkte Stellen kein Bereich „Lesezeichen“ auf der Serienseite', (await page.locator('[data-series-bookmarks]').count()) === 0)
+  await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  await dialog(page).getByRole('button', { name: 'Seite', exact: true }).click()
+  await page.waitForTimeout(300)
+  await page.keyboard.press('ArrowRight')
+  await dialog(page).getByText('2/3').waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('Lesezeichen: Ausgangslage auf Seite 2/3', (await dialog(page).getByText('2/3').count()) === 1)
+
+  const bmBtn = dialog(page).locator('[data-reader-bookmark]')
+  await bmBtn.click()
+  const bmPop = dialog(page).locator('[data-reader-bookmark-popover]')
+  await bmPop.waitFor({ timeout: 5_000 })
+  check(
+    'Lesezeichen: Knopf markiert Seite 2 und öffnet das Notiz-Popover',
+    (await bmBtn.getAttribute('aria-pressed')) === 'true' &&
+      (await bmBtn.getAttribute('data-bookmarked')) === 'true' &&
+      /Seite 2/.test((await bmPop.textContent()) ?? ''),
+  )
+  await bmPop.getByLabel('Notiz zum Lesezeichen').fill('Starke Szene im Kampf')
+  await bmPop.getByRole('button', { name: 'Fertig' }).click()
+  await bmPop.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+
+  // Move to page 3 so the saved chapter stand differs from the bookmarked page 2, then close the reader.
+  await page.keyboard.press('ArrowRight')
+  await dialog(page).getByText('3/3').waitFor({ timeout: 5_000 }).catch(() => undefined)
+  await page.waitForTimeout(400)
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+
+  const bmSection = page.locator('[data-series-bookmarks]')
+  await bmSection.waitFor({ timeout: 5_000 })
+  const bmSectionText = (await bmSection.textContent()) ?? ''
+  check(
+    'Lesezeichen: auf der Serienseite erscheint „Lesezeichen“ mit Kapitel, Seite und Notiz',
+    /Kapitel 1/.test(bmSectionText) && /Seite 2/.test(bmSectionText) && /Starke Szene im Kampf/.test(bmSectionText),
+    bmSectionText,
+  )
+
+  await bmSection.locator('[data-series-bookmark] > button').first().click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  await dialog(page).getByText('2/3').waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check(
+    'Lesezeichen: Klick auf den Eintrag springt direkt zurück ins Kapitel auf die gemerkte Seite',
+    (await dialog(page).getByText('2/3').count()) === 1 && (await bmBtn.getAttribute('data-bookmarked')) === 'true',
+  )
+
+  await page.keyboard.press('b')
+  await bmPop.waitFor({ timeout: 5_000 })
+  check('Lesezeichen: Taste B öffnet das bestehende Lesezeichen samt gespeicherter Notiz', (await bmPop.getByLabel('Notiz zum Lesezeichen').inputValue()) === 'Starke Szene im Kampf')
+  await bmPop.getByRole('button', { name: 'Entfernen' }).click()
+  await bmPop.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  check('Lesezeichen: Entfernen löscht die Markierung im Leser', (await bmBtn.getAttribute('aria-pressed')) === 'false' && (await bmBtn.getAttribute('data-bookmarked')) === 'false')
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+  check('Lesezeichen: nach dem Entfernen verschwindet der Bereich auf der Serienseite', (await page.locator('[data-series-bookmarks]').count()) === 0)
+
+  // Auto-trim: enable „Ränder abschneiden“ in reader settings and verify [data-reader-trim] + trimmed rendering.
+  await page.locator('ol li > button:first-child').first().click()
+  await dialog(page).waitFor()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  check('Auto-Randbeschnitt: standardmässig aus', (await dialog(page).getAttribute('data-reader-trim')) === 'off' && (await dialog(page).locator('[data-trimmed="true"]').count()) === 0)
+  await dialog(page).locator('[data-reader-settings]').first().click()
+  const readerPanel = dialog(page).locator('[data-reader-panel]')
+  await readerPanel.waitFor({ timeout: 5_000 })
+  const trimSwitch = readerPanel.locator('[data-reader-trim-toggle]').getByRole('switch', { name: 'Ränder abschneiden' })
+  await trimSwitch.click()
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelector('[data-reader]')?.getAttribute('data-reader-trim') === 'on' &&
+        document.querySelectorAll('[data-reader] [data-trimmed="true"]').length >= 1,
+      null,
+      { timeout: 10_000 },
+    )
+    .catch(() => undefined)
+  const trimDevice = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:leser:geraet') ?? '{}'))
+  const trimAttr = await dialog(page).getAttribute('data-reader-trim')
+  const trimmedCount = await dialog(page).locator('[data-trimmed="true"]').count()
+  check(
+    'Auto-Randbeschnitt: Schalter aktiviert [data-reader-trim="on"], speichert auf dem Gerät und beschneidet weisse Scan-Ränder',
+    trimAttr === 'on' && (await trimSwitch.getAttribute('aria-checked')) === 'true' && trimDevice.trimMargins === true && trimmedCount >= 1,
+    JSON.stringify({ attr: trimAttr, trimmed: trimmedCount, trimMargins: trimDevice.trimMargins }),
+  )
+  await trimSwitch.click()
+  await page.waitForFunction(() => document.querySelector('[data-reader]')?.getAttribute('data-reader-trim') === 'off', null, { timeout: 5_000 }).catch(() => undefined)
+  check('Auto-Randbeschnitt: Ausschalten stellt die unbeschnittene Ansicht wieder her', (await dialog(page).getAttribute('data-reader-trim')) === 'off' && (await dialog(page).locator('[data-trimmed="true"]').count()) === 0)
+  await page.keyboard.press('Escape')
+  await readerPanel.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+
+  // Global search: leave Lesen, search for „Solo Leveling“ via [data-open-search] and jump straight to its series page.
+  await page.locator('[data-tabrow]').getByRole('button', { name: 'Merkliste', exact: true }).click()
+  await page.waitForFunction(() => location.hash === '#merkliste', null, { timeout: 10_000 }).catch(() => undefined)
+  await page.locator('[data-open-search]').click()
+  const palette = page.locator('[data-command-palette][data-open="true"]')
+  await palette.waitFor({ timeout: 5_000 })
+  await palette.locator('[data-search-input]').fill('Solo Leveling')
+  const lesenHit = palette.locator('[data-search-category="lesen"]', { hasText: 'Solo Leveling' }).first()
+  await lesenHit.waitFor({ timeout: 10_000 })
+  await lesenHit.click()
+  await page.waitForFunction(() => location.hash === '#lesen', null, { timeout: 10_000 }).catch(() => undefined)
+  await page.locator('main').getByRole('heading', { name: 'Solo Leveling' }).waitFor({ timeout: 10_000 }).catch(() => undefined)
+  check(
+    'Globale Suche: findet Serie „Solo Leveling“ aus Lesen und öffnet ihre Serienseite direkt',
+    page.url().endsWith('#lesen') &&
+      (await page.locator('main').getByRole('heading', { name: 'Solo Leveling' }).count()) === 1 &&
+      (await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).count()) === 1,
+    page.url(),
+  )
+  await context.close()
+}
+
 check('Keine Fehler auf der Seite', errors.length === 0, errors.join('; '))
 await browser.close()
 finish()

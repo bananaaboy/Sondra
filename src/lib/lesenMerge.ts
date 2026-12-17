@@ -11,8 +11,10 @@
  */
 
 import type { ReadStand } from './manga'
-import { mergeSeriesReader, type SeriesPrefs } from './mangaSeries'
+import { mergePageBookmarks, mergeSeriesReader, type PageBookmark, type SeriesPrefs } from './mangaSeries'
 import type { SqliteLesenSnapshot } from './sqlite'
+
+export { mergePageBookmarks, type PageBookmark }
 
 export interface LesenFile {
   kind: 'sondra-lesen'
@@ -98,7 +100,17 @@ export function mergeLesen(local: LesenFile, remote: LesenFile): Merged {
     const later = a && b ? ((b.updatedAt ?? 0) > (a.updatedAt ?? 0) ? b : a) : (a ?? b)
     // How it is read goes per hand (1.3.5): a change at the desk must not take back what the phone set.
     const reader = a && b ? mergeSeriesReader(a.reader, b.reader) : later.reader
-    const winner = reader === later.reader ? later : { ...later, reader }
+    // Page bookmarks merge individually by id with tombstones (1.3.6).
+    const bookmarks = a && b ? mergePageBookmarks(a.bookmarks, b.bookmarks) : later.bookmarks
+    let winner = reader === later.reader ? later : { ...later, reader }
+    if (bookmarks !== later.bookmarks) {
+      if (bookmarks) winner = { ...winner, bookmarks }
+      else {
+        const cleaned = { ...winner }
+        delete cleaned.bookmarks
+        winner = cleaned
+      }
+    }
     file.series[key] = winner
     if (b && JSON.stringify(winner) !== JSON.stringify(a)) received.series += 1
   }

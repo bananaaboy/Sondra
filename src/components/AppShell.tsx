@@ -14,6 +14,7 @@ import { useFilePicker } from '../hooks/useIngest'
 import { IN_ANDROID_APP, IN_DESKTOP_APP } from '../lib/desktop'
 import { driveLinked, openDriveDialog, useDrive } from '../lib/googleDrive'
 import { onFfmpegStatus, type FfmpegStatus } from '../lib/ffmpegClient'
+import { openCommandPalette } from '../lib/globalSearch'
 import { APP_VERSION } from '../lib/version'
 import type { ThemeChoice } from '../lib/theme'
 import { SessionMenu } from './AssetList'
@@ -119,6 +120,43 @@ export function OpenFileButton({
   )
 }
 
+const SEARCH_SHORTCUT =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+    ? '⌘K'
+    : 'Strg+K'
+
+/** Compact global search trigger in the header: icon on phones, pill with shortcut hint on desktop. */
+function SearchButton() {
+  return (
+    <button
+      type="button"
+      onClick={openCommandPalette}
+      title={`Schnellsuche (${SEARCH_SHORTCUT})`}
+      aria-label="Schnellsuche"
+      aria-haspopup="dialog"
+      data-open-search
+      className="press flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-nav text-ink hover:bg-panel-soft sm:h-[32px] sm:w-auto sm:gap-[6px] sm:rounded-pill sm:bg-panel-soft sm:px-[10px] sm:hover:bg-panel-mid"
+    >
+      <svg
+        viewBox="0 0 16 16"
+        className="h-[15px] w-[15px] shrink-0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        aria-hidden
+      >
+        <circle cx="7" cy="7" r="4.4" />
+        <path d="M10.4 10.4L14 14" />
+      </svg>
+      <span className="hidden text-small text-prose md:inline">Suche</span>
+      <kbd className="hidden rounded-pill bg-canvas px-[6px] py-[1px] font-mono text-micro text-muted sm:inline">
+        {SEARCH_SHORTCUT}
+      </kbd>
+    </button>
+  )
+}
+
 /**
  * The one band of chrome above a tool.
  *
@@ -155,6 +193,7 @@ export function Header({
           <DriveButton />
           <GetAppButton />
           <AppUpdateButton />
+          <SearchButton />
           <ThemeToggle choice={themeChoice} onChange={onThemeChange} />
           <SettingsButton themeChoice={themeChoice} onThemeChange={onThemeChange} />
         </div>

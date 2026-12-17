@@ -28,6 +28,7 @@ import {
   type Series,
 } from '../../../lib/manga'
 import {
+  activeBookmarks,
   clearSeriesReader,
   displayName,
   kindOf,
@@ -36,6 +37,7 @@ import {
   parseTags,
   READ_STATUS_OPTIONS,
   readerFor,
+  removeSeriesBookmark,
   setSeriesPrefs,
   setSeriesReader,
   statusFor,
@@ -44,6 +46,7 @@ import {
   type SeriesKind,
   type SeriesPrefs,
 } from '../../../lib/mangaSeries'
+import { haptic } from '../../../lib/haptics'
 import { readerHand } from '../../../lib/readerDevice'
 import type { TileFormat } from '../../../lib/merkliste'
 import { SaveLesen, SaveLesenLine } from './SaveLesen'
@@ -698,11 +701,12 @@ export function SeriesPage({
   /** Told after a mark, so the panel reads them again. */
   onStands: () => void
   onBack: () => void
-  onRead: (index: number) => void
+  onRead: (index: number, page?: number) => void
   /** Android: find the series in another source („Quellen“) and read it from there. */
   onMigrate?: () => void
 }) {
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const bookmarks = activeBookmarks(prefs, series.chapters)
   const [holder, cover, auto] = useCover(root, series, prefs)
   const dates = useChapterDates(root, series)
   const [broken, setBroken] = useState<string | null>(null)
@@ -831,6 +835,53 @@ export function SeriesPage({
           </div>
         </div>
       </SeriesStage>
+
+      {bookmarks.length > 0 ? (
+        <section aria-label="Lesezeichen" data-series-bookmarks className="flex flex-col gap-[12px]">
+          <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
+            Lesezeichen
+            <span className="value text-small text-muted">{bookmarks.length}</span>
+          </h3>
+          <ul className="m-0 flex max-w-none list-none flex-col p-0">
+            {bookmarks.map((entry) => {
+              const targetIndex = series.chapters.findIndex((chapter) => seriesKey(chapter.title) === seriesKey(entry.chapter))
+              const chapterText = targetIndex >= 0 ? chapterLabel(series.chapters[targetIndex], targetIndex).label : entry.chapter
+              return (
+                <li key={entry.id} data-series-bookmark={entry.id} className="flex max-w-none flex-wrap items-center gap-x-[12px] gap-y-[6px] border-b border-line py-[10px]">
+                  <button
+                    type="button"
+                    disabled={targetIndex < 0}
+                    onClick={() => targetIndex >= 0 && onRead(targetIndex, entry.page)}
+                    className="press flex min-w-0 flex-1 flex-col gap-[2px] rounded-nav px-[4px] py-[2px] text-left hover:bg-panel-soft disabled:opacity-45"
+                  >
+                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-[8px] gap-y-[2px]">
+                      <span className="truncate text-small font-medium text-ink">{chapterText}</span>
+                      <span className="value shrink-0 text-micro text-muted">Seite {entry.page + 1}</span>
+                    </span>
+                    {entry.note ? <span className="text-small leading-[1.45] text-prose">{entry.note}</span> : null}
+                  </button>
+                  <div className="flex shrink-0 items-center gap-[6px]">
+                    <Button size="sm" variant="quiet" disabled={targetIndex < 0} onClick={() => targetIndex >= 0 && onRead(targetIndex, entry.page)}>
+                      Öffnen
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeSeriesBookmark(series.title, entry.id)
+                        haptic('tick')
+                      }}
+                      aria-label={`Lesezeichen ${chapterText}, Seite ${entry.page + 1} entfernen`}
+                      className="press rounded-nav px-[8px] py-[6px] text-small text-prose hover:bg-panel-soft hover:text-ink"
+                    >
+                      Entfernen
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       <section aria-label="Kapitel" className="flex flex-col gap-[14px]">
         <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">

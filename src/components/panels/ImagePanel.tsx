@@ -57,6 +57,9 @@ import {
 import { Button, Card, Notice, Progress, Slider, TextInput, Toggle, RotateIcon } from '../ui/primitives'
 import { ZipSave } from '../ZipSave'
 import { DriveSaveButton } from '../GoogleDrive'
+import { saveEditedToGallery, SCREENSHOTS, useGalleryEditLink, type GalleryEditLink } from '../../lib/gallery'
+import { syncGalleryWithDrive } from '../../lib/galleryDrive'
+import { driveLinked } from '../../lib/googleDrive'
 
 type ToolId = 'crop' | 'transform' | 'size' | 'color' | 'sharpen' | 'export' | 'batch'
 
@@ -139,7 +142,10 @@ export function ImagePanel() {
   const asset = useActiveAssetOfKind('image')
   const images = useAssetsOfKind('image')
   const addAsset = useSession((state) => state.addAsset)
+  const setPanel = useSession((state) => state.setPanel)
   const log = useSession((state) => state.log)
+  const editLink = useGalleryEditLink((state) => state.link)
+  const galleryLink: GalleryEditLink | null = asset && editLink && editLink.assetId === asset.id ? editLink : null
 
   const { bitmap, error: decodeError } = useBitmap(asset?.bytes ?? null, asset?.mime ?? '')
 
@@ -158,10 +164,14 @@ export function ImagePanel() {
   const [result, setResult] = useState<{ bytes: Uint8Array; mime: string; width: number; height: number } | null>(
     null,
   )
+  const resultOpsRef = useRef<ImageOps | null>(null)
   const [encoding, setEncoding] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [batch, setBatch] = useState<{ done: number; total: number } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const [savingGallery, setSavingGallery] = useState(false)
+  const [galleryNote, setGalleryNote] = useState<string | null>(null)
+  const [lastSavedFolderId, setLastSavedFolderId] = useState<string | null>(null)
 
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -174,8 +184,11 @@ export function ImagePanel() {
     setStep(0)
     setAspect('free')
     setZoom('fit')
+    resultOpsRef.current = null
     setResult(null)
     setFailure(null)
+    setGalleryNote(null)
+    setLastSavedFolderId(null)
   }, [asset?.id])
 
   /* -- how much room the stage has ---------------------------------------- */
@@ -226,17 +239,25 @@ export function ImagePanel() {
   /* -- the real file, measured rather than estimated ------------------------ */
   useEffect(() => {
     if (!bitmap) return
+    let cancelled = false
     setEncoding(true)
     const timer = window.setTimeout(() => {
       void processImage(bitmap, ops)
         .then((next) => {
+          if (cancelled) return
+          resultOpsRef.current = ops
           setResult(next)
           setFailure(null)
         })
-        .catch((cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause)))
-        .finally(() => setEncoding(false))
+        .catch((cause: unknown) => {
+          if (!cancelled) setFailure(cause instanceof Error ? cause.message : String(cause))
+        })
+        .finally(() => {
+          if (!cancelled) setEncoding(false)
+        })
     }, 400)
     return () => {
+      cancelled = true
       window.clearTimeout(timer)
       setEncoding(false)
     }
@@ -335,6 +356,54 @@ export function ImagePanel() {
       origin: 'derived',
     })
     log('bilder', `${name} in die Sitzung übernommen (${formatBytes(result.bytes.byteLength)})`)
+  }
+
+  const saveToGallery = async (mode: 'copy' | 'replace') => {
+    if (!galleryLink || !asset || !bitmap) return
+    setSavingGallery(true)
+    setFailure(null)
+    setGalleryNote(null)
+    try {
+      const produced = !encoding && result && resultOpsRef.current === ops ? result : await processImage(bitmap, ops)
+      const blob = new Blob([produced.bytes as BlobPart], { type: produced.mime })
+      const base = outputName(asset.name, produced.mime)
+      const sourceBase = galleryLink.name.split('/').pop() ?? galleryLink.name
+      const targetName =
+        mode === 'copy' && base.toLowerCase() === sourceBase.toLowerCase()
+          ? base.replace(/(\.[^.]+)$/, ' (bearbeitet)$1')
+          : base
+      const saved = await saveEditedToGallery(blob, targetName, mode, galleryLink)
+      setLastSavedFolderId(saved.folderId)
+      const folderLabel =
+        saved.folderId === SCREENSHOTS ? 'Screenshots' : (galleryLink.folderName ?? 'Galerie')
+      const syncingDrive = driveLinked()
+      if (syncingDrive) void syncGalleryWithDrive()
+      const message =
+        saved.mode === 'replace'
+          ? syncingDrive
+            ? `In „${folderLabel}“ ersetzt — wird mit Drive abgeglichen.`
+            : `In „${folderLabel}“ ersetzt.`
+          : syncingDrive
+            ? `Als Kopie „${saved.name}“ in „${folderLabel}“ gespeichert — wird mit Drive abgeglichen.`
+            : `Als Kopie „${saved.name}“ in „${folderLabel}“ gespeichert.`
+      setGalleryNote(message)
+      log('bilder', message)
+    } catch (cause) {
+      setFailure(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSavingGallery(false)
+    }
+  }
+
+  const backToGallery = () => {
+    const targetFolderId = lastSavedFolderId ?? galleryLink?.folderId ?? SCREENSHOTS
+    try {
+      sessionStorage.setItem('sondra:open-galerie', targetFolderId)
+    } catch {
+      /* ignore storage errors */
+    }
+    setPanel('gallery')
+    window.dispatchEvent(new CustomEvent('sondra:galerie-open', { detail: { folderId: targetFolderId } }))
   }
 
   /**
@@ -481,9 +550,53 @@ export function ImagePanel() {
 
   const target = outputSize(bitmap ?? ({ width: 1, height: 1 } as ImageBitmap), ops)
   const ratio = ASPECTS.find((entry) => entry.id === aspect)?.ratio ?? null
+  const galleryFolderLabel =
+    galleryLink?.folderName ?? (galleryLink?.folderId === SCREENSHOTS ? 'Screenshots' : 'Galerie')
 
   return (
     <div className="flex flex-col gap-[16px]">
+      {galleryLink ? (
+        <div
+          data-gallery-edit-bar
+          className="flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[8px] rounded-card bg-panel-soft px-[14px] py-[10px] text-small ring-1 ring-inset ring-line"
+        >
+          <div className="flex min-w-0 flex-col gap-[2px]">
+            <span className="font-semibold text-ink">
+              Aus Galerie · „{galleryFolderLabel}“
+              {galleryLink.folderKind === 'device' ? ' (Kopie landet in „Screenshots“)' : ''}
+            </span>
+            {galleryNote ? (
+              <span role="status" className="text-prose">
+                {galleryNote}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-[8px]">
+            <Button
+              size="sm"
+              variant="quiet"
+              data-gallery-save-copy
+              disabled={!bitmap || savingGallery}
+              onClick={() => void saveToGallery('copy')}
+            >
+              Als Kopie in Galerie
+            </Button>
+            {galleryLink.folderKind === 'app' ? (
+              <Button
+                size="sm"
+                data-gallery-save-replace
+                disabled={!bitmap || savingGallery}
+                onClick={() => void saveToGallery('replace')}
+              >
+                In Galerie ersetzen
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" data-gallery-back onClick={backToGallery}>
+              Zurück zur Galerie
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <EditorShell
         title={asset.name}
         subtitle={
@@ -622,6 +735,10 @@ export function ImagePanel() {
             encoding={encoding}
             onSave={save}
             onKeep={keep}
+            galleryLink={galleryLink}
+            savingGallery={savingGallery}
+            onSaveGallery={(mode) => void saveToGallery(mode)}
+            onBackToGallery={backToGallery}
             images={images.length}
             batch={batch}
             busy={busy}
@@ -671,6 +788,10 @@ function Inspector({
   encoding,
   onSave,
   onKeep,
+  galleryLink,
+  savingGallery,
+  onSaveGallery,
+  onBackToGallery,
   images,
   batch,
   busy,
@@ -690,6 +811,10 @@ function Inspector({
   encoding: boolean
   onSave: () => void
   onKeep: () => void
+  galleryLink: GalleryEditLink | null
+  savingGallery: boolean
+  onSaveGallery: (mode: 'copy' | 'replace') => void
+  onBackToGallery: () => void
   images: number
   batch: { done: number; total: number } | null
   busy: string | null
@@ -918,6 +1043,21 @@ function Inspector({
         <Button variant="quiet" size="sm" onClick={onKeep} disabled={!result}>
           In die Sitzung übernehmen
         </Button>
+        {galleryLink ? (
+          <div className="mt-[4px] flex flex-col gap-[6px] border-t border-line pt-[10px]">
+            <Button size="sm" variant="quiet" onClick={() => onSaveGallery('copy')} disabled={!source || savingGallery}>
+              Als Kopie in Galerie
+            </Button>
+            {galleryLink.folderKind === 'app' ? (
+              <Button size="sm" onClick={() => onSaveGallery('replace')} disabled={!source || savingGallery}>
+                In Galerie ersetzen
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" onClick={onBackToGallery}>
+              Zurück zur Galerie
+            </Button>
+          </div>
+        ) : null}
       </div>
       {/* A fact about the chosen format, not a setting — so it is written as
           one. A switch you cannot move is a worse way to say this. */}

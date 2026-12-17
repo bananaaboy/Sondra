@@ -9,6 +9,7 @@
  * From the viewer they can be saved to the device or to Drive.
  */
 
+import { create } from 'zustand'
 import { IMAGE_EXT, naturalCompare } from './manga'
 import { note } from './wrappedLog'
 
@@ -324,6 +325,9 @@ export async function deleteRecordQuietly(id: string): Promise<void> {
 export async function removeImage(id: string): Promise<void> {
   const record = await getRecord(id).catch(() => undefined)
   await run(['images'], 'readwrite', (tx) => tx.objectStore('images').delete(id))
+  if (record && isGalleryFavorite({ id: record.id, driveId: record.driveId })) {
+    setGalleryFavorite({ id: record.id, driveId: record.driveId }, false)
+  }
   if (record?.driveId) onRemoved?.(record.driveId)
 }
 
@@ -380,3 +384,471 @@ export async function importImages(folder: string, files: Iterable<File>, onProg
 export async function thumbOf(blob: Blob): Promise<Blob | null> {
   return (await measure(blob)).thumb
 }
+
+/* -- Favorites & gallery metadata ----------------------------------------------------------------------- */
+
+export const GALLERY_META_KEY = 'sondra:galerie:meta'
+
+export interface GalleryMetaEntry {
+  favorite: boolean
+  favoriteAt: number
+}
+
+export interface GalleryMetaFile {
+  version: 1
+  updatedAt: number
+  items: Record<string, GalleryMetaEntry>
+}
+
+export type GalleryMetaTarget =
+  | string
+  | {
+      id?: string
+      driveId?: string
+      name?: string
+      folderId?: string
+      folderKind?: 'app' | 'device'
+      folderName?: string
+    }
+
+export function emptyGalleryMeta(): GalleryMetaFile {
+  return { version: 1, updatedAt: 0, items: {} }
+}
+
+/** Stable metadata key for a gallery picture: Drive id across devices, device path on this device, or local id. */
+export function galleryItemKey(target: GalleryMetaTarget): string {
+  if (typeof target === 'string') return target.trim()
+  if (target.driveId) return `drive:${target.driveId}`
+  if (target.folderKind === 'device' || (target.id && target.id.includes('/'))) {
+    const ref = target.id || `${target.folderId ?? ''}/${target.name ?? ''}`
+    return ref ? `device:${ref}` : ''
+  }
+  if (target.id) return `local:${target.id}`
+  if (target.folderId && target.name) return `path:${target.folderId}/${target.name}`
+  if (target.name) return `name:${target.name}`
+  return ''
+}
+
+function galleryItemAliases(target: GalleryMetaTarget): string[] {
+  const primary = galleryItemKey(target)
+  const keys = primary ? [primary] : []
+  if (typeof target === 'string') return keys
+  if (target.driveId && target.id) {
+    const localKey = target.id.includes('/') ? `device:${target.id}` : `local:${target.id}`
+    if (!keys.includes(localKey)) keys.push(localKey)
+  }
+  if (target.folderId && target.name) {
+    const pathKey = `path:${target.folderId}/${target.name}`
+    if (!keys.includes(pathKey)) keys.push(pathKey)
+  }
+  return keys
+}
+
+export function parseGalleryMeta(raw: unknown): GalleryMetaFile {
+  let value = raw
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return emptyGalleryMeta()
+    }
+  }
+  if (!value || typeof value !== 'object') return emptyGalleryMeta()
+  const obj = value as { updatedAt?: unknown; items?: unknown }
+  const items: Record<string, GalleryMetaEntry> = {}
+  let maxAt = 0
+  if (obj.items && typeof obj.items === 'object' && !Array.isArray(obj.items)) {
+    for (const [key, entry] of Object.entries(obj.items as Record<string, unknown>)) {
+      const cleanKey = key.trim()
+      if (!cleanKey || !entry || typeof entry !== 'object') continue
+      const candidate = entry as { favorite?: unknown; favoriteAt?: unknown }
+      if (typeof candidate.favorite !== 'boolean') continue
+      const at = typeof candidate.favoriteAt === 'number' && Number.isFinite(candidate.favoriteAt) && candidate.favoriteAt >= 0 ? Math.floor(candidate.favoriteAt) : 0
+      items[cleanKey] = { favorite: candidate.favorite, favoriteAt: at }
+      if (at > maxAt) maxAt = at
+    }
+  }
+  const declared = typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) && obj.updatedAt >= 0 ? Math.floor(obj.updatedAt) : 0
+  return { version: 1, updatedAt: Math.max(declared, maxAt), items }
+}
+
+/** Per-key timestamp merge: newer `favoriteAt` always wins; equal timestamps prefer `favorite: true`. */
+export function mergeGalleryMeta(local: GalleryMetaFile, remote: GalleryMetaFile): GalleryMetaFile {
+  const a = parseGalleryMeta(local)
+  const b = parseGalleryMeta(remote)
+  const items: Record<string, GalleryMetaEntry> = {}
+  const keys = new Set([...Object.keys(a.items), ...Object.keys(b.items)])
+  let updatedAt = Math.max(a.updatedAt, b.updatedAt)
+  for (const key of keys) {
+    const left = a.items[key]
+    const right = b.items[key]
+    let chosen: GalleryMetaEntry
+    if (left && right) {
+      if (left.favoriteAt > right.favoriteAt) chosen = left
+      else if (right.favoriteAt > left.favoriteAt) chosen = right
+      else chosen = { favorite: left.favorite || right.favorite, favoriteAt: left.favoriteAt }
+    } else {
+      chosen = (left ?? right)!
+    }
+    items[key] = { favorite: chosen.favorite, favoriteAt: chosen.favoriteAt }
+    if (chosen.favoriteAt > updatedAt) updatedAt = chosen.favoriteAt
+  }
+  return { version: 1, updatedAt, items }
+}
+
+export function sameGalleryMeta(a: GalleryMetaFile, b: GalleryMetaFile): boolean {
+  const aKeys = Object.keys(a.items)
+  const bKeys = Object.keys(b.items)
+  if (aKeys.length !== bKeys.length) return false
+  for (const key of aKeys) {
+    const left = a.items[key]
+    const right = b.items[key]
+    if (!right || left.favorite !== right.favorite || left.favoriteAt !== right.favoriteAt) return false
+  }
+  return true
+}
+
+function readStoredMeta(): GalleryMetaFile {
+  if (typeof localStorage === 'undefined') return emptyGalleryMeta()
+  try {
+    return parseGalleryMeta(localStorage.getItem(GALLERY_META_KEY))
+  } catch {
+    return emptyGalleryMeta()
+  }
+}
+
+function writeStoredMeta(meta: GalleryMetaFile): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    if (Object.keys(meta.items).length === 0) localStorage.removeItem(GALLERY_META_KEY)
+    else localStorage.setItem(GALLERY_META_KEY, JSON.stringify(meta))
+  } catch {
+    /* ignore storage quota or private-mode errors */
+  }
+}
+
+export const useGalleryMeta = create<GalleryMetaFile>(() => readStoredMeta())
+
+const metaListeners = new Set<(meta: GalleryMetaFile) => void>()
+
+/** Subscribes to local user-driven metadata changes (used by Drive sync). */
+export function onGalleryMetaChange(listener: (meta: GalleryMetaFile) => void): () => void {
+  metaListeners.add(listener)
+  return () => metaListeners.delete(listener)
+}
+
+export function readGalleryMeta(): GalleryMetaFile {
+  return useGalleryMeta.getState()
+}
+
+export function reloadGalleryMeta(): GalleryMetaFile {
+  const fresh = readStoredMeta()
+  useGalleryMeta.setState(fresh, true)
+  return fresh
+}
+
+export function applyGalleryMeta(next: GalleryMetaFile, options: { notifyLocal?: boolean } = {}): GalleryMetaFile {
+  const clean = parseGalleryMeta(next)
+  writeStoredMeta(clean)
+  useGalleryMeta.setState(clean, true)
+  if (options.notifyLocal) {
+    for (const listener of metaListeners) listener(clean)
+  }
+  return clean
+}
+
+export const GALLERY_META_FILE = '.sondra-galerie.json'
+
+/** Keeps only portable entries (`drive:` or explicit non-local keys) for syncing to Drive. */
+export function driveSyncableMeta(meta: GalleryMetaFile): GalleryMetaFile {
+  const clean = parseGalleryMeta(meta)
+  const items: GalleryMetaFile['items'] = {}
+  let updatedAt = 0
+  for (const [key, entry] of Object.entries(clean.items)) {
+    if (key.startsWith('device:') || key.startsWith('local:')) continue
+    items[key] = entry
+    if (entry.favoriteAt > updatedAt) updatedAt = entry.favoriteAt
+  }
+  return { version: 1, updatedAt, items }
+}
+
+export function isGalleryFavorite(target: GalleryMetaTarget, meta: GalleryMetaFile = useGalleryMeta.getState()): boolean {
+  for (const key of galleryItemAliases(target)) {
+    const entry = meta.items[key]
+    if (entry !== undefined) return entry.favorite
+  }
+  return false
+}
+
+export function setGalleryFavorite(target: GalleryMetaTarget, favorite: boolean, at?: number): boolean {
+  const key = galleryItemKey(target)
+  if (!key) return false
+  const current = useGalleryMeta.getState()
+  let prevAt = current.items[key]?.favoriteAt ?? 0
+  let stale: string | null = null
+  if (typeof target !== 'string' && target.driveId && target.id) {
+    const candidate = target.id.includes('/') ? `device:${target.id}` : `local:${target.id}`
+    if (candidate !== key) {
+      stale = candidate
+      prevAt = Math.max(prevAt, current.items[candidate]?.favoriteAt ?? 0)
+    }
+  }
+  const stamp = at !== undefined ? Math.max(0, Math.floor(at)) : Math.max(Date.now(), prevAt + 1)
+  const items: Record<string, GalleryMetaEntry> = { ...current.items, [key]: { favorite, favoriteAt: stamp } }
+  if (stale) delete items[stale]
+  const next: GalleryMetaFile = { version: 1, updatedAt: Math.max(current.updatedAt, stamp), items }
+  applyGalleryMeta(next, { notifyLocal: true })
+  return favorite
+}
+
+export function toggleGalleryFavorite(target: GalleryMetaTarget, at?: number): boolean {
+  const next = !isGalleryFavorite(target)
+  return setGalleryFavorite(target, next, at)
+}
+
+/** Moves a metadata entry when a local picture gains or changes its Drive id, preserving the newer timestamp. */
+export function promoteGalleryMetaKey(fromKey: string, toKey: string): boolean {
+  const from = fromKey.trim()
+  const to = toKey.trim()
+  if (!from || !to || from === to) return false
+  const current = useGalleryMeta.getState()
+  const source = current.items[from]
+  if (!source) return false
+  const existing = current.items[to]
+  const winner =
+    !existing || source.favoriteAt > existing.favoriteAt
+      ? source
+      : existing.favoriteAt > source.favoriteAt
+        ? existing
+        : { favorite: source.favorite || existing.favorite, favoriteAt: source.favoriteAt }
+  const items: Record<string, GalleryMetaEntry> = { ...current.items, [to]: winner }
+  delete items[from]
+  applyGalleryMeta({ version: 1, updatedAt: Math.max(current.updatedAt, winner.favoriteAt), items }, { notifyLocal: false })
+  return true
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === GALLERY_META_KEY) reloadGalleryMeta()
+  })
+}
+
+/* -- Bridge to the image editor (`ImagePanel.tsx`) ------------------------------------------------------ */
+
+export interface GalleryEditLink {
+  itemId: string
+  folderId: string
+  folderKind: 'app' | 'device'
+  folderName?: string
+  name: string
+  assetId: string
+  driveId?: string
+}
+
+export interface SaveEditedResult {
+  id: string
+  folderId: string
+  mode: 'copy' | 'replace'
+  name: string
+}
+
+export const useGalleryEditLink = create<{ link: GalleryEditLink | null }>(() => ({ link: null }))
+
+export function setGalleryEditLink(link: GalleryEditLink | null): void {
+  useGalleryEditLink.setState({ link })
+}
+
+export function getGalleryEditLink(assetId?: string): GalleryEditLink | null {
+  const link = useGalleryEditLink.getState().link
+  if (!link) return null
+  if (assetId !== undefined && link.assetId !== assetId) return null
+  return link
+}
+
+export function clearGalleryEditLink(assetId?: string): void {
+  const current = useGalleryEditLink.getState().link
+  if (!current) return
+  if (assetId !== undefined && current.assetId !== assetId) return
+  useGalleryEditLink.setState({ link: null })
+}
+
+let onGallerySaved: (() => void) | null = null
+export function setGallerySavedListener(listener: () => void): void {
+  onGallerySaved = listener
+}
+
+/** Saves an edited picture from the image tool back into its gallery folder (as a copy or replacing the original). */
+export async function saveEditedToGallery(
+  blob: Blob,
+  name: string,
+  mode: 'copy' | 'replace',
+  linkOverride?: GalleryEditLink | null,
+): Promise<SaveEditedResult> {
+  const link = linkOverride ?? getGalleryEditLink()
+  if (!link) throw new Error('Kein Galerie-Bild zum Zurückspeichern verknüpft.')
+  const effectiveMode: 'copy' | 'replace' = link.folderKind === 'app' ? mode : 'copy'
+  const folders = await listFolders()
+  const hasFolder = link.folderKind === 'app' && folders.some((entry) => entry.kind === 'app' && entry.id === link.folderId)
+  const targetFolderId = hasFolder ? link.folderId : SCREENSHOTS
+  const finalName = cleanName(name) || cleanName(link.name.split('/').pop() ?? link.name) || 'Bild'
+
+  if (effectiveMode === 'replace') {
+    const existing = await getRecord(link.itemId)
+    if (existing) {
+      const oldDriveId = existing.driveId
+      if (oldDriveId) {
+        promoteGalleryMetaKey(galleryItemKey({ driveId: oldDriveId }), galleryItemKey({ id: existing.id }))
+      }
+      const { width, height, thumb } = await measure(blob)
+      const updated: ImageRecord = {
+        ...existing,
+        folder: targetFolderId,
+        name: finalName,
+        blob,
+        thumb,
+        width,
+        height,
+        driveId: undefined,
+        syncedFolder: undefined,
+      }
+      await putRecord(updated)
+      if (oldDriveId) onRemoved?.(oldDriveId)
+      const active = useGalleryEditLink.getState().link
+      if (active && active.assetId === link.assetId) {
+        setGalleryEditLink({ ...active, folderId: targetFolderId, name: finalName, driveId: undefined })
+      }
+      onGallerySaved?.()
+      return { id: existing.id, folderId: targetFolderId, mode: 'replace', name: finalName }
+    }
+  }
+
+  const id = await addImage(targetFolderId, blob, finalName)
+  onGallerySaved?.()
+  return { id, folderId: targetFolderId, mode: 'copy', name: finalName }
+}
+
+/* -- Pure viewer helpers: slideshow & pinch-zoom / pan -------------------------------------------------- */
+
+export const SLIDESHOW_SECONDS = [3, 5, 8, 12] as const
+export type SlideshowSeconds = (typeof SLIDESHOW_SECONDS)[number]
+export const DEFAULT_SLIDESHOW_SECONDS: SlideshowSeconds = 5
+
+export function nextSlideshowIndex(current: number, total: number, loop = true): number | null {
+  if (!Number.isFinite(total) || total <= 0) return null
+  const count = Math.floor(total)
+  const safe = Math.min(count - 1, Math.max(0, Number.isFinite(current) ? Math.floor(current) : 0))
+  if (safe + 1 < count) return safe + 1
+  return loop ? 0 : null
+}
+
+export function slideshowProgress(elapsedMs: number, intervalSeconds: number): number {
+  if (!Number.isFinite(intervalSeconds) || intervalSeconds <= 0) return 0
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return 0
+  return Math.min(1, elapsedMs / (intervalSeconds * 1000))
+}
+
+export const GALLERY_ZOOM_MIN = 1
+export const GALLERY_ZOOM_MAX = 4
+export const GALLERY_DOUBLE_TAP_ZOOM = 2.5
+export const GALLERY_ZOOM_STOPS = [1, 1.25, 1.5, 2, 2.5, 3, 4] as const
+
+export interface GalleryViewTransform {
+  scale: number
+  x: number
+  y: number
+}
+
+export function clampGalleryZoom(scale: number, min = GALLERY_ZOOM_MIN, max = GALLERY_ZOOM_MAX): number {
+  if (!Number.isFinite(scale)) return min
+  return Math.min(max, Math.max(min, scale))
+}
+
+export function clampGalleryPan(
+  pan: { x: number; y: number },
+  scale: number,
+  viewport: { width: number; height: number },
+  content: { width: number; height: number },
+): { x: number; y: number } {
+  const s = clampGalleryZoom(scale)
+  const vw = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : 0
+  const vh = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : 0
+  const cw = Number.isFinite(content.width) && content.width > 0 ? content.width : 0
+  const ch = Number.isFinite(content.height) && content.height > 0 ? content.height : 0
+  if (s <= 1) return { x: 0, y: 0 }
+  const maxX = Math.max(0, (cw * s - vw) / 2)
+  const maxY = Math.max(0, (ch * s - vh) / 2)
+  const rawX = Number.isFinite(pan.x) ? pan.x : 0
+  const rawY = Number.isFinite(pan.y) ? pan.y : 0
+  const x = Math.min(maxX, Math.max(-maxX, rawX))
+  const y = Math.min(maxY, Math.max(-maxY, rawY))
+  return { x: x || 0, y: y || 0 }
+}
+
+/** Zooms towards `point` (relative to the viewport origin) keeping the picture point under the pointer steady. */
+export function zoomAroundPoint(
+  current: GalleryViewTransform,
+  nextScale: number,
+  point: { x: number; y: number },
+  center: { x: number; y: number },
+  viewport: { width: number; height: number },
+  content: { width: number; height: number },
+): GalleryViewTransform {
+  const prevScale = clampGalleryZoom(current.scale)
+  const scale = clampGalleryZoom(nextScale)
+  if (scale <= 1) return { scale: 1, x: 0, y: 0 }
+  const fx = point.x - center.x
+  const fy = point.y - center.y
+  const ix = (fx - current.x) / prevScale
+  const iy = (fy - current.y) / prevScale
+  const clamped = clampGalleryPan({ x: fx - ix * scale, y: fy - iy * scale }, scale, viewport, content)
+  return { scale, x: clamped.x, y: clamped.y }
+}
+
+/** Applies a two-finger pinch gesture (scale + midpoint drag) relative to the gesture start snapshot. */
+export function pinchGalleryTransform(
+  start: GalleryViewTransform,
+  startMid: { x: number; y: number },
+  currentMid: { x: number; y: number },
+  ratio: number,
+  center: { x: number; y: number },
+  viewport: { width: number; height: number },
+  content: { width: number; height: number },
+): GalleryViewTransform {
+  const prevScale = clampGalleryZoom(start.scale)
+  const factor = Number.isFinite(ratio) && ratio > 0 ? ratio : 1
+  const scale = clampGalleryZoom(prevScale * factor)
+  if (scale <= 1) return { scale: 1, x: 0, y: 0 }
+  const ix = (startMid.x - center.x - start.x) / prevScale
+  const iy = (startMid.y - center.y - start.y) / prevScale
+  const rawX = currentMid.x - center.x - ix * scale
+  const rawY = currentMid.y - center.y - iy * scale
+  const clamped = clampGalleryPan({ x: rawX, y: rawY }, scale, viewport, content)
+  return { scale, x: clamped.x, y: clamped.y }
+}
+
+export function toggleDoubleTapZoom(
+  current: GalleryViewTransform,
+  point: { x: number; y: number },
+  center: { x: number; y: number },
+  viewport: { width: number; height: number },
+  content: { width: number; height: number },
+): GalleryViewTransform {
+  if (current.scale > 1.05) return { scale: 1, x: 0, y: 0 }
+  return zoomAroundPoint(current, GALLERY_DOUBLE_TAP_ZOOM, point, center, viewport, content)
+}
+
+export function stepGalleryZoom(scale: number, direction: 'in' | 'out'): number {
+  const current = clampGalleryZoom(scale)
+  if (direction === 'in') {
+    return GALLERY_ZOOM_STOPS.find((stop) => stop > current + 0.01) ?? GALLERY_ZOOM_MAX
+  }
+  for (let i = GALLERY_ZOOM_STOPS.length - 1; i >= 0; i -= 1) {
+    if (GALLERY_ZOOM_STOPS[i] < current - 0.01) return GALLERY_ZOOM_STOPS[i]
+  }
+  return GALLERY_ZOOM_MIN
+}
+
+export function formatGalleryZoom(scale: number): string {
+  return `${Math.round(clampGalleryZoom(scale) * 100)} %`
+}
+

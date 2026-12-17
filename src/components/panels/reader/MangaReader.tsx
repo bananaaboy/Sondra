@@ -15,8 +15,28 @@ import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey
 import { haptic } from '../../../lib/haptics'
 import { clampZoom, offsetAround, roundZoom, rubberOffset, rubberZoom, settle, snapZoom, ZOOM_MAX, ZOOM_MIN, type Point } from '../../../lib/readerZoom'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
-import { clearSeriesReader, displayName, kindFromPages, kindOf, KIND_LABEL, noteKind, ownReader, readerFor, readsOwnWay, setSeriesReader, useKindPresets, useSeriesPrefs } from '../../../lib/mangaSeries'
+import {
+  activeBookmarks,
+  bookmarkAt,
+  clearSeriesReader,
+  displayName,
+  kindFromPages,
+  kindOf,
+  KIND_LABEL,
+  noteKind,
+  ownReader,
+  readerFor,
+  readsOwnWay,
+  removeSeriesBookmark,
+  setSeriesBookmark,
+  setSeriesReader,
+  updateSeriesBookmarkNote,
+  useKindPresets,
+  useSeriesPrefs,
+  type PageBookmark,
+} from '../../../lib/mangaSeries'
 import { AUTO_SPEEDS, readerHand, setReaderDevice, useReaderDevice } from '../../../lib/readerDevice'
+import { clearTrimCache, detectTrimFromUrl, hasTrim, measureImageTrim, trimmedRatio, type TrimInsets } from '../../../lib/readerTrim'
 import { holdScreenAwake } from '../../../lib/wakeLock'
 import { lessMotion } from '../../../lib/snow'
 import { PageSlider } from './PageSlider'
@@ -40,6 +60,8 @@ interface Slot {
   url?: string
   /** width / height once the picture is known. */
   ratio?: number
+  /** Detected white/black scan margin insets when trim is measured. */
+  trim?: TrimInsets
   failed?: boolean
   /** Why, where it is worth saying (Drive's sign-in ended). */
   reason?: string
@@ -82,13 +104,32 @@ function spreadAt(index: number, count: number, slots: Slot[]): number[] {
   return wide(index) || wide(index + 1) ? [index] : [index, index + 1]
 }
 
-export function MangaReader({ root, series, chapters, start, onClose, onGallery }: { root: MangaRoot; series: Series; chapters: Chapter[]; start: number; onClose: () => void; onGallery?: () => void }) {
+export function MangaReader({
+  root,
+  series,
+  chapters,
+  start,
+  startPage,
+  onClose,
+  onGallery,
+}: {
+  root: MangaRoot
+  series: Series
+  chapters: Chapter[]
+  start: number
+  /** Optional 0-based page to jump to on open (e.g. from a bookmark). */
+  startPage?: number
+  onClose: () => void
+  onGallery?: () => void
+}) {
   const [chapterIndex, setChapterIndex] = useState(start)
   const chapter = chapters[chapterIndex]
   const chapterIndexRef = useRef(chapterIndex)
   chapterIndexRef.current = chapterIndex
   const chaptersCountRef = useRef(chapters.length)
   chaptersCountRef.current = chapters.length
+  /** Pending target page for the next chapter load (initial `startPage` or cross-chapter bookmark jump). */
+  const pendingPage = useRef<number | null>(startPage !== undefined && Number.isFinite(startPage) ? Math.max(0, Math.floor(startPage)) : null)
   // How this series is read: the general setting, its kind, what was set for it. A change made here is for this series.
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)])
   const prefsRef = useRef(prefs)
@@ -116,12 +157,16 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     steering.current = on
     steerAt.current = Date.now()
   }, [])
+  const bookmarkOpenRef = useRef(false)
   const readingMoved = useCallback(() => {
     if (steering.current || Date.now() - steerAt.current < 900) return
-    if (IN_ANDROID_APP && !sheetOpen.current && !croppingRef.current) setChrome(false)
+    if (IN_ANDROID_APP && !sheetOpen.current && !croppingRef.current && !bookmarkOpenRef.current) setChrome(false)
   }, [])
   /** Where the slider stands and whether opening goes to full screen: this device's, not the series'. */
   const device = useReaderDevice()
+  const trimEnabled = Boolean(device.trimMargins)
+  const trimEnabledRef = useRef(trimEnabled)
+  trimEnabledRef.current = trimEnabled
   const readReaderDeviceOnce = useRef(true)
   /** All of how it is read stands in one panel (15.12.2026, in the settings' world: pictures, not words) — on a phone a
    *  sheet from below, on a wide screen beside the rail, which keeps the quick choices of this series at hand. */
@@ -130,9 +175,57 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const sheetRef = useRef<HTMLDivElement>(null)
   const sheetOpen = useRef(false)
   sheetOpen.current = sheet
+  /** Page bookmarks for this series (1.3.6). */
+  const bookmarks = useMemo(() => activeBookmarks(prefs, chapters), [prefs, chapters])
+  const currentBookmark = useMemo(() => bookmarkAt(prefs, chapter.title, page), [prefs, chapter.title, page])
+  const [bookmarkOpen, setBookmarkOpen] = useState(false)
+  bookmarkOpenRef.current = bookmarkOpen
+  const [bookmarkDraft, setBookmarkDraft] = useState('')
+  const bookmarkPopoverRef = useRef<HTMLDivElement>(null)
+  const bookmarkDraftRef = useRef('')
+  bookmarkDraftRef.current = bookmarkDraft
+  const currentBookmarkRef = useRef<PageBookmark | null>(null)
+  currentBookmarkRef.current = currentBookmark
+  const editingBookmarkRef = useRef<{ id: string; note: string } | null>(null)
+  const flushBookmarkDraft = useCallback(() => {
+    const target = editingBookmarkRef.current ?? (currentBookmarkRef.current ? { id: currentBookmarkRef.current.id, note: currentBookmarkRef.current.note ?? '' } : null)
+    if (!target) return
+    const next = bookmarkDraftRef.current.trim()
+    if (next !== target.note) {
+      updateSeriesBookmarkNote(series.title, target.id, next)
+      if (editingBookmarkRef.current?.id === target.id) editingBookmarkRef.current.note = next
+    }
+  }, [series.title])
+  const closeBookmarkPopover = useCallback(
+    (flush = true) => {
+      if (flush) flushBookmarkDraft()
+      editingBookmarkRef.current = null
+      setBookmarkOpen(false)
+    },
+    [flushBookmarkDraft],
+  )
+  useEffect(() => () => flushBookmarkDraft(), [flushBookmarkDraft])
   useEffect(() => {
-    if (!chrome) setSheet(false)
-  }, [chrome])
+    if (!chrome) {
+      setSheet(false)
+      if (bookmarkOpenRef.current) closeBookmarkPopover(true)
+    }
+  }, [chrome, closeBookmarkPopover])
+  // Flush and close the inline bookmark note popover cleanly when moving to another page or chapter.
+  useEffect(() => {
+    if (bookmarkOpenRef.current) closeBookmarkPopover(true)
+  }, [page, chapter.id, closeBookmarkPopover])
+  // Clicking outside the bookmark popover flushes the note and closes it without blocking reading.
+  useEffect(() => {
+    if (!bookmarkOpen) return
+    const away = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      if (bookmarkPopoverRef.current?.contains(target) || target?.closest('[data-reader-bookmark]')) return
+      closeBookmarkPopover(true)
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [bookmarkOpen, closeBookmarkPopover])
   // Beside the rail the device's panel closes on a press anywhere else, like a menu.
   useEffect(() => {
     if (!sheet || !wide) return
@@ -178,10 +271,22 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   const chapterIdRef = useRef(chapter.id)
   chapterIdRef.current = chapter.id
   const dropTrail = useCallback(() => {
-    for (const seg of aboveRef.current) for (const slot of seg.slots) if (slot.url) URL.revokeObjectURL(slot.url)
+    for (const seg of aboveRef.current) {
+      for (const slot of seg.slots) {
+        if (slot.url) {
+          clearTrimCache(slot.url)
+          URL.revokeObjectURL(slot.url)
+        }
+      }
+    }
     const was = belowRef.current
     if (was) {
-      for (const slot of was.slots) if (slot.url) URL.revokeObjectURL(slot.url)
+      for (const slot of was.slots) {
+        if (slot.url) {
+          clearTrimCache(slot.url)
+          URL.revokeObjectURL(slot.url)
+        }
+      }
       void Promise.resolve(was.set?.dispose?.()).catch(() => undefined)
     }
     aboveRef.current = []
@@ -530,8 +635,15 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
           setProblem('In diesem Kapitel liegen keine Bilder.')
           return
         }
+        const jump = pendingPage.current
+        pendingPage.current = null
         const stand = readStands()[standKey(series.title, chapter.title)]
-        const at = stand && !isFinished(stand) ? Math.min(stand.page, opened.count - 1) : 0
+        const at =
+          jump !== null
+            ? Math.max(0, Math.min(jump, opened.count - 1))
+            : stand && !isFinished(stand)
+              ? Math.min(stand.page, opened.count - 1)
+              : 0
         setSlots(Array.from({ length: opened.count }, () => ({})))
         readAtOpen.current = isFinished(stand) ? chapter.title : null
         shownChapter.current = chapter.title
@@ -604,7 +716,12 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     () => () => {
       // Taken over from below, the pictures of this chapter go on above.
       if (handoff.current) return
-      for (const slot of slotsRef.current) if (slot.url) URL.revokeObjectURL(slot.url)
+      for (const slot of slotsRef.current) {
+        if (slot.url) {
+          clearTrimCache(slot.url)
+          URL.revokeObjectURL(slot.url)
+        }
+      }
     },
     [chapter],
   )
@@ -625,7 +742,10 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         for (const entry of arriving.current.values()) {
           // The chapter changed meanwhile: such a picture belongs to none shown.
           if (entry.id === now) batch.set(entry.index, entry.slot)
-          else if (entry.slot.url) URL.revokeObjectURL(entry.slot.url)
+          else if (entry.slot.url) {
+            clearTrimCache(entry.slot.url)
+            URL.revokeObjectURL(entry.slot.url)
+          }
         }
         arriving.current = new Map()
         if (batch.size) setSlots((all) => all.map((old, i) => batch.get(i) ?? old))
@@ -641,7 +761,10 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       })
     }
     // The chapter is gone: so is its picture.
-    if (slot.url) URL.revokeObjectURL(slot.url)
+    if (slot.url) {
+      clearTrimCache(slot.url)
+      URL.revokeObjectURL(slot.url)
+    }
   }, [])
   const fetchPage = useCallback(
     (set: PageSet, id: string, have: Slot[], index: number) => {
@@ -657,7 +780,12 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
           probe.src = url
           // Decoded before it is shown (15.12.2026, „smoother“): a large page that arrives undecoded is decoded while it
           // is first painted, and that frame is the jolt one feels scrolling into it. `decode()` does it off the frame.
-          const done = () => (loading.current.delete(key), putSlot(id, index, { url, ratio: probe.naturalWidth / Math.max(1, probe.naturalHeight) }))
+          const done = () => {
+            loading.current.delete(key)
+            // Measure scan margins before the first paint when active so there is zero layout shift or flicker.
+            const trim = trimEnabledRef.current ? measureImageTrim(probe, url) : have[index]?.trim
+            putSlot(id, index, { url, ratio: probe.naturalWidth / Math.max(1, probe.naturalHeight), ...(trim ? { trim } : {}) })
+          }
           probe.decode().then(done, () => {
             // A browser that cannot decode ahead (or an image that only loads): the old way, on load.
             if (probe.complete && probe.naturalWidth) return done()
@@ -688,14 +816,64 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     [fetchPage],
   )
 
+  // When auto-trim is enabled after pages are already loaded, measure them asynchronously without reloading.
+  useEffect(() => {
+    if (!trimEnabled) return undefined
+    let live = true
+    const pendingCurrent = slots.map((slot, index) => (slot.url && !slot.trim ? { index, url: slot.url } : null)).filter((item): item is { index: number; url: string } => item !== null)
+    if (pendingCurrent.length > 0) {
+      void Promise.all(pendingCurrent.map(async ({ index, url }) => ({ index, url, trim: await detectTrimFromUrl(url) }))).then((measured) => {
+        if (!live) return
+        const byIndex = new Map(measured.map((entry) => [entry.index, entry]))
+        setSlots((all) => {
+          let changed = false
+          const next = all.map((slot, idx) => {
+            const hit = byIndex.get(idx)
+            if (!hit || slot.url !== hit.url || slot.trim) return slot
+            changed = true
+            return { ...slot, trim: hit.trim }
+          })
+          return changed ? next : all
+        })
+      })
+    }
+    const seg = belowRef.current
+    const pendingBelow = seg ? seg.slots.map((slot, index) => (slot.url && !slot.trim ? { index, url: slot.url } : null)).filter((item): item is { index: number; url: string } => item !== null) : []
+    if (seg && pendingBelow.length > 0) {
+      const segId = seg.chapter.id
+      void Promise.all(pendingBelow.map(async ({ index, url }) => ({ index, url, trim: await detectTrimFromUrl(url) }))).then((measured) => {
+        if (!live) return
+        const byIndex = new Map(measured.map((entry) => [entry.index, entry]))
+        setBelow((current) => {
+          if (!current || current.chapter.id !== segId) return current
+          let changed = false
+          const nextSlots = current.slots.map((slot, idx) => {
+            const hit = byIndex.get(idx)
+            if (!hit || slot.url !== hit.url || slot.trim) return slot
+            changed = true
+            return { ...slot, trim: hit.trim }
+          })
+          if (!changed) return current
+          const updated = { ...current, slots: nextSlots }
+          belowRef.current = updated
+          return updated
+        })
+      })
+    }
+    return () => {
+      live = false
+    }
+  }, [trimEnabled, slots, below?.chapter.id, below?.slots])
+
   const release = useCallback((keep: number, span: number) => {
     setSlots((all) => {
       let changed = false
       const next = all.map((slot, i) => {
         if (slot.url && Math.abs(i - keep) > span) {
+          clearTrimCache(slot.url)
           URL.revokeObjectURL(slot.url)
           changed = true
-          return { ratio: slot.ratio }
+          return { ratio: slot.ratio, ...(slot.trim ? { trim: slot.trim } : {}) }
         }
         return slot
       })
@@ -958,14 +1136,24 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   // In the strip, the place found is scrolled to once the first pages have a shape.
   const scrolledTo = useRef<string>('')
   useEffect(() => {
-    if (settings.mode !== 'strip' || !pages || !scroller.current) return
+    if (settings.mode !== 'strip' || !pages || !scroller.current) return undefined
     const mark = `${chapter.id}:${pages.count}`
-    if (scrolledTo.current === mark) return
+    if (scrolledTo.current === mark) return undefined
     scrolledTo.current = mark
-    if (pageRef.current > 0) {
-      ensure(pageRef.current)
-      window.setTimeout(() => scroller.current?.querySelector(`[data-page="${pageRef.current}"]`)?.scrollIntoView({ block: 'start' }), 120)
-    } else scroller.current.scrollTop = 0
+    const target = pageRef.current
+    if (target > 0) {
+      ensure(target)
+      ensure(target - 1)
+      ensure(target + 1)
+      const align = () => scroller.current?.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ block: 'start' })
+      align()
+      const timer = window.setTimeout(() => {
+        if (Date.now() - touched.current > 200) align()
+      }, 120)
+      return () => window.clearTimeout(timer)
+    }
+    scroller.current.scrollTop = 0
+    return undefined
   }, [pages, settings.mode, chapter.id, ensure])
 
   /* -- One page or two: the ones shown and the ones next ------------------------------------------- */
@@ -997,8 +1185,11 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     handoff.current = seg.chapter.id
     scrolledTo.current = `${seg.chapter.id}:${seg.set.count}`
     const letGo = (slot: Slot): Slot => {
-      if (slot.url) URL.revokeObjectURL(slot.url)
-      return { ratio: slot.ratio }
+      if (slot.url) {
+        clearTrimCache(slot.url)
+        URL.revokeObjectURL(slot.url)
+      }
+      return { ratio: slot.ratio, ...(slot.trim ? { trim: slot.trim } : {}) }
     }
     const keepFrom = Math.max(0, slotsRef.current.length - 6)
     const done: Segment = { chapter, index: chapterIndex, slots: slotsRef.current.map((slot, i) => (i < keepFrom ? letGo(slot) : slot)) }
@@ -1020,6 +1211,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     (step: -1 | 1) => {
       const next = chapterIndex + step
       if (next < 0 || next >= chapters.length) return
+      pendingPage.current = null
       // The next chapter starts at its top (5.12.2026: „nach oben schicken statt unten bleiben“).
       scroller.current?.scrollTo({ top: 0 })
       setPage(0)
@@ -1100,16 +1292,53 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     layer.animate([{ transform: `translate(${from}px, 0px) scale(1)`, opacity: reach ? 0.3 : 0.55 }, { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }], { duration: reach ? 260 : 220, easing: SETTLE })
   }, [page, chapter.id, settings.mode, settings.rtl])
 
+  const toggleBookmark = useCallback(() => {
+    if (!pages || croppingRef.current) return
+    const active = currentBookmarkRef.current
+    if (active) {
+      if (bookmarkOpenRef.current) {
+        closeBookmarkPopover(true)
+      } else {
+        setSheet(false)
+        editingBookmarkRef.current = { id: active.id, note: active.note ?? '' }
+        setBookmarkDraft(active.note ?? '')
+        setChrome(true)
+        setBookmarkOpen(true)
+      }
+      return
+    }
+    const saved = setSeriesBookmark(series.title, chapter.title, pageRef.current)
+    haptic('tick')
+    setSheet(false)
+    editingBookmarkRef.current = { id: saved.id, note: saved.note ?? '' }
+    setBookmarkDraft(saved.note ?? '')
+    setChrome(true)
+    setBookmarkOpen(true)
+  }, [pages, series.title, chapter.title, closeBookmarkPopover])
+  const toggleBookmarkRef = useRef(toggleBookmark)
+  toggleBookmarkRef.current = toggleBookmark
+
   /* -- Keys ------------------------------------------------------------------------------------------- */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return
       touched.current = Date.now()
       const target = event.target as HTMLElement | null
-      if (target && (/^(input|select|textarea)$/i.test(target.tagName) || target.getAttribute('role') === 'slider')) return
+      if (target && (/^(input|select|textarea)$/i.test(target.tagName) || target.getAttribute('role') === 'slider' || target.isContentEditable)) return
       const forward = settings.rtl ? 'ArrowLeft' : 'ArrowRight'
       const back = settings.rtl ? 'ArrowRight' : 'ArrowLeft'
-      if (event.key === 'Escape') (croppingRef.current ? (setCropping(false), setDrag(null)) : sheetOpen.current ? setSheet(false) : onClose())
+      if (event.key === 'Escape') {
+        if (croppingRef.current) {
+          setCropping(false)
+          setDrag(null)
+        } else if (bookmarkOpenRef.current) {
+          closeBookmarkPopover(true)
+        } else if (sheetOpen.current) {
+          setSheet(false)
+        } else {
+          onClose()
+        }
+      } else if ((event.key === 'b' || event.key === 'B') && !event.repeat) toggleBookmarkRef.current()
       else if (event.key === 'f' || event.key === 'F') void toggleFullscreen()
       else if ((event.key === 'a' || event.key === 'A') && settings.mode === 'strip') setAuto((on) => !on)
       else if (event.key === '+' || event.key === '=') zoomBy(1.25)
@@ -1127,7 +1356,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [settings.mode, settings.rtl, pages, step, goChapter, onClose])
+  }, [settings.mode, settings.rtl, pages, step, goChapter, onClose, closeBookmarkPopover])
 
   const frame = useRef<HTMLDivElement>(null)
   const toggleFullscreen = async () => {
@@ -1149,7 +1378,14 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   }, [])
 
   /* -- The picture of a page ---------------------------------------------------------------------------- */
-  const picture = (index: number, className: string) => {
+  const trimOf = (slot: Slot | undefined): TrimInsets | null => (trimEnabled && slot?.trim && hasTrim(slot.trim) ? slot.trim : null)
+  const trimImgStyle = (trim: TrimInsets): React.CSSProperties => ({
+    width: `${(100 / Math.max(0.1, 1 - trim.left - trim.right)).toFixed(4)}%`,
+    height: `${(100 / Math.max(0.1, 1 - trim.top - trim.bottom)).toFixed(4)}%`,
+    transform: `translate3d(${(-trim.left * 100).toFixed(4)}%, ${(-trim.top * 100).toFixed(4)}%, 0)`,
+  })
+
+  const picture = (index: number, className: string, trimmed = false, extraStyle?: React.CSSProperties) => {
     const slot = slots[index]
     if (slot?.failed) {
       return (
@@ -1163,12 +1399,16 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         </div>
       )
     }
-    return slot?.url ? (
-      <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} decoding="async" data-shot className={`page-in ${className}`} />
-    ) : (
-      <div className="grid min-h-[200px] place-items-center text-small text-stage-ink/70">Lädt …</div>
-    )
+    if (!slot?.url) return <div className="grid min-h-[200px] place-items-center text-small text-stage-ink/70">Lädt …</div>
+    const trim = trimmed ? trimOf(slot) : null
+    if (trim) {
+      return <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} decoding="async" data-shot className="page-in absolute left-0 top-0 block max-h-none max-w-none select-none" style={trimImgStyle(trim)} />
+    }
+    return <img src={slot.url} alt={`Seite ${index + 1}`} draggable={false} decoding="async" data-shot className={`page-in ${className}`} style={extraStyle} />
   }
+
+  const spreadAnyTrim = settings.mode !== 'strip' && shown.some((i) => trimOf(slots[i]) !== null)
+  const spreadRatioSum = spreadAnyTrim ? shown.reduce((sum, i) => sum + trimmedRatio(slots[i]?.ratio ?? 0.7, trimOf(slots[i])), 0) : 0
 
   const body = !pages ? (
     <div className="grid flex-1 place-items-center p-[24px] text-center text-body text-stage-ink">{problem ?? 'Das Kapitel wird geöffnet …'}</div>
@@ -1198,17 +1438,25 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
                   <span className="h-px flex-1 bg-stage-ink/20" />
                 </div>
               ) : null}
-              {seg.slots.map((slot, index) =>
-                role === 'here' ? (
-                  <div key={index} data-page={index} style={{ aspectRatio: slot.ratio ?? 0.7 }} className="w-full bg-stage">
-                    {picture(index, 'block h-auto w-full select-none')}
+              {seg.slots.map((slot, index) => {
+                const trim = trimOf(slot)
+                const ratio = trimmedRatio(slot.ratio ?? 0.7, trim)
+                return role === 'here' ? (
+                  <div key={index} data-page={index} data-trimmed={trim ? 'true' : undefined} style={{ aspectRatio: ratio }} className="relative w-full overflow-hidden bg-stage">
+                    {picture(index, 'block h-auto w-full select-none', Boolean(trim))}
                   </div>
                 ) : (
-                  <div key={index} data-below-page={role === 'below' ? index : undefined} style={{ aspectRatio: slot.ratio ?? 0.7 }} className="w-full bg-stage">
-                    {slot.url ? <img src={slot.url} alt="" draggable={false} decoding="async" className="page-in block h-auto w-full select-none" /> : null}
+                  <div key={index} data-below-page={role === 'below' ? index : undefined} data-trimmed={trim ? 'true' : undefined} style={{ aspectRatio: ratio }} className="relative w-full overflow-hidden bg-stage">
+                    {slot.url ? (
+                      trim ? (
+                        <img src={slot.url} alt="" draggable={false} decoding="async" className="page-in absolute left-0 top-0 block max-h-none max-w-none select-none" style={trimImgStyle(trim)} />
+                      ) : (
+                        <img src={slot.url} alt="" draggable={false} decoding="async" className="page-in block h-auto w-full select-none" />
+                      )
+                    ) : null}
                   </div>
-                ),
-              )}
+                )
+              })}
             </Fragment>
           ),
         )}
@@ -1242,7 +1490,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     <div
       ref={viewport}
       className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
-      style={{ touchAction: 'none' }}
+      style={{ touchAction: 'none', containerType: 'size' }}
       onClick={() => {
         if (dragged.current) return
         setChrome((c) => !c)
@@ -1377,11 +1625,47 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
         className={`flex h-full w-full items-center justify-center ${settings.rtl && settings.mode === 'double' ? 'flex-row-reverse' : ''}`}
         style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '50% 50%', willChange: COARSE ? 'transform' : undefined }}
       >
-        {shown.map((index) => (
-          <div key={index} className={`flex min-h-0 items-center justify-center ${settings.fit === 'width' ? 'h-full w-full overflow-y-auto' : 'h-full'}`}>
-            {picture(index, settings.fit === 'width' ? 'block w-full max-w-[1000px] select-none' : 'block max-h-full w-auto max-w-full select-none object-contain')}
-          </div>
-        ))}
+        {shown.map((index) => {
+          const slot = slots[index]
+          const trim = trimOf(slot)
+          if (settings.fit === 'width' && settings.mode === 'single') {
+            return (
+              <div key={index} className="flex min-h-0 h-full w-full items-center justify-center overflow-y-auto">
+                {trim && slot?.url ? (
+                  <div data-trimmed="true" className="relative my-auto w-full max-w-[1000px] shrink-0 overflow-hidden" style={{ aspectRatio: trimmedRatio(slot.ratio ?? 0.7, trim) }}>
+                    {picture(index, 'block w-full max-w-[1000px] select-none', true)}
+                  </div>
+                ) : (
+                  picture(index, 'block w-full max-w-[1000px] select-none')
+                )}
+              </div>
+            )
+          }
+          if (trim && slot?.url) {
+            const pageRatio = trimmedRatio(slot.ratio ?? 0.7, trim)
+            return (
+              <div key={index} className="flex min-h-0 h-full items-center justify-center">
+                <div
+                  data-trimmed="true"
+                  className="relative shrink-0 overflow-hidden"
+                  style={{ aspectRatio: pageRatio, height: `min(100cqh, calc(100cqw / ${spreadRatioSum}))` }}
+                >
+                  {picture(index, 'block max-h-full w-auto max-w-full select-none object-contain', true)}
+                </div>
+              </div>
+            )
+          }
+          return (
+            <div key={index} className="flex min-h-0 h-full items-center justify-center">
+              {picture(
+                index,
+                'block max-h-full w-auto max-w-full select-none object-contain',
+                false,
+                spreadAnyTrim && settings.mode === 'double' ? { maxHeight: `min(100cqh, calc(100cqw / ${spreadRatioSum}))` } : undefined,
+              )}
+            </div>
+          )
+        })}
       </div>
       {/* Tap zones: the outer thirds turn the page (not while zoomed — then a drag moves the picture), the middle shows or hides the bar. */}
       <button
@@ -1448,8 +1732,24 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
     const at = Math.max(0, Math.min(pages.count - 1, index))
     if (settings.mode === 'strip') {
       ensure(at)
+      ensure(at - 1)
+      ensure(at + 1)
+      setPage(at)
       scroller.current?.querySelector(`[data-page="${at}"]`)?.scrollIntoView({ block: 'start' })
     } else setPage(at)
+  }
+  const jumpToBookmark = (entry: PageBookmark) => {
+    const targetIndex = chapters.findIndex((item) => seriesKey(item.title) === seriesKey(entry.chapter))
+    if (targetIndex < 0) return
+    closeBookmarkPopover(true)
+    setSheet(false)
+    if (targetIndex === chapterIndex) {
+      goPage(entry.page)
+      return
+    }
+    pendingPage.current = entry.page
+    scrolledTo.current = ''
+    setChapterIndex(targetIndex)
   }
   const online = (entry: Chapter | undefined) => Boolean(entry?.path.startsWith('online:'))
   const canKeep = Boolean(root.keep) && online(chapter)
@@ -1611,6 +1911,66 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
           </button>
         ) : null}
       </PanelGroup>
+      <PanelGroup
+        title={bookmarks.length > 0 ? `Lesezeichen (${bookmarks.length})` : 'Lesezeichen'}
+        shape="gem"
+        hint={bookmarks.length === 0 ? 'Noch keine Stellen gemerkt. Mit dem Lesezeichen-Knopf oder der Taste B merken Sie die aktuelle Seite.' : undefined}
+      >
+        <div className="flex flex-col gap-[8px]" data-reader-bookmarks>
+          {!currentBookmark && pages ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSeriesBookmark(series.title, chapter.title, page)
+                haptic('tick')
+              }}
+              className="press self-start rounded-nav bg-panel-soft px-[10px] py-[6px] text-small font-semibold text-ink hover:bg-panel-mid"
+            >
+              Diese Seite merken (<span className="value">Seite {page + 1}</span>)
+            </button>
+          ) : null}
+          {bookmarks.length > 0 ? (
+            <ul className="m-0 flex max-h-[220px] list-none flex-col overflow-y-auto p-0">
+              {bookmarks.map((entry) => {
+                const targetIndex = chapters.findIndex((item) => seriesKey(item.title) === seriesKey(entry.chapter))
+                const entryLabel = targetIndex >= 0 ? chapterLabel(chapters[targetIndex], targetIndex).label : entry.chapter
+                const isHere = targetIndex === chapterIndex && entry.page === page
+                return (
+                  <li key={entry.id} className="flex items-start gap-[6px] border-b border-line/70 py-[6px] last:border-b-0">
+                    <button
+                      type="button"
+                      disabled={targetIndex < 0}
+                      onClick={() => jumpToBookmark(entry)}
+                      className="press flex min-w-0 flex-1 flex-col gap-[2px] rounded-nav px-[6px] py-[4px] text-left hover:bg-panel-soft disabled:opacity-45"
+                    >
+                      <span className="flex min-w-0 items-baseline justify-between gap-[8px] text-small">
+                        <span className="truncate font-semibold text-ink">{entryLabel}</span>
+                        <span className="value shrink-0 text-micro text-prose">
+                          Seite {entry.page + 1}
+                          {isHere ? ' · hier' : ''}
+                        </span>
+                      </span>
+                      {entry.note ? <span className="line-clamp-2 text-micro leading-snug text-prose">{entry.note}</span> : null}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Lesezeichen ${entryLabel}, Seite ${entry.page + 1} entfernen`}
+                      title="Lesezeichen entfernen"
+                      onClick={() => {
+                        removeSeriesBookmark(series.title, entry.id)
+                        haptic('tick')
+                      }}
+                      className="press grid size-[28px] shrink-0 place-items-center rounded-pill text-prose hover:bg-panel-soft hover:text-ink"
+                    >
+                      <Icon d="M6 6l8 8M14 6l-8 8" small />
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : null}
+        </div>
+      </PanelGroup>
       <PanelGroup title="Auf diesem Gerät, für alle Serien" shape="squircle">
         <TileChoice label="Seitenleiste" value={device.band} options={BAND_OPTIONS} onChange={(band) => setReaderDevice({ band })} maxTile={112} />
         <Toggle label="Vollbild beim Öffnen" checked={device.fullscreen} onChange={(fullscreen) => setReaderDevice({ fullscreen })} />
@@ -1625,7 +1985,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
   }, [chapter.id])
 
   return createPortal(
-    <div ref={frame} role="dialog" data-reader data-mode={settings.mode} aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
+    <div ref={frame} role="dialog" data-reader data-mode={settings.mode} data-reader-trim={trimEnabled ? 'on' : 'off'} aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {body}
 
       {/* Darker and warmer for reading at night (1.3.5): over the pages, under everything that floats; it takes no tap. */}
@@ -1675,7 +2035,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       ) : null}
 
       {chrome && !cropping ? (
-        <div className="drop pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-[8px] pl-[max(10px,var(--edge-left))] pr-[max(10px,var(--edge-right))] pt-[max(10px,var(--edge-top))]">
+        <div className="drop pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-[8px] pl-[max(10px,var(--edge-left))] pr-[max(10px,var(--edge-right))] pt-[max(10px,var(--edge-top))]">
           <div className={`${capsule} flex min-w-0 items-center gap-[2px] py-[4px] pl-[4px] pr-[16px]`}>
             <button type="button" onClick={onClose} aria-label="Schliessen" title="Schliessen (Esc)" className={iconButton}>
               <Icon d="M12.5 4.5L7 10l5.5 5.5" />
@@ -1692,7 +2052,10 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
                 <select
                   aria-label="Zu Kapitel springen"
                   value={chapterIndex}
-                  onChange={(event) => setChapterIndex(Number(event.target.value))}
+                  onChange={(event) => {
+                    pendingPage.current = null
+                    setChapterIndex(Number(event.target.value))
+                  }}
                   className="absolute inset-0 w-full cursor-pointer opacity-0"
                 >
                   {chapters.map((entry, index) => (
@@ -1756,6 +2119,95 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
             ) : null}
             <button
               type="button"
+              aria-pressed={Boolean(currentBookmark)}
+              aria-label={currentBookmark ? 'Lesezeichen bearbeiten' : 'Seite merken'}
+              data-reader-bookmark
+              data-bookmarked={currentBookmark ? 'true' : 'false'}
+              disabled={!pages}
+              onClick={toggleBookmark}
+              title={currentBookmark ? 'Lesezeichen bearbeiten (B)' : 'Seite merken (B)'}
+              className={`press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold disabled:opacity-35 ${currentBookmark ? 'bg-ink text-on-ink' : 'hover:bg-panel-soft'}`}
+            >
+              <svg aria-hidden viewBox="0 0 20 20" className="size-[20px] shrink-0" fill={currentBookmark ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5.5 3.5h9a1 1 0 0 1 1 1v12.5l-5.5-3.4-5.5 3.4V4.5a1 1 0 0 1 1-1z" />
+              </svg>
+              <span className="hidden lg:inline">{currentBookmark ? 'Gemerkt' : 'Merken'}</span>
+            </button>
+            {bookmarkOpen && currentBookmark ? (
+              <div
+                ref={bookmarkPopoverRef}
+                role="group"
+                aria-label="Lesezeichen"
+                data-reader-bookmark-popover
+                className="drop pointer-events-auto absolute right-0 top-[calc(100%+8px)] z-30 flex w-[min(300px,calc(100vw-24px))] flex-col gap-[8px] rounded-card bg-canvas p-[12px] text-ink shadow-[var(--shadow-lift)] ring-1 ring-rule"
+              >
+                <div className="flex items-center justify-between gap-[8px]">
+                  <span className="truncate text-small font-semibold text-ink">
+                    Gemerkt · <span className="value">Seite {currentBookmark.page + 1}</span>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Schliessen"
+                    onClick={() => closeBookmarkPopover(true)}
+                    className="press grid size-[26px] shrink-0 place-items-center rounded-pill text-prose hover:bg-panel-soft hover:text-ink"
+                  >
+                    <Icon d="M6 6l8 8M14 6l-8 8" small />
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={bookmarkDraft}
+                  maxLength={160}
+                  placeholder="Kurze Notiz (optional) …"
+                  aria-label="Notiz zum Lesezeichen"
+                  onChange={(event) => setBookmarkDraft(event.target.value)}
+                  onBlur={flushBookmarkDraft}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      closeBookmarkPopover(true)
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      closeBookmarkPopover(true)
+                    }
+                  }}
+                  className="w-full rounded-nav border-0 bg-raised px-[10px] py-[7px] text-small text-ink outline-none ring-1 ring-inset ring-rule placeholder:text-muted focus:ring-2 focus:ring-ink"
+                />
+                <div className="flex items-center justify-between gap-[8px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeBookmarkPopover(false)
+                      removeSeriesBookmark(series.title, currentBookmark.id)
+                      haptic('tick')
+                    }}
+                    className="press rounded-nav px-[6px] py-[4px] text-small text-prose hover:bg-panel-soft hover:text-ink"
+                  >
+                    Entfernen
+                  </button>
+                  <div className="flex items-center gap-[6px]">
+                    {bookmarks.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeBookmarkPopover(true)
+                          setSheet(true)
+                        }}
+                        className="press rounded-nav px-[8px] py-[4px] text-small text-prose hover:bg-panel-soft hover:text-ink"
+                      >
+                        Alle (<span className="value">{bookmarks.length}</span>)
+                      </button>
+                    ) : null}
+                    <Button size="sm" onClick={() => closeBookmarkPopover(true)}>
+                      Fertig
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+            <button
+              type="button"
               aria-pressed={cropping}
               aria-label="Bild"
               onClick={() => (setCropping(true), setDrag(null))}
@@ -1794,7 +2246,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
       {/* Where there is room: the quick choices of this series as a rail at the edge, as the tools do in the studios; the
           whole panel opens beside it. */}
       {chrome && !cropping && wide ? (
-        <div className={`pointer-events-none absolute inset-y-0 z-20 flex items-center gap-[10px] ${device.band === 'right' ? 'left-[max(10px,var(--edge-left))] flex-row-reverse' : 'right-[max(10px,var(--edge-right))]'}`}>
+        <div className={`pointer-events-none absolute inset-y-0 flex items-center gap-[10px] ${sheet ? 'z-[35]' : 'z-20'} ${device.band === 'right' ? 'left-[max(10px,var(--edge-left))] flex-row-reverse' : 'right-[max(10px,var(--edge-right))]'}`}>
           {sheet ? (
             <div
               ref={sheetRef}
@@ -1884,7 +2336,7 @@ export function MangaReader({ root, series, chapters, start, onClose, onGallery 
 
       {chrome && sheet && !wide ? (
         <>
-          <div aria-hidden className="absolute inset-0 z-30 bg-black/40" onClick={() => setSheet(false)} />
+          <div aria-hidden className="absolute inset-0 z-[35] bg-black/40" onClick={() => setSheet(false)} />
           <div
             ref={sheetRef}
             role="group"
