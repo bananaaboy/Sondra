@@ -1,0 +1,29 @@
+/**
+ * „Gerade wird gescrollt“ (1.3.7): while any scroll moves, `<html data-scrolling>` stands, and the shapes of the new
+ * design hold still — a tile sliding under a resting pointer no longer starts its hover (a `clip-path` morph over
+ * 420 ms that repaints every frame; on the start page that made a scroll eight times dearer: 1.45 s against 0.19 s
+ * of main thread at 4× CPU throttle). The rules live in `theme.css` (`.hover-still`, `.shape-morph`); they name
+ * classes, so setting the attribute invalidates only those elements, not the whole page.
+ */
+const QUIET_MS = 160
+
+export function watchScrolling(): void {
+  if (typeof window === 'undefined') return
+  const root = document.documentElement
+  let timer = 0
+  let on = false
+  const settle = () => {
+    on = false
+    delete root.dataset.scrolling
+  }
+  const moved = () => {
+    if (!on) {
+      on = true
+      root.dataset.scrolling = ''
+    }
+    window.clearTimeout(timer)
+    timer = window.setTimeout(settle, QUIET_MS)
+  }
+  // Capture: nested scrollers (lists, the reader's strip) count too.
+  window.addEventListener('scroll', moved, { passive: true, capture: true })
+}

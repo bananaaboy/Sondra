@@ -96,7 +96,7 @@ function Tool({
       type="button"
       onClick={onClick}
       style={stagger(index, 24)}
-      className="rise press group flex scroll-mt-[120px] flex-col gap-[8px] rounded-card bg-panel-soft p-[12px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[14px]"
+      className="rise press group hover-still flex scroll-mt-[120px] flex-col gap-[8px] rounded-card bg-panel-soft p-[12px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[14px]"
       data-tool={action.id}
     >
       <span className="flex items-center gap-[10px]">
@@ -209,8 +209,16 @@ function WayInArt({ area, hot, small = false }: { area: RefObject<HTMLElement | 
     let frame = 0
     let at = { x: 0, y: 0 }
     let shown = { x: 0, y: 0 }
+    // The pointer is only noted on each event; where the art stands is read once a frame, in the frame — reading it
+    // in the event forced a layout right after the last lean was set (1.3.7).
+    let pointer: { x: number; y: number } | null = null
     const apply = () => {
       frame = 0
+      if (pointer) {
+        const r = node.getBoundingClientRect()
+        const clamp = (v: number) => Math.max(-1, Math.min(1, v))
+        at = { x: clamp((pointer.x - (r.left + r.width / 2)) / 420), y: clamp((pointer.y - (r.top + r.height / 2)) / 420) }
+      }
       if (Math.abs(at.x - shown.x) < 0.02 && Math.abs(at.y - shown.y) < 0.02) return
       shown = at
       node.style.setProperty('--lean-x', at.x.toFixed(2))
@@ -218,12 +226,11 @@ function WayInArt({ area, hot, small = false }: { area: RefObject<HTMLElement | 
     }
     const onMove = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return
-      const r = node.getBoundingClientRect()
-      const clamp = (v: number) => Math.max(-1, Math.min(1, v))
-      at = { x: clamp((event.clientX - (r.left + r.width / 2)) / 420), y: clamp((event.clientY - (r.top + r.height / 2)) / 420) }
+      pointer = { x: event.clientX, y: event.clientY }
       if (!frame) frame = requestAnimationFrame(apply)
     }
     const onLeave = () => {
+      pointer = null
       at = { x: 0, y: 0 }
       if (!frame) frame = requestAnimationFrame(apply)
     }
@@ -499,7 +506,7 @@ function MediaTiles() {
                 setPanel(tile.id)
               }}
               style={stagger(index)}
-              className="rise press group relative flex min-w-0 flex-col gap-[12px] rounded-card bg-panel-soft p-[14px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[16px]"
+              className="rise press group hover-still relative flex min-w-0 flex-col gap-[12px] rounded-card bg-panel-soft p-[14px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[16px]"
             >
               <span className="relative flex items-start justify-between gap-[8px]">
                 <TileArt sign={sign} />
@@ -540,7 +547,7 @@ function FileCard({ onOpen, onOpenProject }: { onOpen: () => void; onOpenProject
               key={action.id}
               type="button"
               onClick={() => setPanel(action.panel)}
-              className="press group flex items-center justify-between gap-[8px] rounded-card bg-canvas px-[10px] py-[8px] text-left text-small font-medium text-ink hover:bg-panel-mid"
+              className="press group hover-still flex items-center justify-between gap-[8px] rounded-card bg-canvas px-[10px] py-[8px] text-left text-small font-medium text-ink hover:bg-panel-mid"
             >
               <span className="flex min-w-0 items-center gap-[10px]">
                 <TouchMark shape={GROUP_SHAPE[action.group]} size={32}>

@@ -967,6 +967,16 @@ table,
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+/* While anything scrolls (`lib/scrolling.ts`): a tile passing under a resting pointer takes no hover, and no shape
+   morphs — the morph repaints every frame and is the dearest thing on a page of tiles. `pointer-events` only on
+   tiles (`hover-still`), never on a scroller, so the wheel keeps moving whatever it moved. */
+:root[data-scrolling] .hover-still {
+  pointer-events: none;
+}
+:root[data-scrolling] .shape-morph {
+  transition: none;
+}
+
 .shape-morph {
   /* `scale` and `rotate` too: Tailwind's `scale-*`/`rotate-*` set those properties, not `transform`. */
   transition:

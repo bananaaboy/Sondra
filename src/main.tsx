@@ -3,9 +3,11 @@ import { createRoot } from 'react-dom/client'
 
 import './styles/theme.css'
 import { installVaultShim, vaultOpen, watchIdleLock } from './lib/vault'
+import { watchScrolling } from './lib/scrolling'
 
 // Before any module reads the Merkliste or „Lesen“: guarded keys are sealed and opened from here on (1.2.21, PIN).
 installVaultShim()
+watchScrolling()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root fehlt')

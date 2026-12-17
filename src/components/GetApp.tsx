@@ -216,7 +216,7 @@ function MainWay({
 /** A further way, as a tile on a tint: icon, name, one sentence, its action at the foot. */
 function OtherWay({ icon, shape, title, children, action }: { icon: ReactNode; shape: ShapeName; title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <li className="group flex max-w-none flex-col gap-[8px] rounded-card bg-panel-soft p-[16px] text-ink transition-colors duration-200 hover:bg-panel-mid">
+    <li className="group hover-still flex max-w-none flex-col gap-[8px] rounded-card bg-panel-soft p-[16px] text-ink transition-colors duration-200 hover:bg-panel-mid">
       <TouchMark shape={shape} size={40} tint="bg-canvas">
         {icon}
       </TouchMark>

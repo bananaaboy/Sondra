@@ -6,8 +6,12 @@
  *
  * Every movement uses Web Animations (`element.animate`) strictly on `transform` (`translate3d` / `scale` / `rotate`
  * with concrete pixel/degree values — never `var()` inside keyframes) and concrete numeric `opacity`, so the
- * compositor moves everything without main-thread frame loops. All running animations pause immediately on `scroll`
- * (resuming 250 ms after the last scroll) and whenever `document.hidden` becomes true.
+ * compositor moves everything without main-thread frame loops. They pause whenever `document.hidden` becomes true —
+ * not while scrolling: a paused animation leaves the compositor and costs a style pass per frame.
+ *
+ * Two layers (1.3.7): the figures that walk or fly through the sheet (ghosts, bats, petals, the pumpkin, the eggs …)
+ * sit behind the content (`z-[-1]` inside the isolated shell), so they never cover a heading or a line of text; the
+ * light weather (snow, confetti) and the ornaments hanging from the header rule stay in front at `z-[15]`.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { activeFesttag, useFesttage, type FesttagId } from '../lib/festtage'
@@ -997,36 +1001,22 @@ export function Festtage() {
       )
     }
 
-    // While the page scrolls or the tab is hidden, all WAAPI animations hold still so the thread stays idle.
-    let still = 0
-    let paused = false
+    // A hidden tab holds every animation still. Scrolling does not: a paused WAAPI animation leaves the compositor,
+    // and every flake then cost a main-thread style pass per scrolled frame (measured 1.3.7: pausing on scroll took
+    // the throttled frame budget from ~1.4 s to ~2.4 s per scroll gesture). Running, they stay on the compositor.
     if (document.hidden) {
       running.forEach((animation) => animation.pause())
-    }
-    const scrolled = () => {
-      if (!paused) {
-        paused = true
-        running.forEach((animation) => animation.pause())
-      }
-      window.clearTimeout(still)
-      still = window.setTimeout(() => {
-        paused = false
-        if (!document.hidden) running.forEach((animation) => animation.play())
-      }, 250)
     }
     const visibility = () => {
       if (document.hidden) {
         running.forEach((animation) => animation.pause())
-      } else if (!paused) {
+      } else {
         running.forEach((animation) => animation.play())
       }
     }
-    window.addEventListener('scroll', scrolled, { passive: true, capture: true })
     document.addEventListener('visibilitychange', visibility)
     return () => {
-      window.removeEventListener('scroll', scrolled, { capture: true })
       document.removeEventListener('visibilitychange', visibility)
-      window.clearTimeout(still)
       running.forEach((animation) => animation.cancel())
     }
   }, [on, active, flakes, confetti, actors, skyH])

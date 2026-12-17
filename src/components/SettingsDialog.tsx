@@ -204,8 +204,16 @@ function PartArt({ part, size, beat, onTap }: { part: PartInfo; size: number; be
     let frame = 0
     let at = { x: 0, y: 0 }
     let shown = { x: 0, y: 0 }
+    // The pointer is only noted on each event; where the art stands is read once a frame, in the frame — reading it
+    // in the event forced a layout right after the last lean was set (1.3.7).
+    let pointer: { x: number; y: number } | null = null
     const apply = () => {
       frame = 0
+      if (pointer) {
+        const r = node.getBoundingClientRect()
+        const clamp = (v: number) => Math.max(-1, Math.min(1, v))
+        at = { x: clamp((pointer.x - (r.left + r.width / 2)) / 320), y: clamp((pointer.y - (r.top + r.height / 2)) / 320) }
+      }
       if (Math.abs(at.x - shown.x) < 0.02 && Math.abs(at.y - shown.y) < 0.02) return
       shown = at
       node.style.setProperty('--lean-x', at.x.toFixed(2))
@@ -213,12 +221,11 @@ function PartArt({ part, size, beat, onTap }: { part: PartInfo; size: number; be
     }
     const onMove = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return
-      const r = node.getBoundingClientRect()
-      const clamp = (v: number) => Math.max(-1, Math.min(1, v))
-      at = { x: clamp((event.clientX - (r.left + r.width / 2)) / 320), y: clamp((event.clientY - (r.top + r.height / 2)) / 320) }
+      pointer = { x: event.clientX, y: event.clientY }
       if (!frame) frame = requestAnimationFrame(apply)
     }
     const onLeave = () => {
+      pointer = null
       at = { x: 0, y: 0 }
       if (!frame) frame = requestAnimationFrame(apply)
     }
