@@ -94,6 +94,7 @@ import { MerklisteTick } from '../player/MerklisteTick'
 import { ArrowRight, Button, Dialog, Select } from '../ui/primitives'
 import { ToolHead, Feature, Features } from '../PageHead'
 import { ShapeMark } from '../ShapeArt'
+import { syncShared, useShared } from '../../lib/driveShared'
 
 /* -------------------------------------------------------------------------- */
 /* Icons — the project's own stroke set                                         */
@@ -838,6 +839,22 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
   currentIdRef.current = currentId
   const versionsRef = useRef(versions)
   versionsRef.current = versions
+
+  // „Weiter bei“ from the other devices (1.3.8): fetched when a file is opened; a place that arrives after the film
+  // began (and before the person went on by themselves) is offered like one known from the start.
+  useEffect(() => {
+    if (currentId) void syncShared(['weiter'])
+  }, [currentId])
+  const placesAt = useShared((state) => state.at.weiter)
+  const timeRef = useRef(0)
+  timeRef.current = time
+  useEffect(() => {
+    if (!placesAt || !current || resume !== null || timeRef.current > 15 || !(duration > 0)) return
+    const place = rememberedPlace(current)
+    if (place && place > 15 && place < duration - 15) setResume(place)
+    // Only when a round came back: not on every tick of the film.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placesAt])
 
   const updateSettings = useCallback(
     (patch: Partial<PlayerSettings>) =>

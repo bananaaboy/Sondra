@@ -8,7 +8,12 @@
  * Wrapped joins it with what the lists still know (`computeWrapped`), each thing once by its id.
  *
  * Kept like „Lesen“ (`setLesen`: localStorage, IndexedDB and in the Windows app a file), under the PIN like the
- * rest of it, on this device only. Off with a switch under Einstellungen → Über Sondra; nothing is noted then.
+ * rest of it. Off with a switch under Einstellungen → Über Sondra; nothing is noted then.
+ *
+ * Since 1.3.8 the journal is the same on every device of the account (`driveShared.ts`, the file
+ * `Sondra/Wrapped/Sondra-Tagebuch.json`): watching on the laptop and reading on the phone add up to one year.
+ * `mergeJournals` joins two, each act once by its id; „Festgehaltenes löschen“ leaves a mark (`cleared`) so another
+ * device does not bring back what was deleted.
  */
 
 import { create } from 'zustand'
@@ -35,10 +40,12 @@ export interface Act {
   n?: number
 }
 
-interface Journal {
+export interface Journal {
   v: 1
-  /** When this device began to note: before that, only the lists count. */
+  /** When noting began (on the first device of the account): before that, only the lists count. */
   since: number
+  /** „Festgehaltenes löschen“: nothing done up to this moment counts, on any device (1.3.8). */
+  cleared?: number
   years: Record<string, Act[]>
 }
 
@@ -103,9 +110,80 @@ export function note(acts: Act[]): void {
   }
 }
 
-/** Everything noted, gone (the lists keep what they keep). */
+/** Everything noted, gone (the lists keep what they keep) — and, through Drive, on the other devices too. */
 export function clearJournal(): void {
-  setLesen(LOG_KEY, JSON.stringify({ v: 1, since: Date.now(), years: {} } satisfies Journal))
+  const now = Date.now()
+  setLesen(LOG_KEY, JSON.stringify({ v: 1, since: now, cleared: now, years: {} } satisfies Journal))
+  useWrappedLog.setState((state) => ({ version: state.version + 1 }))
+}
+
+/* -- The same on every device (1.3.8) ------------------------------------------------------------------------- */
+
+const KINDS: ActKind[] = ['ep', 'ch', 'dl', 'pic']
+
+function checkAct(raw: unknown): Act | null {
+  if (!raw || typeof raw !== 'object') return null
+  const act = raw as Partial<Act>
+  if (typeof act.id !== 'string' || !act.id || act.id.length > 400) return null
+  if (typeof act.t !== 'number' || !Number.isFinite(act.t) || !KINDS.includes(act.k as ActKind)) return null
+  return {
+    id: act.id,
+    t: act.t,
+    k: act.k as ActKind,
+    ...(typeof act.ref === 'string' ? { ref: act.ref.slice(0, 400) } : {}),
+    ...(typeof act.s === 'string' ? { s: act.s.replace(/[\x00-\x1f]/g, ' ').slice(0, 200) } : {}),
+    ...(typeof act.n === 'number' && Number.isFinite(act.n) ? { n: act.n } : {}),
+  }
+}
+
+/** A journal as another device wrote it, checked; null for anything that is not one. */
+export function readJournalFile(raw: unknown): Journal | null {
+  if (!raw || typeof raw !== 'object') return null
+  const file = raw as Partial<Journal> & { kind?: unknown }
+  if (file.v !== 1 || (file.kind !== undefined && file.kind !== 'sondra-tagebuch') || !file.years || typeof file.years !== 'object') return null
+  const years: Record<string, Act[]> = {}
+  for (const [year, list] of Object.entries(file.years)) {
+    if (!/^\d{4}$/.test(year) || !Array.isArray(list)) continue
+    years[year] = list.map(checkAct).filter((act): act is Act => act !== null)
+  }
+  return {
+    v: 1,
+    since: typeof file.since === 'number' && Number.isFinite(file.since) ? file.since : Date.now(),
+    ...(typeof file.cleared === 'number' && Number.isFinite(file.cleared) ? { cleared: file.cleared } : {}),
+    years,
+  }
+}
+
+/**
+ * Two journals as one: every act once by its id (the earlier time wins — that is when it was done), nothing from
+ * before the later „löschen“, the earlier beginning, the newest `YEARS_KEPT` years.
+ */
+export function mergeJournals(a: Journal, b: Journal): Journal {
+  const cleared = Math.max(a.cleared ?? 0, b.cleared ?? 0)
+  const years: Record<string, Act[]> = {}
+  for (const year of new Set([...Object.keys(a.years), ...Object.keys(b.years)])) {
+    const byId = new Map<string, Act>()
+    for (const act of [...(a.years[year] ?? []), ...(b.years[year] ?? [])]) {
+      if (cleared && act.t <= cleared) continue
+      const had = byId.get(act.id)
+      if (!had || act.t < had.t) byId.set(act.id, act)
+    }
+    if (byId.size) years[year] = [...byId.values()].sort((x, y) => x.t - y.t || (x.id < y.id ? -1 : 1))
+  }
+  for (const year of Object.keys(years).sort().slice(0, -YEARS_KEPT)) delete years[year]
+  const since = cleared ? Math.max(cleared, Math.min(a.since, b.since)) : Math.min(a.since, b.since)
+  return { v: 1, since, ...(cleared ? { cleared } : {}), years }
+}
+
+/** This device's journal for the file (empty, but a journal, when nothing was noted yet). */
+export function localJournal(): Journal {
+  const journal = readJournal()
+  return journal ? mergeJournals(journal, { v: 1, since: journal.since, years: {} }) : { v: 1, since: Date.now(), years: {} }
+}
+
+/** Puts a merged journal in place (a Drive round). */
+export function applyJournal(journal: Journal): void {
+  setLesen(LOG_KEY, JSON.stringify(journal))
   useWrappedLog.setState((state) => ({ version: state.version + 1 }))
 }
 

@@ -71,6 +71,7 @@ const EXACT = new Set([
   'sondra:sqlite_db_stale',
   'sondra:kalender',
   'sondra:kalender:erinnert',
+  'sondra:kalender:entfernt',
   'sondra:download_history',
   'sondra:neue_folgen',
   'sondra:neue_folgen_gemeldet',

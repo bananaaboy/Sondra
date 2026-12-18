@@ -1788,8 +1788,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   gesehen (`updateMerkItem`; mehr als drei auf einmal gelten als Nachtrag und zählen nicht), ein Kapitel fertig
   gelesen, etwas geladen oder ein Screenshot gemacht wurde; drei Jahre. Wrapped nimmt die Vereinigung aus Tagebuch und
   den alten Quellen — so zählen auch entfernte Serien, gelöschte Bilder und Downloads vor 1.3.4. Schalter und
-  „Festgehaltenes löschen“ unter Einstellungen → Über Sondra (`sondra:wrapped:aus`). **Nicht gelöst:** das Tagebuch
-  ist je Gerät, und der Verlauf der Merkliste wird über Geräte weiter als ganzer Eintrag zusammengeführt. **Jede Szene
+  „Festgehaltenes löschen“ unter Einstellungen → Über Sondra (`sondra:wrapped:aus`). Seit 1.3.8 ist das Tagebuch auf
+  allen Geräten dasselbe (unten, „Gleich auf jedem Gerät“); der Verlauf der Merkliste wird über Geräte weiter als
+  ganzer Eintrag zusammengeführt. **Jede Szene
   mit eigener Bewegung** (`scenes.ts`): Filmstreifen, aufgefächerte Seiten, Ziffernrad, Kette, Uhrzeiger, Konfetti;
   vier Übergänge im Wechsel. Zahlen passen in ihre Form (`fittedSize` in `scenes.ts`: eine Zahl in Courier wird bis zur
   Breite ihrer Form verkleinert, nie mit „…“ gekürzt; geprüft mit sechsstelligen Werten im Bild, nicht im Szenario). **Wrapped endet mit einer Zusammenfassung** (`wrapped/WrappedSummary.tsx`,
@@ -1886,6 +1887,28 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `Card tone="sheet"` ohne Linie über dem Kopf. `PageHead` wanderte aus `MerkParts.tsx` (das ihn weiterreicht), damit
   kein Werkzeug-Chunk die Teile der Merkliste lädt. **Nicht gelaufen:** auf einem Telefon (Scroll-Kosten nur
   gedrosselt in Chromium gemessen).
+- **Gleich auf jedem Gerät** (18.12.2026, 1.3.8; `lib/sharedRound.ts`, `lib/driveShared.ts`; Szenario „abgleich“,
+  `verify:shared`): der Kalender (eigene Einträge), „Weiter bei“ des Players und das Wrapped-Tagebuch liegen je als
+  kleine JSON-Datei unter „Sondra“ in Drive — `Kalender/Sondra-Kalender.json`, `Abspielen/Sondra-Weiter.json`,
+  `Wrapped/Sondra-Tagebuch.json` —, je mit einem Schalter im Drive-Fenster und unter Einstellungen → Google Drive
+  (`DriveSettings.kalender`/`weiter`/`tagebuch`, an). Eine Runde wie bei den Profilen (`sharedRound`): lesen,
+  zusammenführen, hier einsetzen, wenn es sich unterscheidet, zurückschreiben nur, wenn die Datei nicht schon genau
+  das hält; eine fremde Datei unter dem Namen wird nie überschrieben; eine leere Sache legt keine Datei an.
+  **Zusammengeführt** wird so, dass die Reihenfolge der Geräte nichts ändert: Kalender je Eintrag die spätere Änderung
+  (`mergeCalendars`), Gelöschtes hinterlässt Kennung und Zeit (`sondra:kalender:entfernt`, unter dem PIN, 400 Tage) —
+  ein später geänderter Eintrag kommt zurück; Stellen je Datei (`Name|Grösse`) die spätere (`mergePlaces`), zu Ende
+  Geschautes als `s: 0`, damit eine alte Stelle nicht zurückkommt, höchstens 120 (vorher 50 reine Sekunden — die alten
+  gelten als „Zeit 0“ und verlieren gegen jede neue); das Tagebuch jedes Ding einmal nach Kennung, mit der früheren
+  Zeit (`mergeJournals`), „Festgehaltenes löschen“ setzt `cleared` und löscht damit auch auf den anderen Geräten.
+  **Wann:** beim Start, beim Anmelden und Einschalten, 2,5 s nach einer Änderung (Stellen höchstens alle 30 s — sie
+  ändern sich beim Schauen alle paar Sekunden), alle 20 Min., beim Zurückkommen (höchstens alle 15 s) und **sofort,
+  wenn das Fenster in den Hintergrund geht** — sonst wäre die Stelle vom zugeklappten Laptop nicht in Drive, wenn das
+  Handy den Film öffnet. Eine Runde nach der anderen für alle drei (nie zwei, die „Sondra“ zugleich anlegen). Der
+  Player fragt beim Öffnen einer Datei nach den Stellen und bietet „Weiter bei“ auch an, wenn die Stelle erst
+  ankommt, nachdem der Film begonnen hat (solange er unter 15 s steht). Das Tagebuch gleicht nur ab, solange
+  „Für Sondra Wrapped mitschreiben“ an ist. In Drive liegen damit Dateinamen und Serientitel im Klartext (wie die
+  Merkliste); Drives Anmeldung schützt sie, nicht der PIN. **Nie gegen echtes Google gelaufen** — nur gegen den
+  Nachbau (zwei Geräte im Szenario, ein Drive in einer Map unter Node).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
@@ -1956,8 +1979,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Normalisierung würde `normalize()` das Feld beim nächsten Lesen verwerfen).
   Eine Serie erscheint, solange sie „Am Schauen“ ist, mit „Nächste: Staffel 1,
   Folge 5“; ein Klick öffnet den Eintrag, „Zur Serie“ geht in die Merkliste.
-  **Die eigenen Einträge werden nicht mit anderen Geräten abgeglichen** — die
-  Seite sagt es. **Rechnen auf Kalendertagen, nie auf Stunden**
+  **Die eigenen Einträge gehen seit 1.3.8 über Drive** (unten, „Gleich auf jedem
+  Gerät“); ohne Drive bleiben sie im Browser, und die Seite sagt es. **Rechnen auf Kalendertagen, nie auf Stunden**
   (`addDays` über `Date.UTC`): eine Woche sind sieben Daten, auch die, in der
   die Uhren umgestellt werden; 18:00 bleibt 18:00 (`startsAt`, die Woche hat
   dann 167 oder 169 Stunden). `verify:calendar` läuft in `Europe/Berlin` über

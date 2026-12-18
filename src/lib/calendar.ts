@@ -11,6 +11,11 @@
  *
  * Reminders fire while Sondra is open — there is no server to wake a closed
  * program — and each occurrence at most once.
+ *
+ * Since 1.3.8 the person's own entries are the same on every device of the
+ * account (`driveShared.ts`, `Sondra/Kalender/Sondra-Kalender.json`): per
+ * entry the later change wins, and a deleted entry leaves its id and the
+ * moment (`sondra:kalender:entfernt`) so another device does not bring it back.
  */
 
 import { create } from 'zustand'
@@ -238,6 +243,9 @@ export function dueReminders(now: Date, events: CalEvent[], series: AiringSeries
 
 const KEY = 'sondra:kalender'
 const TOLD_KEY = 'sondra:kalender:erinnert'
+const REMOVED_KEY = 'sondra:kalender:entfernt'
+/** A deletion is remembered this long; a device away for longer than that may bring an entry back. */
+const REMOVED_KEPT = 400 * 24 * 60 * 60_000
 /** More than this is a mistake, not a calendar. */
 export const EVENTS_MAX = 500
 
@@ -298,7 +306,85 @@ export function saveEvent(raw: Partial<CalEvent>): CalEvent | null {
 }
 
 export function deleteEvent(id: string): void {
+  writeRemoved({ ...readRemoved(), [id]: Date.now() })
   write(useCalendar.getState().events.filter((entry) => entry.id !== id))
+}
+
+/* -- The same on every device (1.3.8) ------------------------------------------------------------------------ */
+
+export interface CalendarFile {
+  v: 1
+  kind: 'sondra-kalender'
+  events: CalEvent[]
+  /** Deleted entries: id → when. */
+  removed: Record<string, number>
+}
+
+function cleanRemoved(raw: unknown, now = Date.now()): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const kept = Object.entries(raw as Record<string, unknown>)
+    .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]) && now - entry[1] < REMOVED_KEPT && entry[0].length <= 60)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, EVENTS_MAX * 2)
+  return Object.fromEntries(kept)
+}
+
+export function readRemoved(): Record<string, number> {
+  try {
+    return cleanRemoved(JSON.parse(localStorage.getItem(REMOVED_KEY) ?? '{}'))
+  } catch {
+    return {}
+  }
+}
+
+function writeRemoved(removed: Record<string, number>): void {
+  try {
+    localStorage.setItem(REMOVED_KEY, JSON.stringify(cleanRemoved(removed)))
+  } catch {
+    // Without it, a round may bring a deleted entry back from another device.
+  }
+}
+
+/** A calendar file as another device wrote it, checked; null for anything that is not one. */
+export function readCalendarFile(raw: unknown): CalendarFile | null {
+  if (!raw || typeof raw !== 'object') return null
+  const file = raw as Partial<CalendarFile>
+  if (file.v !== 1 || file.kind !== 'sondra-kalender' || !Array.isArray(file.events)) return null
+  return {
+    v: 1,
+    kind: 'sondra-kalender',
+    events: file.events.map(normalizeEvent).filter((entry): entry is CalEvent => entry !== null).slice(0, EVENTS_MAX),
+    removed: cleanRemoved(file.removed),
+  }
+}
+
+/** Two calendars as one: per entry the later change, nothing deleted after its last change, sorted by id. */
+export function mergeCalendars(a: CalendarFile, b: CalendarFile): CalendarFile {
+  const removed = { ...a.removed }
+  for (const [id, at] of Object.entries(b.removed)) removed[id] = Math.max(removed[id] ?? 0, at)
+  const byId = new Map<string, CalEvent>()
+  for (const entry of [...a.events, ...b.events]) {
+    const had = byId.get(entry.id)
+    if (!had || entry.updatedAt > had.updatedAt || (entry.updatedAt === had.updatedAt && JSON.stringify(entry) > JSON.stringify(had))) byId.set(entry.id, entry)
+  }
+  const events = [...byId.values()]
+    .filter((entry) => !(removed[entry.id] !== undefined && removed[entry.id] >= entry.updatedAt))
+    .sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))
+    .slice(0, EVENTS_MAX)
+  // An entry changed after its deletion (on a device that had not heard of it) is back: its mark goes.
+  for (const entry of events) delete removed[entry.id]
+  return { v: 1, kind: 'sondra-kalender', events, removed: cleanRemoved(removed) }
+}
+
+/** This device's calendar, as the file would hold it. */
+export function localCalendar(): CalendarFile {
+  return mergeCalendars({ v: 1, kind: 'sondra-kalender', events: useCalendar.getState().events, removed: readRemoved() }, { v: 1, kind: 'sondra-kalender', events: [], removed: {} })
+}
+
+/** Puts a merged calendar in place (a Drive round). */
+export function applyCalendar(file: CalendarFile): void {
+  writeRemoved(file.removed)
+  write(file.events)
 }
 
 /* -- Told reminders ------------------------------------------------------------- */

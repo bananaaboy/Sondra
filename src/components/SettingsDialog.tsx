@@ -603,6 +603,9 @@ function DrivePart({ onLeave }: { onLeave: () => void }) {
           <Toggle label="Heruntergeladenes in Drive speichern" checked={drive.settings.autoDownloads} onChange={(next) => setDriveSetting({ autoDownloads: next })} />
           <Toggle label="Merkliste über Drive abgleichen" checked={drive.settings.merkliste} onChange={(next) => setDriveSetting({ merkliste: next })} />
           <Toggle label="„Lesen“ über Drive abgleichen" checked={drive.settings.lesen} onChange={(next) => setDriveSetting({ lesen: next })} />
+          <Toggle label="Kalender über Drive abgleichen" checked={drive.settings.kalender} onChange={(next) => setDriveSetting({ kalender: next })} />
+          <Toggle label="„Weiter bei“ über Drive abgleichen" checked={drive.settings.weiter} onChange={(next) => setDriveSetting({ weiter: next })} />
+          <Toggle label="Wrapped-Tagebuch über Drive abgleichen" checked={drive.settings.tagebuch} onChange={(next) => setDriveSetting({ tagebuch: next })} />
         </Group>
       ) : null}
       <p role="note" className="m-0 rounded-nav bg-panel-cool px-[12px] py-[10px] text-small leading-[1.55] text-ink ring-1 ring-inset ring-rule">Was Sie in Drive speichern, verlässt dieses Gerät und liegt bei Google.</p>
@@ -805,7 +808,7 @@ function WrappedJournal() {
           setWrappedLogOn(next)
           haptic(next ? 'toggle-on' : 'toggle-off')
         }}
-        hint="Jede Folge, die Sie abhaken, jedes Kapitel bis zur letzten Seite, jeder fertige Download und jedes Bild aus dem Leser wird gleich mit Datum festgehalten — auch wenn die Liste es später vergisst. Ganze Staffeln, die in einem Zug nachgetragen werden, zählen nicht. Nur auf diesem Gerät, unter dem PIN."
+        hint="Jede Folge, die Sie abhaken, jedes Kapitel bis zur letzten Seite, jeder fertige Download und jedes Bild aus dem Leser wird gleich mit Datum festgehalten — auch wenn die Liste es später vergisst. Ganze Staffeln, die in einem Zug nachgetragen werden, zählen nicht. Unter dem PIN; mit Google Drive auf allen Geräten dasselbe, sodass Laptop und Handy ein Jahr ergeben."
       />
       <p className="m-0 text-small text-prose" data-wrapped-journal-count>
         {parts.length ? `${year} festgehalten: ${parts.join(', ')}` : `${year} ist noch nichts festgehalten.`}

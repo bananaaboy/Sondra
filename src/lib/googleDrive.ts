@@ -134,6 +134,12 @@ export interface DriveSettings {
   merkliste: boolean
   /** What is kept in „Lesen“ — places, stars, covers, settings — is kept in step with the file in „Lesen“. */
   lesen: boolean
+  /** The own entries of the Kalender, in step through `Kalender/Sondra-Kalender.json` (1.3.8). */
+  kalender: boolean
+  /** Where each film was left („Weiter bei“), through `Abspielen/Sondra-Weiter.json` (1.3.8). */
+  weiter: boolean
+  /** Wrapped's journal, through `Wrapped/Sondra-Tagebuch.json` (1.3.8). */
+  tagebuch: boolean
   /** Connected before (the website keeps no token, only the fact). */
   linked: boolean
   email: string
@@ -150,6 +156,9 @@ const DEFAULT_SETTINGS: DriveSettings = {
   autoDownloads: true,
   merkliste: true,
   lesen: true,
+  kalender: true,
+  weiter: true,
+  tagebuch: true,
   linked: false,
   email: '',
   name: '',
@@ -1175,7 +1184,7 @@ function scheduleMerkliste() {
 }
 
 export function setDriveSetting(
-  patch: Partial<Pick<DriveSettings, 'autoDownloads' | 'merkliste' | 'lesen' | 'clientId'>>,
+  patch: Partial<Pick<DriveSettings, 'autoDownloads' | 'merkliste' | 'lesen' | 'kalender' | 'weiter' | 'tagebuch' | 'clientId'>>,
 ): void {
   saveSettings(patch)
   if (patch.merkliste || patch.lesen) void syncMerklisteWithDrive()

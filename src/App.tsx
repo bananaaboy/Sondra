@@ -24,6 +24,7 @@ import { initDevices } from './lib/devices'
 import { initPauseOnMinimize } from './lib/pauseOnMinimize'
 import { startSondraDb } from './lib/sondraDb'
 import { watchProfiles } from './lib/profilesDrive'
+import { watchShared } from './lib/driveShared'
 
 export default function App() {
   const { choice, resolved, setChoice } = useTheme()
@@ -39,6 +40,8 @@ export default function App() {
   useEffect(() => startSondraDb(), [])
   // The profiles of Merkliste and „Lesen“ (1.3.2), in step with Drive.
   useEffect(() => watchProfiles(), [])
+  // The Kalender, „Weiter bei“ and Wrapped's journal (1.3.8): the same on every device, through Drive.
+  useEffect(() => watchShared(), [])
   // New chapters of kept titles in „Quellen“, looked for by themselves (Android app only; the module loads there alone).
   useEffect(() => {
     if (!ANDROID_BRIDGE) return

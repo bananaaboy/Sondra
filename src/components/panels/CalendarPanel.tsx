@@ -39,6 +39,7 @@ import { requestNotificationPermission } from '../../lib/notifications'
 import { PushSettingsLink } from '../PushSettings'
 import { Button, Dialog, Field, Select, TextInput } from '../ui/primitives'
 import { ToolHead } from '../PageHead'
+import { driveLinked, useDrive } from '../../lib/googleDrive'
 
 /** Ticks each half minute, so „heute“ moves on at midnight with the page open. */
 function useToday(): string {
@@ -298,6 +299,7 @@ function EntryDialog({ draft, onClose, series, onOpenSeries }: { draft: Draft | 
 export function CalendarPanel() {
   const events = useCalendar((state) => state.events)
   const saveFailed = useCalendar((state) => state.saveFailed)
+  const sharedThroughDrive = useDrive((state) => state.settings.kalender && driveLinked(state))
   const list = useMerkView()
   const setPanel = useSession((state) => state.setPanel)
   const today = useToday()
@@ -417,7 +419,10 @@ export function CalendarPanel() {
 
       <footer className="flex flex-col gap-[6px] border-t border-line pt-[12px]">
         <p className="m-0 max-w-[34em] text-small leading-[1.5] text-muted">
-          Erinnerungen kommen, solange Sondra offen ist. Ihre Einträge liegen in diesem Browser und werden nicht mit anderen Geräten abgeglichen.
+          Erinnerungen kommen, solange Sondra offen ist.{' '}
+          {sharedThroughDrive
+            ? 'Ihre Einträge sind über Google Drive auf jedem Gerät dieselben.'
+            : 'Ihre Einträge liegen in diesem Browser; mit Google Drive sind sie auf jedem Gerät dieselben (Einstellungen → Google Drive).'}
         </p>
         <PushSettingsLink />
         {total > 0 && watched.length > 0 && !list.some((item) => item.airing) ? (

@@ -47,6 +47,7 @@ import {
 import { IN_ANDROID_APP } from '../lib/desktop'
 import { useMerkliste } from '../lib/merkliste'
 import { useLesenSync } from '../lib/lesenSyncState'
+import { useShared, type SharedState } from '../lib/driveShared'
 import { useSession } from '../state/store'
 import { DeviceSendButton } from './DeviceSend'
 import { Button, Dialog, Notice, Toggle } from './ui/primitives'
@@ -378,6 +379,19 @@ function MerkSyncLine({ sync, count, busy, onSync }: { sync: MerkSync; count: nu
   )
 }
 
+/** A word under a switch of the files kept the same on every device (1.3.8): only a problem, or when it last went. */
+function SharedLine({ id }: { id: keyof SharedState['at'] }) {
+  const on = useDrive((state) => state.settings[id])
+  const at = useShared((state) => state.at[id])
+  const problem = useShared((state) => state.problem[id])
+  if (!on || (!at && !problem)) return null
+  return (
+    <p className="m-0 -mt-[4px] text-micro text-prose" data-shared-line={id}>
+      {problem ?? `Abgeglichen um ${new Date(at ?? 0).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })}`}
+    </p>
+  )
+}
+
 function LesenSyncLine({ onSync }: { onSync: () => void }) {
   const sync = useLesenSync()
   return (
@@ -637,6 +651,27 @@ function DriveDialog({ onClose }: { onClose: () => void }) {
                   hint="Gelesenes, Bewertungen, Notizen, Cover und die Einstellungen jeder Serie sind auf jedem Gerät mit diesem Google-Konto gleich — wie die Merkliste. Sie liegen als Sondra-Lesen.json im Ordner Lesen; die Seiten der Kapitel bleiben, wo sie sind."
                 />
                 {drive.settings.lesen ? <LesenSyncLine onSync={() => void act('lesen', async () => (await import('../lib/lesenDrive')).syncLesenNow((await import('../lib/lesenDriveIo')).driveIo))} /> : null}
+                <Toggle
+                  label="Kalender über Drive abgleichen"
+                  checked={drive.settings.kalender}
+                  onChange={(next) => setDriveSetting({ kalender: next })}
+                  hint="Ihre eigenen Einträge im Kalender — mit Uhrzeit, Wiederholung und Erinnerung — sind auf jedem Gerät gleich. Sie liegen als Sondra-Kalender.json im Ordner Kalender."
+                />
+                <SharedLine id="kalender" />
+                <Toggle
+                  label="„Weiter bei“ über Drive abgleichen"
+                  checked={drive.settings.weiter}
+                  onChange={(next) => setDriveSetting({ weiter: next })}
+                  hint="Wo Sie einen Film verlassen haben, gilt auch auf dem anderen Gerät — für dieselbe Datei aus Drive oder eine mit gleichem Namen und gleicher Grösse. Dafür liegen die Dateinamen als Sondra-Weiter.json im Ordner Abspielen."
+                />
+                <SharedLine id="weiter" />
+                <Toggle
+                  label="Wrapped-Tagebuch über Drive abgleichen"
+                  checked={drive.settings.tagebuch}
+                  onChange={(next) => setDriveSetting({ tagebuch: next })}
+                  hint="Was Sondra für den Jahresrückblick festhält, kommt von allen Geräten zusammen: Folgen am Laptop und Kapitel am Handy ergeben ein Jahr. Es liegt als Sondra-Tagebuch.json im Ordner Wrapped."
+                />
+                <SharedLine id="tagebuch" />
               </div>
             </Section>
 

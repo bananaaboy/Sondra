@@ -165,31 +165,84 @@ const SETTINGS_KEY = 'sondra:abspielen'
 
 const placeKey = (item: { name: string; size: number }) => `${item.name}|${item.size}`
 
-function readPlaces(): Record<string, number> {
+/**
+ * Where a file was left: seconds, and when that was noted (1.3.8). `s: 0` is a file finished or begun again — kept
+ * as a mark for a while, so another device does not bring back the place (`driveShared.ts`,
+ * `Sondra/Abspielen/Sondra-Weiter.json`: the laptop's place is the phone's). Before 1.3.8 a place was only seconds.
+ */
+export interface Place {
+  s: number
+  t: number
+}
+
+/** Places kept: the newest by when, marks of finished files among them. */
+const PLACES_KEPT = 120
+const placeListeners = new Set<() => void>()
+/** Told when a place changes here (not when a round puts places in place). */
+export function onPlacesChanged(listener: () => void): () => void {
+  placeListeners.add(listener)
+  return () => placeListeners.delete(listener)
+}
+
+/** A list of places, checked: old plain seconds count as noted at time 0, so any newer note wins over them. */
+export function cleanPlaces(raw: unknown): Record<string, Place> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const places: [string, Place][] = []
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key.length > 600) continue
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) places.push([key, { s: Math.round(value), t: 0 }])
+    else if (value && typeof value === 'object') {
+      const { s, t } = value as Partial<Place>
+      if (typeof s === 'number' && Number.isFinite(s) && s >= 0 && typeof t === 'number' && Number.isFinite(t)) places.push([key, { s: Math.round(s), t }])
+    }
+  }
+  return Object.fromEntries(places.sort((a, b) => a[1].t - b[1].t).slice(-PLACES_KEPT))
+}
+
+export function readPlaces(): Record<string, Place> {
   try {
-    const saved = JSON.parse(localStorage.getItem(PLACES_KEY) ?? '{}')
-    return saved && typeof saved === 'object' ? saved : {}
+    return cleanPlaces(JSON.parse(localStorage.getItem(PLACES_KEY) ?? '{}'))
   } catch {
     return {}
   }
 }
 
+/** Puts places in place: `tell` only for a change made here, so a Drive round does not start another. */
+export function writePlaces(places: Record<string, Place>, tell = false): void {
+  try {
+    localStorage.setItem(PLACES_KEY, JSON.stringify(cleanPlaces(places)))
+  } catch {
+    return /* only a convenience */
+  }
+  if (tell) for (const listener of placeListeners) listener()
+}
+
+/** Two lists of places as one: per file the later note. */
+export function mergePlaces(a: Record<string, Place>, b: Record<string, Place>): Record<string, Place> {
+  const merged: Record<string, Place> = { ...a }
+  for (const [key, place] of Object.entries(b)) {
+    const had = merged[key]
+    if (!had || place.t > had.t || (place.t === had.t && place.s > had.s)) merged[key] = place
+  }
+  return cleanPlaces(merged)
+}
+
 /** Where a file was left, when that is worth coming back to. */
 export function rememberedPlace(item: { name: string; size: number }): number | null {
-  const seconds = readPlaces()[placeKey(item)]
+  const seconds = readPlaces()[placeKey(item)]?.s
   return typeof seconds === 'number' && seconds > 0 ? seconds : null
 }
 
-/** Remembers where a file was left; null forgets it. The newest fifty stay. */
+/** Remembers where a file was left; null forgets it (and says so to the other devices). */
 export function rememberPlace(item: { name: string; size: number }, seconds: number | null): void {
-  try {
-    const places = readPlaces()
-    delete places[placeKey(item)]
-    if (seconds !== null) places[placeKey(item)] = Math.round(seconds)
-    localStorage.setItem(PLACES_KEY, JSON.stringify(Object.fromEntries(Object.entries(places).slice(-50))))
-  } catch {
-    /* only a convenience */
-  }
+  const places = readPlaces()
+  const key = placeKey(item)
+  const s = seconds === null ? 0 : Math.round(seconds)
+  // Nothing to tell: no place and none known, or the same second again.
+  if ((s === 0 && !places[key]?.s) || places[key]?.s === s) return
+  delete places[key]
+  places[key] = { s, t: Date.now() }
+  writePlaces(places, true)
 }
 
 export type CaptionSize = 'klein' | 'mittel' | 'gross'
