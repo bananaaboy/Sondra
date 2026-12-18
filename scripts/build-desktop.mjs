@@ -172,20 +172,29 @@ for (const [name, file] of [
 
 /**
  * SondraStore.exe (desktop/store/SondraStore.cs): the Store's purchase API for donations, compiled with the C#
- * compiler of the .NET Framework — on every Windows 10 and 11, no SDK to install. WinRT comes in through the
- * system's metadata (System32\WinMetadata) and the Framework's WinRT bridge; the facades are looked for in the
- * Framework folder and, where the runner has them, in the reference assemblies.
+ * compiler of the .NET Framework — on every Windows 10 and 11. WinRT comes in through the Windows SDK's Windows.winmd
+ * (the build machine has the SDK; the program it makes needs nothing but Windows) and the Framework's WinRT bridge;
+ * the facades are looked for in the Framework folder and, where the runner has them, in the reference assemblies.
  */
 function compileStoreHelper(outDir) {
   const windows = process.env.SystemRoot || 'C:\\Windows'
   const frameworks = ['Framework64', 'Framework'].map((name) => path.join(windows, 'Microsoft.NET', name, 'v4.0.30319'))
   const csc = frameworks.map((dir) => path.join(dir, 'csc.exe')).find((file) => fs.existsSync(file))
   if (!csc) throw new Error('csc.exe des .NET Framework nicht gefunden — SondraStore.exe lässt sich nicht bauen.')
-  const metadata = ['Windows.Foundation.winmd', 'Windows.Services.winmd', 'Windows.ApplicationModel.winmd'].map((name) =>
-    path.join(windows, 'System32', 'WinMetadata', name),
-  )
-  const missing = metadata.filter((file) => !fs.existsSync(file))
-  if (missing.length) throw new Error(`WinRT-Metadaten fehlen: ${missing.join(', ')}`)
+  // The one Windows.winmd of the Windows SDK, not the split files in System32\WinMetadata: the Framework's WinRT bridge
+  // (await on IAsyncOperation) and the statics of StoreContext are bound to the assembly „Windows“, which only the
+  // union file is (tried on the runner: with the split files csc knew neither GetAwaiter nor GetForCurrentUser).
+  const kits = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Windows Kits', '10', 'UnionMetadata')
+  const versions = fs.existsSync(kits)
+    ? fs
+        .readdirSync(kits)
+        .filter((name) => /^\d+(\.\d+)+$/.test(name) && fs.existsSync(path.join(kits, name, 'Windows.winmd')))
+        .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+    : []
+  const union = versions.length ? path.join(kits, versions[0], 'Windows.winmd') : path.join(kits, 'Windows.winmd')
+  if (!fs.existsSync(union)) throw new Error(`Windows.winmd des Windows SDK nicht gefunden (${kits}) — SondraStore.exe lässt sich nicht bauen.`)
+  console.log(`  Windows-Metadaten: ${union}`)
+  const metadata = [union]
   const referenceRoot = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Reference Assemblies', 'Microsoft', 'Framework', '.NETFramework')
   const places = [
     ...frameworks,

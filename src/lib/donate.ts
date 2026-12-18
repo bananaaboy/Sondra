@@ -20,7 +20,11 @@ export interface Donation {
   price: string
 }
 
-export type DonationRoute = { kind: 'store' } | { kind: 'link'; url: string } | null
+/**
+ * A link either just opens the donation page, or — with `{betrag}` in it, as in `https://paypal.me/name/{betrag}` —
+ * takes the amount chosen here (`amounts`), in the currency set beside it (`SPENDEN_WAEHRUNG`, default CHF).
+ */
+export type DonationRoute = { kind: 'store' } | { kind: 'link'; url: string; amounts: boolean; currency: string } | null
 
 export type DonationList = { ok: true; items: Donation[] } | { ok: false; reason: string }
 
@@ -29,18 +33,67 @@ export type DonationResult = { status: 'done' } | { status: 'cancelled' } | { st
 /** A Store ID: twelve characters, capitals and digits. */
 const STORE_ID = /^[0-9A-Z]{12}$/
 
-/** An https address, or nothing. */
+/** Where the chosen amount goes in a donation link. */
+export const AMOUNT_MARK = '{betrag}'
+
+/** An https address (with at most one `{betrag}` in it), or nothing. */
 export function cleanLink(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null
+  const text = raw.trim()
+  if (text.split(AMOUNT_MARK).length > 2) return null
   try {
-    const url = new URL(raw.trim())
-    return url.protocol === 'https:' ? url.href : null
+    const url = new URL(text.replace(AMOUNT_MARK, '0'))
+    if (url.protocol !== 'https:') return null
+    return text.includes(AMOUNT_MARK) ? text : url.href
   } catch {
     return null
   }
 }
 
+/** The link for one amount: „7“ or „7.50“ in place of `{betrag}`. */
+export function linkFor(template: string, amount: number): string {
+  const value = Math.round(amount * 100) / 100
+  return template.replace(AMOUNT_MARK, encodeURIComponent(Number.isInteger(value) ? String(value) : value.toFixed(2)))
+}
+
 const LINK = cleanLink(import.meta.env.VITE_SPENDEN_URL)
+const CURRENCY = (typeof import.meta.env.VITE_SPENDEN_WAEHRUNG === 'string' && /^[A-Za-z€$£¥ ]{1,8}$/.test(import.meta.env.VITE_SPENDEN_WAEHRUNG.trim())
+  ? import.meta.env.VITE_SPENDEN_WAEHRUNG.trim()
+  : 'CHF')
+
+/** The amounts a link with `{betrag}` offers before „Eigener Betrag“. */
+export const LINK_AMOUNTS = [2, 4, 8, 15, 30]
+
+/** The highest amount typed in by hand. */
+export const MAX_OWN_AMOUNT = 1000
+
+/* -- Names ----------------------------------------------------------------------------------------------------------- */
+
+/**
+ * Sondra's own names for the amounts, from small to large — the Store's titles are not shown, so the names stay the
+ * same whatever Partner Center calls the add-ons. A name belongs to amounts up to `upTo`; two amounts that would share
+ * one, the larger takes the next name up.
+ */
+export const DONATION_NAMES: { name: string; line: string; upTo: number }[] = [
+  { name: 'Ein Kaffee', line: 'Für die nächste lange Nacht am Code.', upTo: 2 },
+  { name: 'Eine Folge', line: 'Klein, aber es kommt an.', upTo: 4 },
+  { name: 'Ein Filmabend', line: 'Ein Abend Arbeit an neuen Funktionen.', upTo: 9 },
+  { name: 'Eine Staffel', line: 'Hilft, Sondra über Wochen weiterzubauen.', upTo: 19 },
+  { name: 'Die ganze Serie', line: 'Ein grosser Schub für alles, was noch kommt.', upTo: 49 },
+  { name: 'Das ganze Studio', line: 'Trägt Sondra ein gutes Stück durchs Jahr.', upTo: Number.POSITIVE_INFINITY },
+]
+
+/** A name for each amount, in the order given (smallest first); beyond the last name, „Grosszügig“, „Grosszügig 2“ … */
+export function nameAmounts(values: number[]): { name: string; line: string }[] {
+  let next = 0
+  return values.map((value) => {
+    let index = DONATION_NAMES.findIndex((entry) => value <= entry.upTo)
+    if (index < next) index = next
+    next = index + 1
+    const beyond = index - DONATION_NAMES.length
+    return DONATION_NAMES[index] ?? { name: beyond === 0 ? 'Grosszügig' : `Grosszügig ${beyond + 1}`, line: 'Danke für so viel Vertrauen.' }
+  })
+}
 
 /**
  * The amount in a formatted price, for ordering only: „CHF 1’000.50“ → 1000.5, „3,00 €“ → 3. The last „.“ or „,“
@@ -98,7 +151,7 @@ export function donationRoute(): Promise<DonationRoute> {
         // an app without the door: as if none
       }
     }
-    return LINK ? { kind: 'link', url: LINK } : null
+    return LINK ? { kind: 'link', url: LINK, amounts: LINK.includes(AMOUNT_MARK), currency: CURRENCY } : null
   })()
   return route
 }
@@ -153,4 +206,69 @@ export function donationProblem(reason: string): string {
     default:
       return 'Das hat nicht geklappt. Bitte später noch einmal.'
   }
+}
+
+/* -- An amount of one's own ------------------------------------------------------------------------------------------ */
+
+/**
+ * The Store sells fixed prices only, so an amount of one's own is made of the add-ons there: the fewest purchases that
+ * add up to it exactly, else the nearest below it — each one its own confirmation in the Store's window. Worked in
+ * cents; at most `MAX_STEPS` purchases.
+ */
+export const MAX_STEPS = 6
+
+export interface DonationPlan {
+  steps: Donation[]
+  /** What the steps add up to. */
+  total: number
+  /** Whether that is the amount asked for. */
+  exact: boolean
+}
+
+export function planDonation(items: Donation[], wanted: number): DonationPlan | null {
+  const coins = items
+    .map((item) => ({ item, cents: Math.round(priceValue(item.price) * 100) }))
+    .filter((coin) => Number.isFinite(coin.cents) && coin.cents > 0)
+  const target = Math.round(wanted * 100)
+  if (!coins.length || !(target > 0) || target > MAX_OWN_AMOUNT * 100) return null
+  // Fewest coins for every sum up to the target; -1 where it cannot be made.
+  const fewest = new Int16Array(target + 1).fill(-1)
+  const last = new Int16Array(target + 1).fill(-1)
+  fewest[0] = 0
+  for (let sum = 1; sum <= target; sum += 1) {
+    for (let index = 0; index < coins.length; index += 1) {
+      const before = sum - coins[index].cents
+      if (before < 0 || fewest[before] < 0) continue
+      const count = fewest[before] + 1
+      if (fewest[sum] < 0 || count < fewest[sum]) {
+        fewest[sum] = count
+        last[sum] = index
+      }
+    }
+  }
+  for (let sum = target; sum > 0; sum -= 1) {
+    if (fewest[sum] < 0 || fewest[sum] > MAX_STEPS) continue
+    const steps: Donation[] = []
+    for (let rest = sum; rest > 0; rest -= coins[last[rest]].cents) steps.push(coins[last[rest]].item)
+    steps.sort((a, b) => priceValue(b.price) - priceValue(a.price))
+    return { steps, total: sum / 100, exact: sum === target }
+  }
+  return null
+}
+
+/** An amount written the way a price from the Store is written: „CHF 7.00“ after „CHF 3.00“, „7,00 €“ after „3,00 €“. */
+export function formatLike(sample: string, value: number): string {
+  const match = /\d[\d.,’' ]*/.exec(sample)
+  const comma = match ? /,\d{1,2}\s*$/.test(match[0].trim()) : false
+  const text = value.toFixed(2).replace('.', comma ? ',' : '.')
+  if (!match) return text
+  return sample.slice(0, match.index) + text + (match[0].endsWith(' ') ? ' ' : '') + sample.slice(match.index + match[0].length)
+}
+
+/** A typed amount: „7“, „7.5“, „7,50“ → 7.5; anything else, or out of range, NaN. */
+export function readAmount(text: string): number {
+  const clean = text.trim().replace(/[’' ]/g, '').replace(',', '.')
+  if (!/^\d{1,4}(\.\d{1,2})?$/.test(clean)) return Number.NaN
+  const value = Number(clean)
+  return value > 0 && value <= MAX_OWN_AMOUNT ? value : Number.NaN
 }

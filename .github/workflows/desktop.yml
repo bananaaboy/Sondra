@@ -85,6 +85,7 @@ jobs:
           COMICK_CLIENT_ID: ${{ vars.COMICK_CLIENT_ID || secrets.COMICK_CLIENT_ID }}
           # Where „Sondra unterstützen“ leads outside the Store build (src/lib/donate.ts); empty, no such part.
           SPENDEN_URL: ${{ vars.SPENDEN_URL }}
+          SPENDEN_WAEHRUNG: ${{ vars.SPENDEN_WAEHRUNG }}
           SONDRA_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           SONDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SONDRA_GOOGLE_READ_CLIENT_ID: ${{ vars.GOOGLE_READ_CLIENT_ID || secrets.GOOGLE_READ_CLIENT_ID }}

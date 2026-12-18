@@ -150,6 +150,7 @@ export default defineConfig(({ mode }) => {
   const comickClientId = env.VITE_COMICK_CLIENT_ID || env.COMICK_CLIENT_ID || process.env.VITE_COMICK_CLIENT_ID || process.env.COMICK_CLIENT_ID || ''
   // Where a donation goes outside the Store build (src/lib/donate.ts): a public https address, set or not.
   const spendenUrl = env.VITE_SPENDEN_URL || env.SPENDEN_URL || process.env.VITE_SPENDEN_URL || process.env.SPENDEN_URL || ''
+  const spendenCurrency = env.VITE_SPENDEN_WAEHRUNG || env.SPENDEN_WAEHRUNG || process.env.VITE_SPENDEN_WAEHRUNG || process.env.SPENDEN_WAEHRUNG || ''
   const readClientId = env.VITE_GOOGLE_READ_CLIENT_ID || env.GOOGLE_READ_CLIENT_ID || process.env.VITE_GOOGLE_READ_CLIENT_ID || process.env.GOOGLE_READ_CLIENT_ID || ''
 
   return {
@@ -164,6 +165,7 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_GOOGLE_READ_CLIENT_ID': JSON.stringify(readClientId),
       'import.meta.env.VITE_COMICK_CLIENT_ID': JSON.stringify(comickClientId),
       'import.meta.env.VITE_SPENDEN_URL': JSON.stringify(spendenUrl),
+      'import.meta.env.VITE_SPENDEN_WAEHRUNG': JSON.stringify(spendenCurrency),
     },
     plugins: [
       react(),

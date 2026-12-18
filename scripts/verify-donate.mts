@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { cleanLink, donationProblem, priceValue, readDonations, readPurchase } from '../src/lib/donate'
+import { cleanLink, donationProblem, formatLike, linkFor, nameAmounts, planDonation, priceValue, readAmount, readDonations, readPurchase, type Donation } from '../src/lib/donate'
 // @ts-expect-error — plain ESM of the desktop app, no types
 import { createDonations, handleNumber, lastAnswer, STORE_ID } from '../desktop/storeDonate.mjs'
 
@@ -72,6 +72,45 @@ check('https gilt', cleanLink(' https://example.org/spenden ') === 'https://exam
 check('http nicht', cleanLink('http://example.org') === null)
 check('javascript: nicht', cleanLink('javascript:alert(1)') === null)
 check('leer nicht', cleanLink('') === null && cleanLink(undefined) === null)
+
+/* -- names --------------------------------------------------------------------------------------------------------- */
+
+const named = nameAmounts([1, 3, 5, 10, 20, 50]).map((entry) => entry.name)
+check('Namen nach Betrag', named.join('|') === 'Ein Kaffee|Eine Folge|Ein Filmabend|Eine Staffel|Die ganze Serie|Das ganze Studio', named.join('|'))
+const close = nameAmounts([1, 2, 3]).map((entry) => entry.name)
+check('zwei kleine Beträge: der grössere nimmt den nächsten Namen', close.join('|') === 'Ein Kaffee|Eine Folge|Ein Filmabend', close.join('|'))
+const many = nameAmounts([1, 2, 3, 4, 5, 6, 7, 8])
+check('nie zweimal derselbe Name', new Set(many.map((entry) => entry.name)).size === many.length)
+check('jeder Name hat einen Satz', many.every((entry) => entry.line.length > 5))
+
+/* -- an amount of one's own ------------------------------------------------------------------------------------------ */
+
+const tier = (id: string, price: string): Donation => ({ id, title: '', description: '', price })
+const tiers = [tier('9NBLGGH4R301', 'CHF 1.00'), tier('9NBLGGH4R303', 'CHF 3.00'), tier('9NBLGGH4R305', 'CHF 5.00'), tier('9NBLGGH4R310', 'CHF 10.00')]
+const prices = (plan: ReturnType<typeof planDonation>) => plan?.steps.map((step) => step.price).join(' + ') ?? 'keiner'
+const eightPlan = planDonation(tiers, 8)
+check("8 = 5 + 3, zwei Schritte", eightPlan?.exact === true && eightPlan.total === 8 && prices(eightPlan) === "CHF 5.00 + CHF 3.00", prices(eightPlan))
+const six = planDonation(tiers, 6)
+check('6 = 5 + 1 (oder 3 + 3), zwei Schritte', six?.exact === true && six.steps.length === 2, prices(six))
+const twentyThree = planDonation(tiers, 23)
+check('23 = 10 + 10 + 3, die wenigsten Schritte', twentyThree?.exact === true && prices(twentyThree) === 'CHF 10.00 + CHF 10.00 + CHF 3.00', prices(twentyThree))
+const half = planDonation(tiers, 7.5)
+check('7.50 geht nicht genau: 7.00', half?.exact === false && half.total === 7, `${half?.total}`)
+check('kleiner als die kleinste Stufe: kein Plan', planDonation(tiers, 0.5) === null)
+check('zu viele Schritte: der nächste kleinere Betrag', (planDonation([tier('9NBLGGH4R301', 'CHF 1.00')], 9)?.total ?? 0) === 6)
+const euros = planDonation([tier('9NBLGGH4R302', '2,00 €'), tier('9NBLGGH4R305', '5,00 €')], 9)
+check('Euro mit Komma: 9 = 5 + 2 + 2', euros?.exact === true && euros.steps.length === 3, prices(euros))
+check('Format wie die Store-Preise (CHF)', formatLike('CHF 3.00', 8) === 'CHF 8.00', formatLike('CHF 3.00', 8))
+check('Format wie die Store-Preise (€)', formatLike('3,00 €', 7.5) === '7,50 €', formatLike('3,00 €', 7.5))
+check('Format wie die Store-Preise ($)', formatLike('$3.00', 12) === '$12.00', formatLike('$3.00', 12))
+check('Betrag lesen', readAmount('7') === 7 && readAmount('7,50') === 7.5 && readAmount(' 12.5 ') === 12.5)
+check('Unsinn ist kein Betrag', [ '', 'abc', '-3', '0', '1e3', '7.555', '99999'].every((text) => Number.isNaN(readAmount(text))))
+
+/* -- a link that takes the amount ------------------------------------------------------------------------------------ */
+
+check('{betrag} bleibt im Link', cleanLink('https://paypal.me/sondra/{betrag}') === 'https://paypal.me/sondra/{betrag}')
+check('zweimal {betrag} nicht', cleanLink('https://x.example/{betrag}/{betrag}') === null)
+check('Betrag eingesetzt', linkFor('https://paypal.me/sondra/{betrag}', 7) === 'https://paypal.me/sondra/7' && linkFor('https://x.example/?a={betrag}', 7.5) === 'https://x.example/?a=7.50')
 
 /* -- the main process's door ------------------------------------------------------------------------------------- */
 

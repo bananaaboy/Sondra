@@ -783,7 +783,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   - `SPENDEN_URL` (oder `VITE_SPENDEN_URL`) — wohin „Sondra unterstützen“ ausserhalb
     der Store-Fassung führt (Website, Setup, Portabel, Android-App); nur https, öffentlich,
     beim Build gelesen. Ohne sie gibt es dort keinen Spenden-Teil. Für die Windows-App als
-    Repository-Variable `SPENDEN_URL`.
+    Repository-Variable `SPENDEN_URL`. Steht `{betrag}` darin (`https://paypal.me/name/{betrag}`),
+    bietet Sondra die benannten Beträge und einen eigenen an und setzt ihn ein; die Währung dazu
+    `SPENDEN_WAEHRUNG` (Vorgabe CHF). Ohne Platzhalter wählt man den Betrag auf der Spendenseite.
   - **Kein Server-Secret gelangt in die Seite.** Was der Browser-Code hält,
     steht im JavaScript jedes Besuchers, „Secret“ in Vercel hin oder her: so
     lag das Google-Secret am 22.10.2026 offen im Bundle (`define` und
@@ -2715,14 +2717,24 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „Sondra unterstützen“ in den Einstellungen (mit Knopf in „Über Sondra“), **nur wo es einen Weg gibt**:
   in der **Store-Fassung** die Add-ons der App in Partner Center vom Typ „Developer-managed
   consumable“ (`UnmanagedConsumable`) — Sondra listet sie selbst, Store-IDs stehen nirgends im Code;
-  Titel und Preis kommen aus dem Store, kleinster Betrag zuerst (`priceValue`), Kacheln mit Preis in Courier.
+  der Preis kommt aus dem Store, kleinster Betrag zuerst (`priceValue`), Kacheln mit Preis in Courier. **Die
+  Namen sind Sondras** (18.12.2026, „gib den Spendenoptionen Namen“; `DONATION_NAMES`, `nameAmounts`): Ein
+  Kaffee, Eine Folge, Ein Filmabend, Eine Staffel, Die ganze Serie, Das ganze Studio — nach Betrag, je mit
+  einem Satz; zwei Beträge teilen nie einen Namen, der grössere nimmt den nächsten. Der Titel aus Partner
+  Center wird nicht gezeigt. **„Eigener Betrag“** („eine custom Spende, wo man selber entscheiden kann“):
+  der Store verkauft nur feste Preise, also setzt `planDonation` den Betrag aus den Add-ons zusammen — die
+  wenigsten Käufe, die genau ihn ergeben, sonst der nächste darunter (gesagt), höchstens sechs; jeder Kauf ist
+  eine eigene Bestätigung im Fenster des Stores, und das steht vorher da („2 Bestätigungen: CHF 5.00 + CHF
+  3.00“). Bricht man mittendrin ab, sagt es, was ankam. Mit einer Stufe zu CHF 1 geht jeder ganze Betrag.
   Bezahlt wird im Fenster des Stores (`RequestPurchaseAsync`, Besitzer ist Sondras Fenster über
   `IInitializeWithWindow`), danach sofort als erfüllt gemeldet (`ReportConsumableFulfillmentAsync`), damit
   derselbe Betrag wieder geht; ein nie gemeldeter Kauf (`AlreadyPurchased`) wird erst erfüllt, dann neu
   gekauft. Abgebrochen sagt nichts, gespendet „Danke!“, gescheitert einen Satz. **Electron kann kein WinRT:**
   `SondraStore.exe` ist ein kleines C#-Programm (C# 5), gebaut beim Store-Build mit dem `csc.exe` des .NET
-  Framework, das jedes Windows 10/11 hat (`compileStoreHelper` in `build-desktop.mjs`, Referenzen auf
-  `System32\WinMetadata`), im Paket unter `resources/store` — kein Code wird nachgeladen. Es erbt die
+  Framework, das jedes Windows 10/11 hat (`compileStoreHelper` in `build-desktop.mjs`), gegen die eine
+  `Windows.winmd` des Windows SDK (`UnionMetadata`) — mit den geteilten Dateien aus `System32\WinMetadata`
+  fand csc weder `GetAwaiter` noch `StoreContext.GetForCurrentUser` (so im Workflow gescheitert). Im Paket
+  unter `resources/store` — kein Code wird nachgeladen. Es erbt die
   Paket-Identität, weil die App es startet; die Seite nennt nur eine Store-ID (`STORE_ID`, zwölf Zeichen),
   nie ein Programm, ein Kauf zugleich. **Ausserhalb des Stores** ein Knopf „Spenden“ auf die Adresse aus
   `SPENDEN_URL` (oben); ohne sie kein Teil. Die Store-Fassung zeigt nie einen Link, auch wenn einer gesetzt
