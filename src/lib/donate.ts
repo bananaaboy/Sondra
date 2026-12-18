@@ -1,40 +1,33 @@
 /**
  * Donations: Sondra stays free, open source and without ads, and a donation unlocks nothing.
  *
- * Two ways, never both in one place:
- * - the Microsoft Store build asks the app (desktop/storeDonate.mjs → SondraStore.exe): the add-ons of the kind
- *   „Developer-managed consumable“ in Partner Center are the amounts, the Store's own dialog takes the money;
- * - everywhere else — website, setup, portable, Android app — a link, if one was set at build time
- *   (`SPENDEN_URL` or `VITE_SPENDEN_URL`, https only). Nothing is built in: without it there is no donation part.
- * The Store build shows no link even when one is set: there the Store's way is the one.
+ * One way everywhere — website, setup, portable, Store build, Android app: a donation page set at build time
+ * (`SPENDEN_URL` or `VITE_SPENDEN_URL`, https only). Nothing is built in: without it there is no donation part.
+ * The page is someone else's (Stripe, PayPal …); Sondra opens it in the browser and sees no payment data.
+ *
+ * The setting takes three forms:
+ * - one address: a button, the amount is chosen on that page (a Stripe Payment Link with „Kunden wählen den Betrag“);
+ * - one address with `{betrag}` in it (`https://paypal.me/name/{betrag}`): the named amounts and one of one's own,
+ *   put into the address;
+ * - a list `5=https://buy.stripe.com/…, 10=https://…, frei=https://…`: a Stripe Payment Link cannot take an amount
+ *   from its address, so each amount has its own link, and `frei` (a link where the amount is chosen there) is the
+ *   tile „Eigener Betrag“.
+ * The currency beside the amounts is `SPENDEN_WAEHRUNG` (default CHF); the page itself says what is charged.
  */
 
-import { useEffect, useState } from 'react'
-import { APP_BRIDGE } from './desktop'
+import { useSyncExternalStore } from 'react'
 
-export interface Donation {
-  id: string
-  title: string
-  description: string
-  /** As the Store formats it for this person: „CHF 3.00“, „3,00 €“. */
-  price: string
-}
-
-/**
- * A link either just opens the donation page, or — with `{betrag}` in it, as in `https://paypal.me/name/{betrag}` —
- * takes the amount chosen here (`amounts`), in the currency set beside it (`SPENDEN_WAEHRUNG`, default CHF).
- */
-export type DonationRoute = { kind: 'store' } | { kind: 'link'; url: string; amounts: boolean; currency: string } | null
-
-export type DonationList = { ok: true; items: Donation[] } | { ok: false; reason: string }
-
-export type DonationResult = { status: 'done' } | { status: 'cancelled' } | { status: 'error'; reason: string }
-
-/** A Store ID: twelve characters, capitals and digits. */
-const STORE_ID = /^[0-9A-Z]{12}$/
+export type DonationRoute =
+  | { kind: 'page'; url: string }
+  | { kind: 'template'; url: string; currency: string }
+  | { kind: 'links'; amounts: { value: number; url: string }[]; free: string | null; currency: string }
+  | null
 
 /** Where the chosen amount goes in a donation link. */
 export const AMOUNT_MARK = '{betrag}'
+
+/** At most this many amounts in a list. */
+export const MAX_LINKS = 8
 
 /** An https address (with at most one `{betrag}` in it), or nothing. */
 export function cleanLink(raw: unknown): string | null {
@@ -43,11 +36,50 @@ export function cleanLink(raw: unknown): string | null {
   if (text.split(AMOUNT_MARK).length > 2) return null
   try {
     const url = new URL(text.replace(AMOUNT_MARK, '0'))
-    if (url.protocol !== 'https:') return null
+    if (url.protocol !== 'https:' || url.username || url.password) return null
     return text.includes(AMOUNT_MARK) ? text : url.href
   } catch {
     return null
   }
+}
+
+const ENTRY = /^(\d{1,4}(?:\.\d{1,2})?|frei)\s*=\s*(\S+)$/i
+
+/**
+ * The setting as a way to donate: one address, an address with `{betrag}`, or a list of `amount=address` (and
+ * `frei=address`), separated by commas, semicolons or lines. A list with one bad entry is no list — better no donation
+ * part than a tile that opens the wrong page.
+ */
+export function readDonationSetting(raw: unknown, currency = 'CHF'): DonationRoute {
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  const text = raw.trim()
+  if (!/^(\d|frei\s*=)/i.test(text)) {
+    const url = cleanLink(text)
+    if (!url) return null
+    return url.includes(AMOUNT_MARK) ? { kind: 'template', url, currency } : { kind: 'page', url }
+  }
+  const amounts: { value: number; url: string }[] = []
+  let free: string | null = null
+  for (const part of text.split(/[,;\n]+/).map((entry) => entry.trim()).filter(Boolean)) {
+    const match = ENTRY.exec(part)
+    if (!match) return null
+    const url = cleanLink(match[2])
+    if (!url || url.includes(AMOUNT_MARK)) return null
+    if (match[1].toLowerCase() === 'frei') {
+      if (free) return null
+      free = url
+      continue
+    }
+    const value = Number(match[1])
+    if (!(value > 0) || value > MAX_OWN_AMOUNT || amounts.some((entry) => entry.value === value)) return null
+    amounts.push({ value, url })
+  }
+  if (!amounts.length && !free) return null
+  if (amounts.length > MAX_LINKS) return null
+  amounts.sort((a, b) => a.value - b.value)
+  // Only an open amount: that is one page with a button.
+  if (!amounts.length && free) return { kind: 'page', url: free }
+  return { kind: 'links', amounts, free, currency }
 }
 
 /** The link for one amount: „7“ or „7.50“ in place of `{betrag}`. */
@@ -56,10 +88,31 @@ export function linkFor(template: string, amount: number): string {
   return template.replace(AMOUNT_MARK, encodeURIComponent(Number.isInteger(value) ? String(value) : value.toFixed(2)))
 }
 
-const LINK = cleanLink(import.meta.env.VITE_SPENDEN_URL)
 const CURRENCY = (typeof import.meta.env.VITE_SPENDEN_WAEHRUNG === 'string' && /^[A-Za-z€$£¥ ]{1,8}$/.test(import.meta.env.VITE_SPENDEN_WAEHRUNG.trim())
   ? import.meta.env.VITE_SPENDEN_WAEHRUNG.trim()
   : 'CHF')
+
+let route: DonationRoute | undefined
+
+/** Which way to donate exists here: fixed at build time, read on first use. */
+export function donationRoute(): DonationRoute {
+  // The seam for the browser scenarios: a setting without a build of its own.
+  const seam = (globalThis as { __sondraSpendenTest?: string }).__sondraSpendenTest
+  if (route === undefined) route = readDonationSetting(seam ?? import.meta.env.VITE_SPENDEN_URL, CURRENCY)
+  return route
+}
+
+const never = () => () => {}
+
+/** The way to donate (null where there is none). */
+export function useDonationRoute(): DonationRoute {
+  return useSyncExternalStore(never, donationRoute, donationRoute)
+}
+
+/** An amount as the tiles write it: „CHF 5“, „CHF 7.50“. */
+export function money(currency: string, value: number): string {
+  return `${currency} ${Number.isInteger(value) ? value : value.toFixed(2)}`
+}
 
 /** The amounts a link with `{betrag}` offers before „Eigener Betrag“. */
 export const LINK_AMOUNTS = [2, 4, 8, 15, 30]
@@ -70,9 +123,8 @@ export const MAX_OWN_AMOUNT = 1000
 /* -- Names ----------------------------------------------------------------------------------------------------------- */
 
 /**
- * Sondra's own names for the amounts, from small to large — the Store's titles are not shown, so the names stay the
- * same whatever Partner Center calls the add-ons. A name belongs to amounts up to `upTo`; two amounts that would share
- * one, the larger takes the next name up.
+ * Sondra's own names for the amounts, from small to large — the same whatever the donation page calls its products.
+ * A name belongs to amounts up to `upTo`; two amounts that would share one, the larger takes the next name up.
  */
 export const DONATION_NAMES: { name: string; line: string; upTo: number }[] = [
   { name: 'Ein Kaffee', line: 'Für die nächste lange Nacht am Code.', upTo: 2 },
@@ -93,176 +145,6 @@ export function nameAmounts(values: number[]): { name: string; line: string }[] 
     const beyond = index - DONATION_NAMES.length
     return DONATION_NAMES[index] ?? { name: beyond === 0 ? 'Grosszügig' : `Grosszügig ${beyond + 1}`, line: 'Danke für so viel Vertrauen.' }
   })
-}
-
-/**
- * The amount in a formatted price, for ordering only: „CHF 1’000.50“ → 1000.5, „3,00 €“ → 3. The last „.“ or „,“
- * followed by one or two digits is the decimal point; every other separator groups thousands.
- */
-export function priceValue(price: string): number {
-  const digits = price.replace(/[^\d.,]/g, '')
-  if (!digits) return Number.POSITIVE_INFINITY
-  const decimal = /[.,](\d{1,2})$/.exec(digits)
-  const whole = (decimal ? digits.slice(0, decimal.index) : digits).replace(/[.,]/g, '')
-  const value = Number(`${whole || '0'}.${decimal ? decimal[1] : '0'}`)
-  return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY
-}
-
-/** What the helper answered, checked field by field; smallest amount first. */
-export function readDonations(answer: unknown): DonationList {
-  if (!answer || typeof answer !== 'object') return { ok: false, reason: 'helper' }
-  const value = answer as { ok?: unknown; reason?: unknown; products?: unknown }
-  if (value.ok !== true) return { ok: false, reason: typeof value.reason === 'string' ? value.reason : 'helper' }
-  const text = (field: unknown, max: number) => (typeof field === 'string' ? field.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max) : '')
-  const items: Donation[] = []
-  for (const entry of Array.isArray(value.products) ? value.products : []) {
-    if (!entry || typeof entry !== 'object') continue
-    const product = entry as Record<string, unknown>
-    // Checked whole, never cut to length: a longer string is no Store ID.
-    const id = typeof product.id === 'string' ? product.id.trim() : ''
-    if (!STORE_ID.test(id)) continue
-    items.push({ id, title: text(product.title, 80) || 'Spende', description: text(product.description, 300), price: text(product.price, 32) })
-  }
-  items.sort((a, b) => priceValue(a.price) - priceValue(b.price) || a.title.localeCompare(b.title, 'de'))
-  return { ok: true, items }
-}
-
-/** What a purchase came to. */
-export function readPurchase(answer: unknown): DonationResult {
-  if (!answer || typeof answer !== 'object') return { status: 'error', reason: 'helper' }
-  const value = answer as { ok?: unknown; status?: unknown; reason?: unknown }
-  if (value.ok === true && value.status === 'done') return { status: 'done' }
-  if (value.ok === true && value.status === 'cancelled') return { status: 'cancelled' }
-  return { status: 'error', reason: typeof value.reason === 'string' ? value.reason : 'helper' }
-}
-
-let route: Promise<DonationRoute> | null = null
-
-/** Which way to donate exists here; asked once. */
-export function donationRoute(): Promise<DonationRoute> {
-  route ??= (async (): Promise<DonationRoute> => {
-    const ask = APP_BRIDGE?.donate
-    if (ask) {
-      try {
-        const status = (await ask('status')) as { available?: boolean; store?: boolean } | null
-        if (status?.available) return { kind: 'store' }
-        if (status?.store) return null
-      } catch {
-        // an app without the door: as if none
-      }
-    }
-    return LINK ? { kind: 'link', url: LINK, amounts: LINK.includes(AMOUNT_MARK), currency: CURRENCY } : null
-  })()
-  return route
-}
-
-/** The way to donate, once known (null until then, and where there is none). */
-export function useDonationRoute(): DonationRoute {
-  const [known, setKnown] = useState<DonationRoute>(null)
-  useEffect(() => {
-    let live = true
-    void donationRoute().then((value) => {
-      if (live) setKnown(value)
-    })
-    return () => {
-      live = false
-    }
-  }, [])
-  return known
-}
-
-export async function loadDonations(): Promise<DonationList> {
-  const ask = APP_BRIDGE?.donate
-  if (!ask) return { ok: false, reason: 'unavailable' }
-  try {
-    return readDonations(await ask('products'))
-  } catch {
-    return { ok: false, reason: 'helper' }
-  }
-}
-
-export async function giveDonation(id: string): Promise<DonationResult> {
-  const ask = APP_BRIDGE?.donate
-  if (!ask || !STORE_ID.test(id)) return { status: 'error', reason: 'unavailable' }
-  try {
-    return readPurchase(await ask('buy', id))
-  } catch {
-    return { status: 'error', reason: 'helper' }
-  }
-}
-
-/** One sentence for what went wrong. */
-export function donationProblem(reason: string): string {
-  switch (reason) {
-    case 'network':
-      return 'Keine Verbindung zum Microsoft Store. Bitte später noch einmal.'
-    case 'server':
-    case 'store':
-      return 'Der Microsoft Store hat die Spende nicht abgeschlossen.'
-    case 'busy':
-      return 'Es ist schon ein Fenster des Stores offen.'
-    case 'timeout':
-      return 'Der Microsoft Store hat nicht geantwortet.'
-    default:
-      return 'Das hat nicht geklappt. Bitte später noch einmal.'
-  }
-}
-
-/* -- An amount of one's own ------------------------------------------------------------------------------------------ */
-
-/**
- * The Store sells fixed prices only, so an amount of one's own is made of the add-ons there: the fewest purchases that
- * add up to it exactly, else the nearest below it — each one its own confirmation in the Store's window. Worked in
- * cents; at most `MAX_STEPS` purchases.
- */
-export const MAX_STEPS = 6
-
-export interface DonationPlan {
-  steps: Donation[]
-  /** What the steps add up to. */
-  total: number
-  /** Whether that is the amount asked for. */
-  exact: boolean
-}
-
-export function planDonation(items: Donation[], wanted: number): DonationPlan | null {
-  const coins = items
-    .map((item) => ({ item, cents: Math.round(priceValue(item.price) * 100) }))
-    .filter((coin) => Number.isFinite(coin.cents) && coin.cents > 0)
-  const target = Math.round(wanted * 100)
-  if (!coins.length || !(target > 0) || target > MAX_OWN_AMOUNT * 100) return null
-  // Fewest coins for every sum up to the target; -1 where it cannot be made.
-  const fewest = new Int16Array(target + 1).fill(-1)
-  const last = new Int16Array(target + 1).fill(-1)
-  fewest[0] = 0
-  for (let sum = 1; sum <= target; sum += 1) {
-    for (let index = 0; index < coins.length; index += 1) {
-      const before = sum - coins[index].cents
-      if (before < 0 || fewest[before] < 0) continue
-      const count = fewest[before] + 1
-      if (fewest[sum] < 0 || count < fewest[sum]) {
-        fewest[sum] = count
-        last[sum] = index
-      }
-    }
-  }
-  for (let sum = target; sum > 0; sum -= 1) {
-    if (fewest[sum] < 0 || fewest[sum] > MAX_STEPS) continue
-    const steps: Donation[] = []
-    for (let rest = sum; rest > 0; rest -= coins[last[rest]].cents) steps.push(coins[last[rest]].item)
-    steps.sort((a, b) => priceValue(b.price) - priceValue(a.price))
-    return { steps, total: sum / 100, exact: sum === target }
-  }
-  return null
-}
-
-/** An amount written the way a price from the Store is written: „CHF 7.00“ after „CHF 3.00“, „7,00 €“ after „3,00 €“. */
-export function formatLike(sample: string, value: number): string {
-  const match = /\d[\d.,’' ]*/.exec(sample)
-  const comma = match ? /,\d{1,2}\s*$/.test(match[0].trim()) : false
-  const text = value.toFixed(2).replace('.', comma ? ',' : '.')
-  if (!match) return text
-  return sample.slice(0, match.index) + text + (match[0].endsWith(' ') ? ' ' : '') + sample.slice(match.index + match[0].length)
 }
 
 /** A typed amount: „7“, „7.5“, „7,50“ → 7.5; anything else, or out of range, NaN. */

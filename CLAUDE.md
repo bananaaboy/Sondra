@@ -780,12 +780,13 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
     Damit bleibt die Anmeldung auf der Website; ohne es gilt sie eine Stunde.
     Rotieren: bei Google ein zweites Secret anlegen, hier eintragen, neu
     bereitstellen, das alte löschen — niemand muss sich neu anmelden.
-  - `SPENDEN_URL` (oder `VITE_SPENDEN_URL`) — wohin „Sondra unterstützen“ ausserhalb
-    der Store-Fassung führt (Website, Setup, Portabel, Android-App); nur https, öffentlich,
-    beim Build gelesen. Ohne sie gibt es dort keinen Spenden-Teil. Für die Windows-App als
-    Repository-Variable `SPENDEN_URL`. Steht `{betrag}` darin (`https://paypal.me/name/{betrag}`),
-    bietet Sondra die benannten Beträge und einen eigenen an und setzt ihn ein; die Währung dazu
-    `SPENDEN_WAEHRUNG` (Vorgabe CHF). Ohne Platzhalter wählt man den Betrag auf der Spendenseite.
+  - `SPENDEN_URL` (oder `VITE_SPENDEN_URL`) — wohin „Sondra unterstützen“ führt, überall
+    (Website, Setup, Portabel, Store-Fassung, Android-App); nur https, öffentlich, beim Build
+    gelesen. Ohne sie gibt es keinen Spenden-Teil. Für die Windows-App als Repository-Variable
+    `SPENDEN_URL`. Eine Adresse (Stripe Payment Link, Betrag dort gewählt), eine mit `{betrag}`
+    (`https://paypal.me/name/{betrag}`), oder eine Liste von Stripe Payment Links
+    `3=https://buy.stripe.com/…, 5=…, frei=…` (siehe „Spenden“ unten); die Währung der
+    Beschriftung `SPENDEN_WAEHRUNG` (Vorgabe CHF).
   - **Kein Server-Secret gelangt in die Seite.** Was der Browser-Code hält,
     steht im JavaScript jedes Besuchers, „Secret“ in Vercel hin oder her: so
     lag das Google-Secret am 22.10.2026 offen im Bundle (`define` und
@@ -2734,36 +2735,26 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `store-tiles.mjs`). Lokal bauen: Android SDK mit `platforms;android-36`,
   dann `cd android && ./gradlew assembleRelease`.
 - **Spenden** (18.12.2026, Wunsch: „spenden teil … will das sondra mit all den features open source
-  frei von werbung … bleibt“; `lib/donate.ts`, `components/DonatePart.tsx`, `desktop/storeDonate.mjs`,
-  `desktop/store/SondraStore.cs`): **Sondra verkauft nichts.** Jede Funktion bleibt für alle frei, es gibt
-  keine Werbung, und eine Spende schaltet nichts frei — der Teil sagt das, bevor ein Betrag dasteht. Ein Teil
-  „Sondra unterstützen“ in den Einstellungen (mit Knopf in „Über Sondra“), **nur wo es einen Weg gibt**:
-  in der **Store-Fassung** die Add-ons der App in Partner Center vom Typ „Developer-managed
-  consumable“ (`UnmanagedConsumable`) — Sondra listet sie selbst, Store-IDs stehen nirgends im Code;
-  der Preis kommt aus dem Store, kleinster Betrag zuerst (`priceValue`), Kacheln mit Preis in Courier. **Die
-  Namen sind Sondras** (18.12.2026, „gib den Spendenoptionen Namen“; `DONATION_NAMES`, `nameAmounts`): Ein
-  Kaffee, Eine Folge, Ein Filmabend, Eine Staffel, Die ganze Serie, Das ganze Studio — nach Betrag, je mit
-  einem Satz; zwei Beträge teilen nie einen Namen, der grössere nimmt den nächsten. Der Titel aus Partner
-  Center wird nicht gezeigt. **„Eigener Betrag“** („eine custom Spende, wo man selber entscheiden kann“):
-  der Store verkauft nur feste Preise, also setzt `planDonation` den Betrag aus den Add-ons zusammen — die
-  wenigsten Käufe, die genau ihn ergeben, sonst der nächste darunter (gesagt), höchstens sechs; jeder Kauf ist
-  eine eigene Bestätigung im Fenster des Stores, und das steht vorher da („2 Bestätigungen: CHF 5.00 + CHF
-  3.00“). Bricht man mittendrin ab, sagt es, was ankam. Mit einer Stufe zu CHF 1 geht jeder ganze Betrag.
-  Bezahlt wird im Fenster des Stores (`RequestPurchaseAsync`, Besitzer ist Sondras Fenster über
-  `IInitializeWithWindow`), danach sofort als erfüllt gemeldet (`ReportConsumableFulfillmentAsync`), damit
-  derselbe Betrag wieder geht; ein nie gemeldeter Kauf (`AlreadyPurchased`) wird erst erfüllt, dann neu
-  gekauft. Abgebrochen sagt nichts, gespendet „Danke!“, gescheitert einen Satz. **Electron kann kein WinRT:**
-  `SondraStore.exe` ist ein kleines C#-Programm (C# 5), gebaut beim Store-Build mit dem `csc.exe` des .NET
-  Framework, das jedes Windows 10/11 hat (`compileStoreHelper` in `build-desktop.mjs`), gegen die eine
-  `Windows.winmd` des Windows SDK (`UnionMetadata`) — mit den geteilten Dateien aus `System32\WinMetadata`
-  fand csc `GetAwaiter` nicht (so im Workflow gescheitert). Der Kontext ist `StoreContext.GetDefault()`. Im Paket
-  unter `resources/store` — kein Code wird nachgeladen. Es erbt die
-  Paket-Identität, weil die App es startet; die Seite nennt nur eine Store-ID (`STORE_ID`, zwölf Zeichen),
-  nie ein Programm, ein Kauf zugleich. **Ausserhalb des Stores** ein Knopf „Spenden“ auf die Adresse aus
-  `SPENDEN_URL` (oben); ohne sie kein Teil. Die Store-Fassung zeigt nie einen Link, auch wenn einer gesetzt
-  ist, und ohne Helfer gar nichts. `verify:donate`, Szenario „spenden“ (Stand-in für die App). Der Workflow
-  baut den Helfer bei jedem Lauf, prüft ihn ausserhalb des Pakets (keine Identität) und startet ihn mit
-  `Invoke-CommandInDesktopPackage` im Paket (nur Warnung, wenn das nicht antwortet). **Nie gegen den echten
-  Store gelaufen** — ein Kauf lässt sich erst mit der veröffentlichten App und echten Add-ons prüfen.
+  frei von werbung … bleibt“; `lib/donate.ts`, `components/DonatePart.tsx`): **Sondra verkauft nichts.** Jede
+  Funktion bleibt für alle frei, es gibt keine Werbung, und eine Spende schaltet nichts frei — der Teil sagt das,
+  bevor ein Betrag dasteht. Ein Teil „Sondra unterstützen“ in den Einstellungen (mit Knopf in „Über Sondra“),
+  **nur wo `SPENDEN_URL` gesetzt ist** (oben) — dann überall gleich: Website, Setup, Portabel, Store-Fassung,
+  Android-App. **Bezahlt wird über Stripe** (18.12.2026, „nimm add on teil raus wir machen es über stripe“): die
+  Add-ons des Microsoft Store samt `SondraStore.exe`, `desktop/storeDonate.mjs` und `planDonation` sind weg; im
+  Store gilt Richtlinie 10.8 (Apps, die keine Spiele sind, dürfen eine fremde Zahlungsplattform nutzen). Sondra
+  öffnet die Spendenseite im Browser und sieht keine Zahlungsdaten. **`SPENDEN_URL` hat drei Formen**
+  (`readDonationSetting`): eine Adresse — ein Knopf, der Betrag wird dort gewählt (ein Stripe Payment Link mit
+  „Kunden wählen den Betrag“); eine Adresse mit `{betrag}` — die benannten Beträge (`LINK_AMOUNTS`) und ein
+  eigener, hier eingetippt und eingesetzt (PayPal.me u. ä.); oder eine **Liste** `5=https://buy.stripe.com/…,
+  10=…, frei=…` (Komma, Semikolon oder Zeile; Rappen mit Punkt, `7.50=`, das Komma trennt) — **ein Stripe Payment
+  Link nimmt keinen Betrag aus der Adresse**, deshalb hat jeder Betrag seinen eigenen Link, und `frei` ist die
+  Kachel „Eigener Betrag“ (ohne Feld: der Betrag wird bei Stripe gewählt). Höchstens acht Beträge; ein einziger
+  schlechter Eintrag (http, Unsinn, doppelt) heisst gar kein Teil, nie eine Kachel, die die falsche Seite
+  öffnet. Die Zahl auf der Kachel ist nur die Beschriftung (mit `SPENDEN_WAEHRUNG`); was belastet wird, sagt
+  Stripe — beide müssen übereinstimmen. **Die Namen sind Sondras** (18.12.2026, „gib den Spendenoptionen
+  Namen“; `DONATION_NAMES`, `nameAmounts`): Ein Kaffee, Eine Folge, Ein Filmabend, Eine Staffel, Die ganze
+  Serie, Das ganze Studio — nach Betrag, je mit einem Satz; zwei Beträge teilen nie einen Namen, der grössere
+  nimmt den nächsten. `verify:donate`, Szenario „spenden“ (die Einstellung über die Naht
+  `__sondraSpendenTest`, ohne eigenen Build). **Nie gegen echtes Stripe gelaufen.**
 - **Kein Anbieter wird fest verdrahtet.** Eine fremde Instanz im Code würde
   jede eingegebene Adresse an Dritte schicken, die niemand ausgesucht hat.

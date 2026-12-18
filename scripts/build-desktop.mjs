@@ -170,49 +170,6 @@ for (const [name, file] of [
   fs.copyFileSync(file, path.join(licences, name))
 }
 
-/**
- * SondraStore.exe (desktop/store/SondraStore.cs): the Store's purchase API for donations, compiled with the C#
- * compiler of the .NET Framework — on every Windows 10 and 11. WinRT comes in through the Windows SDK's Windows.winmd
- * (the build machine has the SDK; the program it makes needs nothing but Windows) and the Framework's WinRT bridge;
- * the facades are looked for in the Framework folder and, where the runner has them, in the reference assemblies.
- */
-function compileStoreHelper(outDir) {
-  const windows = process.env.SystemRoot || 'C:\\Windows'
-  const frameworks = ['Framework64', 'Framework'].map((name) => path.join(windows, 'Microsoft.NET', name, 'v4.0.30319'))
-  const csc = frameworks.map((dir) => path.join(dir, 'csc.exe')).find((file) => fs.existsSync(file))
-  if (!csc) throw new Error('csc.exe des .NET Framework nicht gefunden — SondraStore.exe lässt sich nicht bauen.')
-  // The one Windows.winmd of the Windows SDK, not the split files in System32\WinMetadata: the Framework's WinRT bridge
-  // (await on IAsyncOperation) is bound to the assembly „Windows“, which only the union file is (tried on the runner:
-  // with the split files csc found no GetAwaiter).
-  const kits = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Windows Kits', '10', 'UnionMetadata')
-  const versions = fs.existsSync(kits)
-    ? fs
-        .readdirSync(kits)
-        .filter((name) => /^\d+(\.\d+)+$/.test(name) && fs.existsSync(path.join(kits, name, 'Windows.winmd')))
-        .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
-    : []
-  const union = versions.length ? path.join(kits, versions[0], 'Windows.winmd') : path.join(kits, 'Windows.winmd')
-  if (!fs.existsSync(union)) throw new Error(`Windows.winmd des Windows SDK nicht gefunden (${kits}) — SondraStore.exe lässt sich nicht bauen.`)
-  console.log(`  Windows-Metadaten: ${union}`)
-  const metadata = [union]
-  const referenceRoot = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Reference Assemblies', 'Microsoft', 'Framework', '.NETFramework')
-  const places = [
-    ...frameworks,
-    ...['v4.8.1', 'v4.8', 'v4.7.2'].map((version) => path.join(referenceRoot, version, 'Facades')),
-  ]
-  const facades = ['System.Runtime.WindowsRuntime.dll', 'System.Runtime.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll', 'System.Threading.Tasks.dll']
-    .map((name) => places.map((dir) => path.join(dir, name)).find((file) => fs.existsSync(file)))
-    .filter(Boolean)
-  fs.mkdirSync(outDir, { recursive: true })
-  const out = path.join(outDir, 'SondraStore.exe')
-  execFileSync(
-    csc,
-    ['/nologo', '/target:exe', '/platform:anycpu', '/optimize+', `/out:${out}`, ...[...metadata, ...facades].map((file) => `/r:${file}`), path.join(DESKTOP, 'store', 'SondraStore.cs')],
-    { stdio: 'inherit' },
-  )
-  console.log(`  SondraStore.exe: ${fs.statSync(out).size} Bytes`)
-}
-
 /* -- 4. electron-builder ---------------------------------------------------- */
 
 const builder = path.join(DESKTOP, 'node_modules/electron-builder/cli.js')
@@ -255,10 +212,6 @@ if (forStore) {
   } else {
     console.log(`  Store-Identität: ${identity.identityName}`)
   }
-  step('SondraStore.exe (Spenden über den Store) bauen')
-  const helperDir = path.join(DESKTOP, '.store')
-  fs.rmSync(helperDir, { recursive: true, force: true })
-  compileStoreHelper(helperDir)
   const own = JSON.parse(fs.readFileSync(path.join(DESKTOP, 'package.json'), 'utf8')).build
   const config = {
     ...own,
@@ -272,8 +225,6 @@ if (forStore) {
       // paint the user's accent colour round the edges.
       backgroundColor: '#0f3e1c',
     },
-    // The donation helper, beside the site; only the Store build has it.
-    extraResources: [...(own.extraResources ?? []), { from: '.store', to: 'store' }],
     // „Öffnen mit“, the MSIX way: the package declares what it can open and
     // Windows lists it, without it becoming anyone's default.
     fileAssociations: [
