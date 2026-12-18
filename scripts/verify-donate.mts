@@ -176,6 +176,7 @@ check('C# 5: kein $"…"', !/\$"/.test(source))
 check('C# 5: kein ?.', !/\w\?\./.test(source))
 check('C# 5: kein nameof', !/\bnameof\(/.test(source))
 check('meldet jede Spende erfüllt', (source.match(/ReportConsumableFulfillmentAsync/g) ?? []).length >= 2)
+check('der Kontext ist StoreContext.GetDefault()', source.includes('StoreContext.GetDefault()') && !source.includes('GetForCurrentUser'))
 check('nur Verbrauchsartikel', source.includes('"UnmanagedConsumable"') && !source.includes('"Durable"'))
 
 if (failed) {

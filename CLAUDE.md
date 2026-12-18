@@ -2733,7 +2733,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `SondraStore.exe` ist ein kleines C#-Programm (C# 5), gebaut beim Store-Build mit dem `csc.exe` des .NET
   Framework, das jedes Windows 10/11 hat (`compileStoreHelper` in `build-desktop.mjs`), gegen die eine
   `Windows.winmd` des Windows SDK (`UnionMetadata`) — mit den geteilten Dateien aus `System32\WinMetadata`
-  fand csc weder `GetAwaiter` noch `StoreContext.GetForCurrentUser` (so im Workflow gescheitert). Im Paket
+  fand csc `GetAwaiter` nicht (so im Workflow gescheitert). Der Kontext ist `StoreContext.GetDefault()`. Im Paket
   unter `resources/store` — kein Code wird nachgeladen. Es erbt die
   Paket-Identität, weil die App es startet; die Seite nennt nur eine Store-ID (`STORE_ID`, zwölf Zeichen),
   nie ein Programm, ein Kauf zugleich. **Ausserhalb des Stores** ein Knopf „Spenden“ auf die Adresse aus

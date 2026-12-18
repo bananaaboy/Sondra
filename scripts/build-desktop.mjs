@@ -182,8 +182,8 @@ function compileStoreHelper(outDir) {
   const csc = frameworks.map((dir) => path.join(dir, 'csc.exe')).find((file) => fs.existsSync(file))
   if (!csc) throw new Error('csc.exe des .NET Framework nicht gefunden — SondraStore.exe lässt sich nicht bauen.')
   // The one Windows.winmd of the Windows SDK, not the split files in System32\WinMetadata: the Framework's WinRT bridge
-  // (await on IAsyncOperation) and the statics of StoreContext are bound to the assembly „Windows“, which only the
-  // union file is (tried on the runner: with the split files csc knew neither GetAwaiter nor GetForCurrentUser).
+  // (await on IAsyncOperation) is bound to the assembly „Windows“, which only the union file is (tried on the runner:
+  // with the split files csc found no GetAwaiter).
   const kits = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Windows Kits', '10', 'UnionMetadata')
   const versions = fs.existsSync(kits)
     ? fs

@@ -66,7 +66,7 @@ static class SondraStore
 
     static async Task<string> Products()
     {
-        StoreContext context = StoreContext.GetForCurrentUser();
+        StoreContext context = StoreContext.GetDefault();
         StoreProductQueryResult result = await context.GetAssociatedStoreProductsAsync(Kinds);
         if (result.ExtendedError != null) return Fail("store", result.ExtendedError);
         StringBuilder list = new StringBuilder();
@@ -85,7 +85,7 @@ static class SondraStore
 
     static async Task<string> Buy(string storeId, string hwnd)
     {
-        StoreContext context = StoreContext.GetForCurrentUser();
+        StoreContext context = StoreContext.GetDefault();
         // The purchase dialog belongs to Sondra's window: without an owner a desktop program gets no dialog at all.
         ((IInitializeWithWindow)(object)context).Initialize(new IntPtr(long.Parse(hwnd)));
         StorePurchaseResult purchase = await context.RequestPurchaseAsync(storeId);
@@ -123,7 +123,7 @@ static class SondraStore
         {
             return "{\"ok\":true,\"identity\":false}";
         }
-        StoreContext context = StoreContext.GetForCurrentUser();
+        StoreContext context = StoreContext.GetDefault();
         StoreProductQueryResult result = await context.GetAssociatedStoreProductsAsync(Kinds);
         string error = result.ExtendedError != null ? Hex(result.ExtendedError.HResult) : "";
         return "{\"ok\":true,\"identity\":true,\"family\":" + Quote(family) + ",\"products\":" + result.Products.Count +
