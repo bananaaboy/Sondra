@@ -170,6 +170,40 @@ for (const [name, file] of [
   fs.copyFileSync(file, path.join(licences, name))
 }
 
+/**
+ * SondraStore.exe (desktop/store/SondraStore.cs): the Store's purchase API for donations, compiled with the C#
+ * compiler of the .NET Framework — on every Windows 10 and 11, no SDK to install. WinRT comes in through the
+ * system's metadata (System32\WinMetadata) and the Framework's WinRT bridge; the facades are looked for in the
+ * Framework folder and, where the runner has them, in the reference assemblies.
+ */
+function compileStoreHelper(outDir) {
+  const windows = process.env.SystemRoot || 'C:\\Windows'
+  const frameworks = ['Framework64', 'Framework'].map((name) => path.join(windows, 'Microsoft.NET', name, 'v4.0.30319'))
+  const csc = frameworks.map((dir) => path.join(dir, 'csc.exe')).find((file) => fs.existsSync(file))
+  if (!csc) throw new Error('csc.exe des .NET Framework nicht gefunden — SondraStore.exe lässt sich nicht bauen.')
+  const metadata = ['Windows.Foundation.winmd', 'Windows.Services.winmd', 'Windows.ApplicationModel.winmd'].map((name) =>
+    path.join(windows, 'System32', 'WinMetadata', name),
+  )
+  const missing = metadata.filter((file) => !fs.existsSync(file))
+  if (missing.length) throw new Error(`WinRT-Metadaten fehlen: ${missing.join(', ')}`)
+  const referenceRoot = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Reference Assemblies', 'Microsoft', 'Framework', '.NETFramework')
+  const places = [
+    ...frameworks,
+    ...['v4.8.1', 'v4.8', 'v4.7.2'].map((version) => path.join(referenceRoot, version, 'Facades')),
+  ]
+  const facades = ['System.Runtime.WindowsRuntime.dll', 'System.Runtime.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll', 'System.Threading.Tasks.dll']
+    .map((name) => places.map((dir) => path.join(dir, name)).find((file) => fs.existsSync(file)))
+    .filter(Boolean)
+  fs.mkdirSync(outDir, { recursive: true })
+  const out = path.join(outDir, 'SondraStore.exe')
+  execFileSync(
+    csc,
+    ['/nologo', '/target:exe', '/platform:anycpu', '/optimize+', `/out:${out}`, ...[...metadata, ...facades].map((file) => `/r:${file}`), path.join(DESKTOP, 'store', 'SondraStore.cs')],
+    { stdio: 'inherit' },
+  )
+  console.log(`  SondraStore.exe: ${fs.statSync(out).size} Bytes`)
+}
+
 /* -- 4. electron-builder ---------------------------------------------------- */
 
 const builder = path.join(DESKTOP, 'node_modules/electron-builder/cli.js')
@@ -212,6 +246,10 @@ if (forStore) {
   } else {
     console.log(`  Store-Identität: ${identity.identityName}`)
   }
+  step('SondraStore.exe (Spenden über den Store) bauen')
+  const helperDir = path.join(DESKTOP, '.store')
+  fs.rmSync(helperDir, { recursive: true, force: true })
+  compileStoreHelper(helperDir)
   const own = JSON.parse(fs.readFileSync(path.join(DESKTOP, 'package.json'), 'utf8')).build
   const config = {
     ...own,
@@ -225,6 +263,8 @@ if (forStore) {
       // paint the user's accent colour round the edges.
       backgroundColor: '#0f3e1c',
     },
+    // The donation helper, beside the site; only the Store build has it.
+    extraResources: [...(own.extraResources ?? []), { from: '.store', to: 'store' }],
     // „Öffnen mit“, the MSIX way: the package declares what it can open and
     // Windows lists it, without it becoming anyone's default.
     fileAssociations: [

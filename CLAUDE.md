@@ -780,6 +780,10 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
     Damit bleibt die Anmeldung auf der Website; ohne es gilt sie eine Stunde.
     Rotieren: bei Google ein zweites Secret anlegen, hier eintragen, neu
     bereitstellen, das alte löschen — niemand muss sich neu anmelden.
+  - `SPENDEN_URL` (oder `VITE_SPENDEN_URL`) — wohin „Sondra unterstützen“ ausserhalb
+    der Store-Fassung führt (Website, Setup, Portabel, Android-App); nur https, öffentlich,
+    beim Build gelesen. Ohne sie gibt es dort keinen Spenden-Teil. Für die Windows-App als
+    Repository-Variable `SPENDEN_URL`.
   - **Kein Server-Secret gelangt in die Seite.** Was der Browser-Code hält,
     steht im JavaScript jedes Besuchers, „Secret“ in Vercel hin oder her: so
     lag das Google-Secret am 22.10.2026 offen im Bundle (`define` und
@@ -2704,5 +2708,27 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Zeichens, auch für das Startbild; PNGs mit den Helfern aus
   `store-tiles.mjs`). Lokal bauen: Android SDK mit `platforms;android-36`,
   dann `cd android && ./gradlew assembleRelease`.
+- **Spenden** (18.12.2026, Wunsch: „spenden teil … will das sondra mit all den features open source
+  frei von werbung … bleibt“; `lib/donate.ts`, `components/DonatePart.tsx`, `desktop/storeDonate.mjs`,
+  `desktop/store/SondraStore.cs`): **Sondra verkauft nichts.** Jede Funktion bleibt für alle frei, es gibt
+  keine Werbung, und eine Spende schaltet nichts frei — der Teil sagt das, bevor ein Betrag dasteht. Ein Teil
+  „Sondra unterstützen“ in den Einstellungen (mit Knopf in „Über Sondra“), **nur wo es einen Weg gibt**:
+  in der **Store-Fassung** die Add-ons der App in Partner Center vom Typ „Developer-managed
+  consumable“ (`UnmanagedConsumable`) — Sondra listet sie selbst, Store-IDs stehen nirgends im Code;
+  Titel und Preis kommen aus dem Store, kleinster Betrag zuerst (`priceValue`), Kacheln mit Preis in Courier.
+  Bezahlt wird im Fenster des Stores (`RequestPurchaseAsync`, Besitzer ist Sondras Fenster über
+  `IInitializeWithWindow`), danach sofort als erfüllt gemeldet (`ReportConsumableFulfillmentAsync`), damit
+  derselbe Betrag wieder geht; ein nie gemeldeter Kauf (`AlreadyPurchased`) wird erst erfüllt, dann neu
+  gekauft. Abgebrochen sagt nichts, gespendet „Danke!“, gescheitert einen Satz. **Electron kann kein WinRT:**
+  `SondraStore.exe` ist ein kleines C#-Programm (C# 5), gebaut beim Store-Build mit dem `csc.exe` des .NET
+  Framework, das jedes Windows 10/11 hat (`compileStoreHelper` in `build-desktop.mjs`, Referenzen auf
+  `System32\WinMetadata`), im Paket unter `resources/store` — kein Code wird nachgeladen. Es erbt die
+  Paket-Identität, weil die App es startet; die Seite nennt nur eine Store-ID (`STORE_ID`, zwölf Zeichen),
+  nie ein Programm, ein Kauf zugleich. **Ausserhalb des Stores** ein Knopf „Spenden“ auf die Adresse aus
+  `SPENDEN_URL` (oben); ohne sie kein Teil. Die Store-Fassung zeigt nie einen Link, auch wenn einer gesetzt
+  ist, und ohne Helfer gar nichts. `verify:donate`, Szenario „spenden“ (Stand-in für die App). Der Workflow
+  baut den Helfer bei jedem Lauf, prüft ihn ausserhalb des Pakets (keine Identität) und startet ihn mit
+  `Invoke-CommandInDesktopPackage` im Paket (nur Warnung, wenn das nicht antwortet). **Nie gegen den echten
+  Store gelaufen** — ein Kauf lässt sich erst mit der veröffentlichten App und echten Add-ons prüfen.
 - **Kein Anbieter wird fest verdrahtet.** Eine fremde Instanz im Code würde
   jede eingegebene Adresse an Dritte schicken, die niemand ausgesucht hat.

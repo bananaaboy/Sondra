@@ -57,6 +57,8 @@ import { ShapeMark } from './ShapeArt'
 import { BAND_OPTIONS, DIRECTION_OPTIONS, FIT_OPTIONS, LookPicture, lookWords, MODE_OPTIONS, nearestWidth, TileChoice, WIDTH_OPTIONS, type Look } from './panels/reader/ReadChoices'
 import { APP_VERSION } from '../lib/version'
 import { DeviceGlyph } from './DeviceSend'
+import { DonatePart } from './DonatePart'
+import { useDonationRoute } from '../lib/donate'
 import { openGetAppDialog } from './GetApp'
 import { ProfileSettings } from './Profiles'
 import { PinSettings } from './PinDialog'
@@ -68,7 +70,7 @@ import { Button, Dialog, TextInput, Toggle } from './ui/primitives'
 
 /* -- The parts and their shapes ------------------------------------------------------------------------------------ */
 
-type PartId = 'darstellung' | 'drive' | 'profile' | 'pin' | 'geraete' | 'lesen' | 'abspielen' | 'ueber'
+type PartId = 'darstellung' | 'drive' | 'profile' | 'pin' | 'geraete' | 'lesen' | 'abspielen' | 'ueber' | 'spenden'
 
 interface PartInfo {
   id: PartId
@@ -153,6 +155,14 @@ const PARTS: PartInfo[] = [
     line: `Fassung ${APP_VERSION}, Komplett-Sicherung, was neu ist`,
     shapes: ['gem', 'clover', 'cookie7'],
     glyph: <path d="M12 11v5.5M12 7.6v.2M12 3.8a8.2 8.2 0 1 0 0 16.4 8.2 8.2 0 0 0 0-16.4z" {...stroke} />,
+  },
+  {
+    // Only listed where a way to donate exists (src/lib/donate.ts).
+    id: 'spenden',
+    title: 'Sondra unterstützen',
+    line: 'Freiwillig — es schaltet nichts frei',
+    shapes: ['clover', 'cookie9', 'flower'],
+    glyph: <path d="M12 19.5s-7-4.3-7-9.4A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.1c0 5.1-7 9.4-7 9.4z" {...stroke} />,
   },
 ]
 
@@ -1470,6 +1480,8 @@ export default function SettingsDialog({
   onThemeChange: (choice: ThemeChoice) => void
 }) {
   const wide = useWide()
+  const donation = useDonationRoute()
+  const parts = donation ? PARTS : PARTS.filter((entry) => entry.id !== 'spenden')
   const [chosen, setChosen] = useState<PartId | null>(null)
   /** Choices made in the shown part: its picture plays along. */
   const [beat, setBeat] = useState(0)
@@ -1576,6 +1588,11 @@ export default function SettingsDialog({
                     Sondra als App
                   </Button>
                 )}
+                {donation ? (
+                  <Button size="sm" variant="quiet" data-donate-open onClick={() => go('spenden')}>
+                    Sondra unterstützen
+                  </Button>
+                ) : null}
               </div>
             </Group>
             <Group title="Komplett-Sicherung">
@@ -1583,12 +1600,14 @@ export default function SettingsDialog({
             </Group>
           </>
         )
+      case 'spenden':
+        return <DonatePart route={donation} />
     }
   }
 
   const nav = (
     <nav aria-label="Teile der Einstellungen" className={wide ? 'sticky top-0 flex flex-col gap-[2px]' : 'rise-list flex flex-col gap-[2px]'}>
-      {PARTS.map((entry) => {
+      {parts.map((entry) => {
         const on = entry.id === current
         return (
           <button

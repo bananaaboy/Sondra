@@ -171,6 +171,8 @@ export interface AppBridge {
   power?: (action: 'status' | 'shutdown' | 'hibernate') => Promise<{ available?: boolean; ok?: boolean; reason?: string }>
   /** Notices on the phone (desktop/push.mjs): ntfy, Telegram or Pushover; secrets stay in the app. */
   push?: (action: 'status' | 'configure' | 'test' | 'send' | 'forget', ...args: unknown[]) => Promise<unknown>
+  /** Donations in the Store build (desktop/storeDonate.mjs): status, the amounts, the Store's dialog for one; missing before 1.3.8. */
+  donate?: (action: 'status' | 'products' | 'buy', ...args: unknown[]) => Promise<unknown>
   /** Sets progress bar in taskbar (0 to 1, or -1 to clear). */
   setProgressBar?: (progress: number) => Promise<boolean>
   /** Prevents OS sleep during long downloads. */

@@ -7,7 +7,7 @@
  * forget — never the password) and what may follow a finished download (shut
  * down or hibernate Windows, named, never a command) and notices on the
  * phone (ntfy, Telegram or Pushover: configure, test, send — never a secret
- * back) and what „Lesen“ keeps (places, stars, covers: files of the app's own) and Comick (its sign-in window and requests to its two hosts). Nothing else of Electron or Node reaches the page.
+ * back) and what „Lesen“ keeps (places, stars, covers: files of the app's own) and Comick (its sign-in window and requests to its two hosts) and, in the Store build, a donation through the Store's own dialog (a Store ID in, a status out). Nothing else of Electron or Node reaches the page.
  */
 
 const { contextBridge, ipcRenderer } = require('electron')
@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('sondraApp', {
   webdav: (action, ...args) => ipcRenderer.invoke('sondra:webdav', action, ...args),
   power: (action) => ipcRenderer.invoke('sondra:power', action),
   push: (action, ...args) => ipcRenderer.invoke('sondra:push', action, ...args),
+  donate: (action, ...args) => ipcRenderer.invoke('sondra:donate', action, ...args),
   setDiscordPresence: (activity) => ipcRenderer.invoke('sondra:discord-presence', activity),
   setDiscordEnabled: (enabled) => ipcRenderer.invoke('sondra:discord-enabled', enabled),
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('sondra:always-on-top', flag),

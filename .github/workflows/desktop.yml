@@ -83,6 +83,8 @@ jobs:
       - run: npm run build:desktop -- --${{ matrix.arch }}
         env:
           COMICK_CLIENT_ID: ${{ vars.COMICK_CLIENT_ID || secrets.COMICK_CLIENT_ID }}
+          # Where „Sondra unterstützen“ leads outside the Store build (src/lib/donate.ts); empty, no such part.
+          SPENDEN_URL: ${{ vars.SPENDEN_URL }}
           SONDRA_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
           SONDRA_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SONDRA_GOOGLE_READ_CLIENT_ID: ${{ vars.GOOGLE_READ_CLIENT_ID || secrets.GOOGLE_READ_CLIENT_ID }}
@@ -266,6 +268,34 @@ jobs:
           $installed = Get-AppxPackage -Name $identity.Name
           if (-not $installed) { throw 'Paket ist nicht installiert.' }
           Write-Host "Installiert: $($installed.PackageFullName)"
+
+          # Donations (desktop/store/SondraStore.cs): the helper is in the package and answers. Outside the
+          # package it has no identity and must say so; inside (started in the package's context, as the app
+          # starts it) the Store's API must answer — for a package the Store does not know, with an error code.
+          $found = Get-ChildItem $unpacked -Recurse -Filter 'SondraStore.exe' | Select-Object -First 1
+          if (-not $found) { throw 'SondraStore.exe fehlt im Store-Paket.' }
+          $helper = $found.FullName
+          $relative = $helper.Substring($unpacked.Length).TrimStart('\')
+          Write-Host "SondraStore.exe im Paket: $relative, $($found.Length) Bytes"
+          $outside = (& $helper probe | Select-Object -Last 1)
+          Write-Host "SondraStore.exe ausserhalb des Pakets: $outside"
+          if ($outside -notmatch '"identity":false') { throw "SondraStore.exe antwortet nicht wie erwartet: $outside" }
+          $probe = Join-Path $env:RUNNER_TEMP 'store-probe.json'
+          try {
+            Invoke-CommandInDesktopPackage -PackageFamilyName $installed.PackageFamilyName -AppId Sondra `
+              -Command (Join-Path $installed.InstallLocation $relative) -Args "probe `"$probe`""
+            $deadline = (Get-Date).AddSeconds(45)
+            while ((Get-Date) -lt $deadline -and -not (Test-Path $probe)) { Start-Sleep -Seconds 1 }
+          } catch {
+            Write-Host "Invoke-CommandInDesktopPackage: $_"
+          }
+          if (Test-Path $probe) {
+            $inside = Get-Content $probe -Raw
+            Write-Host "SondraStore.exe im Paket: $inside"
+            if ($inside -notmatch '"identity":true') { Write-Host "::warning title=Spenden::SondraStore.exe sah im Paket keine Identität: $inside" }
+          } else {
+            Write-Host '::warning title=Spenden::SondraStore.exe im Paket hat nicht geantwortet (Probe ohne Ergebnis).'
+          }
 
           # Start it the way the start menu does and read its own log.
           Get-Process Sondra -ErrorAction SilentlyContinue | Stop-Process -Force

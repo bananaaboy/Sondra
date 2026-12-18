@@ -26,6 +26,7 @@ import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, M
 import { createAnytype } from './anytype.mjs'
 import { createPower } from './power.mjs'
 import { createPush } from './push.mjs'
+import { createDonations } from './storeDonate.mjs'
 import { createWebdav } from './webdav.mjs'
 import { createComick } from './comick.mjs'
 import { createDurable } from './durable.mjs'
@@ -242,6 +243,18 @@ ipcMain.handle('sondra:push', (_event, action, ...args) => {
   })
   return push.handle(String(action), args)
 })
+
+/**
+ * Donations, only in the Store build (desktop/storeDonate.mjs): the Store's own purchase dialog through
+ * SondraStore.exe, which lies in the package. Sondra stays free; a donation unlocks nothing.
+ */
+const donations = createDonations({
+  helper: app.isPackaged ? path.join(process.resourcesPath, 'store', 'SondraStore.exe') : null,
+  store: IN_STORE,
+  window: () => window,
+  log,
+})
+ipcMain.handle('sondra:donate', (_event, action, ...args) => donations.handle(String(action), args))
 
 /**
  * The WebDAV folder downloads can go to (desktop/webdav.mjs): the page
