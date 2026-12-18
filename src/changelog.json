@@ -2,6 +2,17 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.8",
+      "date": "2026-12-18",
+      "items": [
+        "Sondra unterstützen: In den Einstellungen gibt es einen Teil zum Spenden. Sondra bleibt quelloffen, ohne Werbung und mit allen Funktionen für alle — eine Spende schaltet nichts frei. Die Beträge haben Namen, von „Ein Kaffee“ bis „Das ganze Studio“, und mit „Eigener Betrag“ entscheiden Sie selbst, wie viel. In der Store-Fassung bezahlen Sie im Fenster des Microsoft Store.",
+        "Gleich auf jedem Gerät: Ihre eigenen Termine im Kalender stehen jetzt auf jedem Gerät mit demselben Google-Konto, und was Sie an einem löschen, bleibt auch am anderen gelöscht.",
+        "„Weiter bei“ geht mit: Wo Sie einen Film am Laptop verlassen haben, bietet Sondra am Handy beim selben Film an — für dieselbe Datei aus Drive oder eine mit gleichem Namen und gleicher Grösse. Klappen Sie den Laptop zu, ist die Stelle sofort in Drive.",
+        "Sondra Wrapped zählt alle Geräte zusammen: Folgen am Laptop und Kapitel am Handy ergeben einen Jahresrückblick, jede Folge nur einmal.",
+        "Alle drei lassen sich unter Einstellungen → Google Drive einzeln ausschalten."
+      ]
+    },
+    {
       "version": "1.3.7",
       "date": "2026-12-17",
       "items": [
