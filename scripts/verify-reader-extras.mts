@@ -307,7 +307,13 @@ function makePage(
   reloadSeriesPrefs()
   setSeriesPrefs('Vagabond', { status: 'reading' })
   setSeriesBookmark('Vagabond', 'Kapitel 88', 11, 'Schwertkampf im Regen')
-  await new Promise((resolve) => setTimeout(resolve, 60))
+  // The app's copy is written in the background: wait until it holds the bookmark (a fixed 60 ms was too short on
+  // the slower Arm runner), at most five seconds.
+  for (let waited = 0; waited < 5000; waited += 50) {
+    const held = (await durable.handle('read', [])) as Record<string, unknown>
+    if (JSON.stringify(held).includes('Schwertkampf im Regen')) break
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
 
   const rawBefore = getLesen('sondra:lesen:serien')
   check('Store: Lesezeichen liegen in sondra:lesen:serien', Boolean(rawBefore?.includes('Schwertkampf im Regen')), true)
