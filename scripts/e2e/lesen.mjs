@@ -462,7 +462,7 @@ async function saveKeepsHeader(page, label) {
     const parts = path.split('/')
     for (let i = 1; i < parts.length; i += 1) folderPaths.add(parts.slice(0, i).join('/'))
   }
-  const drive = { requests: [], ranges: 0, whole: 0 }
+  const drive = { requests: [], ranged: [], whole: [] }
   const serve = async (context) => {
     await context.route('https://www.googleapis.com/drive/v3/**', async (route) => {
       const request = route.request()
@@ -479,10 +479,10 @@ async function saveKeepsHeader(page, label) {
         if (!data) return route.fulfill({ status: 404, headers: cors, body: '{}' })
         const range = /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? '')
         if (range) {
-          drive.ranges += 1
+          drive.ranged.push(path)
           return route.fulfill({ status: 206, headers: cors, body: data.subarray(Number(range[1]), Number(range[2]) + 1) })
         }
-        drive.whole += 1
+        drive.whole.push(path)
         return route.fulfill({ status: 200, headers: cors, body: data })
       }
       const q = url.searchParams.get('q') ?? ''
@@ -568,7 +568,8 @@ async function saveKeepsHeader(page, label) {
     await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
     await dialog(page).waitFor()
     await loaded(page).first().waitFor({ timeout: 20_000 })
-    check('Drive: ein CBZ wird mit Bereichsanfragen gelesen, nicht ganz geladen', drive.ranges >= 2, JSON.stringify({ ranges: drive.ranges, whole: drive.whole }))
+    // How many ranges is no measure: since 1.3.9 a file this small arrives in one block (verify:drive-fast counts the big ones).
+    check('Drive: ein CBZ wird mit Bereichsanfragen gelesen, nicht ganz geladen', drive.ranged.some((path) => /Solo Leveling.*\.cbz$/.test(path)) && !drive.whole.some((path) => /\.cbz$/.test(path)), JSON.stringify({ ranged: drive.ranged, whole: drive.whole }))
     check('Drive: nur GET, jede Anfrage mit Token', drive.requests.filter((r) => r.method !== 'OPTIONS').every((r) => r.method === 'GET' && r.auth === 'Bearer tok-lesen'), JSON.stringify(drive.requests.slice(0, 3)))
     await page.screenshot({ path: `${OUT}lesen-drive-leser.png` })
     await page.keyboard.press('Escape')

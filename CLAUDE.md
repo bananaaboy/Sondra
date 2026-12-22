@@ -924,7 +924,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   entfernt — die Namen oben genügen), nur ein Feld für eine eigene Client-ID, das
   nur für diesen Browser gilt (Stunden-Token). Vorher steht, was
   Sondra braucht („nur Lesen“, eigene Anmeldung, die Kapitel müssen in Drive
-  liegen). Gelesen wird der Ordner nach Namen (6 Ordner zugleich, Verknüpfungen
+  liegen). Gelesen wird der Ordner nach Namen (viele Ordner je Frage, 1.3.9, Verknüpfungen
   werden Ordner), Bytes erst beim Öffnen: ein CBZ mit `Range`, ganz geholt, wenn
   Range abgelehnt wird. **Nie gegen echtes Google gelaufen** — nur `verify:drive-read`,
   `verify:drive` (Nachbauten) und das Szenario „lesen“ (Drive per `route`, die
@@ -1110,8 +1110,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   (`sameNames`). Gelesen wird der Ordner mit acht Unterordnern zugleich
   (`WALK_PARALLEL`). **Titelbilder** werden einmal klein gemacht (in Halbschritten auf
   höchstens 600 px Höhe, JPEG) und in `covers` behalten (höchstens 1 500), für die
-  Sitzung auch im Speicher — eine Kachel, die wiederkommt, liest nichts; drei
-  entstehen gleichzeitig, 600 px bevor die Kachel ins Bild kommt. Szenario
+  Sitzung auch im Speicher — eine Kachel, die wiederkommt, liest nichts; fünf
+  (bis 1.3.8 drei) entstehen gleichzeitig, 600 px bevor die Kachel ins Bild kommt. Szenario
   „lesen“ (ein absichtlich langsamer Ordner: die Bibliothek steht nach unter 3 s).
   **Der Leser hat eine eigene Form** (4.12.2026: erst „wie Mihon“, dann „sieht
   nicht nach Sondra aus, sondern barebone“ und „übernimm es nicht von Mihon, komm
@@ -1525,7 +1525,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Vollbild, die kleine Leiste des Players, Erinnerungen, Sperre, Blätter in Ordner, Galerie, Quellen, Herunterladen.
   Kein `viewport-fit=cover`. Eine App bis 1.2.21 antwortet `rejected`, dann bleibt es bei `env()`. Szenario „quellen“
   (die nachgebaute App meldet Ränder, nichts liegt darin). **Auf keinem Telefon gelaufen.**
-- **PIN-Schutz** (6.12.2026, 1.2.21: „einen PIN-Schutz einrichten, damit die Daten für Merkliste, Lesen und so
+- **PIN-Schutz** (seit 1.3.9 „Sperre“: Umfang, Muster und Sichtschutz siehe dort; 6.12.2026, 1.2.21: „einen PIN-Schutz einrichten, damit die Daten für Merkliste, Lesen und so
   geladen werden dürfen … lokales Passwort … nicht einfach so lesbar und umgehbar … serverless“; `lib/vault.ts`,
   `components/LockScreen.tsx`, `components/PinDialog.tsx`, `main.tsx`): **verschlüsselt, nicht nur gefragt.** Ein
   zufälliger Datenschlüssel (32 Byte) versiegelt jeden geschützten Wert mit XChaCha20-Poly1305
@@ -1910,6 +1910,40 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   „Für Sondra Wrapped mitschreiben“ an ist. In Drive liegen damit Dateinamen und Serientitel im Klartext (wie die
   Merkliste); Drives Anmeldung schützt sie, nicht der PIN. **Nie gegen echtes Google gelaufen** — nur gegen den
   Nachbau (zwei Geräte im Szenario, ein Drive in einer Map unter Node).
+- **1.3.9** (22.12.2026; Szenarien „sperre“, „sperre-geraete“, „profile“, „einstellungen“, „spenden“, „merkliste“,
+  „lesen“, „lesen-neu“, „galerie“, „abgleich“; `verify:sperre`, `verify:drive-fast`, `verify:sound`,
+  `verify:donate`): **Die Sperre betrifft zuerst nur Merkliste, Kalender und „Lesen“** (Wunsch: „Merkliste und Lesen
+  standardmässig gesperrt … optional alles, so wie es jetzt ist“; `scope` `tabs`/`all` in `lib/vault.ts`,
+  `VaultGate.tsx`, `useVault.ts`). Unter `tabs` startet Sondra ohne Frage, die drei Reiter zeigen die Sperre an ihrer
+  Stelle, und was sonst aus ihnen stammt (Startseite, Suche, Haken im Player, Wrapped, Sicherung) steht nicht da,
+  solange `hidden` gilt. Offen liegen dort der Verlauf des Herunterladens und die Stellen des Players (`ONLY_ALL`).
+  `all` ist das Verhalten bis 1.3.8. Eine Sperre von früher (ohne `scope`) fragt noch einmal ganz und gilt danach für
+  die Reiter, mit einer Zeile, die es sagt. Der Umfang gehört dem Gerät und reist nicht mit der Sperre. **Ohne
+  festgelegtes Geheimnis ist nichts gesperrt** — die Reiter weisen darauf hin. Nach Minuten sperren heisst unter
+  `tabs`: die Reiter gehen zu, der Schlüssel bleibt im Speicher der Seite (`gateTabs`; Player und Downloads laufen
+  weiter), unter `all` lädt die Seite neu und der Schlüssel ist weg. **Muster, PIN oder Passwort** (`method`;
+  `PatternPad.tsx`, `lib/lockPattern.ts`: neun Punkte, mindestens vier, auch mit Tasten): eine Ableitung für alle
+  drei; ein Muster ist schneller durchprobiert als ein Passwort, und die Seite sagt es. Fingerabdruck oder Gesicht, wo
+  das Gerät es für Apps freigibt (starke Biometrie; `bioName` nennt es nach dem Gerät). **Der Sichtschutz**
+  (`lib/privacyCover.ts`, `[data-privacy-cover]`; Wunsch: „sieht man für eine Sekunde, was man am Machen gewesen
+  ist“): nur wenn nach Minuten gesperrt wird (`armed`), legt sich beim Verbergen der Seite eine deckende Fläche
+  darüber, im Fenster der Windows-App und in der Android-App je eine eigene, bis die Seite `painted` meldet. In einem
+  gewöhnlichen Browser kann das letzte Bild des Systems höchstens ein Bild lang stehen. **Scrollen mit dem Finger:**
+  kein `scroll-behavior: smooth` für die ganze Seite, `touch-action: manipulation`, `data-scrolling` nur, wo etwas
+  schweben kann, Kacheln merken sich ihre wirkliche Höhe (`--pick-h`), Schnee als eine Animation je Flocke und
+  weniger davon. Gemessen (Chrome als Handy, CPU 4× gedrosselt): Stil-Berechnung der Startseite 2265 → rund 700 ms,
+  Merkliste 2099 → rund 1000 ms; die Seite der Merkliste ist von Anfang an 35 285 px hoch statt erst 58 587.
+  **Schneller aus Drive** (`lib/driveWalk.ts`, `lib/aheadSource.ts`): bis 40 Ordner in einer Frage, bis sechs Fragen
+  zugleich (300 Serien: 9 Fragen statt 301); CBZ in Blöcken zu 128 KB, gemerkt bis 40 MB, nach drei Lesungen 6 MB
+  voraus; Cover fünf zugleich. **Herunterladen mit Ton** („beim Downloader wird kein Sound heruntergeladen“;
+  `desktop/downloader.mjs`, `public/sondra-ytdlp.mjs` — dieselben Regeln in beiden —, `lib/streamSound.ts`): yt-dlp
+  nennt eine HLS-Tonspur „kein Bild, Ton unbekannt“; gelesen als „kein Ton“ nahm der Dienst dann das erste Format, oft
+  Bild oder Ton allein. Eine Haupt-Playlist mit eigener Tonspur holte die Seite nur als Bild (`fetchHlsTunnel`, weg;
+  jetzt `fetchHlsStream`, zusammengefügt in `finishLocalJob`). Nennt eine Adresse nur Bilder ohne Ton, bekommt jedes den
+  passenden Ton (`withSound`) und geht nicht direkt auf die Platte. Lehnt YouTube die Tondatei ab (403, zeitweise),
+  nimmt der Dienst der App dieselbe Spur als Stream (`looseSelectors`; die Brücke meldet den Fehler nur). Mit echtem yt-dlp gelaufen: YouTube,
+  Dailymotion, Apples und Mux’ Teststreams — alle mit Bild und Ton. **Spenden ruhen** (unten). **Nicht gelaufen:** auf
+  einem Telefon, in der gebauten Windows-App, gegen echtes Google Drive, mit echtem Fingerabdruck oder Gesicht.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
@@ -2734,7 +2768,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Zeichens, auch für das Startbild; PNGs mit den Helfern aus
   `store-tiles.mjs`). Lokal bauen: Android SDK mit `platforms;android-36`,
   dann `cd android && ./gradlew assembleRelease`.
-- **Spenden** (18.12.2026, Wunsch: „spenden teil … will das sondra mit all den features open source
+- **Spenden** (**ruht seit dem 22.12.2026**, 1.3.9, „wird auf Hiatus gesetzt“: `DONATIONS_PAUSED` in `lib/donate.ts` —
+  kein Teil, kein Knopf, auch mit `SPENDEN_URL`; zurück mit `false`; 18.12.2026, Wunsch: „spenden teil … will das sondra mit all den features open source
   frei von werbung … bleibt“; `lib/donate.ts`, `components/DonatePart.tsx`): **Sondra verkauft nichts.** Jede
   Funktion bleibt für alle frei, es gibt keine Werbung, und eine Spende schaltet nichts frei — der Teil sagt das,
   bevor ein Betrag dasteht. Ein Teil „Sondra unterstützen“ in den Einstellungen (mit Knopf in „Über Sondra“),

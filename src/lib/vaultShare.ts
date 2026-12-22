@@ -84,7 +84,7 @@ export const pinShared = (): boolean => Boolean(vaultSettings()?.shared)
 /** „Auf allen Geräten“: this device's PIN goes to Drive. Needs a PIN set and given here. */
 export async function shareEverywhere(): Promise<void> {
   const lock = lockToShare()
-  if (!lock || !vaultOpen()) throw new Error('Legen Sie zuerst einen PIN fest.')
+  if (!lock || !vaultOpen()) throw new Error('Richten Sie zuerst eine Sperre ein.')
   if (!driveReadable()) throw new Error('Dafür muss Google Drive verbunden sein.')
   const at = Date.now()
   await writeRecord({ v: 1, at, mode: 'pin', lock, by: deviceName() })
@@ -119,7 +119,7 @@ export async function afterPinRemoved(wasShared: boolean): Promise<void> {
 /** Takes the account's PIN on this device (typed here once). False for a wrong PIN. */
 export async function adoptAccountPin(pin: string): Promise<boolean> {
   const record = useVaultShare.getState().record ?? (await readRecord())
-  if (!record || record.mode !== 'pin' || !record.lock) throw new Error('Im Konto ist kein gemeinsamer PIN mehr.')
+  if (!record || record.mode !== 'pin' || !record.lock) throw new Error('Im Konto ist keine gemeinsame Sperre mehr.')
   const ok = await adoptShared(pin, record.lock, record.at)
   if (ok) useVaultShare.setState({ state: 'quiet', record: null })
   return ok

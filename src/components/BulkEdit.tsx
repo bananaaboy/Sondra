@@ -109,10 +109,36 @@ export function useBulkPick(order: string[]): BulkPick {
   return { chosen, active, start: () => setTapping(true), stop, all, none, capture }
 }
 
+/**
+ * What a tile not seen yet is taken for (`cv-pick`): the height of one that is on the screen, measured once per list
+ * and width. The list is then as long as it will be, and nothing moves under a scrolling finger.
+ */
+let guessAt = 0
+function guessTileHeight(tile: HTMLElement | null) {
+  if (tile && !guessAt) lookSoon(tile, 3)
+}
+function lookSoon(tile: HTMLElement, frames: number) {
+  guessAt = requestAnimationFrame(() => {
+    guessAt = 0
+    // The browser decides only after a frame which tiles it draws; before that each has the guess as its height.
+    if (frames > 0) return lookSoon(tile, frames - 1)
+    const list = tile.closest<HTMLElement>('[role="tabpanel"]')
+    if (!list) return
+    for (const one of list.querySelectorAll<HTMLElement>('.cv-pick')) {
+      const box = one.getBoundingClientRect()
+      if (box.bottom <= 0) continue
+      if (box.top >= window.innerHeight) return
+      const height = `${Math.round(box.height)}px`
+      if (box.height > 0 && list.style.getPropertyValue('--pick-h') !== height) list.style.setProperty('--pick-h', height)
+      return
+    }
+  })
+}
+
 /** Around a tile: the mark that it is chosen. The tile itself stays as it is. */
 export function Pickable({ id, chosen, children, className = '' }: { id: string; chosen: boolean; children: ReactNode; className?: string }) {
   return (
-    <div data-pick={id} data-chosen={chosen ? '' : undefined} className={`cv-pick relative min-w-0 ${className}`}>
+    <div ref={guessTileHeight} data-pick={id} data-chosen={chosen ? '' : undefined} className={`cv-pick relative min-w-0 ${className}`}>
       {children}
       {chosen ? (
         <span aria-hidden className="pointer-events-none absolute inset-[-4px] z-10 rounded-[18px] ring-2 ring-ink">

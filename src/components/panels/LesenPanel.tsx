@@ -895,7 +895,7 @@ function LesenLibrary({
                     {readConfigured ? <MenuItem onClick={() => setDialog('drive')}>Anderer Ordner in Google Drive …</MenuItem> : null}
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
-                    <MenuItem onClick={() => setDialog('pin')}>PIN-Schutz …</MenuItem>
+                    <MenuItem onClick={() => setDialog('pin')}>Sperre …</MenuItem>
                     <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
                     <MenuItem onClick={() => setDialog('archive')}>Archiv …</MenuItem>
                   </div>

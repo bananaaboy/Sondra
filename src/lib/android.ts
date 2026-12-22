@@ -207,7 +207,7 @@ export interface AndroidBridge {
   /** The reader is open: the system bars go (1.2.21); an older app answers `rejected`, which is ignored. */
   setImmersive: (on: boolean) => Promise<boolean>
   /** 1.2.22: the phone's fingerprint, for the PIN (`lib/vault.ts`). An app before 1.2.22 answers `rejected`. */
-  fingerprint: (action: 'state' | 'enroll' | 'open' | 'forget', fields?: { key?: string; wrapped?: string }) => Promise<{ ok: boolean; state?: string; value?: string; error?: string }>
+  fingerprint: (action: 'state' | 'enroll' | 'open' | 'forget', fields?: { key?: string; wrapped?: string }) => Promise<{ ok: boolean; state?: string; value?: string; error?: string; face?: boolean; finger?: boolean }>
   /**
    * yt-dlp on the phone. `null` from an app too old to have it (before 1.1.20),
    * which then downloads the website's way.
@@ -328,7 +328,7 @@ export const ANDROID_BRIDGE: AndroidBridge | null = port
       setPowerSaveBlocker: (active) => ask<{ ok: boolean }>('power-save-blocker', { active }).then((r) => r.ok),
       setOrientation: (orientation) => ask<{ ok: boolean }>('fullscreen-orientation', { orientation }).then((r) => r.ok),
       setImmersive: (on) => ask<{ ok: boolean }>('immersive', { on }).then((r) => r.ok),
-      fingerprint: (action, fields = {}) => ask<{ ok: boolean; state?: string; value?: string; error?: string }>('fingerprint', { action, ...fields }),
+      fingerprint: (action, fields = {}) => ask<{ ok: boolean; state?: string; value?: string; error?: string; face?: boolean; finger?: boolean }>('fingerprint', { action, ...fields }),
       async ytdlpInfo(url) {
         const answer = await ask<Answer>('ytdlp-info', { url })
         // An app before yt-dlp answers every unknown message „rejected“.

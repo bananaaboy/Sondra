@@ -236,6 +236,12 @@ final class Bridge {
                 answer(reply, id, new JSONObject().put("ok", true));
                 break;
 
+            // --- With locking after a while set, what was on the screen is covered until the page has drawn (1.3.9) ---
+            case "privacy":
+                if (message.optBoolean("painted", false)) activity.uncover();
+                else activity.setArmed(message.optBoolean("armed", false));
+                break;
+
             // --- Reading: the system bars away while the reader is open (1.2.21) ---
             case "immersive":
                 activity.setReading(message.optBoolean("on", false));
@@ -269,7 +275,11 @@ final class Bridge {
                         }
                     }
                 };
-                if ("state".equals(action)) answer(reply, id, new JSONObject().put("ok", true).put("state", fingerprint.state()));
+                if ("state".equals(action)) answer(reply, id, new JSONObject()
+                        .put("ok", true)
+                        .put("state", fingerprint.state())
+                        .put("finger", fingerprint.hasFinger())
+                        .put("face", fingerprint.hasFace()));
                 else if ("enroll".equals(action)) fingerprint.enroll(message.optString("key"), done);
                 else if ("open".equals(action)) fingerprint.open(message.optString("wrapped"), done);
                 else if ("forget".equals(action)) {

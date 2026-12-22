@@ -22,6 +22,8 @@ import { displayName, lesenTitles, prefsOf, setSeriesPrefs, useSeriesPrefs } fro
 import { seriesKey } from '../lib/manga'
 import { GalleryThumb } from './GalleryThumb'
 import { Button, Dialog, TextInput } from './ui/primitives'
+import { useVault } from '../lib/useVault'
+import { Locked } from './VaultGate'
 
 /** A gallery picture as a cover: made small like a cover from a file. */
 export async function coverFromGallery(item: GalleryItem): Promise<string> {
@@ -116,6 +118,7 @@ export function GalleryPicker({ open, onClose, onPick }: { open: boolean; onClos
 /** Where a picture of the gallery can become the cover: a series of „Lesen“ or an entry of the Merkliste. */
 export function CoverTarget({ item, open, onClose, onDone }: { item: GalleryItem; open: boolean; onClose: () => void; onDone: (text: string) => void }) {
   const merk = useMerkView()
+  const { hidden } = useVault()
   const prefsMap = useSeriesPrefs((state) => state.map)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
@@ -153,6 +156,7 @@ export function CoverTarget({ item, open, onClose, onDone }: { item: GalleryItem
   const row = 'press flex w-full items-center justify-between gap-[12px] rounded-nav px-[10px] py-[8px] text-left text-small text-ink hover:bg-panel-soft disabled:opacity-40'
   return (
     <Dialog open={open} onClose={onClose} title="Als Cover verwenden" size="md">
+      {hidden ? <Locked what="Diese Auswahl" /> : (
       <div className="flex flex-col gap-[14px]">
         <TextInput type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Serie suchen" aria-label="Serie suchen" className="font-sans" />
         {problem ? (
@@ -199,6 +203,7 @@ export function CoverTarget({ item, open, onClose, onDone }: { item: GalleryItem
           </Button>
         </div>
       </div>
+      )}
     </Dialog>
   )
 }

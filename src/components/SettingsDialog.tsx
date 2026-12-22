@@ -52,7 +52,6 @@ import { checkPin, vaultSet, vaultSettings, waitBeforeTry } from '../lib/vault'
 import { previewYear, wrappedWindow } from '../lib/wrapped'
 import { openWrapped } from './wrapped/WrappedHost'
 import { clearJournal, journalCounts, journalSince, setWrappedLogOn, useWrappedLog } from '../lib/wrappedLog'
-import { PinPad } from './PinPad'
 import { ShapeMark } from './ShapeArt'
 import { BAND_OPTIONS, DIRECTION_OPTIONS, FIT_OPTIONS, LookPicture, lookWords, MODE_OPTIONS, nearestWidth, TileChoice, WIDTH_OPTIONS, type Look } from './panels/reader/ReadChoices'
 import { APP_VERSION } from '../lib/version'
@@ -67,6 +66,9 @@ import { PushSettingsLink } from './PushSettings'
 import { VibrationDemo } from './VibrationDemo'
 import { openWhatsNew } from './WhatsNew'
 import { Button, Dialog, TextInput, Toggle } from './ui/primitives'
+import { useVault } from '../lib/useVault'
+import { Locked } from './VaultGate'
+import { SecretEntry } from './SecretEntry'
 
 /* -- The parts and their shapes ------------------------------------------------------------------------------------ */
 
@@ -112,8 +114,8 @@ const PARTS: PartInfo[] = [
   },
   {
     id: 'pin',
-    title: 'PIN-Schutz',
-    line: 'Verschlüsseln, Fingerabdruck, wo der PIN gilt',
+    title: 'Sperre',
+    line: 'Muster, PIN, Passwort, Biometrie — und was gesperrt ist',
     shapes: ['squircle', 'gem', 'cookie5'],
     glyph: (
       <g {...stroke}>
@@ -532,8 +534,8 @@ function LookPart({ themeChoice, onThemeChange }: { themeChoice: ThemeChoice; on
               onChange={setHapticsEnabled}
               hint={
                 IN_ANDROID_APP
-                  ? 'Ein kurzes Antippen beim PIN, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist. Ist die Berührungsrückmeldung des Handys aus, bleibt es still.'
-                  : 'Ein kurzes Antippen beim PIN, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist.'
+                  ? 'Ein kurzes Antippen beim Entsperren, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist. Ist die Berührungsrückmeldung des Handys aus, bleibt es still.'
+                  : 'Ein kurzes Antippen beim Entsperren, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist.'
               }
             />
             <VibrationDemo enabled={vibration} />
@@ -565,7 +567,7 @@ function DrivePart({ onLeave }: { onLeave: () => void }) {
             ? 'Die Anmeldung bei Google ist offen. Danach geht es hier von selbst weiter.'
             : linked
               ? `Verbunden${account?.email ? ` als ${account.email}` : ''}. Sondra sieht dort nur, was es selbst ablegt.`
-              : 'Nicht verbunden. Mit Drive gleichen Merkliste, „Lesen“, die Galerie und — wenn Sie wollen — der PIN alle Geräte desselben Google-Kontos ab.'}
+              : 'Nicht verbunden. Mit Drive gleichen Merkliste, „Lesen“, die Galerie und — wenn Sie wollen — die Sperre alle Geräte desselben Google-Kontos ab.'}
         </p>
         <div className="flex flex-wrap gap-[8px]">
           {linked ? (
@@ -787,6 +789,7 @@ const SINCE = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'long', 
 
 /** The switch for what Wrapped notes as it happens, and what it holds this year. */
 function WrappedJournal() {
+  const { hidden } = useVault()
   const { on } = useWrappedLog()
   useWrappedLog((state) => state.version)
   const [asking, setAsking] = useState(false)
@@ -808,13 +811,13 @@ function WrappedJournal() {
           setWrappedLogOn(next)
           haptic(next ? 'toggle-on' : 'toggle-off')
         }}
-        hint="Jede Folge, die Sie abhaken, jedes Kapitel bis zur letzten Seite, jeder fertige Download und jedes Bild aus dem Leser wird gleich mit Datum festgehalten — auch wenn die Liste es später vergisst. Ganze Staffeln, die in einem Zug nachgetragen werden, zählen nicht. Unter dem PIN; mit Google Drive auf allen Geräten dasselbe, sodass Laptop und Handy ein Jahr ergeben."
+        hint="Jede Folge, die Sie abhaken, jedes Kapitel bis zur letzten Seite, jeder fertige Download und jedes Bild aus dem Leser wird gleich mit Datum festgehalten — auch wenn die Liste es später vergisst. Ganze Staffeln, die in einem Zug nachgetragen werden, zählen nicht. Liegt mit unter der Sperre; mit Google Drive auf allen Geräten dasselbe, sodass Laptop und Handy ein Jahr ergeben."
       />
       <p className="m-0 text-small text-prose" data-wrapped-journal-count>
-        {parts.length ? `${year} festgehalten: ${parts.join(', ')}` : `${year} ist noch nichts festgehalten.`}
-        {since ? ` · seit ${SINCE.format(since)}` : ''}
+        {hidden ? 'Was festgehalten ist, sehen Sie nach dem Entsperren.' : parts.length ? `${year} festgehalten: ${parts.join(', ')}` : `${year} ist noch nichts festgehalten.`}
+        {since && !hidden ? ` · seit ${SINCE.format(since)}` : ''}
       </p>
-      {parts.length ? (
+      {parts.length && !hidden ? (
         asking ? (
           <span className="flex flex-wrap items-center gap-[8px]">
             <Button
@@ -1486,6 +1489,7 @@ export default function SettingsDialog({
   const donation = useDonationRoute()
   const parts = donation ? PARTS : PARTS.filter((entry) => entry.id !== 'spenden')
   const [chosen, setChosen] = useState<PartId | null>(null)
+  const { hidden } = useVault()
   /** Choices made in the shown part: its picture plays along. */
   const [beat, setBeat] = useState(0)
   const body = useRef<HTMLDivElement>(null)
@@ -1599,7 +1603,7 @@ export default function SettingsDialog({
               </div>
             </Group>
             <Group title="Komplett-Sicherung">
-              <FullBackupSection open={open} onThemeChange={onThemeChange} />
+              {hidden ? <Locked what="Die Sicherung" /> : <FullBackupSection open={open} onThemeChange={onThemeChange} />}
             </Group>
           </>
         )
@@ -1686,16 +1690,12 @@ export default function SettingsDialog({
 
 /** The PIN once more before an early look; nothing else opens with it. */
 function PeekPin({ onOpen, onCancel }: { onOpen: () => void; onCancel: () => void }) {
-  const settings = vaultSettings()
-  const digits = settings?.digits ?? true
-  const [value, setValue] = useState('')
   const [wrong, setWrong] = useState(false)
   const [busy, setBusy] = useState(false)
   const submit = async (pin: string) => {
     if (busy || !pin) return
     if (waitBeforeTry() > 0) {
       setWrong(true)
-      setValue('')
       return
     }
     setBusy(true)
@@ -1708,39 +1708,10 @@ function PeekPin({ onOpen, onCancel }: { onOpen: () => void; onCancel: () => voi
     }
     haptic('error')
     setWrong(true)
-    setValue('')
   }
   return (
     <div className="flex flex-col items-center gap-[12px] rounded-card bg-panel-soft p-[16px]" data-peek-pin>
-      <p className="m-0 text-small text-ink">PIN eingeben</p>
-      {digits ? (
-        <PinPad
-          value={value}
-          onChange={(next) => {
-            setValue(next)
-            if (next) setWrong(false)
-          }}
-          onSubmit={(pin) => void submit(pin)}
-          length={settings?.length ?? null}
-          disabled={busy}
-          wrong={wrong}
-          label="PIN"
-        />
-      ) : (
-        <form
-          className="flex w-full max-w-[280px] gap-[8px]"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void submit(value)
-          }}
-        >
-          <TextInput type="password" value={value} onChange={(event) => setValue(event.target.value)} aria-label="PIN" autoFocus className="flex-1" />
-          <Button size="sm" type="submit" disabled={busy}>
-            Weiter
-          </Button>
-        </form>
-      )}
-      {wrong ? <p className="m-0 text-small text-prose" role="status">Das war nicht der PIN.</p> : null}
+      <SecretEntry busy={busy} wrong={wrong} onChange={() => setWrong(false)} onSubmit={(secret) => void submit(secret)} />
       <Button size="sm" variant="quiet" onClick={onCancel}>
         Abbrechen
       </Button>

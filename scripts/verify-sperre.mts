@@ -63,6 +63,26 @@ check('Ein manipuliertes Siegel öffnet sich nicht', vault.openText(rawGet('sond
 check('PIN entfernen braucht den richtigen PIN', !(await vault.removePin('1235')))
 check('PIN entfernt: alles wieder im Klartext', (await vault.removePin('1234')) && rawGet('sondra:saved_links') === '[{"title":"Frieren"}]' && rawGet('sondra:lesen:stand') === '{"a":1}' && !vault.vaultSet())
 
+/* -- Scope, method and pattern (1.3.9) ----------------------------------------------------------------------- */
+localStorage.setItem('sondra:download_history', '[1]')
+await vault.setPin('14789', 0, { method: 'pattern' })
+check('Vorgabe: nur die Reiter — der Verlauf des Downloaders bleibt offen', JSON.parse(rawGet('sondra:sperre')!).scope === 'tabs' && rawGet('sondra:download_history') === '[1]' && rawGet('sondra:saved_links')!.startsWith('§S1:'))
+check('Ein Muster öffnet, ein anderes nicht', (await vault.unlock('14789')) && !(await vault.unlock('14780')))
+plainRemove.call(store, 'sondra:sperre:fehl')
+vault.setVaultScope('all')
+check('„Alles“ versiegelt auch ihn', rawGet('sondra:download_history')!.startsWith('§S1:') && localStorage.getItem('sondra:download_history') === '[1]')
+vault.setVaultScope('tabs')
+check('… und zurück liegt er wieder offen', rawGet('sondra:download_history') === '[1]')
+vault.gateTabs()
+check('Wieder gesperrt: die Reiter zeigen nichts, geschrieben wird weiter', vault.tabsHidden() && vault.vaultWritable())
+check('… bis das Muster kommt', (await vault.unlock('14789')) && !vault.tabsHidden())
+await vault.removePin('14789')
+
+const { extendPattern, strokePattern, dotPlace } = await import('../src/lib/lockPattern')
+check('Muster: der übersprungene Punkt zählt mit', extendPattern('1', 3) === '123' && extendPattern('21', 3) === '213')
+check('Muster: kein Punkt zweimal', extendPattern('123', 2) === '123')
+check('Muster: ein schneller Zug verliert keinen Punkt', strokePattern('1', dotPlace(1), dotPlace(7)) === '147')
+
 if (failed) {
   console.log(`${failed} Prüfung(en) fehlgeschlagen.`)
   process.exit(1)

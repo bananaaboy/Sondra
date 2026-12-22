@@ -671,7 +671,8 @@ export function localJobArgs(job: LocalJob, inputs: string[], output: string): s
       ]
     case 'remux':
     default:
-      return [...args, '-c', 'copy', output]
+      // The sound may have come as a track of its own beside the picture (`finishLocalJob`).
+      return inputs.length > 1 ? [...args, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', output] : [...args, '-c', 'copy', output]
   }
 }
 

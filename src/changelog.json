@@ -2,6 +2,19 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.9",
+      "date": "2026-12-22",
+      "items": [
+        "Herunterladen mit Ton: Manche Videos kamen ohne Ton an, weil Bild und Ton dort getrennt liegen und Sondra die Tonspur nicht erkannte. Jetzt werden beide geholt und zusammengefügt, und lehnt YouTube die Tonspur einmal ab, nimmt Sondra einen zweiten Weg.",
+        "Merkliste, Kalender und „Lesen“ sperren: Eine Sperre betrifft jetzt zuerst nur diese drei Reiter — Abspielen, Herunterladen und die Werkzeuge bleiben offen. Wer wie bisher ganz Sondra sperren möchte, stellt unter Einstellungen → Sperre auf „Alles“. Damit etwas gesperrt ist, legen Sie dort einmal eine Sperre fest.",
+        "Mehr Wege zum Entsperren: Muster, PIN oder Passwort, dazu Fingerabdruck oder Gesicht, wo Ihr Gerät es anbietet.",
+        "Kein Blick mehr auf das Letzte: Ist „Nach 5 Minuten im Hintergrund wieder sperren“ an, liegt schon beim Verlassen eine Abdeckung über Sondra. Beim Zurückkommen sieht man nicht mehr kurz, was offen war.",
+        "Scrollen mit dem Finger: Lange Seiten springen am Handy nicht mehr, und die Festtage und der Schnee kosten beim Scrollen deutlich weniger.",
+        "Schneller aus Google Drive: Sondra fragt nach vielen Ordnern auf einmal statt nach jedem einzeln, holt Titelbilder zu mehreren und liest beim Lesen eines Kapitels die nächsten Seiten im Voraus.",
+        "Spenden pausieren: Der Teil „Sondra unterstützen“ ist vorerst ausgeblendet."
+      ]
+    },
+    {
       "version": "1.3.8",
       "date": "2026-12-18",
       "items": [
@@ -39,14 +52,14 @@
       "items": [
         "Die Leseeinstellungen in „Lesen“ gelten jetzt wirklich getrennt für Computer und Handy: was am Handy umgestellt wird, ändert den Computer nicht und umgekehrt, auch über Google Drive. Auch der Zoom bleibt jetzt je Serie und Gerät gemerkt — wer am Handy mit 150 % liest, liest dort beim nächsten Mal wieder so. Unter Einstellungen → Lesen gibt es dazu eine Vorgabe für Serien, deren Art Sondra nicht erkennt.",
         "Der Leser ist neu gestaltet, in den Formen der Einstellungen und der Sperre: rechts steht nur, wie diese Serie gelesen wird (Ansicht, Breite oder Richtung, Zoom), die gewählte Wahl nimmt ihre eigene Form an. „Mehr“ öffnet daneben alle Leseeinstellungen mit kleinen Bildern, die zeigen, wie die Seite dann aussieht — getrennt in „Nur diese Serie“ und „Auf diesem Gerät, für alle Serien“. Am Handy steht dasselbe im Blatt von unten. Das Seitenband ist schmaler und nennt die Seite daneben, die Leisten sind nicht mehr durchscheinend.",
-  "Einstellungen → Lesen ist neu: die Seitenleiste wählen Sie an Bildern, und die Vorgaben für Manga, Manhwa, Comic und „Nicht erkannt“ stehen als Zeilen mit Vorschau, die sich zum Ändern aufklappen — je für Computer und Handy.",
+        "Einstellungen → Lesen ist neu: die Seitenleiste wählen Sie an Bildern, und die Vorgaben für Manga, Manhwa, Comic und „Nicht erkannt“ stehen als Zeilen mit Vorschau, die sich zum Ändern aufklappen — je für Computer und Handy.",
         "Merkliste und „Lesen“ haben eine neue Ansicht „Als Kacheln“: das Cover füllt die ganze Kachel, Name, Stand und +1 stehen auf einer Platte darüber, alle Serien zusammen ohne Regale.",
         "Die Galerie lädt alle Bilder aus „Sondra/Dateien/Bilder“ in Drive, auch wenn es dort zwei gleichnamige Ordner gibt oder ein Bild keine Endung hat.",
         "Die Galerie zeigt alle Bilder zusammen statt nach Tagen getrennt. Datum, Uhrzeit, Grösse, Abmessungen und Ordner stehen beim geöffneten Bild unter „Infos“ (Taste I).",
         "Sondra Wrapped nimmt jetzt alles mit: Sondra schreibt auf diesem Gerät mit, wann eine Folge gesehen, ein Kapitel fertig gelesen, etwas heruntergeladen oder ein Screenshot gemacht wurde — auch wenn eine Serie später entfernt wird. Abschalten und Löschen unter Einstellungen → Über Sondra.",
         "Jede Szene von Wrapped bewegt sich anders: ein Filmstreifen für die Folgen, aufgefächerte Seiten für die Kapitel, ein Ziffernrad für die Monate, eine Kette für die Strähne, eine Uhr für die Lieblingszeit, und zwischen den Szenen wechselt der Übergang.",
         "Grosse Zahlen in Wrapped passen in ihre Form: eine lange Zahl wird kleiner statt über den Rand zu laufen oder abgeschnitten zu werden.",
-  "Wrapped endet mit einer Zusammenfassung: alle Zahlen des Jahres auf einer Seite — Folgen, Sehzeit, Kapitel, Seiten, Tage, Downloads, Bilder —, dazu stärkster Monat und Tag, was für ein Typ Sie sind und Ihre meistgeschauten Serien und Manga. Von dort geht es noch einmal von vorn oder zurück zur letzten Szene.",
+        "Wrapped endet mit einer Zusammenfassung: alle Zahlen des Jahres auf einer Seite — Folgen, Sehzeit, Kapitel, Seiten, Tage, Downloads, Bilder —, dazu stärkster Monat und Tag, was für ein Typ Sie sind und Ihre meistgeschauten Serien und Manga. Von dort geht es noch einmal von vorn oder zurück zur letzten Szene.",
         "Die Fortschrittsleiste von Wrapped stimmt jetzt: zurückblättern leert die verlassene Szene, Gedrückthalten hält nur an statt weiterzublättern, und ein Tipp geht genau eine Szene weiter. Die Szenen gehen ineinander über, ohne Farbblitz dazwischen, und das Sondra-Zeichen steht am Anfang, in jeder Szene und auf der Zusammenfassung.",
         "Die Startseite ist neu, in den Formen der Einstellungen und der Sperre: der Einstieg mit einem Bild aus Formen, das sich zum Zeiger neigt, die Kacheln für Filme, Serien und Manga mit eigenen Formen, die Werkzeuge mit einem Zeichen je Gruppe, das unter dem Zeiger seine Form annimmt.",
         "Das Fenster „App herunterladen“ hat dasselbe neue Design: Windows und Android als Formen statt Zeichnungen, Häkchen und Schritte in Formen.",

@@ -18,6 +18,8 @@ export interface LesenPlace {
   seriesScroll: number
 }
 
+import { onVaultOpen } from './vault'
+
 export const PLACE_KEY = 'sondra:lesestelle'
 const EMPTY: LesenPlace = { openId: null, reading: null, libraryScroll: 0, seriesScroll: 0 }
 
@@ -35,6 +37,7 @@ function read(): LesenPlace {
 
 let place: LesenPlace | null = null
 let timer = 0
+onVaultOpen(() => (place = null))
 
 export function lesenPlace(): LesenPlace {
   place ??= read()

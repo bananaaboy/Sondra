@@ -21,7 +21,7 @@ import { useMerkView } from '../../lib/profiles'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
-import { APP_BRIDGE, IN_DESKTOP_APP } from '../../lib/desktop'
+import { APP_BRIDGE, FETCH_LIGHT, IN_DESKTOP_APP } from '../../lib/desktop'
 import { ANDROID_BRIDGE, type YtdlpInfo } from '../../lib/android'
 import { DeviceDownload, DeviceJobs, forDevice } from './DeviceDownload'
 import { sendStreamToPlayer } from '../../lib/player'
@@ -229,6 +229,9 @@ function saveDownloadPrefs(prefs: DownloadFilePreferences): void {
     /* ignore storage errors */
   }
 }
+
+/** The largest file put together from picture and sound without being asked for: a phone's tab holds less. */
+const JOIN_LIMIT = (FETCH_LIGHT ? 400 : 1200) * 1024 * 1024
 
 function targetHeightForVideoPref(pref: VideoFilePref): number | null {
   if (pref === '1080p') return 1080
@@ -1472,7 +1475,10 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const defaultStream = (res: StudioResult) => {
     const prefs = filePrefsRef.current
     const audioStreams = res.streams.filter((s) => !s.hasVideo && s.hasAudio)
-    const videoWithAudio = res.streams.filter((s) => s.hasVideo && s.hasAudio)
+    const complete = res.streams.filter((s) => s.hasVideo && s.hasAudio)
+    // Picture and sound that are joined here lie in memory both: what is too much for that is not taken unasked.
+    const joinable = complete.filter((s) => !s.sound || (s.bytes ?? 0) <= JOIN_LIMIT)
+    const videoWithAudio = joinable.length > 0 ? joinable : complete
     const lowestVideoWithAudio = [...videoWithAudio].sort((a, b) => (streamHeight(a) ?? 9999) - (streamHeight(b) ?? 9999))[0]
 
     if (filterAudioOnlyRef.current) {
@@ -2021,7 +2027,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     if (filePrefsRef.current.videoPref !== 'untouched' && filePrefsRef.current.videoAdaptMode === 'reencode_lower') {
       return null
     }
-    if (isHlsStream(stream) || (!stream.directUrl && !stream.token)) return null
+    // Picture and sound that lie apart are joined in the page first.
+    if (isHlsStream(stream) || stream.sound || (!stream.directUrl && !stream.token)) return null
 
     const targetName = filenameFor(res, stream, { mode: stealthModeRef.current })
 
@@ -3304,7 +3311,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                             <p className="value truncate text-small text-muted">{detail}</p>
                           </div>
                           <div className="flex w-full sm:w-auto shrink-0 flex-wrap items-center justify-end gap-[8px] pt-[2px] sm:pt-0">
-                            {(stream.directUrl || stream.token) ? (
+                            {(stream.directUrl || stream.token) && !stream.sound ? (
                               <Button
                                 size="sm"
                                 variant="quiet"
@@ -3315,7 +3322,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                                 Sofort abspielen
                               </Button>
                             ) : null}
-                            {(stream.directUrl || stream.token) ? (
+                            {(stream.directUrl || stream.token) && !stream.sound ? (
                               <Button
                                 size="sm"
                                 variant="quiet"
@@ -3704,7 +3711,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                                           ) : null
                                         })()}
 
-                                        {stream && (stream.directUrl || stream.token) ? (
+                                        {stream && !stream.sound && (stream.directUrl || stream.token) ? (
                                           <Button
                                             size="sm"
                                             variant="quiet"

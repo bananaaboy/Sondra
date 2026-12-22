@@ -39,8 +39,8 @@ export function PinShareLine() {
   if (!offer) return null
   return (
     <div role="status" className="shell rise flex flex-wrap items-center gap-x-[12px] gap-y-[4px] pt-[12px] text-small text-prose" data-pin-share-line>
-      <span className="font-semibold text-ink">Ihr Konto hat einen PIN für alle Geräte</span>
-      <span className="min-w-0 flex-1">{offer.by ? `Festgelegt auf „${offer.by}“.` : null} Übernehmen Sie ihn, öffnet derselbe PIN Sondra auch hier.</span>
+      <span className="font-semibold text-ink">Ihr Konto hat eine Sperre für alle Geräte</span>
+      <span className="min-w-0 flex-1">{offer.by ? `Festgelegt auf „${offer.by}“.` : null} Übernehmen Sie sie, entsperren Sie auch hier mit derselben Eingabe.</span>
       <button type="button" onClick={() => openSettings('pin')} className="press text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
         Übernehmen …
       </button>

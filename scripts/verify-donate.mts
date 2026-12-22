@@ -6,7 +6,7 @@
  *   npm run verify:donate
  */
 
-import { cleanLink, linkFor, MAX_LINKS, nameAmounts, readAmount, readDonationSetting } from '../src/lib/donate'
+import { cleanLink, donationSetting, DONATIONS_PAUSED, linkFor, MAX_LINKS, nameAmounts, readAmount, readDonationSetting } from '../src/lib/donate'
 
 let failed = 0
 function check(name: string, ok: boolean, detail = '') {
@@ -21,6 +21,12 @@ check('http nicht', cleanLink('http://example.org') === null)
 check('javascript: nicht', cleanLink('javascript:alert(1)') === null)
 check('leer nicht', cleanLink('') === null && cleanLink(undefined) === null)
 check('kein Passwort in der Adresse', cleanLink('https://a:b@example.org/') === null)
+
+/* -- on hiatus --------------------------------------------------------------------------------------------------- */
+
+check('Spenden ruhen (1.3.9)', DONATIONS_PAUSED === true)
+check('… auch mit gesetzter Adresse kein Weg', readDonationSetting(donationSetting(undefined, 'https://buy.stripe.com/test_abc')) === null)
+check('… wieder an: die Adresse des Baus gilt', readDonationSetting(donationSetting(undefined, 'https://buy.stripe.com/test_abc', false))?.kind === 'page')
 
 /* -- the setting ------------------------------------------------------------------------------------------------- */
 

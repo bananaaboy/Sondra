@@ -283,10 +283,12 @@ function useStreamHere() {
         setStreamError('Diese Adresse verweist auf eine Playlist statt auf eine einzelne Folge.')
         return
       }
-      const playableVideo = res.streams.filter((s) => s.hasVideo && (s.directUrl || s.token))
+      // A picture whose sound lies apart would play silent.
+      const playableVideo = res.streams.filter((s) => s.hasVideo && !s.sound && (s.directUrl || s.token))
       const best =
         playableVideo.find((s) => !isHlsStream(s)) ??
         playableVideo[0] ??
+        res.streams.find((s) => s.sound) ??
         res.streams.find((s) => s.directUrl || s.token) ??
         res.streams[0]
       if (!best) {
@@ -296,10 +298,14 @@ function useStreamHere() {
       const streamUrl =
         best.directUrl ||
         (best.token ? `/api/stream?t=${encodeURIComponent(best.token)}` : '') ||
-        best.job?.tunnels?.[0] ||
+        (best.job?.tunnels?.length === 1 ? best.job.tunnels[0] : '') ||
         ''
-      if (!streamUrl) {
-        setStreamError('Stream-Adresse konnte nicht aufgelöst werden.')
+      if (!streamUrl || best.sound) {
+        setStreamError(
+          best.sound || (best.job?.tunnels?.length ?? 0) > 1
+            ? 'Bild und Ton liegen dort getrennt und müssen erst zusammengefügt werden. Bitte „Laden“ nutzen.'
+            : 'Stream-Adresse konnte nicht aufgelöst werden.',
+        )
         return
       }
       sendStreamToPlayer({
@@ -813,7 +819,7 @@ export function MerklistePanel() {
                 <MenuItem onClick={() => setShuffleOpen(true)}>Zufällige Serie würfeln</MenuItem>
                 <MenuItem onClick={() => setStatsOpen(true)}>Statistiken</MenuItem>
                 <MenuItem onClick={() => setSharing(true)}>Liste teilen</MenuItem>
-                <MenuItem onClick={() => setPinOpen(true)}>PIN-Schutz …</MenuItem>
+                <MenuItem onClick={() => setPinOpen(true)}>Sperre …</MenuItem>
                 <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
                 <MenuItem onClick={() => setArchiveOpen(true)}>Archiv …</MenuItem>
                 {items.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}

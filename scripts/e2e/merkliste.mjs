@@ -110,7 +110,7 @@ await page.screenshot({ path: `${OUT}teilen.png` })
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin })
 await share.getByRole('button', { name: 'Als Text kopieren' }).click()
 await share.getByText(/Als Text kopiert/).waitFor({ timeout: 5000 })
-const copiedText = await page.evaluate(() => navigator.clipboard.readText())
+const copiedText = await page.evaluate(() => navigator.clipboard.readText().then((text) => text.replaceAll('\r\n', '\n')))
 check('Teilen: als Text — Kopfzeile, eine Zeile je Serie, der Link darunter', /^Merkliste von Mia \(2\):\n• Frieren – S1E5\n• Nana – S1E3\n\nIn Sondra öffnen: https?:\/\/\S+#g=/.test(copiedText), copiedText.slice(0, 120))
 // As a QR code, made here.
 await share.getByRole('button', { name: 'QR-Code zeigen' }).click()
@@ -195,7 +195,7 @@ const mineOf = [
   const label = await bigDialog.getByRole('button', { name: /Alle \d+ Links kopieren/ }).innerText()
   const count = Number(/\d+/.exec(label)[0])
   await bigDialog.getByRole('button', { name: /Alle \d+ Links kopieren/ }).click()
-  const all = (await big.evaluate(() => navigator.clipboard.readText())).split('\n\n')
+  const all = (await big.evaluate(() => navigator.clipboard.readText().then((text) => text.replaceAll('\r\n', '\n')))).split('\n\n')
   check(`Teile: eine lange Liste kommt in ${count} Links, jeder höchstens 2000 Zeichen`, count > 1 && all.length === count && all.every((entry) => entry.length <= 2000), `${count} Teile, ${all.map((entry) => entry.length).join('+')}`)
   await big.screenshot({ path: `${OUT}teilen-teile.png` })
   // Opened one after the other, each in a fresh tab, in a mixed order.

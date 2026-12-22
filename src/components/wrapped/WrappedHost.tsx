@@ -5,6 +5,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { wrappedWindow } from '../../lib/wrapped'
 import { shapePath } from '../../lib/shapes'
+import { useVault } from '../../lib/useVault'
+import { Locked } from '../VaultGate'
+import { Dialog } from '../ui/primitives'
 
 const Wrapped = lazy(() => import('./Wrapped'))
 const OPEN_EVENT = 'sondra:wrapped'
@@ -23,7 +26,14 @@ export function WrappedHost() {
     window.addEventListener(OPEN_EVENT, open)
     return () => window.removeEventListener(OPEN_EVENT, open)
   }, [])
+  const { hidden } = useVault()
   if (year === null) return null
+  if (hidden)
+    return (
+      <Dialog open onClose={() => setYear(null)} title={`Sondra Wrapped ${year}`} size="lg">
+        <Locked what="Ihr Rückblick" />
+      </Dialog>
+    )
   return (
     <Suspense fallback={null}>
       <Wrapped year={year} onClose={() => setYear(null)} />

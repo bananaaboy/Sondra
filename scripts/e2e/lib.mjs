@@ -67,8 +67,9 @@ function matches(file, q) {
   if (mimeIs && file.mimeType !== mimeIs[1]) return false
   const mimeNot = /mimeType != '([^']*)'/.exec(q)
   if (mimeNot && file.mimeType === mimeNot[1]) return false
-  const parent = /'([^']*)' in parents/.exec(q)
-  if (parent && !(file.parents ?? []).includes(parent[1])) return false
+  // One folder, or several in one question („in this one or in that one“, 1.3.9).
+  const parents = [...q.matchAll(/'([^']*)' in parents/g)].map((m) => m[1])
+  if (parents.length > 0 && !(file.parents ?? []).some((id) => parents.includes(id))) return false
   const prop = /appProperties has \{ key='([^']*)' and value='([^']*)' \}/.exec(q)
   if (prop && file.appProperties?.[prop[1]] !== prop[2]) return false
   return true

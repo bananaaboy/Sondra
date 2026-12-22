@@ -25,7 +25,10 @@ import { create } from 'zustand'
 import { ANDROID_BRIDGE } from './android'
 import { APP_BRIDGE } from './desktop'
 import { MANGA_SCAN_LIMIT, skippedName, skippedScanTop, type MangaRoot } from './manga'
+import { aheadSource, sourcesKept } from './aheadSource'
+import { inParents, walkDrive } from './driveWalk'
 import { blobSource, type ByteSource } from './zipRead'
+import { onVaultOpen } from './vault'
 
 export const READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
@@ -169,6 +172,7 @@ export const useDriveRead = create<DriveReadState>(() => ({
   problem: null,
 }))
 const set = (patch: Partial<DriveReadState>) => useDriveRead.setState(patch)
+onVaultOpen(() => set({ configured: isConfigured(), linked: linkedBefore() }))
 
 /* -------------------------------------------------------------------------- */
 /* Tokens                                                                     */
@@ -511,39 +515,51 @@ export interface DriveEntry {
   size: number
   /** Drive's `modifiedTime` (ms): for a chapter, when it was put there. */
   modified?: number
+  /** The folders it is in, where Drive says so. */
+  parents?: string[]
 }
+
+const quoted = (id: string) => `'${id.replace(/'/g, "\\'")}'`
 
 /** The children of a folder (`root` for „Meine Ablage“), folders and files, every page. */
 export async function listChildren(parent: string, signal?: AbortSignal): Promise<DriveEntry[]> {
   const out: DriveEntry[] = []
-  let page = ''
+  let token = ''
   do {
-    const url = new URL(`${API}/files`)
-    url.search = new URLSearchParams({
-      q: `'${parent.replace(/'/g, "\\'")}' in parents and trashed = false`,
-      fields: 'nextPageToken,files(id,name,mimeType,size,modifiedTime,shortcutDetails(targetId,targetMimeType))',
-      pageSize: '1000',
-      supportsAllDrives: 'true',
-      includeItemsFromAllDrives: 'true',
-      ...(page ? { pageToken: page } : {}),
-    }).toString()
-    const response = await authed(url.toString(), { signal })
-    if (!response.ok) throw await failure(response)
-    const body = (await response.json()) as {
-      nextPageToken?: string
-      files?: { id: string; name: string; mimeType: string; size?: string; modifiedTime?: string; shortcutDetails?: { targetId?: string; targetMimeType?: string } }[]
-    }
-    for (const file of body.files ?? []) {
-      // A shortcut to a folder is walked as that folder; one to a file as the file.
-      const target = file.mimeType === 'application/vnd.google-apps.shortcut' ? file.shortcutDetails : undefined
-      const mime = target?.targetMimeType ?? file.mimeType
-      if (mime.startsWith('application/vnd.google-apps.') && mime !== FOLDER_MIME) continue
-      const modified = Date.parse(file.modifiedTime ?? '')
-      out.push({ id: target?.targetId ?? file.id, name: file.name, folder: mime === FOLDER_MIME, size: Number(file.size) || 0, ...(modified > 0 ? { modified } : {}) })
-    }
-    page = body.nextPageToken ?? ''
-  } while (page)
+    const page = await listPage([parent], token, signal)
+    out.push(...page.entries)
+    token = page.next ?? ''
+  } while (token)
   return out
+}
+
+/** One page of what lies in these folders. */
+async function listPage(parents: string[], page: string, signal?: AbortSignal): Promise<{ entries: DriveEntry[]; next?: string }> {
+  const out: DriveEntry[] = []
+  const url = new URL(`${API}/files`)
+  url.search = new URLSearchParams({
+    q: `${inParents(parents, quoted)} and trashed = false`,
+    fields: 'nextPageToken,files(id,name,mimeType,size,modifiedTime,parents,shortcutDetails(targetId,targetMimeType))',
+    pageSize: '1000',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true',
+    ...(page ? { pageToken: page } : {}),
+  }).toString()
+  const response = await authed(url.toString(), { signal })
+  if (!response.ok) throw await failure(response)
+  const body = (await response.json()) as {
+    nextPageToken?: string
+    files?: { id: string; name: string; mimeType: string; size?: string; modifiedTime?: string; parents?: string[]; shortcutDetails?: { targetId?: string; targetMimeType?: string } }[]
+  }
+  for (const file of body.files ?? []) {
+    // A shortcut to a folder is walked as that folder; one to a file as the file.
+    const target = file.mimeType === 'application/vnd.google-apps.shortcut' ? file.shortcutDetails : undefined
+    const mime = target?.targetMimeType ?? file.mimeType
+    if (mime.startsWith('application/vnd.google-apps.') && mime !== FOLDER_MIME) continue
+    const modified = Date.parse(file.modifiedTime ?? '')
+    out.push({ id: target?.targetId ?? file.id, name: file.name, folder: mime === FOLDER_MIME, size: Number(file.size) || 0, ...(modified > 0 ? { modified } : {}), ...(file.parents ? { parents: file.parents } : {}) })
+  }
+  return { entries: out, next: body.nextPageToken }
 }
 
 /** Folders by name — where Mihon's folder might be, offered before anything is browsed. */
@@ -613,8 +629,6 @@ export function forgetDriveFolder(): void {
   }
 }
 
-/** How many folders are listed at once — Drive answers a handful in parallel without complaint. */
-const WALK_PARALLEL = 6
 /** A file larger than this is not fetched whole when Range is refused. */
 const WHOLE_FILE_LIMIT = 400 * 1024 * 1024
 
@@ -629,44 +643,28 @@ export async function scanDriveFolder(
 ): Promise<MangaRoot> {
   const files = new Map<string, DriveEntry>()
   let truncated = false
-  const queue: { id: string; prefix: string }[] = [{ id: folder.id, prefix: '' }]
-  let running = 0
-
-  await new Promise<void>((resolve, reject) => {
-    let failed = false
-    const pump = () => {
-      if (failed) return
-      if (signal?.aborted) {
-        failed = true
-        reject(new DOMException('Abgebrochen', 'AbortError'))
-        return
+  let heard = 0
+  await walkDrive<DriveEntry>({
+    start: [{ id: folder.id, path: '' }],
+    list(ids, pageToken) {
+      if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError')
+      return listPage(ids, pageToken, signal)
+    },
+    parentsOf: (entry) => entry.parents,
+    onAnswer: (entries) => onProgress?.((heard += entries)),
+    take(child, prefix) {
+      if (skippedName(child.name) || (prefix === '' && skippedScanTop(child.name))) return null
+      const path = prefix ? `${prefix}/${child.name}` : child.name
+      if (child.folder) return { id: child.id, path }
+      if (files.size >= MANGA_SCAN_LIMIT) {
+        truncated = true
+        return false
       }
-      while (running < WALK_PARALLEL && queue.length > 0 && !truncated) {
-        const next = queue.shift()!
-        running += 1
-        listChildren(next.id, signal).then(
-          (children) => {
-            for (const child of children) {
-              if (skippedName(child.name) || (next.prefix === '' && skippedScanTop(child.name))) continue
-              const path = next.prefix ? `${next.prefix}/${child.name}` : child.name
-              if (child.folder) queue.push({ id: child.id, prefix: path })
-              else if (files.size < MANGA_SCAN_LIMIT) files.set(path, child)
-              else truncated = true
-            }
-            onProgress?.(files.size)
-            running -= 1
-            pump()
-          },
-          (error) => {
-            failed = true
-            reject(error)
-          },
-        )
-      }
-      if (running === 0 && (queue.length === 0 || truncated)) resolve()
-    }
-    pump()
+      files.set(path, child)
+      return null
+    },
   })
+  onProgress?.(files.size)
 
   return driveRoot(folder, files, truncated)
 }
@@ -674,6 +672,7 @@ export async function scanDriveFolder(
 /** A Drive folder whose names (and ids) are known — just read, or kept from last time. */
 export function driveRoot(folder: DriveFolderChoice, files: Map<string, Pick<DriveEntry, 'id' | 'size' | 'modified'>>, truncated: boolean): MangaRoot {
   const whole = new Map<string, Promise<Blob>>()
+  const kept = sourcesKept()
   const media = (id: string) => `${API}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`
 
   const blob = (path: string): Promise<Blob> => {
@@ -699,7 +698,7 @@ export function driveRoot(folder: DriveFolderChoice, files: Map<string, Pick<Dri
     const entry = files.get(path)
     if (!entry) throw new ReadError('missing')
     let rangeWorks = true
-    return {
+    return kept(path, () => aheadSource({
       size: entry.size,
       async read(start, end) {
         if (rangeWorks) {
@@ -720,7 +719,7 @@ export function driveRoot(folder: DriveFolderChoice, files: Map<string, Pick<Dri
         if (entry.size > WHOLE_FILE_LIMIT) throw new ReadError('failed', 'Die Datei ist zu gross, um sie ganz zu laden')
         return blobSource(await blob(path)).read(start, end)
       },
-    }
+    }))
   }
 
   const driveIds = Object.fromEntries([...files].map(([path, entry]) => [path, (entry.modified ? [entry.id, entry.size, entry.modified] : [entry.id, entry.size]) as DriveIdEntry]))

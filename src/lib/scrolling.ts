@@ -9,6 +9,9 @@ const QUIET_MS = 160
 
 export function watchScrolling(): void {
   if (typeof window === 'undefined') return
+  // Only where something can hover. Under a finger nothing does, and there the mark only did harm (1.3.9): it had the
+  // tiles let go of the pointer for 160 ms after every scroll, so a tap right after one went through them.
+  if (!window.matchMedia?.('(hover: hover)').matches) return
   const root = document.documentElement
   let timer = 0
   let on = false

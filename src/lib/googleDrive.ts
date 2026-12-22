@@ -56,6 +56,7 @@ import { lesenFromTables, lesenKey, lesenToTables, mergeLesen, readLesenFile, ty
 import { useLesenSync } from './lesenSyncState'
 import { buildProjectFile, loadProjectBytes } from './project'
 import { useSession, type Asset, type AssetKind } from '../state/store'
+import { onVaultOpen, vaultWritable } from './vault'
 
 export { DriveError, folderPath, type DriveErrorCode, type DriveFile, type DriveFolder }
 
@@ -336,6 +337,16 @@ const log = (message: string, level: 'info' | 'warn' | 'error' = 'info') => useS
 /** Linked: connected before, so uploads may queue up for the next sign-in. */
 export function driveLinked(current: DriveState = state()): boolean {
   return current.configured && (IN_APP ? current.connected : current.settings.linked || current.connected)
+}
+
+// With Drive linked its server is wanted in a moment: the connection is made while the page still builds itself, so
+// the first question does not wait for it (1.3.9). Not linked, nothing is contacted.
+if (typeof document !== 'undefined' && driveLinked()) {
+  const link = document.createElement('link')
+  link.rel = 'preconnect'
+  link.href = 'https://www.googleapis.com'
+  link.crossOrigin = 'anonymous'
+  document.head.append(link)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -694,6 +705,7 @@ export function initDrive(): void {
   if (started) return
   started = true
   onMerkliste(() => scheduleMerkliste())
+  onVaultOpen(() => window.setTimeout(() => void syncMerklisteWithDrive({ quiet: true }), 0))
   answerStreamTokens()
   // Back at the window after a while: another device may have changed the list.
   window.addEventListener('focus', () => {
@@ -1146,6 +1158,8 @@ async function sharedRound(quiet: boolean): Promise<void> {
 export function syncMerklisteWithDrive({ quiet = false }: { quiet?: boolean } = {}): Promise<void> {
   const current = state()
   if ((!current.settings.merkliste && !current.settings.lesen) || !driveLinked(current)) return Promise.resolve()
+  // Locked: this device's halves were not read; the round comes with the PIN (`initDrive`).
+  if (!vaultWritable()) return Promise.resolve()
   if (round) {
     roundAgain = true
     return round

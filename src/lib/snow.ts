@@ -68,8 +68,8 @@ export function makeFlake(w: number, h: number, random: () => number = Math.rand
   }
 }
 
-/** How many: few on a small screen, never a blizzard. */
-export const flakeCount = (w: number, h: number): number => Math.round(Math.min(70, Math.max(18, (w * h) / 22_000)))
+/** How many: few on a small screen, never a blizzard. A phone gets a handful — each one costs a little in every frame. */
+export const flakeCount = (w: number, h: number): number => Math.round(w < 640 ? Math.min(12, Math.max(8, (w * h) / 30_000)) : Math.min(48, Math.max(18, (w * h) / 26_000)))
 
 /** One step of `dt` seconds; a flake below the box comes back at the top. */
 export function stepFlake(flake: Flake, dt: number, t: number, w: number, h: number, random: () => number = Math.random): Flake {

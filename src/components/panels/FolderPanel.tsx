@@ -76,6 +76,7 @@ import { KIND_LABEL, useSession } from '../../state/store'
 import { Button, Dialog, Notice } from '../ui/primitives'
 import { haptic } from '../../lib/haptics'
 import { ToolHead } from '../PageHead'
+import { useVault } from '../../lib/useVault'
 
 type View = 'kacheln' | 'liste'
 interface Preferences {
@@ -682,7 +683,9 @@ function NewSeriesOffer({ files }: { files: FolderFile[] }) {
   const setPanel = useSession((state) => state.setPanel)
   const [ignored, setIgnored] = useState(readIgnored)
   const [added, setAdded] = useState<{ id: string; title: string }[]>([])
-  const found = useMemo(() => findNewSeries(files, merk, ignored), [files, merk, ignored])
+  const { hidden } = useVault()
+  // With the list locked every series would look new.
+  const found = useMemo(() => (hidden ? [] : findNewSeries(files, merk, ignored)), [files, merk, ignored, hidden])
 
   const add = (list: FoundSeries[]) => {
     const created = list.map((series) => createMerkItem(seriesToMerkItem(series)))

@@ -606,6 +606,17 @@ const questions = {
     ),
 }
 
+/** Whether the page locks itself after a while: then its last picture is not shown again after minimising (1.3.9). */
+const shield = { armed: false, timer: undefined }
+ipcMain.on('sondra:privacy', (event, action, on) => {
+  if (!window || event.sender !== window.webContents) return
+  if (action === 'armed') shield.armed = on === true
+  else if (action === 'painted' && !window.isMinimized()) {
+    clearTimeout(shield.timer)
+    if (window.getOpacity() < 1) window.setOpacity(1)
+  }
+})
+
 /** Settle `promise`, or give up waiting after `ms` — whichever comes first. */
 function within(promise, ms) {
   return Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve('timeout'), ms))])
@@ -645,8 +656,18 @@ async function open() {
   log('Fenster offen')
 
   // The page decides what a minimised window means („Beim Minimieren pausieren“); it only has to be told.
-  window.on('minimize', () => window?.webContents.send('sondra:window-state', 'minimized'))
-  window.on('restore', () => window?.webContents.send('sondra:window-state', 'restored'))
+  window.on('minimize', () => {
+    // Windows brings a window back with its last picture. With locking after some minutes set, that picture stays
+    // unseen until the page has drawn anew (src/lib/privacyCover.ts): what was on the screen, or the lock.
+    if (shield.armed) window?.setOpacity(0)
+    window?.webContents.send('sondra:window-state', 'minimized')
+  })
+  window.on('restore', () => {
+    window?.webContents.send('sondra:window-state', 'restored')
+    // The page answers within a frame or two; should it not, the window must not stay invisible.
+    clearTimeout(shield.timer)
+    if ((window?.getOpacity() ?? 1) < 1) shield.timer = setTimeout(() => window?.setOpacity(1), 1500)
+  })
 
   try {
     globalShortcut.register('MediaPlayPause', () => {

@@ -10,6 +10,7 @@
 import { reloadBooks, checkBooks, useBooks, type CheckResult } from './quellenLibrary'
 import { quellen, QuellenError } from './quellen'
 import { lesenReady } from './sondraDb'
+import { tabsHidden } from './vault'
 
 const LAST_KEY = 'sondra:quellen:geprueft'
 export const CHECK_EVERY = 3 * 60 * 60 * 1000
@@ -49,6 +50,8 @@ export function newsText(news: CheckResult['news']): { title: string; text: stri
 let running = false
 
 async function round(): Promise<void> {
+  // Behind the lock the kept titles are not read, and no notice names one.
+  if (tabsHidden()) return
   if (running || Date.now() - lastRound() < CHECK_EVERY) return
   running = true
   try {

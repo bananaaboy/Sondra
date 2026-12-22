@@ -434,58 +434,16 @@ function looksLikePlaylist(bytes: Uint8Array): boolean {
 }
 
 /**
- * A tunnel announced as HLS, fetched whichever way it really is.
- *
- * cobalt means the flag literally: the tunnel is a playlist, the segments come
- * after. The yt-dlp bridge marks YouTube's HLS formats the same way but hands
- * over what yt-dlp has already assembled — the media itself. Read as a
- * playlist, megabytes of video became thousands of "segment addresses", and
- * the first one that did not parse ended the download with "Failed to
- * construct 'URL': Invalid URL". So the answer is looked at before it is
- * believed.
- */
-export async function fetchHlsTunnel(
-  url: string,
-  onProgress?: (loaded: number, total: number | null) => void,
-  signal?: AbortSignal,
-): Promise<Uint8Array> {
-  let response: Response
-  try {
-    response = await fetchLocalAware(url, { signal, credentials: 'omit' })
-  } catch (error) {
-    throw describeFetchFailure(error, url)
-  }
-  if (!response.ok) {
-    const explained = await explainErrorBody(response)
-    throw new TransferError('http', explained ?? `Server antwortete mit ${response.status} ${response.statusText}.`)
-  }
-
-  const bytes = await readWithProgress(response, (p) => onProgress?.(p.receivedBytes, p.totalBytes), signal)
-  if (!looksLikePlaylist(bytes)) {
-    if (bytes.byteLength < MIN_MEDIA_BYTES) throw emptyTransferError(bytes.byteLength, url)
-    return bytes
-  }
-
-  let playlist = parseM3u8(new TextDecoder().decode(bytes), response.url || url)
-  // A master playlist has no segments of its own, only the qualities it
-  // offers. Taken as it was, it ended in "Die Playlist enthält keine
-  // Segmente"; the best quality is what a tunnel means.
-  if (playlist.kind === 'master' && playlist.variants.length > 0) {
-    playlist = await fetchPlaylist(playlist.variants[0].url, signal)
-  }
-  // Segment counts say nothing about bytes, so progress counts up without a
-  // ceiling rather than inventing one.
-  return fetchHlsSegments(playlist, (_done, _total, received) => onProgress?.(received, null), signal)
-}
-
-/**
  * A whole HLS stream, put together: the media playlist's segments, or — from
  * a master playlist — the best quality and, where it keeps its sound in a
  * rendition of its own, that rendition as well. The two come back apart; one
  * stream copy in FFmpeg joins them.
  *
  * An answer that is not a playlist at all is the media already assembled (the
- * yt-dlp bridge does that) and comes back as the picture.
+ * yt-dlp bridge does that) and comes back as the picture. So the answer is
+ * looked at before it is believed: read as a playlist, megabytes of video
+ * became thousands of "segment addresses", and the first one that did not parse
+ * ended the download with "Failed to construct 'URL': Invalid URL".
  */
 export async function fetchHlsStream(
   url: string,

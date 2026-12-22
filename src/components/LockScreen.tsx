@@ -11,27 +11,44 @@
  * on the left a picture of shapes that turn into one another with every digit (`LockArt`), the mark and one sentence
  * on what is locked; on the right the slots of `PinPad`. On a phone the same, stacked, with the picture small. The
  * right PIN spins the shapes open and lifts the screen away before Sondra loads behind it.
+ *
+ * 1.3.9: also in the place of a locked tab (`inline`, `VaultGate.tsx`), and for a pattern (`PatternPad`) or a face.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { forgetAll, unlock, unlockWithFingerprint, vaultSettings, waitBeforeTry, type FingerprintProblem } from '../lib/vault'
+import { bioName, fingerprintOffered, forgetAll, unlock, unlockWithFingerprint, vaultSettings, waitBeforeTry, type FingerprintProblem } from '../lib/vault'
+import { LOCK_WORDS } from '../lib/lockWords'
 import { haptic } from '../lib/haptics'
-import { FingerprintIcon, PinPad, usePinDesk } from './PinPad'
+import { PatternPad } from './PatternPad'
+import { BioIcon, PinPad, usePinDesk } from './PinPad'
 import { ART_STEPS, shapePath } from '../lib/shapes'
 import { Button } from './ui/primitives'
 
-const PROBLEM: Partial<Record<FingerprintProblem, string>> = {
-  invalidated: 'Auf dem Handy wurde ein Fingerabdruck geändert. Geben Sie den PIN ein und richten Sie den Fingerabdruck danach neu ein.',
-  locked: 'Zu viele Versuche mit dem Finger. Geben Sie den PIN ein.',
-  none: 'Auf diesem Gerät ist kein Fingerabdruck eingerichtet.',
-  unavailable: 'Der Fingerabdruck steht hier nicht zur Verfügung. Geben Sie den PIN ein.',
-  'no-prf': 'Dieser Browser kann den Fingerabdruck nicht als Schlüssel nutzen. Geben Sie den PIN ein.',
-  failed: 'Der Fingerabdruck hat nicht geöffnet. Geben Sie den PIN ein.',
-}
+const problemText = (problem: FingerprintProblem, bio: string, then: string): string =>
+  ({
+    invalidated: `Auf dem Handy wurde geändert, wer es entsperren kann. ${then} und richten Sie ${bio} danach neu ein.`,
+    locked: `Zu viele Versuche. ${then}.`,
+    none: `Auf diesem Gerät ist nichts dafür eingerichtet (${bio}). ${then}.`,
+    unavailable: `${bio} steht hier nicht zur Verfügung. ${then}.`,
+    'no-prf': `Dieser Browser kann ${bio} nicht als Schlüssel nutzen. ${then}.`,
+    failed: `${bio} hat nicht geöffnet. ${then}.`,
+    cancelled: '',
+  })[problem]
 
-export function LockScreen({ onOpen }: { onOpen: () => void }) {
+export function LockScreen({ onOpen, inline = false, what, ask = true }: {
+  onOpen?: () => void
+  /** In the place of a tab or a part of the settings, not before the page. */
+  inline?: boolean
+  /** What is locked, as the beginning of a sentence („Die Merkliste“). */
+  what?: string
+  /** In the app: ask for the finger or face by itself as the lock comes up. */
+  ask?: boolean
+}) {
   const settings = vaultSettings()
-  const digits = settings?.digits === true
-  const length = settings?.length ?? null
+  // The way in at the time the lock came up: the opening animation outlives the settings it began with.
+  const [method] = useState(() => settings?.method ?? 'pin')
+  const words = LOCK_WORDS[method]
+  const digits = method === 'pin'
+  const [length] = useState(() => settings?.length ?? null)
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
   const [wrong, setWrong] = useState(false)
@@ -42,6 +59,16 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
   const [fingerBusy, setFingerBusy] = useState(false)
   const [opening, setOpening] = useState(false)
   const desk = usePinDesk()
+  const [bioWords, setBioWords] = useState(bioName)
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    // The app says whether it knows a finger, a face or both.
+    if (bio === 'android') void fingerprintOffered().then(() => alive.current && setBioWords(bioName()))
+    return () => {
+      alive.current = false
+    }
+  }, [bio])
   const field = useRef<HTMLInputElement>(null)
 
   // The right PIN: the shapes spin open, the screen lifts away, then Sondra (at once without motion).
@@ -49,7 +76,7 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
     haptic('success')
     setOpening(true)
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    window.setTimeout(onOpen, still ? 0 : 650)
+    if (onOpen) window.setTimeout(onOpen, still ? 0 : 650)
   }, [onOpen])
 
   useEffect(() => {
@@ -58,8 +85,8 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
     return () => window.clearInterval(timer)
   }, [wait])
   useEffect(() => {
-    if (!digits) field.current?.focus()
-  }, [busy, digits])
+    if (method === 'password') field.current?.focus({ preventScroll: inline })
+  }, [busy, method, inline])
 
   const tryPin = async (value: string) => {
     if (!value || busy || wait > 0) return
@@ -73,7 +100,7 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
     setWrong(true)
     const next = waitBeforeTry()
     setWait(next)
-    setProblem(next > 0 ? 'Falscher PIN. Nach mehreren Fehlversuchen wartet Sondra, bevor es wieder fragt.' : 'Falscher PIN.')
+    setProblem(next > 0 ? `${words.wrong} Nach mehreren Fehlversuchen wartet Sondra, bevor es wieder fragt.` : words.wrong)
   }
 
   const tryFinger = useCallback(async () => {
@@ -85,23 +112,31 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
     if (result.ok) return open()
     if (result.problem !== 'cancelled') haptic('error')
     if (result.problem === 'invalidated') setBio(null)
-    if (result.problem !== 'cancelled') setProblem(PROBLEM[result.problem] ?? PROBLEM.failed!)
-  }, [fingerBusy, open])
+    if (result.problem !== 'cancelled') setProblem(problemText(result.problem, bioName().name, method === 'pattern' ? 'Zeichnen Sie das Muster' : `Geben Sie ${words.it} ein`))
+  }, [fingerBusy, open, method, words])
 
   // In the app the finger is asked for as the screen comes up, as a phone's own lock does.
   const askedOnce = useRef(false)
   useEffect(() => {
-    if (askedOnce.current || bio !== 'android' || wait > 0) return
+    if (!ask || askedOnce.current || bio !== 'android' || wait > 0) return
     askedOnce.current = true
     void tryFinger()
-  }, [bio, wait, tryFinger])
+  }, [ask, bio, wait, tryFinger])
 
   const seconds = Math.ceil(wait / 1000)
-  const heading = forgetting ? 'PIN vergessen?' : digits ? 'PIN eingeben' : 'Passwort eingeben'
+  const heading = forgetting ? words.forgot : words.enter
+  const bioLabel = `${bioWords.with} entsperren`
+  const Frame = inline ? 'section' : 'main'
+  const Heading = inline ? 'h2' : 'h1'
   return (
-    <main
-      className={`grid min-h-dvh place-items-center bg-canvas pb-[max(32px,var(--edge-bottom))] pl-[max(20px,var(--edge-left))] pr-[max(20px,var(--edge-right))] pt-[max(32px,var(--edge-top))] text-ink ${opening ? 'lock-away' : ''}`}
-      data-sperre
+    <Frame
+      className={`grid place-items-center text-ink ${
+        inline
+          ? 'py-[clamp(20px,6vh,64px)]'
+          : 'min-h-dvh bg-canvas pb-[max(32px,var(--edge-bottom))] pl-[max(20px,var(--edge-left))] pr-[max(20px,var(--edge-right))] pt-[max(32px,var(--edge-top))]'
+      } ${opening ? 'lock-away' : ''}`}
+      data-sperre={inline ? 'tabs' : 'all'}
+      aria-label={inline ? `${what ?? 'Dieser Teil'} ist gesperrt` : undefined}
     >
       <div className={desk ? 'grid w-full max-w-[920px] grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-[clamp(32px,6vw,96px)]' : 'flex w-full max-w-[360px] flex-col items-center gap-[28px] text-center'}>
         {desk ? (
@@ -109,7 +144,9 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
             <LockArt step={pin.length} opening={opening} wrong={wrong && !pin} size={260} />
             <div className="flex flex-col gap-[10px]">
               <p className="m-0 font-wordmark text-[44px] leading-none">Sondra</p>
-              <p className="m-0 max-w-[30ch] text-body text-prose">Merkliste, „Lesen“ und Kalender liegen verschlüsselt auf diesem Gerät. Erst der PIN öffnet sie.</p>
+              <p className="m-0 max-w-[30ch] text-body text-prose">
+                {inline ? `${what ?? 'Dieser Teil'} ist gesperrt. ` : ''}Merkliste, „Lesen“ und Kalender liegen verschlüsselt auf diesem Gerät. Erst {words.the} öffnet sie.
+              </p>
             </div>
           </div>
         ) : null}
@@ -119,31 +156,52 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
             {desk ? null : (
               <>
                 <LockArt step={pin.length} opening={opening} wrong={wrong && !pin} size={72} />
-                <p className="m-0 font-wordmark text-[34px] leading-none">Sondra</p>
+                {inline ? <p className="m-0 text-body text-prose">{what ?? 'Dieser Teil'} ist gesperrt.</p> : <p className="m-0 font-wordmark text-[34px] leading-none">Sondra</p>}
               </>
             )}
-            <h1 className="m-0 text-subheading font-semibold">{heading}</h1>
+            <Heading className="m-0 text-subheading font-semibold">{heading}</Heading>
             {desk && digits && !forgetting ? <p className="m-0 text-small text-prose">Tippen Sie einfach los.</p> : null}
           </div>
         {forgetting ? (
           <div className="rise flex flex-col gap-[14px] text-left">
             <p className="m-0 text-body text-prose">
-              Ohne den PIN lässt sich nichts davon öffnen — auch nicht von Sondra. Sie können nur löschen, was er geschützt hat: Merkliste, „Lesen“, Kalender und die Stellen im Player auf diesem Gerät. Was in Google Drive liegt, kommt nach der nächsten Anmeldung dort zurück.
+              Ohne {words.it} lässt sich nichts davon öffnen — auch nicht von Sondra. Sie können nur löschen, was gesperrt ist: Merkliste, „Lesen“ und Kalender auf diesem Gerät{settings?.scope === 'all' ? ', dazu die Stellen im Player und den Download-Verlauf' : ''}. Was in Google Drive liegt, kommt nach der nächsten Anmeldung dort zurück.
             </p>
             <div className="flex flex-wrap gap-[8px]">
               <Button
                 onClick={() => {
                   setBusy(true)
-                  void forgetAll().then(onOpen)
+                  void forgetAll().then(inline ? () => window.location.reload() : onOpen)
                 }}
                 disabled={busy}
               >
-                Löschen und ohne PIN weiter
+                Löschen und ohne {words.name} weiter
               </Button>
               <Button variant="quiet" onClick={() => setForgetting(false)}>
                 Abbrechen
               </Button>
             </div>
+          </div>
+        ) : method === 'pattern' ? (
+          <div className="flex flex-col items-center gap-[10px]">
+            <PatternPad
+              value={pin}
+              onChange={(next) => {
+                setPin(next)
+                if (next) setWrong(false)
+              }}
+              onSubmit={(value) => void tryPin(value)}
+              disabled={busy || wait > 0}
+              wrong={wrong}
+              opening={opening}
+              label="Muster zum Entsperren"
+            />
+            {bio ? (
+              <Button variant="quiet" onClick={() => void tryFinger()} disabled={fingerBusy}>
+                <BioIcon face={bioWords.icon === 'face'} size={18} />
+                {bioLabel}
+              </Button>
+            ) : null}
           </div>
         ) : digits ? (
           <PinPad
@@ -158,7 +216,7 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
             disabled={busy || wait > 0}
             wrong={wrong}
             opening={opening}
-            fingerprint={bio ? { onPress: () => void tryFinger(), busy: fingerBusy } : null}
+            fingerprint={bio ? { onPress: () => void tryFinger(), busy: fingerBusy, label: bioLabel, face: bioWords.icon === 'face' } : null}
             label="PIN"
           />
         ) : (
@@ -173,7 +231,7 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
               ref={field}
               type="password"
               autoComplete="current-password"
-              aria-label="PIN"
+              aria-label="Passwort"
               placeholder="Passwort"
               value={pin}
               disabled={busy}
@@ -185,8 +243,8 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
             </Button>
             {bio ? (
               <Button variant="quiet" onClick={() => void tryFinger()} disabled={fingerBusy}>
-                <FingerprintIcon size={18} />
-                Mit Fingerabdruck
+                <BioIcon face={bioWords.icon === 'face'} size={18} />
+                {bioLabel}
               </Button>
             ) : null}
           </form>
@@ -207,12 +265,12 @@ export function LockScreen({ onOpen }: { onOpen: () => void }) {
 
         {!forgetting ? (
           <button type="button" onClick={() => setForgetting(true)} className="press text-small text-prose underline underline-offset-[3px] hover:text-ink">
-            PIN vergessen?
+            {words.forgot}
           </button>
         ) : null}
         </div>
       </div>
-    </main>
+    </Frame>
   )
 }
 

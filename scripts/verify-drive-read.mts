@@ -86,7 +86,7 @@ function cbz(pages: { name: string; data: Buffer }[]): Buffer {
   return Buffer.concat([...parts, directory, end])
 }
 
-const bigPage = Buffer.alloc(300_000, 7)
+const bigPage = Buffer.alloc(3_000_000, 7)
 const chapterZip = cbz([
   { name: '001.png', data: Buffer.from('page-one') },
   { name: '002.png', data: Buffer.from('page-two') },
@@ -126,7 +126,7 @@ add({ id: 'sc', name: 'Verknüpfung', mimeType: 'application/vnd.google-apps.sho
 add({ id: 't2', name: 'Solo Leveling', mimeType: FOLDER, parent: 'src' })
 
 const requests: { method: string; url: string; range: string | null; auth: string | null }[] = []
-const stand = { range: 'ok' as 'ok' | 'ignored' | 'blocked', rejectToken: '', mediaBytes: 0, listPage: 3 }
+const stand = { range: 'ok' as 'ok' | 'ignored' | 'blocked', rejectToken: '', mediaBytes: 0, listPage: 3, lists: 0, parents: true }
 
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const url = new URL(String(input))
@@ -154,9 +154,10 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
 
   if (url.pathname === '/drive/v3/files') {
     const q = url.searchParams.get('q') ?? ''
-    const parent = /^'([^']+)' in parents/.exec(q)?.[1]
-    if (parent) {
-      const all = nodes.filter((n) => n.parent === parent)
+    const parents = [...q.matchAll(/'([^']+)' in parents/g)].map((m) => m[1])
+    if (parents.length > 0) {
+      stand.lists += 1
+      const all = nodes.filter((n) => n.parent !== undefined && parents.includes(n.parent))
       const from = Number(url.searchParams.get('pageToken') ?? 0)
       const page = all.slice(from, from + stand.listPage)
       const next = from + stand.listPage < all.length ? String(from + stand.listPage) : undefined
@@ -166,6 +167,7 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
           id: n.id,
           name: n.name,
           mimeType: n.mimeType,
+          ...(stand.parents ? { parents: [n.parent] } : {}),
           size: n.content ? String(n.content.length) : undefined,
           ...(n.shortcutTo ? { shortcutDetails: { targetId: n.shortcutTo, targetMimeType: FOLDER } } : {}),
         })),
@@ -191,7 +193,7 @@ check('das Token kommt vom Hauptprozess', await readToken(), 'tok-1')
   stand.listPage = 2
   const sources = await listChildren('src')
   check('über zwei Seiten: nichts fehlt', sources.map((c) => c.name).sort(), ['Frieren', 'Solo Leveling', 'Verknüpfung'].sort())
-  check('eine Verknüpfung auf einen Ordner ist ein Ordner mit dem Ziel als Kennung', sources.find((c) => c.name === 'Verknüpfung'), { id: 'real', name: 'Verknüpfung', folder: true, size: 0 })
+  check('eine Verknüpfung auf einen Ordner ist ein Ordner mit dem Ziel als Kennung', sources.find((c) => c.name === 'Verknüpfung'), { id: 'real', name: 'Verknüpfung', folder: true, size: 0, parents: ['src'] })
   stand.listPage = 3
 }
 {

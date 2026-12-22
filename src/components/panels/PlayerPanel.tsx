@@ -95,6 +95,8 @@ import { ArrowRight, Button, Dialog, Select } from '../ui/primitives'
 import { ToolHead, Feature, Features } from '../PageHead'
 import { ShapeMark } from '../ShapeArt'
 import { syncShared, useShared } from '../../lib/driveShared'
+import { useVault } from '../../lib/useVault'
+import { Locked } from '../VaultGate'
 
 /* -------------------------------------------------------------------------- */
 /* Icons — the project's own stroke set                                         */
@@ -598,7 +600,16 @@ const newId = () => `p${Date.now().toString(36)}${(nextId++).toString(36)}`
 /* The panel                                                                   */
 /* -------------------------------------------------------------------------- */
 
-function CoverPickerModal({ image, onClose }: { image: string; onClose: () => void }) {
+function CoverPickerModal(props: { image: string; onClose: () => void }) {
+  const { hidden } = useVault()
+  if (!hidden) return <CoverPicker {...props} />
+  return (
+    <Dialog open onClose={props.onClose} title="Standbild als Merkliste-Cover übernehmen" size="md">
+      <Locked what="Die Merkliste" />
+    </Dialog>
+  )
+}
+function CoverPicker({ image, onClose }: { image: string; onClose: () => void }) {
   const list = merkView()
   const [selectedId, setSelectedId] = useState<string>(() => list[0]?.id ?? '')
   const [saved, setSaved] = useState(false)
@@ -2095,10 +2106,10 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
         })
         if (controller.signal.aborted || res.isPlaylist || !res.streams?.length) return
         const best =
-          res.streams.find((s) => s.hasVideo && !isHlsStream(s) && (s.directUrl || s.token)) ??
-          res.streams.find((s) => s.hasVideo && (s.directUrl || s.token)) ??
+          res.streams.find((s) => s.hasVideo && !s.sound && !isHlsStream(s) && (s.directUrl || s.token)) ??
+          res.streams.find((s) => s.hasVideo && !s.sound && (s.directUrl || s.token)) ??
           res.streams[0]
-        if (!best) return
+        if (!best || best.sound) return
         const streamUrl =
           best.directUrl || (best.token ? `/api/stream?t=${encodeURIComponent(best.token)}` : null)
         if (!streamUrl) return

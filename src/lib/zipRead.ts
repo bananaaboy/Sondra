@@ -37,6 +37,8 @@ export class ZipError extends Error {
 
 export interface ZipEntryInfo {
   name: string
+  /** The name's bytes in the archive (as many again stand in front of the entry itself). */
+  nameLength: number
   method: number
   compressed: number
   size: number
@@ -75,6 +77,9 @@ async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
+/** What an extra field in front of an entry's bytes usually needs at most (times, Zip64, alignment). */
+const HEADER_ROOM = 256
+
 export async function openZip(source: ByteSource): Promise<OpenedZip> {
   if (source.size < 22) throw new ZipError('not-zip')
   // The end-of-central-directory record is in the last 22 bytes plus a comment of up to 64 KB.
@@ -108,7 +113,8 @@ export async function openZip(source: ByteSource): Promise<OpenedZip> {
   }
   if (directoryAt + directorySize > source.size) throw new ZipError('corrupt')
 
-  const directory = await source.read(directoryAt, directoryAt + directorySize)
+  // Nearly always the list lies within what was just read.
+  const directory = directoryAt >= tailStart ? tail.subarray(directoryAt - tailStart, directoryAt - tailStart + directorySize) : await source.read(directoryAt, directoryAt + directorySize)
   const data = view(directory)
   const entries: ZipEntryInfo[] = []
   let at = 0
@@ -147,7 +153,7 @@ export async function openZip(source: ByteSource): Promise<OpenedZip> {
         extraAt += 4 + length
       }
     }
-    entries.push({ name, method, compressed, size, offset, flags, directory: name.endsWith('/') })
+    entries.push({ name, nameLength, method, compressed, size, offset, flags, directory: name.endsWith('/') })
     at += 46 + nameLength + extraLength + commentLength
   }
 
@@ -157,12 +163,18 @@ export async function openZip(source: ByteSource): Promise<OpenedZip> {
       if (entry.flags & 0x1) throw new ZipError('encrypted')
       if (entry.method !== 0 && entry.method !== 8) throw new ZipError('method')
       if (entry.size > ENTRY_MAX || entry.compressed > ENTRY_MAX) throw new ZipError('too-large')
-      // The local header has its own name and extra lengths, which may differ from the directory's.
-      const header = await source.read(entry.offset, entry.offset + 30)
+      // The local header has its own name and extra lengths, which may differ from the directory's. Header and bytes are
+      // read together with room for both (1.3.9: two questions a page were half the wait on a chapter in Drive).
+      const guess = entry.offset + 30 + entry.nameLength + HEADER_ROOM + entry.compressed
+      const header = await source.read(entry.offset, Math.min(source.size, guess))
+      if (header.length < 30) throw new ZipError('corrupt')
       const headerView = view(header)
-      if (header.length < 30 || headerView.getUint32(0, true) !== 0x04034b50) throw new ZipError('corrupt')
-      const start = entry.offset + 30 + headerView.getUint16(26, true) + headerView.getUint16(28, true)
-      const stored = await source.read(start, start + entry.compressed)
+      if (headerView.getUint32(0, true) !== 0x04034b50) throw new ZipError('corrupt')
+      const start = 30 + headerView.getUint16(26, true) + headerView.getUint16(28, true)
+      const stored =
+        start + entry.compressed <= header.length
+          ? header.slice(start, start + entry.compressed)
+          : await source.read(entry.offset + start, entry.offset + start + entry.compressed)
       if (stored.length !== entry.compressed) throw new ZipError('corrupt')
       if (entry.method === 0) return stored
       try {

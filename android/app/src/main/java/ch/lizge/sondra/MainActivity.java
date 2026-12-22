@@ -79,6 +79,11 @@ public class MainActivity extends ComponentActivity {
     private Updater updater;
     private boolean drawn;
     private boolean pageDark;
+    /** The sheet over the page after it was away, see setArmed(). */
+    private boolean armed;
+    private boolean stopped;
+    private View sheet;
+    private final Runnable uncoverLate = this::uncover;
     private int wakeLockCount = 0;
     private int previousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
 
@@ -301,6 +306,47 @@ public class MainActivity extends ComponentActivity {
         } else {
             webView.loadUrl(url);
         }
+    }
+
+    /** Told by the page: it locks itself after some minutes away, so its last picture must not be seen again (1.3.9). */
+    void setArmed(boolean on) {
+        runOnUiThread(() -> {
+            armed = on;
+            // Nor in the list of recent apps.
+            if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!on);
+        });
+    }
+
+    /** The page has drawn since it came back: what is under the sheet may be seen. */
+    void uncover() {
+        runOnUiThread(() -> {
+            if (sheet == null || stopped) return;
+            root.removeCallbacks(uncoverLate);
+            root.removeView(sheet);
+            sheet = null;
+        });
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (!stopped) return;
+        stopped = false;
+        // The page says when; should it not (a page of before 1.3.9, one that hangs), not longer than this.
+        if (sheet != null) root.postDelayed(uncoverLate, 1500);
+    }
+
+    @Override
+    protected void onStop() {
+        stopped = true;
+        if (armed && sheet == null) {
+            sheet = new View(this);
+            sheet.setBackgroundColor(ContextCompat.getColor(this, pageDark ? R.color.canvasDark : R.color.canvas));
+            sheet.setClickable(true);
+            root.addView(sheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        if (sheet != null) root.removeCallbacks(uncoverLate);
+        super.onStop();
     }
 
     @Override

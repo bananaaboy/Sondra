@@ -94,6 +94,8 @@ function matches(file: StoredFile, q: string): boolean {
     if (m) return file.name === unquote(m[1])
     m = /^mimeType (=|!=) ('(?:[^'\\]|\\.)*')$/.exec(clause)
     if (m) return m[1] === '=' ? file.mimeType === unquote(m[2]) : file.mimeType !== unquote(m[2])
+    // Several folders in one question (1.3.9).
+    if (/^\(.* or .*\)$/.test(clause)) return clause.slice(1, -1).split(' or ').some((one) => matches(file, one))
     m = /^('(?:[^'\\]|\\.)*') in parents$/.exec(clause)
     if (m) {
       const parent = unquote(m[1])

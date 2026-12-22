@@ -34,6 +34,7 @@ import { useSession, type PanelId } from '../state/store'
 import { ACTION_ICONS, PANELS, ToolIcon } from './panelMeta'
 import { openSettings } from './Settings'
 import { PAGE_GLYPHS, ShapeMark } from './ShapeArt'
+import { useVault } from '../lib/useVault'
 
 export { OPEN_PALETTE_EVENT, openCommandPalette }
 
@@ -230,6 +231,8 @@ export function CommandPalette() {
   const merkliste = useMerkView()
   const activeProfile = useActiveProfile()
   const prefsMap = useSeriesPrefs((state) => state.map)
+  /** Behind the lock no title is found: neither of „Lesen“ (its cached names lie open) nor of the Merkliste. */
+  const { hidden } = useVault()
 
   /* -- Global shortcut & open event ----------------------------------------- */
   useEffect(() => {
@@ -287,7 +290,7 @@ export function CommandPalette() {
   /* -- Build searchable Lesen list & run ranked global search --------------- */
   const lesenItems = useMemo(
     () =>
-      open
+      open && !hidden
         ? collectLesenItems({
             scanSeries,
             titles: rememberedTitles,
@@ -297,7 +300,7 @@ export function CommandPalette() {
             isVisible: (key) => shows(activeProfile.lesen, key),
           })
         : [],
-    [open, scanSeries, rememberedTitles, prefsMap, stands, activeProfile],
+    [open, hidden, scanSeries, rememberedTitles, prefsMap, stands, activeProfile],
   )
 
   const output = useMemo(

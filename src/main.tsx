@@ -2,11 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import './styles/theme.css'
-import { installVaultShim, vaultOpen, watchIdleLock } from './lib/vault'
+import { installVaultShim, vaultOpen, vaultSettings } from './lib/vault'
+import { painted, watchCover } from './lib/privacyCover'
 import { watchScrolling } from './lib/scrolling'
 
 // Before any module reads the Merkliste or „Lesen“: guarded keys are sealed and opened from here on (1.2.21, PIN).
 installVaultShim()
+watchCover()
 watchScrolling()
 
 const container = document.getElementById('root')
@@ -15,7 +17,6 @@ const root = createRoot(container)
 
 /** The rest of Sondra, fetched only once the data may be read. */
 async function boot(): Promise<void> {
-  watchIdleLock()
   const [{ default: App }, { useSession }, { getProjectToolState, setProjectToolState }, { useFolder }] = await Promise.all([
     import('./App'),
     import('./state/store'),
@@ -33,12 +34,16 @@ async function boot(): Promise<void> {
   )
 }
 
-if (vaultOpen()) void boot()
-else
-  void import('./components/LockScreen').then(({ LockScreen }) =>
+// Only „Alles sperren“ stands before the page; otherwise Sondra starts and the locked tabs ask themselves (`VaultGate`).
+if (vaultOpen() || vaultSettings()?.scope === 'tabs') {
+  void boot()
+  painted()
+} else
+  void import('./components/LockScreen').then(({ LockScreen }) => {
     root.render(
       <StrictMode>
         <LockScreen onOpen={() => void boot()} />
       </StrictMode>,
-    ),
-  )
+    )
+    painted()
+  })

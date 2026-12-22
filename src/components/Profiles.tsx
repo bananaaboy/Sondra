@@ -30,6 +30,9 @@ import { unlock, vaultSet } from '../lib/vault'
 import { MenuItem, MoreMenu } from './MerkParts'
 import { openSettings } from './Settings'
 import { Button, Dialog, TextInput, Toggle } from './ui/primitives'
+import { useVault } from '../lib/useVault'
+import { Locked } from './VaultGate'
+import { SecretEntry } from './SecretEntry'
 
 /** A profile's shape: still, in ink when it is the one in use. */
 export function ProfileMark({ shape, on = false, size = 18 }: { shape: ShapeName; on?: boolean; size?: number }) {
@@ -57,12 +60,10 @@ export function useProfilesLocked(): boolean {
 /** Switch to a profile; while shut in a side profile (`lockedNow`) any other one asks for the PIN first. */
 function useSwitch(): { go: (profile: Profile) => void; asking: Profile | null; dialog: ReactElement | null } {
   const [asking, setAsking] = useState<Profile | null>(null)
-  const [pin, setPin] = useState('')
   const [wrong, setWrong] = useState(false)
   const [busy, setBusy] = useState(false)
   const go = (profile: Profile) => {
     if (lockedNow() && profile.id !== useProfiles.getState().active) {
-      setPin('')
       setWrong(false)
       setAsking(profile)
       return
@@ -70,7 +71,7 @@ function useSwitch(): { go: (profile: Profile) => void; asking: Profile | null; 
     haptic('tick')
     switchProfile(profile.id)
   }
-  const confirm = async () => {
+  const confirm = async (pin: string) => {
     if (!asking || busy) return
     setBusy(true)
     const ok = await unlock(pin).catch(() => false)
@@ -86,26 +87,15 @@ function useSwitch(): { go: (profile: Profile) => void; asking: Profile | null; 
   }
   const dialog = asking ? (
     <Dialog open onClose={() => setAsking(null)} title={`Zu „${asking.name}“ wechseln`} size="md">
-      <form
-        className="flex flex-col gap-[12px]"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void confirm()
-        }}
-        data-profile-pin
-      >
-        <p className="m-0 text-small text-prose">Die Profile sind mit dem PIN geschützt: ohne ihn bleibt dieses Gerät im Profil, das es gerade verwendet.</p>
-        <TextInput type="password" autoFocus autoComplete="off" value={pin} onChange={(event) => setPin(event.target.value)} aria-label="PIN" placeholder="PIN" />
-        {wrong ? <p className="m-0 text-small text-ink">! Der PIN stimmt nicht.</p> : null}
-        <div className="flex justify-end gap-[8px]">
+      <div className="flex flex-col gap-[12px]" data-profile-pin>
+        <p className="m-0 text-small text-prose">Die Profile sind gesperrt: Ohne die Eingabe bleibt dieses Gerät im Profil, das es gerade verwendet.</p>
+        <SecretEntry busy={busy} wrong={wrong} onChange={() => setWrong(false)} onSubmit={(secret) => void confirm(secret)} submitLabel="Wechseln" />
+        <div className="flex justify-end">
           <Button type="button" size="sm" variant="quiet" onClick={() => setAsking(null)}>
             Abbrechen
           </Button>
-          <Button type="submit" size="sm" disabled={!pin || busy}>
-            Wechseln
-          </Button>
         </div>
-      </form>
+      </div>
     </Dialog>
   ) : null
   return { go, asking, dialog }
@@ -388,6 +378,11 @@ function PartEditor({ profile, part }: { profile: Profile; part: ProfilePart }) 
 
 /** The settings part: every profile, and the one chosen to change. */
 export function ProfileSettings() {
+  const { hidden } = useVault()
+  // The profiles name what is locked: first the lock, then they.
+  return hidden ? <Locked what="Dieser Teil" /> : <ProfileParts />
+}
+function ProfileParts() {
   const list = useProfiles((state) => state.file.profiles)
   const active = useActiveProfile()
   const syncedAt = useProfiles((state) => state.syncedAt)
@@ -401,7 +396,7 @@ export function ProfileSettings() {
     return (
       <div className="flex flex-col gap-[14px]" data-profile-settings data-profile-locked>
         <p className="m-0 text-small text-prose">
-          Dieses Gerät verwendet „{active.name}“, und die Profile sind mit dem PIN geschützt. Ändern lassen sie sich erst wieder im Hauptprofil; wechseln geht mit dem PIN.
+          Dieses Gerät verwendet „{active.name}“, und die Profile sind gesperrt. Ändern lassen sie sich erst wieder im Hauptprofil; wechseln geht mit Ihrer Eingabe zum Entsperren.
         </p>
         <ul className="m-0 flex list-none flex-col gap-[2px] p-0" aria-label="Profile">
           {list.map((entry) => (
@@ -416,7 +411,7 @@ export function ProfileSettings() {
                 <ProfileMark shape={entry.shape} on={entry.id === active.id} size={26} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-small font-semibold text-ink">{entry.name}</span>
-                  <span className="truncate text-small text-prose">{entry.id === active.id ? 'Auf diesem Gerät' : 'Wechseln mit PIN'}</span>
+                  <span className="truncate text-small text-prose">{entry.id === active.id ? 'Auf diesem Gerät' : 'Wechseln mit Entsperren'}</span>
                 </span>
               </button>
             </li>
@@ -519,8 +514,8 @@ export function ProfileSettings() {
         {profile.id === MAIN ? (
           <>
             <Toggle
-              label="Nur mit PIN zum Hauptprofil"
-              hint={vaultSet() ? 'Wer ein anderes Profil verwendet, kommt nur mit dem PIN hierher zurück.' : 'Dafür zuerst einen PIN festlegen (Einstellungen → PIN-Schutz).'}
+              label="Nur mit Entsperren zum Hauptprofil"
+              hint={vaultSet() ? 'Wer ein anderes Profil verwendet, kommt nur mit Ihrem PIN, Muster oder Passwort hierher zurück.' : 'Dafür zuerst eine Sperre einrichten (Einstellungen → Sperre).'}
               checked={Boolean(profile.guarded)}
               disabled={!vaultSet()}
               onChange={(guarded) => updateProfile(MAIN, { guarded })}

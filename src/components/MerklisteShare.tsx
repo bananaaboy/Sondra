@@ -36,6 +36,8 @@ import { COVER_TIERS, coverOfItem, thumbOf, thumbUrl, type CoverTier } from '../
 import { useSession } from '../state/store'
 import { STATUS_OPTIONS } from './panels/merklisteShared'
 import { Button, Dialog, Notice, TextInput } from './ui/primitives'
+import { useVault } from '../lib/useVault'
+import { Locked } from './VaultGate'
 
 const STATUS_LABEL = new Map(STATUS_OPTIONS.map((option) => [option.value, option.label]))
 const statusOf = (item: SavedLinkItem): SavedLinkStatus => item.status ?? 'watching'
@@ -420,6 +422,7 @@ export function SharedListDialog() {
   const [how, setHow] = useState<'wie dort' | 'später'>('wie dort')
   const [added, setAdded] = useState<number | null>(null)
   const mine = useMerkliste()
+  const { hidden } = useVault()
   const setPanel = useSession((state) => state.setPanel)
 
   const arrive = useCallback((next: Promise<Reading>) => {
@@ -480,7 +483,9 @@ export function SharedListDialog() {
   return (
     <Dialog open onClose={close} title={title} size="lg">
       <div className="flex flex-col gap-[16px]">
-        {reading === null ? (
+        {hidden ? (
+          <Locked what="Ihre Merkliste" />
+        ) : reading === null ? (
           <p role="status" className="text-body text-prose">
             Liest die Liste …
           </p>

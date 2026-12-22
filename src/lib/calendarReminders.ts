@@ -13,6 +13,7 @@ import { create } from 'zustand'
 
 import { dueReminders, rememberReminders, toldReminders, useCalendar, type DueReminder } from './calendar'
 import { sendAppNotification } from './notifications'
+import { tabsHidden } from './vault'
 
 const EVERY_MS = 30_000
 /** At most this many lines wait in the page; more would be a wall. */
@@ -26,6 +27,8 @@ export function dismissReminder(key: string): void {
 
 /** One round; returns what was told. */
 export function remindNow(now: Date = new Date()): DueReminder[] {
+  // Behind the lock no title is said; the first round after the PIN says what is due.
+  if (tabsHidden()) return []
   const due = dueReminders(now, useCalendar.getState().events, merkView(), toldReminders(now.getTime()))
   if (due.length === 0) return []
   rememberReminders(due.map((entry) => entry.key), now.getTime())

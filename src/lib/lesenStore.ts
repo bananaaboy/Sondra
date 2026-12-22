@@ -14,7 +14,7 @@
  * Only what is read and chosen in „Lesen“ goes here — never a sign-in token.
  */
 
-import { onReseal, openText, sealText } from './vault'
+import { onReseal, onVaultOpen, openText, sealText, vaultWritable } from './vault'
 
 const DB = 'sondra-lesen-daten'
 const STORE = 'werte'
@@ -33,6 +33,8 @@ const appStore = (): AppDurable | null => (typeof window === 'undefined' ? null 
 /** What `hydrateLesen` found newer than `localStorage` — read in its place while localStorage cannot hold it. */
 const restored = new Map<string, string>()
 const atKey = (key: string) => `${key}@`
+// Locked, nothing was read: what a store set meanwhile is not newer than what lies there.
+onVaultOpen(() => restored.clear())
 
 /** Told when something is kept (by whoever keeps it in step elsewhere). */
 const listeners = new Set<(key: string) => void>()
@@ -81,6 +83,7 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 async function idbPut(key: string, entry: Entry): Promise<void> {
+  if (!vaultWritable()) return
   const handle = await openDb()
   if (!handle) return
   await new Promise<void>((resolve) => {
@@ -143,6 +146,8 @@ onReseal(async () => {
  * moment in IndexedDB and, in the app, in its file — nothing waits for a timer.
  */
 export function setLesen(key: string, value: string): boolean {
+  // Locked (`vault.ts`): what lies there was not read, so nothing goes over it.
+  if (!vaultWritable()) return true
   const at = Date.now()
   restored.delete(key)
   let kept = true
@@ -179,6 +184,7 @@ function localEntry(key: string): Entry | null {
  * this existed) is copied to the other two.
  */
 export async function hydrateLesen(extra: Record<string, Entry> = {}): Promise<string[]> {
+  if (!vaultWritable()) return []
   const [fromDb, fromApp] = await Promise.all([
     idbAll(),
     (async () => {

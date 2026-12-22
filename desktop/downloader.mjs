@@ -93,10 +93,13 @@ const failure = (stderr) => ({ status: 'error', error: { code: errorCode(stderr)
 const mimeOf = (format) => MIME[String(format.ext ?? '').toLowerCase()] ?? 'application/octet-stream'
 
 const heightOf = (format) => format.height ?? 0
-const isVideoOnly = (f) => f.vcodec && f.vcodec !== 'none' && (!f.acodec || f.acodec === 'none')
-const isAudioOnly = (f) => f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none')
+// yt-dlp says „none“ where a track is missing and nothing at all where it does not know. A sound track of an HLS stream
+// comes as „no picture, sound unknown“: read as „no sound“ until 1.3.8, such a video came without any.
+const isVideoOnly = (f) => f.vcodec !== 'none' && f.acodec === 'none'
+const isAudioOnly = (f) => f.acodec !== 'none' && (f.vcodec === 'none' || Boolean(f.acodec && !f.vcodec && !f.height && /^(?:m4a|mp3|ogg|opus|wav|flac|aac|weba)$/i.test(f.ext ?? '')))
 const isHls = (f) => f.protocol === 'm3u8' || f.protocol === 'm3u8_native'
-const isProgressive = (f) => f.vcodec && f.vcodec !== 'none' && f.acodec && f.acodec !== 'none' && !isHls(f)
+/** Picture and sound in one, as a file or a stream — as far as yt-dlp knows. */
+const isWhole = (f) => f.vcodec !== 'none' && f.acodec !== 'none' && !isAudioOnly(f)
 const isPlain = (f) => !f.protocol || f.protocol.startsWith('http') || isHls(f)
 
 // Higher resolution first, with H.264/MP4 preferred over VP9/AV1 at equal height.
@@ -107,27 +110,37 @@ function scoreVideo(f) {
 }
 function scoreAudio(f) {
   const codec = String(f.acodec ?? '')
-  return (codec.startsWith('mp4a') || codec.startsWith('aac') ? 2 : 1) * 1e6 + (f.abr ?? f.tbr ?? 0)
+  // The language of the original before a dubbed one, and YouTube's levelled „DRC“ copy only where there is no other.
+  // (-1 is yt-dlp's „not known“, the same as nothing said.)
+  const said = f.language_preference ?? 0
+  const language = said === -1 ? 0 : Math.max(-10, Math.min(10, said))
+  const levelled = /-drc$/i.test(String(f.format_id ?? '')) || /\bDRC\b/.test(String(f.format_note ?? ''))
+  return language * 1e8 + (codec.startsWith('mp4a') || codec.startsWith('aac') ? 2 : 1) * 1e6 - (levelled ? 5e5 : 0) + (f.abr ?? f.tbr ?? 0)
 }
 function pickVideo(formats, maxHeight) {
   const fits = formats.filter((f) => isVideoOnly(f) && isPlain(f) && (!maxHeight || heightOf(f) <= maxHeight))
   const pool = fits.length > 0 ? fits : formats.filter((f) => isVideoOnly(f) && isPlain(f))
   if (pool.length > 0) return pool.sort((a, b) => scoreVideo(b) - scoreVideo(a))[0]
-  // Progressive stream fallback for TikTok, Instagram, Twitter/X, Threads, Loom
-  const progFits = formats.filter((f) => isProgressive(f) && isPlain(f) && (!maxHeight || heightOf(f) <= maxHeight))
-  const progPool = progFits.length > 0 ? progFits : formats.filter((f) => isProgressive(f) && isPlain(f))
-  return progPool.sort((a, b) => scoreVideo(b) - scoreVideo(a))[0] ?? null
+  // One file with both, for TikTok, Instagram, Twitter/X, Threads, Loom
+  return pickWhole(formats, maxHeight)
 }
 function pickAudio(formats) {
   const audioOnly = formats.filter((f) => isAudioOnly(f) && isPlain(f)).sort((a, b) => scoreAudio(b) - scoreAudio(a))
   if (audioOnly.length > 0) return audioOnly[0]
   // Progressive stream fallback for audio extraction from TikTok, Twitter/X, Instagram, Threads, Loom
-  const withAudio = formats.filter((f) => f.acodec && f.acodec !== 'none' && isPlain(f))
+  const withAudio = formats.filter((f) => f.acodec !== 'none' && isPlain(f))
   return withAudio.sort((a, b) => (b.abr ?? b.tbr ?? 0) - (a.abr ?? a.tbr ?? 0))[0] ?? null
 }
-function pickProgressive(formats, maxHeight) {
-  const pool = formats.filter((f) => isProgressive(f) && isPlain(f) && (!maxHeight || heightOf(f) <= maxHeight))
-  return pool.sort((a, b) => heightOf(b) - heightOf(a) || (b.tbr ?? 0) - (a.tbr ?? 0))[0] ?? null
+/** The best that holds both: the tallest that fits, a plain file before a stream, one whose sound is certain first. */
+function pickWhole(formats, maxHeight) {
+  const all = formats.filter((f) => isWhole(f) && isPlain(f))
+  const fits = all.filter((f) => !maxHeight || heightOf(f) <= maxHeight)
+  return (
+    (fits.length > 0 ? fits : all).sort(
+      (a, b) =>
+        heightOf(b) - heightOf(a) || Number(Boolean(b.acodec)) - Number(Boolean(a.acodec)) || Number(isHls(a)) - Number(isHls(b)) || (b.tbr ?? 0) - (a.tbr ?? 0),
+    )[0] ?? null
+  )
 }
 
 /** yt-dlp's plain-text complaints, as the codes the page can explain. */
@@ -177,6 +190,9 @@ function errorCode(stderr) {
  * there yt-dlp is only used when it is already on the machine — WinGet,
  * PATH — and a missing one is its own error, with its own way to fix it.
  */
+/** For the checks in `scripts/verify-sound.mts`. */
+export const __pick = { isVideoOnly, isAudioOnly, isWhole, pickVideo, pickAudio, pickWhole }
+
 export async function startDownloader({ port = 9000, dataDir, origin, log = () => {}, ask, fetchesTool = true }) {
   const settingsFile = path.join(dataDir, 'herunterladen.json')
   const readSettings = () => {
@@ -661,19 +677,19 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
       }
     }
 
-    const progressive = pickProgressive(formats, maxHeight)
+    const whole = pickWhole(formats, maxHeight)
     const video = pickVideo(formats, maxHeight)
     const audio = pickAudio(formats)
-    if (progressive && (!video || !audio || heightOf(progressive) >= heightOf(video))) {
+    if (whole && !isHls(whole) && (!isVideoOnly(video) || !audio || heightOf(whole) >= heightOf(video))) {
       return {
         status: 'tunnel',
-        url: job(progressive, mimeOf(progressive)),
-        filename: `${stem}${heightOf(progressive) ? ` (${heightOf(progressive)}p)` : ''}.${progressive.ext ?? 'mp4'}`,
+        url: job(whole, mimeOf(whole)),
+        filename: `${stem}${heightOf(whole) ? ` (${heightOf(whole)}p)` : ''}.${whole.ext ?? 'mp4'}`,
       }
     }
-    if (!video || !audio) {
-      // One file with nothing to tell apart — an audio track, a plain video, or an HLS stream.
-      const only = formats.find((f) => isPlain(f)) ?? null
+    if (!video || !audio || !isVideoOnly(video) || (whole && heightOf(whole) >= heightOf(video))) {
+      // One with everything in it, or all there is: a stream, a silent video, a sound track.
+      const only = whole ?? video ?? audio ?? formats.find((f) => isPlain(f)) ?? null
       if (!only) return { status: 'error', error: { code: 'error.api.fetch.empty' } }
       if (isHls(only)) {
         return {
@@ -691,7 +707,8 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
       type: 'merge',
       tunnel: [job(video, 'video/mp4', `${stem} (${heightOf(video)}p, Video).mp4`), job(audio, 'audio/mp4', `${stem} (${heightOf(video)}p, Audio).m4a`)],
       output: { filename: `${stem} (${heightOf(video)}p).mp4`, type: 'video/mp4' },
-      isHLS: isHls(video),
+      // Either may be a playlist; the page looks at each answer before it believes it.
+      isHLS: isHls(video) || isHls(audio),
     }
   }
 
@@ -704,11 +721,16 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
    * A format picked by what it is rather than by its number — for when the
    * site hands out different numbers on the second request than on the first.
    */
-  function looseSelector(format) {
+  function looseSelectors(format) {
     const h = heightOf(format)
-    if (isAudioOnly(format)) return 'ba[ext=m4a]/ba'
-    if (isVideoOnly(format)) return h ? `bv*[height=${h}][vcodec^=avc1]/bv*[height<=${h}]/bv*` : 'bv*'
-    return h ? `b[height<=${h}]/b` : 'b'
+    // YouTube now and then refuses the plain file (403) and hands out the same track as a stream: the last way before
+    // a video would come without its sound.
+    if (isAudioOnly(format)) return ['ba[ext=m4a]/ba', 'ba[protocol^=m3u8]']
+    if (isVideoOnly(format)) {
+      const wanted = h ? `[height<=${h}]` : ''
+      return [h ? `bv*[height=${h}][vcodec^=avc1]/bv*[height<=${h}]/bv*` : 'bv*', `bv*${wanted}[protocol^=m3u8][vcodec^=avc1]/bv*${wanted}[protocol^=m3u8]`]
+    }
+    return [h ? `b[height<=${h}]/b` : 'b']
   }
 
   function tunnel(job, req, res, cors) {
@@ -807,6 +829,7 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
       child?.kill()
     })
 
+    const others = looseSelectors(job.format ?? {})
     const attempt = (selector, exact) => {
       const headers = {
         'content-type': job.mime,
@@ -857,7 +880,8 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
         if (cancelled) return
         if (!started) {
           log(`yt-dlp (Übertragung, ${selector}): ${detailOf(complaints) || 'keine Daten'}`)
-          if (exact) return attempt(looseSelector(job.format), false)
+          const next = others.shift()
+          if (next) return attempt(next, false)
           return send(res, 502, failure(complaints), cors)
         }
         if (exact && size > 0 && sent !== size && code !== 0) res.destroy()

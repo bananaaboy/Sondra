@@ -24,9 +24,9 @@ export function useObjectUrl(blob: Blob | null): string | null {
   return url
 }
 
-/* -- Three previews in the making at once ------------------------------------------------------- */
+/* -- Five previews in the making at once ------------------------------------------------------- */
 
-const RUNNING_MAX = 3
+const RUNNING_MAX = 5
 let running = 0
 const waiting: (() => void)[] = []
 const made = new Map<string, Blob | null>()

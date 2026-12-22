@@ -16,6 +16,7 @@ import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, useDrive } 
 import { cleanPlaces, mergePlaces, onPlacesChanged, readPlaces, writePlaces, type Place } from './player'
 import { sharedRound, type SharedDoc, type SharedId, type SharedIo } from './sharedRound'
 import { applyJournal, localJournal, mergeJournals, readJournalFile, useWrappedLog, type Journal } from './wrappedLog'
+import { onVaultOpen, vaultSettings, vaultWritable } from './vault'
 
 interface PlacesFile {
   v: 1
@@ -98,6 +99,8 @@ export const useShared = create<SharedState>(() => ({ at: {}, problem: {} }))
 function allowed(id: SharedId): boolean {
   const { settings } = useDrive.getState()
   if (!settings[id] || !driveReadable()) return false
+  // Locked: the Kalender and the journal were not read. The places of the player lie open unless all is locked.
+  if (!vaultWritable() && (id !== 'weiter' || vaultSettings()?.scope === 'all')) return false
   return id !== 'tagebuch' || useWrappedLog.getState().on
 }
 
@@ -160,6 +163,7 @@ export function watchShared(): void {
     if (on.length) void syncShared([...on])
   })
   void syncShared()
+  onVaultOpen(() => window.setTimeout(() => void syncShared(['kalender', 'tagebuch']), 0))
   window.setInterval(() => void syncShared(), 20 * 60_000)
   let last = 0
   document.addEventListener('visibilitychange', () => {

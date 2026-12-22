@@ -16,6 +16,7 @@
  */
 
 import { APP_BRIDGE } from './desktop'
+import { vaultWritable } from './vault'
 import {
   adoptRemovals,
   caughtUp,
@@ -44,6 +45,7 @@ export type AnytypeError =
   | 'forbidden'
   | 'not-granted'
   | 'unreadable'
+  | 'locked'
   | 'failed'
 /** A failure carries Anytype's own reason in `detail`, for the log and the dialog. */
 type Answer<T> = ({ ok: true } & T) | { ok: false; error: AnytypeError; detail?: string }
@@ -105,6 +107,7 @@ export const ANYTYPE_PROBLEM: Record<AnytypeError, string> = {
     'Diesen Space hat Anytype für Sondra nicht freigegeben. Wählen Sie einen freigegebenen Space, oder verbinden Sie neu und geben Sie ihn beim Bestätigen in Anytype frei.',
   unreadable:
     'Der Datenblock auf der Seite in Anytype lässt sich nicht lesen. Sondra schreibt nicht darüber, damit dort nichts verloren geht. Wählen Sie unter „Anytype“ eine andere Notiz oder legen Sie eine neue an.',
+  locked: 'Die Merkliste ist gesperrt. Abgeglichen wird, sobald sie offen ist.',
   failed: 'Der Abgleich mit Anytype ist gescheitert. Die Einzelheiten stehen in sondra.log.',
 }
 
@@ -248,6 +251,7 @@ export function resetAnytypeCache(): void {
  * (`empty`) changes nothing here; the next round writes this list there.
  */
 export async function loadFromAnytype(): Promise<Answer<{ loaded: number; before: SavedLinkItem[]; empty: boolean }>> {
+  if (!vaultWritable()) return { ok: false, error: 'locked' }
   await running?.catch(() => undefined)
   const read = await ask<{ markdown: string | null }>('read')
   if (!read.ok) return read
@@ -276,6 +280,8 @@ export function inStepWithAnytype(items: SavedLinkItem[]): boolean {
  * call during one waits for it.
  */
 export function syncMerkliste(): Promise<Answer<SyncResult>> {
+  // Locked: this device's list was not read — an empty one must never go there.
+  if (!vaultWritable()) return Promise.resolve({ ok: false, error: 'locked' })
   running ??= (async (): Promise<Answer<SyncResult>> => {
     const read = await ask<{ markdown: string | null }>('read')
     if (!read.ok) return read

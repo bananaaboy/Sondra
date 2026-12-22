@@ -51,6 +51,7 @@ import { useShared, type SharedState } from '../lib/driveShared'
 import { useSession } from '../state/store'
 import { DeviceSendButton } from './DeviceSend'
 import { Button, Dialog, Notice, Toggle } from './ui/primitives'
+import { useVault } from '../lib/useVault'
 
 const linkClass =
   'press inline-flex items-center gap-[6px] rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink disabled:cursor-not-allowed disabled:opacity-40'
@@ -354,6 +355,8 @@ export function merkSyncProblemText(problem: NonNullable<MerkSync['problem']>): 
 
 /** Where the Merkliste stands with Drive: the last round, one running, or what stopped it. */
 function MerkSyncLine({ sync, count, busy, onSync }: { sync: MerkSync; count: number; busy: boolean; onSync: () => void }) {
+  const { hidden } = useVault()
+  if (hidden) return <p className="m-0 pl-[40px] text-small text-prose">Gesperrt — abgeglichen wird, sobald Sie die Merkliste entsperren.</p>
   return (
     // Under the switch's words, not under the switch.
     <div className="flex flex-col gap-[8px] pl-[40px]">

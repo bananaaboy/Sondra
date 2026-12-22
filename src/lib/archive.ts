@@ -10,6 +10,7 @@
  */
 
 import { create } from 'zustand'
+import { onVaultOpen } from './vault'
 
 export type ArchivePart = 'merk' | 'lesen'
 
@@ -44,6 +45,7 @@ function load(): Record<ArchivePart, ArchiveRules> {
 }
 
 export const useArchiveRules = create<Record<ArchivePart, ArchiveRules>>(() => load())
+onVaultOpen(() => useArchiveRules.setState(load(), true))
 
 export function setArchiveRules(part: ArchivePart, patch: Partial<ArchiveRules>): void {
   const next = { ...useArchiveRules.getState(), [part]: { ...useArchiveRules.getState()[part], ...patch } }

@@ -177,6 +177,8 @@ export interface AppBridge {
   setPowerSaveBlocker?: (active: boolean) => Promise<boolean>
   /** Told when the window is minimised or comes back; missing before 1.1.23, where the page being hidden stands in. */
   onWindowState?: (callback: (state: 'minimized' | 'restored') => void) => () => void
+  /** 1.3.9: the window stays unseen after minimising until the page has drawn (`lib/privacyCover.ts`). */
+  privacy?: (action: 'armed' | 'painted', on?: boolean) => void
   updateState: () => Promise<UpdateState>
   checkForUpdates: () => Promise<UpdateState>
   downloadUpdate?: () => Promise<UpdateState>

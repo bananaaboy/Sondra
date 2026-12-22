@@ -351,12 +351,16 @@ export const SETTINGS_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     part: 'pin',
-    title: 'PIN-Schutz',
-    subtitle: 'Verschlüsseln, Fingerabdruck, wo der PIN gilt',
+    title: 'Sperre',
+    subtitle: 'Muster, PIN, Passwort, Biometrie — und was gesperrt ist',
     shape: 'squircle',
     keywords: [
       'pin',
       'pin-schutz',
+      'muster',
+      'gesicht',
+      'face',
+      'fingerabdruck einrichten',
       'sperre',
       'lock',
       'lockscreen',

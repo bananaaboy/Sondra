@@ -46,6 +46,7 @@ import { ProjectToDriveButton } from './GoogleDrive'
 import { positionLabel } from './panels/merklisteShared'
 import { ACTION_ICONS, PANELS, ToolIcon } from './panelMeta'
 import { ArrowRight, Button } from './ui/primitives'
+import { useVault } from '../lib/useVault'
 
 /* -------------------------------------------------------------------------- */
 
@@ -461,26 +462,29 @@ function TileArt({ sign }: { sign: { shape: ShapeName; rest: ShapeName; outer: S
 function MediaTiles() {
   const setPanel = useSession((state) => state.setPanel)
   const list = useMerkView()
+  const { hidden } = useVault()
   const watching = list
     .filter((item) => (item.status ?? 'watching') === 'watching')
     .sort((a, b) => (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt))
   const next = watching[0]
   const events = useCalendar((state) => state.events)
   const todays = itemsOn(todayYmd(), events, list)
-  const calendarLine = todays.length
+  const calendarLine = hidden ? 'Gesperrt' : todays.length
     ? `Heute: ${todays[0].time ? `${todays[0].time} ` : ''}${todays[0].title}${todays.length > 1 ? ` und ${todays.length - 1} weitere` : ''}`
     : 'Sendetage und eigene Termine'
   const tiles: { id: MediaId & PanelId; label: string; line: string }[] = [
     {
       id: 'merkliste',
       label: 'Merkliste',
-      line: next
+      line: hidden
+        ? 'Gesperrt — antippen zum Entsperren'
+        : next
         ? `Weiter: ${next.title} · ${positionLabel(next.season, next.episode)}`
         : list.length
           ? `${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}`
           : 'Serien und Filme, mit Staffeln und Stand',
     },
-    { id: 'reader', label: 'Lesen', line: 'Manga, Manhwa und Comics aus Ihrem Ordner' },
+    { id: 'reader', label: 'Lesen', line: hidden ? 'Gesperrt — antippen zum Entsperren' : 'Manga, Manhwa und Comics aus Ihrem Ordner' },
     { id: 'player', label: 'Abspielen', line: 'Filme und Musik, mit Untertiteln' },
     { id: 'folder', label: 'Ordner', line: 'Folgen auf dem Gerät oder in Drive' },
     { id: 'downloader', label: 'Herunterladen', line: 'Von einer Adresse holen' },

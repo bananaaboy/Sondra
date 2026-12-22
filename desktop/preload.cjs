@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('sondraApp', {
     ipcRenderer.on('sondra:window-state', listener)
     return () => ipcRenderer.removeListener('sondra:window-state', listener)
   },
+  // Whether the page locks itself after a while, and that it has drawn after coming back (1.3.9).
+  privacy: (action, on) => ipcRenderer.send('sondra:privacy', action, on),
   onMediaAction: (callback) => {
     const listener = (_event, action) => callback(action)
     ipcRenderer.on('sondra:media-action', listener)

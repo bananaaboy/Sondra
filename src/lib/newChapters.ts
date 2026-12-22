@@ -10,6 +10,7 @@
 import { create } from 'zustand'
 import { buildLibrary, chapterKey, currentStandPrefix, isFinished, type ReadStand, type Series } from './manga'
 import { getLesen, setLesen } from './lesenStore'
+import { onVaultOpen } from './vault'
 
 export const NEW_KEY = 'sondra:lesen:neu'
 const KEPT = 400
@@ -65,6 +66,7 @@ function loadSettings(): NewChapterSettings {
 export const useNewChapters = create<{ list: NewChapter[]; settings: NewChapterSettings; lastCheck: number | null }>(() => ({ list: load(), settings: loadSettings(), lastCheck: null }))
 
 export const reloadNewChapters = () => useNewChapters.setState({ list: load(), settings: loadSettings() })
+onVaultOpen(reloadNewChapters)
 
 function keep(list: NewChapter[]) {
   const trimmed = list.slice(0, KEPT)

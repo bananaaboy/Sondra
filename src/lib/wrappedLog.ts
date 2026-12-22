@@ -18,6 +18,7 @@
 
 import { create } from 'zustand'
 import { getLesen, setLesen } from './lesenStore'
+import { onVaultOpen, vaultWritable } from './vault'
 
 export const LOG_KEY = 'sondra:lesen:tagebuch'
 const OFF_KEY = 'sondra:wrapped:aus'
@@ -87,9 +88,22 @@ export function journalSince(): number | null {
   return readJournal()?.since ?? null
 }
 
+/** Done while the journal was locked (a download, a screenshot): noted once it opens. */
+let waiting: Act[] = []
+onVaultOpen(() => {
+  const acts = waiting
+  waiting = []
+  note(acts)
+  useWrappedLog.setState((state) => ({ version: state.version + 1 }))
+})
+
 /** Notes what was done; the same id twice in a year is kept once (the first time). */
 export function note(acts: Act[]): void {
   if (!useWrappedLog.getState().on || acts.length === 0) return
+  if (!vaultWritable()) {
+    waiting.push(...acts)
+    return
+  }
   try {
     const journal: Journal = readJournal() ?? { v: 1, since: Date.now(), years: {} }
     let changed = false

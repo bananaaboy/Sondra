@@ -29,6 +29,7 @@ import { create } from 'zustand'
 import { merkItems, onMerkliste, setItemView, setProgressRouter, type MerkSeason, type SavedLinkItem, type WatchHistoryEntry } from './merkliste'
 import { readStands, saveStands, setStandPrefix, type ReadStand } from './manga'
 import type { ShapeName } from './shapes'
+import { onVaultOpen, onVaultState, tabsHidden } from './vault'
 
 export const MAIN = 'main'
 const KEY = 'sondra:profile'
@@ -217,6 +218,11 @@ interface ProfileState {
 const first = load()
 export const useProfiles = create<ProfileState>(() => ({ file: first, active: loadActive(first), syncedAt: null, problem: null }))
 
+onVaultOpen(() => {
+  const file = load()
+  useProfiles.setState({ file, active: loadActive(file) })
+})
+
 /** For a change that a sync round made itself: no new round for it. */
 let applying = false
 
@@ -371,10 +377,13 @@ export function copyMerkProgress(profileId: string, ids: string[]): void {
   store({ ...file, overlay: { ...file.overlay, [profileId]: mine } })
 }
 
+const NOTHING: SavedLinkItem[] = []
 let viewCache: { items: SavedLinkItem[]; file: ProfileFile; active: string; view: SavedLinkItem[] } | null = null
 
 /** The Merkliste as the active profile sees it: hidden series gone, own progress laid over. Same array while nothing changed. */
 export function merkView(): SavedLinkItem[] {
+  // Behind the lock (1.3.9): nothing of the list shows anywhere — not on the start page, in the search or the player.
+  if (tabsHidden()) return NOTHING
   const items = merkItems()
   const { file, active } = useProfiles.getState()
   if (viewCache && viewCache.items === items && viewCache.file === file && viewCache.active === active) return viewCache.view
@@ -395,7 +404,9 @@ export function merkView(): SavedLinkItem[] {
 function subscribeView(listener: () => void): () => void {
   const stopList = onMerkliste(listener)
   const stopProfiles = useProfiles.subscribe(listener)
+  const stopVault = onVaultState(listener)
   return () => {
+    stopVault()
     stopList()
     stopProfiles()
   }

@@ -17,6 +17,7 @@ import { seriesKey } from './manga'
 import { getLesen, setLesen } from './lesenStore'
 import { DEFAULT_SETTINGS, readSettings, type ReaderSettings } from './mangaMemory'
 import { readerHand, type Hand } from './readerDevice'
+import { onVaultOpen } from './vault'
 
 export type SeriesKind = 'manga' | 'manhwa' | 'comic'
 
@@ -285,6 +286,11 @@ export function setKindPreset(hand: Hand, kind: PresetKind, patch: Partial<Reade
   setLesen(PRESETS_KEY, JSON.stringify({ ...own, [hand]: handOwn }))
   useKindPresets.setState({ presets: readKindPresets() })
 }
+
+onVaultOpen(() => {
+  reloadSeriesPrefs()
+  useKindPresets.setState({ presets: readKindPresets() })
+})
 
 /* -- Recognising the kind --------------------------------------------------------------------------------------- */
 

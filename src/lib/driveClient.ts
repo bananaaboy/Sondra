@@ -12,6 +12,8 @@
  * whole Drive.
  */
 
+import { inParents, walkDrive } from './driveWalk'
+
 export type DriveErrorCode =
   | 'not-configured'
   | 'unauthorized'
@@ -605,15 +607,14 @@ export function createDriveClient({
       if (!own) return { files, dirs: dirs.sort(), dirIds, truncated }
       const twins = under?.length ? (await allFoldersAt(under)).filter((id) => id !== own) : []
       dirIds[''] = own
-      const queue: { id: string; path: string }[] = [own, ...twins].map((id) => ({ id, path: '' }))
-      while (queue.length > 0) {
-        const { id, path } = queue.shift()!
-        let pageToken = ''
-        do {
+      let heard = 0
+      await walkDrive<DriveFile>({
+        start: [own, ...twins].map((id) => ({ id, path: '' })),
+        async list(ids, pageToken) {
           if (aborted(signal)) throw new DOMException('Abgebrochen', 'AbortError')
           const page = await json<{ files?: Record<string, unknown>[]; nextPageToken?: string }>(
             `${endpoints.api}/files?${query({
-              q: `${quote(id)} in parents and trashed = false`,
+              q: `${inParents(ids, quote)} and trashed = false`,
               fields: `nextPageToken,files(${FILE_FIELDS},parents,appProperties)`,
               spaces: 'drive',
               pageSize: '1000',
@@ -621,25 +622,28 @@ export function createDriveClient({
             })}`,
             { signal },
           )
-          for (const raw of page.files ?? []) {
-            const entry = asFile(raw)
-            const inside = path ? `${path}/${entry.name}` : entry.name
-            if (entry.mimeType === FOLDER_TYPE) {
-              if (!(inside in dirIds)) {
-                dirs.push(inside)
-                dirIds[inside] = entry.id
-              }
-              queue.push({ id: entry.id, path: inside })
-            } else if (files.length >= limit) {
-              truncated = true
-            } else {
-              files.push({ ...entry, path: inside })
+          return { entries: (page.files ?? []).map(asFile), next: page.nextPageToken }
+        },
+        parentsOf: (entry) => entry.parents,
+        onAnswer: (entries) => onProgress?.(Math.min(limit, (heard += entries))),
+        take(entry, path) {
+          const inside = path ? `${path}/${entry.name}` : entry.name
+          if (entry.mimeType === FOLDER_TYPE) {
+            if (!(inside in dirIds)) {
+              dirs.push(inside)
+              dirIds[inside] = entry.id
             }
+            return { id: entry.id, path: inside }
           }
-          onProgress?.(files.length)
-          pageToken = page.nextPageToken ?? ''
-        } while (pageToken && !truncated)
-      }
+          if (files.length >= limit) {
+            truncated = true
+            return false
+          }
+          files.push({ ...entry, path: inside })
+          return null
+        },
+      })
+      onProgress?.(files.length)
       return { files, dirs: dirs.sort(), dirIds, truncated }
     },
 

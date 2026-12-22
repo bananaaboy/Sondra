@@ -1,5 +1,6 @@
 package ch.lizge.sondra;
 
+import android.content.pm.PackageManager;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
@@ -60,6 +61,20 @@ final class Fingerprint {
         return "no-hardware";
     }
 
+    /** What the phone has a sensor for (1.3.9). Whether a face counts as strong enough for a key, the phone decides. */
+    boolean hasFinger() {
+        return activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_FINGERPRINT);
+    }
+
+    boolean hasFace() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_FACE);
+    }
+
+    private String sense() {
+        if (hasFace()) return hasFinger() ? "Fingerabdruck oder Gesicht" : "Gesicht";
+        return "Fingerabdruck";
+    }
+
     /** Wraps the page's data key behind a fresh Keystore key; answers base64(iv ‖ sealed). */
     void enroll(String keyBase64, Done done) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -92,7 +107,7 @@ final class Fingerprint {
             return;
         }
         final byte[] key = plain;
-        ask(cipher, "Fingerabdruck für Sondra", "Danach öffnet Ihr Fingerabdruck Merkliste und „Lesen“ statt des PINs.", new Done() {
+        ask(cipher, sense() + " für Sondra", "Danach entsperren Sie Sondra auch so — PIN, Muster oder Passwort gelten weiter.", new Done() {
             @Override
             public void ok(String ignored) {
                 try {
@@ -220,7 +235,7 @@ final class Fingerprint {
             BiometricPrompt.Builder builder = new BiometricPrompt.Builder(activity)
                     .setTitle(title)
                     .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                    .setNegativeButton("PIN eingeben", main, (dialog, which) -> {
+                    .setNegativeButton("Anders entsperren", main, (dialog, which) -> {
                         // The platform prompt calls this instead of an error.
                         if (running == signal) running = null;
                         done.failed("cancelled");

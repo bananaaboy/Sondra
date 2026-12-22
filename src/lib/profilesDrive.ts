@@ -5,6 +5,7 @@
  * `profiles.ts` so that module (used by the Merkliste everywhere) does not pull Drive in.
  */
 import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, useDrive } from './googleDrive'
+import { onVaultOpen, vaultWritable } from './vault'
 import { PROFILE_FILE as FILE, PROFILE_PATH as PATH, applyProfileFile, mergeProfileFiles, onProfilesChanged, readProfileFile, useProfiles, type ProfileFile } from './profiles'
 
 const keyOf = (file: ProfileFile) => JSON.stringify(file)
@@ -40,6 +41,7 @@ async function round(): Promise<void> {
 let running: Promise<void> | null = null
 let again = false
 export function syncProfiles(): Promise<void> {
+  if (!vaultWritable()) return Promise.resolve()
   if (running) {
     again = true
     return running
@@ -65,6 +67,7 @@ export function watchProfiles(): void {
     timer = window.setTimeout(() => void syncProfiles(), 2500)
   })
   void syncProfiles()
+  onVaultOpen(() => window.setTimeout(() => void syncProfiles(), 0))
   // Signed in to Drive later: a round right then.
   useDrive.subscribe((state, before) => {
     if (state.connected && !before.connected) void syncProfiles()

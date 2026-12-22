@@ -34,7 +34,7 @@
  * instant.
  */
 
-import { fetchHlsStream, fetchHlsTunnel, fetchMedia } from './download'
+import { fetchHlsStream, fetchMedia } from './download'
 import { loadFfmpeg, runFfmpeg } from './ffmpegClient'
 import { sanitizeFilename, withExtension } from './format'
 import {
@@ -47,7 +47,10 @@ import {
   type ServiceItem,
   type ServiceSettings,
 } from './service'
+import { isHlsStream, withSound } from './streamSound'
 import { serviceConnection, setServiceConnection } from './serviceState'
+
+export { isHlsStream }
 
 export interface StudioStream {
   id: string
@@ -84,6 +87,10 @@ export interface StudioStream {
    * put together here. Older answers say so only through the MIME type.
    */
   isHls?: boolean
+  /** The sound for a picture that comes without: fetched after it and joined here (`withSound`). */
+  sound?: StudioStream
+  /** The picture alone, as it was before `sound` came to it. */
+  picture?: StudioStream
 }
 
 export interface StudioResult {
@@ -161,6 +168,7 @@ export async function finishLocalJob(
   // full for the picture and then started over for the sound. A total is
   // only claimed for the last part, when nothing unknown comes after it.
   let before = 0
+  let sound: Uint8Array | null = null
   for (const [index, tunnel] of job.tunnels.entries()) {
     onNote?.(`Teil ${index + 1} von ${job.tunnels.length} wird geholt`)
     const last = index === job.tunnels.length - 1
@@ -169,8 +177,13 @@ export async function finishLocalJob(
     let bytes: Uint8Array
     if (job.isHls) {
       // Usually a playlist whose segments follow; from the yt-dlp bridge, the
-      // assembled media itself. `fetchHlsTunnel` tells the two apart.
-      bytes = await fetchHlsTunnel(tunnel, report, signal)
+      // assembled media itself. `fetchHlsStream` tells the two apart — and
+      // brings the sound along where the stream keeps it in a track of its own.
+      // Taken for the picture alone, such a video came without sound (to 1.3.8).
+      const stream = await fetchHlsStream(tunnel, (loaded) => report(loaded, null), signal)
+      bytes = stream.video
+      if (stream.audio && job.type === 'audio') bytes = stream.audio
+      else if (stream.audio && job.tunnels.length === 1 && job.type !== 'mute' && job.type !== 'gif') sound = stream.audio
     } else {
       bytes = (await fetchMedia(tunnel, (p) => report(p.receivedBytes, p.totalBytes), signal)).bytes
     }
@@ -178,6 +191,10 @@ export async function finishLocalJob(
     const name = `part${index}`
     inputs[name] = bytes
     names.push(name)
+  }
+  if (sound) {
+    inputs.sound = sound
+    names.push('sound')
   }
 
   onNote?.('Wird lokal zusammengefügt')
@@ -422,7 +439,7 @@ export async function resolveViaService(
       items: (data as any).items || [],
     }
   }
-  return data
+  return Array.isArray(data.streams) ? withSound(data) : data
 }
 
 export interface StreamProgress {
@@ -451,6 +468,27 @@ export async function downloadStream(
   if (stream.job) {
     const done = await finishLocalJob(stream.job, { onProgress, signal })
     return done.bytes
+  }
+
+  if (stream.sound && stream.picture) {
+    void loadFfmpeg().catch(() => undefined)
+    let before = 0
+    const report = (p: StreamProgress) => onProgress?.({ loaded: before + p.loaded, total: stream.bytes })
+    const picture = await downloadStream(stream.picture, { onProgress: report, signal })
+    before = picture.byteLength
+    const sound = await downloadStream(stream.sound, { onProgress: report, signal })
+    await loadFfmpeg()
+    const output = `out.${stream.ext}`
+    const { files } = await runFfmpeg({
+      input: { picture, sound },
+      output: [output],
+      args: ['-i', 'picture', '-i', 'sound', '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', output],
+      signal,
+      consumeInput: true,
+    })
+    const bytes = files[output]
+    if (!bytes || bytes.byteLength < 1024) throw new StudioError('merge', 'Bild und Ton liessen sich nicht zusammenfügen. Meist hilft eine andere Qualität.')
+    return bytes
   }
 
   if (stream.directUrl && isHlsStream(stream)) return downloadHls(stream.directUrl, onProgress, signal)
@@ -549,15 +587,6 @@ export async function downloadStream(
     at += part.byteLength
   }
   return whole
-}
-
-/** True when a stream is an HLS playlist to be put together here. */
-export function isHlsStream(stream: Pick<StudioStream, 'isHls' | 'mime' | 'ext'>): boolean {
-  return (
-    Boolean(stream.isHls) ||
-    /^application\/(?:vnd\.apple\.mpegurl|x-mpegurl)/i.test(stream.mime) ||
-    stream.ext.toLowerCase() === 'm3u8'
-  )
 }
 
 /**

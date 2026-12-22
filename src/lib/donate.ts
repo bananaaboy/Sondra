@@ -92,13 +92,24 @@ const CURRENCY = (typeof import.meta.env.VITE_SPENDEN_WAEHRUNG === 'string' && /
   ? import.meta.env.VITE_SPENDEN_WAEHRUNG.trim()
   : 'CHF')
 
+/**
+ * Donations are on hiatus (22.12.2026, 1.3.9): whatever address a build was given, no way to donate is shown anywhere.
+ * `false` brings the part back as it was — nothing else has to change.
+ */
+export const DONATIONS_PAUSED: boolean = true
+
+/** The setting that counts: the scenarios' own one, nothing while donations rest, else the build's. */
+export function donationSetting(seam: string | undefined, built: unknown, paused = DONATIONS_PAUSED): unknown {
+  return seam ?? (paused ? '' : built)
+}
+
 let route: DonationRoute | undefined
 
 /** Which way to donate exists here: fixed at build time, read on first use. */
 export function donationRoute(): DonationRoute {
   // The seam for the browser scenarios: a setting without a build of its own.
   const seam = (globalThis as { __sondraSpendenTest?: string }).__sondraSpendenTest
-  if (route === undefined) route = readDonationSetting(seam ?? import.meta.env.VITE_SPENDEN_URL, CURRENCY)
+  if (route === undefined) route = readDonationSetting(donationSetting(seam, import.meta.env.VITE_SPENDEN_URL), CURRENCY)
   return route
 }
 

@@ -127,8 +127,11 @@ check(
   }),
 )
 check('… und schreibt „Kino“ auch nicht wieder nach Drive', !inDrive('Sondra-Kalender.json')?.events?.some((entry) => entry.id === 'kal-kino'))
-const laptopLog = await read(laptop.page, 'sondra:lesen:tagebuch')
-check('Der Laptop hat jetzt auch das Kapitel vom Handy im Tagebuch', laptopLog?.years?.[year]?.some((entry) => entry.id === 'ch:solo:Kapitel 1'))
+// The journal comes last of the three files.
+check(
+  'Der Laptop hat jetzt auch das Kapitel vom Handy im Tagebuch',
+  await until('Tagebuch am Laptop', async () => (await read(laptop.page, 'sondra:lesen:tagebuch'))?.years?.[year]?.some((entry) => entry.id === 'ch:solo:Kapitel 1')),
+)
 
 /* -- „Weiter bei“: left on the laptop, offered on the phone ------------------------------------------------------- */
 await laptop.page.evaluate(() => (location.hash = '#abspielen'))

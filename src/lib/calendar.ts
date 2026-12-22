@@ -21,6 +21,7 @@
 import { create } from 'zustand'
 
 import type { Airing } from './merkliste'
+import { onVaultOpen } from './vault'
 
 export type Repeat = 'none' | 'daily' | 'weekly'
 
@@ -284,6 +285,7 @@ function read(): CalEvent[] {
 
 const initial = typeof localStorage === 'undefined' ? [] : read()
 export const useCalendar = create<{ events: CalEvent[]; saveFailed: boolean }>(() => ({ events: initial, saveFailed: false }))
+onVaultOpen(() => useCalendar.setState({ events: read(), saveFailed: false }))
 
 function write(events: CalEvent[]): void {
   let saveFailed = false

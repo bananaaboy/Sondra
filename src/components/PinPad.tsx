@@ -57,7 +57,7 @@ export function PinPad({
   /** The PIN was right: the shapes spin open. */
   opening?: boolean
   /** The fingerprint key, when a finger can open. */
-  fingerprint?: { onPress: () => void; busy?: boolean } | null
+  fingerprint?: { onPress: () => void; busy?: boolean; label: string; face?: boolean } | null
   /** What is being entered, for screen readers. */
   label: string
   min?: number
@@ -151,8 +151,8 @@ export function PinPad({
               </ShapeKey>
             ))}
             {fingerprint && length !== null ? (
-              <ShapeKey size="rail" label="Mit Fingerabdruck entsperren" own="burst" quiet disabled={off || fingerprint.busy} onPress={() => (haptic('tap'), fingerprint.onPress())}>
-                <FingerprintIcon size={20} />
+              <ShapeKey size="rail" label={fingerprint.label} own="burst" quiet disabled={off || fingerprint.busy} onPress={() => (haptic('tap'), fingerprint.onPress())}>
+                <BioIcon face={fingerprint.face} size={20} />
               </ShapeKey>
             ) : (
               <span aria-hidden />
@@ -187,8 +187,8 @@ export function PinPad({
             <span className="text-small font-semibold">Weiter</span>
           </ShapeKey>
         ) : fingerprint ? (
-          <ShapeKey size="pad" label="Mit Fingerabdruck entsperren" own="burst" quiet disabled={off || fingerprint.busy} onPress={() => (haptic('tap'), fingerprint.onPress())}>
-            <FingerprintIcon />
+          <ShapeKey size="pad" label={fingerprint.label} own="burst" quiet disabled={off || fingerprint.busy} onPress={() => (haptic('tap'), fingerprint.onPress())}>
+            <BioIcon face={fingerprint.face} />
           </ShapeKey>
         ) : (
           <span aria-hidden />
@@ -338,6 +338,17 @@ function BackIcon({ size }: { size: number }) {
     <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7 6-7z" />
       <path d="M12.5 9.5l5 5M17.5 9.5l-5 5" />
+    </svg>
+  )
+}
+
+/** The finger, or a face where the device knows people by theirs. */
+export function BioIcon({ face, size = 28 }: { face?: boolean; size?: number }) {
+  if (!face) return <FingerprintIcon size={size} />
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+      <path d="M9 9.5v1M15 9.5v1M12 9.5v3.2h-.9M9 15.2c1.8 1.3 4.2 1.3 6 0" />
     </svg>
   )
 }

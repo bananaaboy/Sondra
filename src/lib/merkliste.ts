@@ -40,6 +40,7 @@ import {
   type SqliteAppStateEntry,
   type SqliteLesenSnapshot,
 } from './sqlite'
+import { onVaultOpen, vaultWritable } from './vault'
 import type {
   AniworldLanguagePref,
   AudioFilePref,
@@ -387,8 +388,8 @@ const REMOVED_KEY = 'sondra:merkliste_removed'
 
 let appStateStore: Record<string, SqliteAppStateEntry> = {}
 
-function loadInitialSnapshot(): { items: SavedLinkItem[]; removals: Record<string, number>; appState: Record<string, SqliteAppStateEntry> } {
-  const fromProject = getProjectToolState<unknown>(PROJECT_KEY)
+function loadInitialSnapshot(project = true): { items: SavedLinkItem[]; removals: Record<string, number>; appState: Record<string, SqliteAppStateEntry> } {
+  const fromProject = project ? getProjectToolState<unknown>(PROJECT_KEY) : null
   if (Array.isArray(fromProject)) {
     return {
       items: fromProject.map((item) => normalize(item as Partial<SavedLinkItem>)),
@@ -442,7 +443,14 @@ const listeners = new Set<() => void>()
 /** False once the device refused to store the list — a cover too large, most often. */
 let lastSaveOk = true
 
+/** The list as a saved project carries it — never while it is locked: an empty one would wipe the list where it opens. */
+function tellProject(): void {
+  if (vaultWritable()) setProjectToolState(PROJECT_KEY, items)
+}
+
 function persistSqliteSnapshot(): void {
+  // Locked (`vault.ts`): the list was not read, so nothing is written over it; what is added meanwhile joins it on opening.
+  if (!vaultWritable()) return
   if (typeof localStorage !== 'undefined') {
     try {
       const dbBytes = serializeSondraSqlite({
@@ -467,7 +475,7 @@ function persistSqliteSnapshot(): void {
   } else {
     lastSaveOk = true
   }
-  setProjectToolState(PROJECT_KEY, items)
+  tellProject()
 }
 
 if (
@@ -496,7 +504,11 @@ function flushSqlite(): void {
 function persist(): void {
   if (typeof localStorage === 'undefined') {
     lastSaveOk = true
-    setProjectToolState(PROJECT_KEY, items)
+    tellProject()
+    return
+  }
+  if (!vaultWritable()) {
+    lastSaveOk = true
     return
   }
   try {
@@ -507,7 +519,7 @@ function persist(): void {
   } catch {
     lastSaveOk = false
   }
-  setProjectToolState(PROJECT_KEY, items)
+  tellProject()
   if (sqliteTimer !== null) clearTimeout(sqliteTimer)
   sqliteTimer = setTimeout(() => {
     sqliteTimer = null
@@ -522,7 +534,25 @@ if (typeof document !== 'undefined') {
     if (document.visibilityState === 'hidden') flushSqlite()
   })
 }
-setProjectToolState(PROJECT_KEY, items)
+tellProject()
+
+/**
+ * The PIN opened a page that was already running (1.3.9): the list as it is kept, and what was put on it meanwhile —
+ * a series added from the downloader, a project opened — joins it.
+ */
+onVaultOpen(() => {
+  const added = items
+  const removedNow = removals
+  const kept = loadInitialSnapshot(false)
+  const known = new Set(kept.items.map((item) => item.id))
+  const fresh = added.filter((item) => !known.has(item.id))
+  items = fresh.length ? [...kept.items, ...fresh] : kept.items
+  removals = { ...kept.removals, ...removedNow }
+  appStateStore = kept.appState
+  if (fresh.length || Object.keys(removedNow).length) persist()
+  else tellProject()
+  listeners.forEach((listener) => listener())
+})
 
 export function getSqliteAppState<T = unknown>(key: string, fallback?: T): T {
   const entry = appStateStore[key]
@@ -683,9 +713,11 @@ if (typeof window !== 'undefined') {
   })
   // Another window of the app changed the list.
   window.addEventListener('storage', (event) => {
+    // Read through the guard, which opens a sealed value; the event itself carries it as it lies there.
+    if ((event.key === SQLITE_KEY || event.key === KEY) && !vaultWritable()) return
     if (event.key === SQLITE_KEY && event.newValue) {
       try {
-        const snap = deserializeSondraSqlite(event.newValue)
+        const snap = deserializeSondraSqlite(localStorage.getItem(SQLITE_KEY) ?? '')
         items = snap.items.map((item) => normalize(item as Partial<SavedLinkItem>))
         removals = snap.removed ?? removals
         appStateStore = snap.appState ?? appStateStore
@@ -697,7 +729,9 @@ if (typeof window !== 'undefined') {
     }
     if (event.key !== KEY) return
     try {
-      const parsed: unknown = event.newValue ? JSON.parse(event.newValue) : []
+      const now = localStorage.getItem(KEY)
+      if (event.newValue && now === null) return
+      const parsed: unknown = now ? JSON.parse(now) : []
       if (!Array.isArray(parsed)) return
       items = parsed.map((item) => normalize(item as Partial<SavedLinkItem>))
       listeners.forEach((listener) => listener())

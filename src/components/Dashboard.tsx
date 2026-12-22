@@ -100,6 +100,7 @@ import { FamilySwitch } from './FamilySwitch'
 import { RestoreOffer } from './RestoreOffer'
 import { PANELS } from './panelMeta'
 import { ToolHead } from './PageHead'
+import { VaultGate } from './VaultGate'
 import { Button } from './ui/primitives'
 
 /* -------------------------------------------------------------------------- */
@@ -404,9 +405,21 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
                 {panel === 'start' ? <Home /> : null}
                 {panel === 'folder' ? <FolderPanel /> : null}
 
-                {panel === 'merkliste' ? <MerklistePanel /> : null}
-                {panel === 'calendar' ? <CalendarPanel /> : null}
-                {panel === 'reader' ? <LesenPanel /> : null}
+                {panel === 'merkliste' ? (
+                  <VaultGate what="Die Merkliste">
+                    <MerklistePanel />
+                  </VaultGate>
+                ) : null}
+                {panel === 'calendar' ? (
+                  <VaultGate what="Der Kalender">
+                    <CalendarPanel />
+                  </VaultGate>
+                ) : null}
+                {panel === 'reader' ? (
+                  <VaultGate what="„Lesen“">
+                    <LesenPanel />
+                  </VaultGate>
+                ) : null}
                 {panel === 'gallery' ? <GalleryPanel /> : null}
                 {panel === 'devices' ? <DevicesPanel /> : null}
                 {panel === 'converter' ? <ConverterPanel /> : null}

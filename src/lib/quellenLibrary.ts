@@ -20,6 +20,7 @@ import { chapterKey, markChapters, readStands, seriesKey, standKey, isFinished, 
 import { prefsOf, setSeriesPrefs } from './mangaSeries'
 import { onlinePageUrl, phoneRoot, quellen, QuellenError, type QChapter, type QInstalled, type QManga, type QSource } from './quellen'
 import { markQueued, noteBookChapters, useNewChapters } from './newChapters'
+import { onVaultOpen } from './vault'
 
 /* -- Languages ------------------------------------------------------------------------------------------- */
 
@@ -180,6 +181,7 @@ export const useBooks = create<{ books: QBook[] }>(() => ({ books: loadBooks() }
 
 /** After `hydrateLesen` found the list newer elsewhere. */
 export const reloadBooks = () => useBooks.setState({ books: loadBooks() })
+onVaultOpen(reloadBooks)
 
 function writeBooks(books: QBook[]) {
   setLesen(BOOKS_KEY, JSON.stringify(books))

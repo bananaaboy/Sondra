@@ -6,8 +6,16 @@
  * seals every guarded value with XChaCha20-Poly1305 (`@noble/ciphers`, synchronous, so `localStorage` keeps its
  * synchronous answers); the data key itself lies only wrapped — AES-GCM under a key derived from the PIN with
  * PBKDF2-SHA-256 (600 000 rounds, a salt of its own). Neither the PIN nor either key is ever written down; the data
- * key lives in this page's memory from the unlocking until the page goes. Without the PIN the values are noise, and
- * the page does not load the rest of Sondra before it is given (`main.tsx`).
+ * key lives in this page's memory from the unlocking until the page goes. Without the PIN the values are noise.
+ *
+ * How much is locked (1.3.9, `scope`): by default the tabs „Merkliste“ (with the Kalender made from it) and „Lesen“ —
+ * Sondra starts, everything else works, and those tabs stand behind the lock (`components/VaultGate.tsx`). While they
+ * are locked, reads of what is guarded answer null and **writes to it are dropped**, so nothing sealed is ever
+ * overwritten by a page that could not read it; the stores read themselves again on `onVaultOpen`. „Alles sperren“ is
+ * the lock as it was: nothing of Sondra loads before the PIN (`main.tsx`).
+ *
+ * The secret is a PIN, a password or a pattern (`method`) — one way of deriving the key for all three. „PIN“ below
+ * means whichever it is.
  *
  * What is guarded: `localStorage` keys of the Merkliste, „Lesen“, Comick, the calendar, the player's places, what
  * was downloaded, the Drive token of the hour (`isGuarded`) — through a shim on `Storage.prototype` — and, through
@@ -25,11 +33,17 @@ import { ANDROID_BRIDGE } from './android'
 
 const META = 'sondra:sperre'
 const FAILS = 'sondra:sperre:fehl'
+const SCOPE_NEWS = 'sondra:sperre:umgestellt'
 /** Marks a sealed value in `localStorage` and in the copies of „Lesen“. */
 const TEXT_MARK = '§S1:'
 /** The first 16 bytes of a sealed database. */
 const BYTES_MARK = new TextEncoder().encode('SondraSperre1\0\0\0')
 const ROUNDS = 600_000
+
+/** `tabs`: Merkliste (with the Kalender) and „Lesen“; `all`: Sondra as a whole. */
+export type VaultScope = 'tabs' | 'all'
+/** A pattern is the row of its dots, 1–9 from the top left („1478“), and derived like a PIN. */
+export type VaultMethod = 'pin' | 'password' | 'pattern'
 
 export interface VaultMeta {
   v: 1
@@ -40,6 +54,10 @@ export interface VaultMeta {
   wrapped: string
   /** Lock again after this many minutes in the background; 0 = only when Sondra starts. */
   idle: number
+  /** What the tabs' lock covers: „Merkliste“ and „Lesen“, or all of Sondra. Missing on a PIN from before 1.3.9 (all). */
+  scope?: VaultScope
+  /** How it is entered. Missing before 1.3.9: a PIN when `digits`, else a password. */
+  method?: VaultMethod
   /** Digits only: the phone then offers its number pad. */
   digits?: boolean
   /** How many digits (1.2.22): the lock screen shows as many dots and opens by itself at the last one. */
@@ -88,9 +106,18 @@ const EXACT = new Set([
   'sondra:archiv',
 ])
 const PREFIXES = ['sondra:lesen:', 'sondra:comick:']
+/**
+ * Guarded only when all of Sondra is locked: the player, the downloader and Google Drive work beside the locked tabs
+ * and need these at once.
+ */
+const ONLY_ALL = new Set(['sondra:download_history', 'sondra:abspielen:stellen', 'sondra:abspielen:marken', 'sondra:abspielen:vorspann', 'sondra:drive:token'])
+
+/** The scope that holds now; kept beside the record so `isGuarded` need not parse it for every key. */
+let scopeNow: VaultScope = 'all'
 
 /** Whether a `localStorage` key is one the PIN guards. */
 export function isGuarded(key: string): boolean {
+  if (scopeNow === 'tabs' && ONLY_ALL.has(key)) return false
   return EXACT.has(key) || PREFIXES.some((prefix) => key.startsWith(prefix))
 }
 
@@ -126,6 +153,105 @@ export function vaultSet(): boolean {
 /** Whether the guarded data can be read now (no PIN, or the PIN was given). */
 export function vaultOpen(): boolean {
   return !vaultSet() || dataKey !== null
+}
+
+/** A PIN is set, was not given, and is not being taken away right now: guarded data can neither be read nor written. */
+const lockedNow = (): boolean => dataKey === null && openingKey === null && vaultSet()
+/** For the copies beside `localStorage` and the rounds with Drive: they stand still while the data is locked. */
+// Without the shim nothing is sealed (the checks under Node), so nothing is locked either.
+export const vaultWritable = (): boolean => raw === null || !lockedNow()
+
+/* -- The locked tabs (1.3.9) ----------------------------------------------------------------------------- */
+
+/** The tabs were locked again while the page goes on (a film, a download): the key stays, what they hold does not show. */
+let gated = false
+let shown = { open: true, hidden: false }
+const watchers = new Set<() => void>()
+
+/** What the page may show: `open` — guarded data can be read; `hidden` — the tabs stand behind the lock. */
+export const vaultState = (): { open: boolean; hidden: boolean } => shown
+/** Whether „Merkliste“, Kalender and „Lesen“ (and anything taken from them elsewhere) must not show now. */
+export const tabsHidden = (): boolean => shown.hidden
+export function onVaultState(listener: () => void): () => void {
+  watchers.add(listener)
+  return () => watchers.delete(listener)
+}
+/** Told when `armed()` may have changed: the apps keep their window covered only then (`privacyCover.ts`). */
+const armers = new Set<() => void>()
+export function onArmedChange(listener: () => void): () => void {
+  armers.add(listener)
+  return () => armers.delete(listener)
+}
+function publish(): void {
+  for (const listener of armers) listener()
+  const open = vaultOpen()
+  const hidden = vaultSet() && (!open || gated)
+  if (open === shown.open && hidden === shown.hidden) return
+  shown = { open, hidden }
+  for (const listener of watchers) listener()
+}
+
+/** Runs when the PIN opened the data in a page that was already running: every store reads its part again. */
+const openers = new Set<() => void>()
+export function onVaultOpen(job: () => void): () => void {
+  openers.add(job)
+  return () => openers.delete(job)
+}
+/** The data key is there: the stores read again, then the tabs show. */
+function opened(key: Uint8Array): void {
+  const before = dataKey
+  dataKey = key
+  plainCache.clear()
+  gated = false
+  // A PIN from before 1.3.9 locked everything; from now on the two tabs, as said once in a line (`VaultGate.tsx`).
+  if (readMeta()?.scope === undefined && readMeta()) {
+    setVaultScope('tabs')
+    if (raw) raw.set.call(localStorage, SCOPE_NEWS, '1')
+  }
+  if (!before) readAgain()
+  publish()
+}
+function readAgain(): void {
+  for (const job of openers) {
+    try {
+      job()
+    } catch (error) {
+      console.error('Sperre: ein Teil liess sich nicht neu lesen', error)
+    }
+  }
+}
+/** Locks the tabs again without starting the page over; the PIN opens them again. */
+export function gateTabs(): void {
+  if (!dataKey || scopeNow !== 'tabs') return
+  gated = true
+  publish()
+}
+
+/** What is locked from now on. What only „Alles“ guards is sealed or laid open at once. */
+export function setVaultScope(scope: VaultScope): boolean {
+  const meta = readMeta()
+  if (!meta || !dataKey || !raw) return false
+  for (const key of ONLY_ALL) {
+    const stored = raw.get.call(localStorage, key)
+    const plain = stored === null ? null : openText(stored)
+    if (plain === null) continue
+    try {
+      raw.set.call(localStorage, key, scope === 'all' ? sealText(plain) : plain)
+    } catch {
+      raw.remove.call(localStorage, key)
+    }
+  }
+  plainCache.clear()
+  writeMeta({ ...meta, scope })
+  publish()
+  return true
+}
+/** Whether the change of 1.3.9 (only the two tabs) is still to be said, and that it was. */
+export function scopeNews(): boolean {
+  return Boolean(raw && raw.get.call(localStorage, SCOPE_NEWS)) && scopeNow === 'tabs' && vaultSet()
+}
+export function scopeNewsSeen(): void {
+  if (raw) raw.remove.call(localStorage, SCOPE_NEWS)
 }
 
 /** Text sealed with the data key when a PIN is set and given; as it is otherwise. */
@@ -193,6 +319,33 @@ let shimmed = false
 export function installVaultShim(): void {
   if (shimmed || !raw || typeof window === 'undefined') return
   shimmed = true
+  scopeNow = readMeta()?.scope ?? 'all'
+  publish()
+  // Another window of Sondra: what it wrote is read anew; a PIN it set or took away holds here too.
+  if (typeof window.addEventListener === 'function') {
+    let had = vaultSet()
+    window.addEventListener('storage', (event) => {
+      if (event.key !== null) plainCache.delete(event.key)
+      else plainCache.clear()
+      if (event.key !== null && event.key !== META) return
+      const meta = readMeta()
+      const scopeBefore = scopeNow
+      scopeNow = meta?.scope ?? 'all'
+      // Set over there: this page holds everything plain and has no key to seal it with — it starts again, locked. The
+      // same where „Alles“ was chosen over there and this page has no key, and where a full lock is no longer one.
+      if (!dataKey && had !== (meta !== null) && (meta !== null || scopeBefore === 'all')) return window.location.reload()
+      if (!dataKey && meta && scopeBefore !== scopeNow) return window.location.reload()
+      if (!meta && had) {
+        const locked = dataKey === null
+        dataKey = null
+        gated = false
+        plainCache.clear()
+        if (locked) readAgain()
+      }
+      had = meta !== null
+      publish()
+    })
+  }
   Storage.prototype.getItem = function (this: Storage, key: string) {
     if (!isLocal(this) || !isGuarded(String(key))) return raw.get.call(this, key)
     const name = String(key)
@@ -206,6 +359,8 @@ export function installVaultShim(): void {
   Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
     const name = String(key)
     if (!isLocal(this) || !isGuarded(name) || !dataKey) {
+      // Locked: what lies there is sealed and was not read — nothing goes over it.
+      if (isLocal(this) && isGuarded(name) && lockedNow()) return
       plainCache.delete(name)
       return raw.set.call(this, key, value)
     }
@@ -214,7 +369,10 @@ export function installVaultShim(): void {
     plainCache.set(name, text)
   }
   Storage.prototype.removeItem = function (this: Storage, key: string) {
-    if (isLocal(this)) plainCache.delete(String(key))
+    if (isLocal(this)) {
+      if (isGuarded(String(key)) && lockedNow()) return
+      plainCache.delete(String(key))
+    }
     return raw.remove.call(this, key)
   }
 }
@@ -243,6 +401,7 @@ function readMeta(): VaultMeta | null {
 }
 function writeMeta(meta: VaultMeta | null): void {
   if (!raw) return
+  scopeNow = meta?.scope ?? 'all'
   if (meta) raw.set.call(localStorage, META, JSON.stringify(meta))
   else raw.remove.call(localStorage, META)
 }
@@ -251,7 +410,7 @@ async function wrapKey(pin: string, salt: Uint8Array, rounds: number): Promise<C
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin.normalize('NFC')), 'PBKDF2', false, ['deriveKey'])
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations: rounds }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
-async function wrap(pin: string, key: Uint8Array, idle: number): Promise<VaultMeta> {
+async function wrap(pin: string, key: Uint8Array, idle: number, method: VaultMethod): Promise<VaultMeta> {
   const salt = random(16)
   const iv = random(12)
   const kek = await wrapKey(pin, salt, ROUNDS)
@@ -260,7 +419,8 @@ async function wrap(pin: string, key: Uint8Array, idle: number): Promise<VaultMe
   both.set(iv)
   both.set(wrapped, 12)
   const digits = /^\d+$/.test(pin)
-  return { v: 1, rounds: ROUNDS, salt: b64(salt), wrapped: b64(both), idle, digits, ...(digits ? { length: pin.length } : {}) }
+  // A pattern keeps no length: how many dots it has is part of what is not said.
+  return { v: 1, rounds: ROUNDS, salt: b64(salt), wrapped: b64(both), idle, digits, method, ...(digits && method === 'pin' ? { length: pin.length } : {}) }
 }
 async function unwrap(pin: string, meta: VaultMeta): Promise<Uint8Array | null> {
   try {
@@ -305,10 +465,9 @@ export async function unlock(pin: string): Promise<boolean> {
   const key = await unwrap(pin, meta)
   noteFail(key !== null)
   if (!key) return false
-  dataKey = key
-  plainCache.clear()
   // A PIN set with 1.2.21 kept no length: learnt now, so the dots are right next time.
-  if (meta.digits && !meta.length && /^\d+$/.test(pin)) writeMeta({ ...meta, length: pin.length })
+  if (methodOf(meta) === 'pin' && !meta.length && /^\d+$/.test(pin)) writeMeta({ ...meta, length: pin.length })
+  opened(key)
   return true
 }
 
@@ -322,22 +481,36 @@ export async function checkPin(pin: string): Promise<boolean> {
   return key !== null
 }
 
+const methodOf = (meta: Pick<VaultMeta, 'method' | 'digits'>): VaultMethod => (meta.method === 'pattern' || meta.method === 'password' || meta.method === 'pin' ? meta.method : meta.digits ? 'pin' : 'password')
+/** How the account's shared secret is entered. */
+export const lockMethod = (lock: SharedLock): VaultMethod => methodOf(lock)
+
+export interface VaultSettings {
+  idle: number
+  digits: boolean
+  length: number | null
+  bio: BioRecord['kind'] | null
+  shared: number | null
+  method: VaultMethod
+  scope: VaultScope
+}
+
 /** The settings of the PIN, when one is set. */
-export function vaultSettings(): { idle: number; digits: boolean; length: number | null; bio: BioRecord['kind'] | null; shared: number | null } | null {
+export function vaultSettings(): VaultSettings | null {
   const meta = readMeta()
-  return meta ? { idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null, shared: meta.shared?.at ?? null } : null
+  return meta ? { method: methodOf(meta), scope: meta.scope ?? 'all', idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null, shared: meta.shared?.at ?? null } : null
 }
 
 /* -- One PIN for every device (1.3.1, the Drive side in `vaultShare.ts`) ------------------------------------- */
 
 /** What travels to Drive: the wrapped key and how to unwrap it — never the fingerprint's copy, which is this device's. */
-export type SharedLock = Pick<VaultMeta, 'v' | 'rounds' | 'salt' | 'wrapped' | 'digits' | 'length'>
+export type SharedLock = Pick<VaultMeta, 'v' | 'rounds' | 'salt' | 'wrapped' | 'digits' | 'length' | 'method'>
 
 /** This device's PIN as the others take it; null without a PIN. */
 export function lockToShare(): SharedLock | null {
   const meta = readMeta()
   if (!meta) return null
-  return { v: 1, rounds: meta.rounds, salt: meta.salt, wrapped: meta.wrapped, ...(meta.digits ? { digits: true } : {}), ...(meta.length ? { length: meta.length } : {}) }
+  return { v: 1, rounds: meta.rounds, salt: meta.salt, wrapped: meta.wrapped, method: methodOf(meta), ...(meta.digits ? { digits: true } : {}), ...(meta.length ? { length: meta.length } : {}) }
 }
 
 /** Marks the PIN as shared (at `at`) or as this device's own again. */
@@ -356,7 +529,7 @@ export function markShared(at: number | null): void {
 export function takeSharedChange(lock: SharedLock, at: number): void {
   const meta = readMeta()
   if (!meta?.shared) return
-  writeMeta({ ...meta, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, digits: lock.digits === true, ...(lock.length ? { length: lock.length } : { length: undefined }), shared: { at } })
+  writeMeta({ ...meta, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, digits: lock.digits === true, method: methodOf(lock), ...(lock.length ? { length: lock.length } : { length: undefined }), shared: { at } })
 }
 
 /**
@@ -370,9 +543,15 @@ export async function adoptShared(pin: string, lock: SharedLock, at: number): Pr
   if (!key) return false
   const old = dataKey
   const idle = readMeta()?.idle ?? 0
+  // What is locked is this device's own choice; a device without a PIN begins with the two tabs.
+  const scope = readMeta()?.scope ?? 'tabs'
   const hadBio = Boolean(readMeta()?.bio)
   openingKey = old
   dataKey = key
+  scopeNow = scope
+  const next: VaultMeta = { v: 1, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, idle, scope, method: methodOf(lock), digits: lock.digits === true, ...(lock.length ? { length: lock.length } : {}), shared: { at } }
+  // The way to the key lies there before anything is sealed with it.
+  if (!old) writeMeta(next)
   try {
     rewriteLocal(old)
     await resealCopies()
@@ -380,7 +559,9 @@ export async function adoptShared(pin: string, lock: SharedLock, at: number): Pr
     openingKey = null
   }
   if (hadBio) await forgetFingerprint()
-  writeMeta({ v: 1, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, idle, digits: lock.digits === true, ...(lock.length ? { length: lock.length } : {}), shared: { at } })
+  writeMeta(next)
+  gated = false
+  publish()
   return true
 }
 
@@ -396,25 +577,18 @@ export async function dropPinOpen(): Promise<boolean> {
     rewriteLocal(key)
     await resealCopies()
   } finally {
+    // The record goes first: between the two nothing may count as locked, or what is written then would be dropped.
+    writeMeta(null)
     openingKey = null
   }
+  gated = false
   await forgetFingerprint()
-  writeMeta(null)
+  publish()
   return true
 }
 
-let idleWatch = false
-/** Locks again (a reload: the data key goes with the page) after the minutes the PIN says in the background. */
-export function watchIdleLock(): void {
-  if (idleWatch || typeof document === 'undefined') return
-  idleWatch = true
-  let hiddenAt = 0
-  document.addEventListener('visibilitychange', () => {
-    const idle = readMeta()?.idle ?? 0
-    if (document.visibilityState === 'hidden') hiddenAt = Date.now()
-    else if (idle > 0 && hiddenAt && dataKey && Date.now() - hiddenAt >= idle * 60_000) lockNow()
-  })
-}
+/** Whether coming back after `idle` minutes locks something now: a PIN with minutes, given, and not locked already. */
+export const armed = (): boolean => dataKey !== null && !gated && (readMeta()?.idle ?? 0) > 0
 /** Forgets the data key: the page starts again and asks for the PIN. */
 export function lockNow(): void {
   // The key stays until the page is gone: what is written while it unloads must still be sealed.
@@ -422,7 +596,9 @@ export function lockNow(): void {
 }
 export function setVaultIdle(idle: number): void {
   const meta = readMeta()
-  if (meta && dataKey) writeMeta({ ...meta, idle })
+  if (!meta || !dataKey) return
+  writeMeta({ ...meta, idle })
+  publish()
 }
 
 /** Runs once the guarded data changed form: the copies beside `localStorage` are written again (lesenStore, sondraDb). */
@@ -462,16 +638,17 @@ function rewriteLocal(from: Uint8Array | null): void {
 }
 
 /** Sets a new PIN — or, with one already given, changes it. Everything guarded is sealed at once. */
-export async function setPin(pin: string, idle = 0): Promise<void> {
+export async function setPin(pin: string, idle = 0, { method, scope = 'tabs' }: { method?: VaultMethod; scope?: VaultScope } = {}): Promise<void> {
   if (vaultSet() && !dataKey) throw new Error('locked')
   const key = dataKey ?? random(32)
   const before = readMeta()
-  const meta = await wrap(pin, key, before?.idle ?? idle)
+  const meta = await wrap(pin, key, before?.idle ?? idle, method ?? (/^\d+$/.test(pin) ? 'pin' : 'password'))
   const fresh = !dataKey
   dataKey = key
   // A new PIN wraps the same data key: the fingerprint's copy stays good, and a PIN shared with the account stays
   // shared (the next write to Drive carries the new wrapping).
-  writeMeta({ ...meta, ...(before?.bio ? { bio: before.bio } : {}), ...(before?.shared ? { shared: before.shared } : {}) })
+  writeMeta({ ...meta, scope: before?.scope ?? scope, ...(before?.bio ? { bio: before.bio } : {}), ...(before?.shared ? { shared: before.shared } : {}) })
+  publish()
   if (fresh) {
     rewriteLocal(null)
     await resealCopies()
@@ -487,16 +664,20 @@ export async function removePin(pin: string): Promise<boolean> {
   if (!meta) return true
   const key = await unwrap(pin, meta)
   if (!key) return false
+  // From a page that was locked: the stores read what they hold first, or their empty lists would be written plain.
+  if (!dataKey) opened(key)
   dataKey = null
   openingKey = key
   try {
     rewriteLocal(key)
     await resealCopies()
   } finally {
+    writeMeta(null)
     openingKey = null
   }
+  gated = false
   await forgetFingerprint()
-  writeMeta(null)
+  publish()
   return true
 }
 
@@ -527,7 +708,9 @@ export async function forgetAll(): Promise<void> {
   writeMeta(null)
   raw.remove.call(localStorage, FAILS)
   dataKey = null
+  gated = false
   plainCache.clear()
+  publish()
 }
 
 /* -- The fingerprint (1.2.22) ------------------------------------------------------------------------------- */
@@ -535,10 +718,14 @@ export async function forgetAll(): Promise<void> {
 /** A host a passkey can belong to: not an address (the Windows app runs on 127.0.0.1, where WebAuthn refuses). */
 const passkeyHost = () => typeof location !== 'undefined' && location.protocol === 'https:' && !/^[\d.]+$|^\[|^localhost$/.test(location.hostname)
 
+/** What the device was asked for last: whether it can tell a face, a finger (the app says it from 1.3.9 on). */
+let senses: { face: boolean; finger: boolean } | null = null
+
 /** What this device offers: the app's Keystore, a browser's platform passkey (PRF is learnt when it is set up), or nothing. */
 export async function fingerprintOffered(): Promise<BioRecord['kind'] | null> {
   if (ANDROID_BRIDGE) {
     const answer = await ANDROID_BRIDGE.fingerprint('state').catch(() => null)
+    if (typeof answer?.face === 'boolean' || typeof answer?.finger === 'boolean') senses = { face: answer.face === true, finger: answer.finger === true }
     return answer?.ok && answer.state === 'ok' ? 'android' : null
   }
   if (!passkeyHost() || typeof PublicKeyCredential === 'undefined') return null
@@ -547,6 +734,23 @@ export async function fingerprintOffered(): Promise<BioRecord['kind'] | null> {
   } catch {
     return null
   }
+}
+
+/**
+ * How this device recognises a person, in its own words: a finger, a face, or both (1.3.9: „face scan wenn supportet“).
+ * The device decides which it takes — Sondra never sees either.
+ */
+export function bioName(): { name: string; with: string; icon: 'finger' | 'face' } {
+  if (ANDROID_BRIDGE) {
+    if (senses?.face && senses.finger) return { name: 'Fingerabdruck oder Gesicht', with: 'Mit Fingerabdruck oder Gesicht', icon: 'finger' }
+    if (senses?.face) return { name: 'Gesicht', with: 'Mit Gesicht', icon: 'face' }
+    return { name: 'Fingerabdruck', with: 'Mit Fingerabdruck', icon: 'finger' }
+  }
+  const agent = typeof navigator === 'undefined' ? '' : navigator.userAgent
+  if (/iPhone|iPad/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)) return { name: 'Face ID oder Touch ID', with: 'Mit Face ID oder Touch ID', icon: 'face' }
+  if (/Macintosh/.test(agent)) return { name: 'Touch ID', with: 'Mit Touch ID', icon: 'finger' }
+  if (/Windows/.test(agent)) return { name: 'Windows Hello', with: 'Mit Windows Hello', icon: 'face' }
+  return { name: 'Fingerabdruck oder Gesicht', with: 'Mit Fingerabdruck oder Gesicht', icon: 'finger' }
 }
 
 /** Why the app could not, as the app says it (`Fingerprint.java`). */
@@ -591,7 +795,7 @@ export async function enrollFingerprint(): Promise<{ ok: true } | { ok: false; p
     const created = (await navigator.credentials.create({
       publicKey: {
         rp: { name: 'Sondra' },
-        user: { id: random(16) as BufferSource, name: 'Sondra-Sperre', displayName: 'Sondra · PIN' },
+        user: { id: random(16) as BufferSource, name: 'Sondra-Sperre', displayName: 'Sondra · Sperre' },
         challenge: random(32) as BufferSource,
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },
@@ -647,8 +851,7 @@ export async function unlockWithFingerprint(): Promise<{ ok: true } | { ok: fals
     }
   }
   if (!key || key.length !== 32) return { ok: false, problem: 'failed' }
-  dataKey = key
-  plainCache.clear()
+  opened(key)
   noteFail(true)
   return { ok: true }
 }

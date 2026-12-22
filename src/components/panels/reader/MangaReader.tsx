@@ -11,7 +11,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
-import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type Series } from '../../../lib/manga'
+import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type ReadStand, type Series } from '../../../lib/manga'
 import { haptic } from '../../../lib/haptics'
 import { clampZoom, offsetAround, roundZoom, rubberOffset, rubberZoom, settle, snapZoom, ZOOM_MAX, ZOOM_MIN, type Point } from '../../../lib/readerZoom'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
@@ -976,29 +976,91 @@ export function MangaReader({
     const onStart = (event: TouchEvent) => stripTouch.current.start(event)
     const onMove = (event: TouchEvent) => stripTouch.current.move(event)
     const onEnd = (event: TouchEvent) => stripTouch.current.end(event)
-    box.addEventListener('touchstart', onStart, { passive: false })
-    box.addEventListener('touchmove', onMove, { passive: false })
-    box.addEventListener('touchend', onEnd, { passive: true })
-    box.addEventListener('touchcancel', onEnd, { passive: true })
-    return () => {
-      box.removeEventListener('touchstart', onStart)
+    // One finger is the browser's alone (1.3.9). A listener that may hold the touch makes every scroll wait at its
+    // beginning until the page has answered — with pages arriving, a finger that moves and a strip that does not. So
+    // the ones that may hold are only there while a finger is down already: the second finger finds them.
+    let holding = false
+    const hold = () => {
+      if (holding) return
+      holding = true
+      box.addEventListener('touchstart', onSecond, { passive: false })
+      box.addEventListener('touchmove', onMove, { passive: false })
+    }
+    const unhold = () => {
+      holding = false
+      box.removeEventListener('touchstart', onSecond)
       box.removeEventListener('touchmove', onMove)
-      box.removeEventListener('touchend', onEnd)
-      box.removeEventListener('touchcancel', onEnd)
+    }
+    const onSecond = (event: TouchEvent) => {
+      if (event.touches.length > 1) onStart(event)
+    }
+    const onFirst = (event: TouchEvent) => {
+      if (holding && event.touches.length > 1) return
+      onStart(event)
+      hold()
+    }
+    const onLift = (event: TouchEvent) => {
+      onEnd(event)
+      if (event.touches.length === 0) unhold()
+    }
+    box.addEventListener('touchstart', onFirst, { passive: true })
+    box.addEventListener('touchend', onLift, { passive: true })
+    box.addEventListener('touchcancel', onLift, { passive: true })
+    return () => {
+      unhold()
+      box.removeEventListener('touchstart', onFirst)
+      box.removeEventListener('touchend', onLift)
+      box.removeEventListener('touchcancel', onLift)
     }
   }, [settings.mode, pages])
 
   /* -- Where one stopped ------------------------------------------------------------------ */
-  // At once, with every page: a timer here lost the place of someone who turned a page and closed the reader (or the app) within it.
+  // With every page, a moment after it (1.3.9): all places are one value, read, sorted, sealed and written as a whole —
+  // in the middle of a scroll that was a jolt at every page. Nothing is lost by the wait: closing the reader, another
+  // chapter, leaving the page or locking the phone writes it at once.
+  const heldStand = useRef<{ key: string; stand: ReadStand; timer: number } | null>(null)
+  const writeStand = useCallback(() => {
+    const held = heldStand.current
+    if (!held) return
+    heldStand.current = null
+    window.clearTimeout(held.timer)
+    saveStand(held.key, held.stand)
+  }, [])
+  const holdStand = useCallback(
+    (key: string, stand: ReadStand) => {
+      const held = heldStand.current
+      if (held && held.key !== key) writeStand()
+      else if (held) window.clearTimeout(held.timer)
+      heldStand.current = { key, stand, timer: window.setTimeout(writeStand, 350) }
+    },
+    [writeStand],
+  )
+  // Whoever opened the reader reads the place as soon as it closes: it is written before that.
+  const close = useCallback(() => {
+    writeStand()
+    onClose()
+  }, [writeStand, onClose])
+  useEffect(() => {
+    const leaving = () => document.visibilityState === 'hidden' && writeStand()
+    document.addEventListener('visibilitychange', leaving)
+    window.addEventListener('pagehide', writeStand)
+    return () => {
+      document.removeEventListener('visibilitychange', leaving)
+      window.removeEventListener('pagehide', writeStand)
+      writeStand()
+    }
+  }, [writeStand])
   useEffect(() => {
     if (!pages || shownChapter.current !== chapter.title) return
     const stand = { page, total: pages.count, at: Date.now() }
     // A chapter that was read to the end when it was opened stays read, whatever page it is left on (as in Mihon); „ungelesen“ is a choice of its own.
     if (readAtOpen.current === chapter.title && !isFinished(stand)) return
-    saveStand(standKey(series.title, chapter.title), stand)
-    // The last page reached: Comick hears of it, where the series is linked.
-    if (isFinished(stand)) void reportFinished(series.title, chapter.title, series, readStands())
-  }, [page, pages, series.title, chapter.title])
+    holdStand(standKey(series.title, chapter.title), stand)
+    if (!isFinished(stand)) return
+    // The last page reached: at once, and Comick hears of it, where the series is linked.
+    writeStand()
+    void reportFinished(series.title, chapter.title, series, readStands())
+  }, [page, pages, series.title, chapter.title, holdStand, writeStand])
 
   /* -- Strip: which pages are near (to fetch), which one is being read (to remember) ------------------- */
   useEffect(() => {
@@ -1022,6 +1084,8 @@ export function MangaReader({
     // The page being read is the last one whose top has passed a line a third down the window — not the one most
     // inside the margin above, which is what an observer's ratio says — and the last page counts once its end shows.
     let frame = 0
+    let at = 0
+    const pageNodes = box.querySelectorAll<HTMLElement>('[data-page]')
     const look = () => {
       frame = 0
       const rect = box.getBoundingClientRect()
@@ -1034,13 +1098,15 @@ export function MangaReader({
         takeBelowRef.current()
         return
       }
-      const nodes = box.querySelectorAll<HTMLElement>('[data-page]')
-      let current = 0
-      nodes.forEach((node, index) => {
-        if (node.getBoundingClientRect().top <= line) current = index
-      })
+      // From the page it was: a frame moves a page or two, not through the whole chapter.
+      const nodes = pageNodes
+      let current = Math.min(at, nodes.length - 1)
+      while (current > 0 && nodes[current].getBoundingClientRect().top > line) current -= 1
+      while (current + 1 < nodes.length && nodes[current + 1].getBoundingClientRect().top <= line) current += 1
       const last = nodes[nodes.length - 1]
       if (last && last.getBoundingClientRect().bottom <= rect.bottom + 8) current = nodes.length - 1
+      current = Math.max(0, current)
+      at = current
       setPage(current)
       release(current, 10)
     }
@@ -1336,7 +1402,7 @@ export function MangaReader({
         } else if (sheetOpen.current) {
           setSheet(false)
         } else {
-          onClose()
+          close()
         }
       } else if ((event.key === 'b' || event.key === 'B') && !event.repeat) toggleBookmarkRef.current()
       else if (event.key === 'f' || event.key === 'F') void toggleFullscreen()
@@ -1356,7 +1422,7 @@ export function MangaReader({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [settings.mode, settings.rtl, pages, step, goChapter, onClose, closeBookmarkPopover])
+  }, [settings.mode, settings.rtl, pages, step, goChapter, close, closeBookmarkPopover])
 
   const frame = useRef<HTMLDivElement>(null)
   const toggleFullscreen = async () => {
@@ -1440,7 +1506,9 @@ export function MangaReader({
               ) : null}
               {seg.slots.map((slot, index) => {
                 const trim = trimOf(slot)
-                const ratio = trimmedRatio(slot.ratio ?? 0.7, trim)
+                // Not there yet: taken to be shaped like the chapter's first known page — a manhwa's are ten times as
+                // tall as the 0.7 of a manga page, and each arriving one pushed the strip about.
+                const ratio = trimmedRatio(slot.ratio ?? seg.slots.find((one) => one.ratio)?.ratio ?? 0.7, trim)
                 return role === 'here' ? (
                   <div key={index} data-page={index} data-trimmed={trim ? 'true' : undefined} style={{ aspectRatio: ratio }} className="relative w-full overflow-hidden bg-stage">
                     {picture(index, 'block h-auto w-full select-none', Boolean(trim))}
@@ -2037,7 +2105,7 @@ export function MangaReader({
       {chrome && !cropping ? (
         <div className="drop pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-[8px] pl-[max(10px,var(--edge-left))] pr-[max(10px,var(--edge-right))] pt-[max(10px,var(--edge-top))]">
           <div className={`${capsule} flex min-w-0 items-center gap-[2px] py-[4px] pl-[4px] pr-[16px]`}>
-            <button type="button" onClick={onClose} aria-label="Schliessen" title="Schliessen (Esc)" className={iconButton}>
+            <button type="button" onClick={close} aria-label="Schliessen" title="Schliessen (Esc)" className={iconButton}>
               <Icon d="M12.5 4.5L7 10l5.5 5.5" />
             </button>
             <div className="min-w-0 pl-[2px]" title={`${name} — ${chapter.title}`}>

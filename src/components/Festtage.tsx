@@ -136,6 +136,23 @@ function mulberry32(seed: number): () => number {
 
 const px = (n: number): number => Math.round(n)
 
+/**
+ * A flake's whole way as one animation: the fall in even steps with the sway worked into it (1.3.9). Every running
+ * animation is ticked by the page's thread with each frame it draws, scrolling included; the fall and the sway as two
+ * per flake were the dearest thing on a phone's screen in December.
+ */
+function fallAndSway(flake: FlakeItem, skyH: number): Keyframe[] {
+  // Whole swings, so the end meets the beginning; the way itself is far below the screen's edge there anyway.
+  const swings = Math.max(1, Math.round(flake.fall / (flake.swing * 2)))
+  const steps = Math.min(96, swings * 8)
+  const phase = -(flake.swingDelay / Math.max(0.01, flake.swing * 2)) * 2 * Math.PI
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const along = i / steps
+    const x = Math.sin(along * swings * 2 * Math.PI + phase) * flake.sway
+    return { transform: `translate3d(${x.toFixed(1)}px,${(-30 + along * (skyH + 60)).toFixed(1)}px,0)` }
+  })
+}
+
 function buildConfetti(w: number, h: number): ConfettiItem[] {
   const rand = mulberry32(20260101)
   const count = Math.round(Math.min(26, Math.max(12, w / 54)))
@@ -845,31 +862,14 @@ export function Festtage() {
 
     node.querySelectorAll<HTMLElement>('[data-flake]').forEach((fall, index) => {
       const flake = flakes[index]
-      const sway = fall.firstElementChild as HTMLElement | null
-      if (!flake || !sway || typeof fall.animate !== 'function' || typeof sway.animate !== 'function') return
+      if (!flake || typeof fall.animate !== 'function') return
       running.push(
-        fall.animate(
-          [{ transform: 'translate3d(0,-30px,0)' }, { transform: `translate3d(0,${Math.round(skyH + 30)}px,0)` }],
-          {
-            duration: flake.fall * 1000,
-            delay: flake.fallDelay * 1000,
-            iterations: Infinity,
-            easing: 'linear',
-          },
-        ),
-        sway.animate(
-          [
-            { transform: `translate3d(${-flake.sway.toFixed(1)}px,0,0)` },
-            { transform: `translate3d(${flake.sway.toFixed(1)}px,0,0)` },
-          ],
-          {
-            duration: flake.swing * 1000,
-            delay: flake.swingDelay * 1000,
-            iterations: Infinity,
-            direction: 'alternate',
-            easing: 'ease-in-out',
-          },
-        ),
+        fall.animate(fallAndSway(flake, skyH), {
+          duration: flake.fall * 1000,
+          delay: flake.fallDelay * 1000,
+          iterations: Infinity,
+          easing: 'linear',
+        }),
       )
     })
 

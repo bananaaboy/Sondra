@@ -8,6 +8,7 @@
 
 import { saveBytes } from './download'
 import { deserializeSondraSqlite, serializeSondraSqlite } from './sqlite'
+import { tabsHidden } from './vault'
 import { createZip, readZip, type ZipEntry } from './zip'
 import { kindFromMime, useSession, type Asset, type AssetKind, type PanelId } from '../state/store'
 import type { ConvertSettings } from './convert'
@@ -86,6 +87,12 @@ export function buildProjectFile(customName?: string): { bytes: Uint8Array; file
     })
   })
 
+  // Behind the lock the Merkliste is not carried out of the device in a file.
+  const toolStates: ProjectToolStates = { ...currentToolStates }
+  if (tabsHidden()) {
+    delete toolStates.merkliste
+  }
+
   const manifest: ProjectManifest = {
     format: 'sondra-project',
     version: 1,
@@ -96,11 +103,11 @@ export function buildProjectFile(customName?: string): { bytes: Uint8Array; file
     normalization: state.normalization,
     separation: state.separation,
     assets: assetMetas,
-    toolStates: currentToolStates,
+    toolStates,
   }
 
-  const merkItemsInProject = Array.isArray(currentToolStates.merkliste)
-    ? (currentToolStates.merkliste as Record<string, unknown>[])
+  const merkItemsInProject = Array.isArray(toolStates.merkliste)
+    ? (toolStates.merkliste as Record<string, unknown>[])
     : []
   const sqliteData = serializeSondraSqlite({
     items: merkItemsInProject,

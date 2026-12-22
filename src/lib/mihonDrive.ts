@@ -8,6 +8,7 @@
  * something else put into Drive.
  */
 
+import { aheadSource, sourcesKept } from './aheadSource'
 import { blobSource } from './zipRead'
 import type { MangaRoot } from './manga'
 import { driveAccessFor, driveLinked, driveReadable, putIntoSondra, readDriveFile, readDriveRange, readDriveTree, relocateInDrive, useDrive } from './googleDrive'
@@ -268,6 +269,7 @@ export async function mihonDriveScan(onProgress?: (files: number) => void): Prom
 /** The library from the names alone (kept from last time): the bytes come from Drive when a chapter is opened. */
 export function mihonRootFrom(byPath: Map<string, { id: string; size: number | null; modified?: number }>, truncated: boolean): MangaRoot {
   const whole = new Map<string, Promise<Blob>>()
+  const kept = sourcesKept()
   const blob = (path: string): Promise<Blob> => {
     const file = byPath.get(path)
     if (!file) return Promise.reject(new Error('Die Datei liegt nicht mehr in Drive.'))
@@ -291,7 +293,7 @@ export function mihonRootFrom(byPath: Map<string, { id: string; size: number | n
       const file = byPath.get(path)
       if (!file) throw new Error('Die Datei liegt nicht mehr in Drive.')
       let rangeWorks = true
-      return {
+      return kept(path, () => aheadSource({
         size: file.size ?? 0,
         async read(start, end) {
           if (rangeWorks) {
@@ -301,7 +303,7 @@ export function mihonRootFrom(byPath: Map<string, { id: string; size: number | n
           }
           return blobSource(await blob(path)).read(start, end)
         },
-      }
+      }))
     },
   }
 }

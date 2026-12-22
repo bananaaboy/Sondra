@@ -1305,6 +1305,8 @@ mehr Herkunft. Jede Bewegung hat genau eine Bedeutung:
   dunkel blendet die ganze Seite über (View Transition), statt jede Farbe auf
   einmal umzuwerfen.
 
+- **Das Muster der Sperre** (1.3.9, `PatternPad`) — neun Punkte, die Linie folgt dem Finger; sie zeigt, wo er war,
+  und verschwindet nach dem Prüfen. Unter `tabs` steht dieselbe Sperre im Reiter statt vor der ganzen Seite.
 - **Die Sperre** (1.3.0) — die eine Stelle mit Feder (`--ease-spring`):
   eine Form wird zur anderen (`shape-morph`), eine Ziffer dreht sich an ihren
   Platz (`pin-in`), ein falscher PIN schüttelt die Reihe (`pin-shake`), der

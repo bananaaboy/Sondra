@@ -26,6 +26,7 @@ import { create } from 'zustand'
 import { getLesen, setLesen } from './lesenStore'
 import { chapterKey, chapterNumber, isFinished, markChapters, readStands, standKey, unreadCount, type ReadStand, type Series } from './manga'
 import { prefsOf, setSeriesPrefs, statusFor, type ReadStatus, type SeriesKind } from './mangaSeries'
+import { onVaultOpen } from './vault'
 
 export const COMICK = {
   authorize: 'https://comick.dev/api/auth/oauth2/authorize',
@@ -186,6 +187,11 @@ export function reloadComickLinks() {
     // Stays as it is.
   }
 }
+
+onVaultOpen(() => {
+  useComick.setState({ settings: { ...EMPTY, ...read<Partial<ComickSettings>>(SETTINGS_KEY, {}) } })
+  reloadComickLinks()
+})
 
 export const comickConnected = (settings: ComickSettings = state().settings) => Boolean(settings.refresh || settings.access)
 export const setComickClientId = (id: string) => saveSettings({ clientId: id.trim() })

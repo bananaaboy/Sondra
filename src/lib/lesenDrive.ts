@@ -18,6 +18,7 @@
 import { getLesen, lesenTime, onLesenChange, setLesen } from './lesenStore'
 import { emptyLesen, lesenKey, mergeLesen, type LesenFile } from './lesenMerge'
 import { useLesenSync } from './lesenSyncState'
+import { vaultWritable } from './vault'
 
 export interface LesenIo {
   /** Signed in, switched on, and a token to use right now. */
@@ -107,6 +108,7 @@ export function lesenStep(remote: LesenFile | null): { file: LesenFile; write: b
 }
 
 async function once(io: LesenIo, quiet: boolean): Promise<void> {
+  if (!vaultWritable()) return
   if (!io.ready()) {
     if (!quiet) useLesenSync.setState({ running: false, problem: 'Bei Google Drive ist die Anmeldung abgelaufen. Melden Sie sich neu an.' })
     return

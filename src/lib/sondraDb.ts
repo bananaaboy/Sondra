@@ -25,7 +25,7 @@ import { hydrateLesen, LESEN_KEYS, lesenCopies, onLesenChange } from './lesenSto
 import { reloadSeriesPrefs } from './mangaSeries'
 import { adoptRemovals, merkItems, merkRemovals, onMerkliste, setMerkItems, sqliteAppState, type SavedLinkItem } from './merkliste'
 import { coerceToSqliteBytes, deserializeSondraSqlite, serializeSondraSqlite, type SqliteMerklisteSnapshot } from './sqlite'
-import { onReseal, openBytes, sealBytes } from './vault'
+import { onReseal, onVaultOpen, openBytes, sealBytes, vaultWritable } from './vault'
 
 export const DB_NAME = 'Sondra.sqlite'
 const IDB = 'sondra-datenbank'
@@ -130,6 +130,8 @@ export function saveSondraDb(): Promise<SavedInfo> {
     timer = null
   }
   const job = (writing ?? Promise.resolve(null as unknown as SavedInfo)).then(async () => {
+    // Locked: the list and „Lesen“ were not read, the database would be written empty over what it holds.
+    if (!vaultWritable()) return { at: Date.now(), bytes: 0, device: false, app: null }
     // Never before „Lesen“ has read back what it keeps: the database would hold the browser's (maybe empty) copy.
     await lesenReady()
     const at = Date.now()
@@ -190,11 +192,16 @@ export function startSondraDb(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flush()
   })
-  void restoreMerkliste()
-  // „Lesen“ read back at the start, before the round with Drive can merge into it.
-  void lesenReady().then((changed) => {
-    if (changed.length > 0) reloadSeriesPrefs()
-  })
+  const readBack = () => {
+    void restoreMerkliste()
+    // „Lesen“ read back at the start, before the round with Drive can merge into it.
+    void lesenReady().then((changed) => {
+      if (changed.length > 0) reloadSeriesPrefs()
+    })
+  }
+  readBack()
+  // Locked at the start (1.3.9): all of it once the PIN is given.
+  onVaultOpen(readBack)
 }
 
 // A PIN set or taken away: the database is written again, sealed or plain as the vault now says.
@@ -269,6 +276,8 @@ let ready: Promise<string[]> | null = null
  * Answers the keys that changed.
  */
 export function lesenReady(): Promise<string[]> {
+  // Locked: nothing to read yet, and the answer is not kept — the first call after the PIN reads.
+  if (!vaultWritable()) return Promise.resolve([])
   ready ??= (async () => {
     const changed = new Set<string>(await hydrateLesen().catch(() => [] as string[]))
     const files: LesenFile[] = []
@@ -288,6 +297,7 @@ export function lesenReady(): Promise<string[]> {
 
 /** A device whose storage was cleared gets its Merkliste back from the database — never over a list it holds. */
 async function restoreMerkliste(): Promise<void> {
+  if (!vaultWritable()) return
   if (merkItems().length > 0 || Object.keys(merkRemovals()).length > 0) return
   const snapshot = await loadSondraDb()
   if (!snapshot || snapshot.items.length === 0) return

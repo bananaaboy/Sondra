@@ -203,13 +203,18 @@ function run(args, { timeoutMs = 90_000 } = {}) {
 /* -- Formatwahl ------------------------------------------------------------ */
 
 const heightOf = (format) => format.height ?? 0
-const isVideoOnly = (format) => format.vcodec && format.vcodec !== 'none' && (!format.acodec || format.acodec === 'none')
-const isAudioOnly = (format) => format.acodec && format.acodec !== 'none' && (!format.vcodec || format.vcodec === 'none')
+// yt-dlp sagt „none", wo eine Spur fehlt, und gar nichts, wo es sie nicht kennt. Eine Tonspur eines HLS-Streams kommt als
+// „kein Bild, Ton unbekannt": als „kein Ton" gelesen kam so ein Video stumm an (bis 1.3.8).
+const isVideoOnly = (format) => format.vcodec !== 'none' && format.acodec === 'none'
+const isAudioOnly = (format) =>
+  format.acodec !== 'none' &&
+  (format.vcodec === 'none' ||
+    Boolean(format.acodec && !format.vcodec && !format.height && /^(?:m4a|mp3|ogg|opus|wav|flac|aac|weba)$/i.test(format.ext ?? '')))
 /** Wahr, wenn das Format über HLS geliefert wird (statt als eine einzelne Datei). */
 const isHlsFormat = (format) =>
   format.protocol === 'm3u8' || format.protocol === 'm3u8_native'
-const isProgressive = (format) =>
-  format.vcodec && format.vcodec !== 'none' && format.acodec && format.acodec !== 'none' && !isHlsFormat(format)
+/** Bild und Ton in einem, als Datei oder Stream — soweit yt-dlp es weiss. */
+const isWhole = (format) => format.vcodec !== 'none' && format.acodec !== 'none' && !isAudioOnly(format)
 
 /**
  * Direkte HTTP(S)-Datei oder HLS-Stream.
@@ -243,7 +248,12 @@ function scoreAudio(format) {
   const codec = String(format.acodec ?? '')
   // AAC lässt sich in ein MP4 kopieren, Opus nicht.
   const container = codec.startsWith('mp4a') || codec.startsWith('aac') ? 2 : 1
-  return container * 1e6 + (format.abr ?? format.tbr ?? 0)
+  // Die Originalsprache vor einer Synchronfassung, YouTubes angeglichene „DRC"-Fassung nur, wenn es keine andere gibt.
+  // (-1 heisst bei yt-dlp „nicht bekannt", also dasselbe wie nichts.)
+  const said = format.language_preference ?? 0
+  const language = said === -1 ? 0 : Math.max(-10, Math.min(10, said))
+  const levelled = /-drc$/i.test(String(format.format_id ?? '')) || /\bDRC\b/.test(String(format.format_note ?? ''))
+  return language * 1e8 + container * 1e6 - (levelled ? 5e5 : 0) + (format.abr ?? format.tbr ?? 0)
 }
 
 /**
@@ -257,16 +267,28 @@ function scoreAudio(format) {
 function pickVideo(formats, maxHeight) {
   const fits = formats.filter((f) => isVideoOnly(f) && isPlainFile(f) && (!maxHeight || heightOf(f) <= maxHeight))
   const pool = fits.length > 0 ? fits : formats.filter((f) => isVideoOnly(f) && isPlainFile(f))
-  return pool.sort((a, b) => scoreVideo(b) - scoreVideo(a))[0] ?? null
+  return pool.sort((a, b) => scoreVideo(b) - scoreVideo(a))[0] ?? pickWhole(formats, maxHeight)
 }
 
 function pickAudio(formats) {
-  return formats.filter((f) => isAudioOnly(f) && isPlainFile(f)).sort((a, b) => scoreAudio(b) - scoreAudio(a))[0] ?? null
+  const alone = formats.filter((f) => isAudioOnly(f) && isPlainFile(f)).sort((a, b) => scoreAudio(b) - scoreAudio(a))[0]
+  // Sonst der Ton aus einer Datei mit beidem.
+  return alone ?? formats.filter((f) => f.acodec !== 'none' && isPlainFile(f)).sort((a, b) => (b.abr ?? b.tbr ?? 0) - (a.abr ?? a.tbr ?? 0))[0] ?? null
 }
 
-function pickProgressive(formats, maxHeight) {
-  const pool = formats.filter((f) => isProgressive(f) && isPlainFile(f) && (!maxHeight || heightOf(f) <= maxHeight))
-  return pool.sort((a, b) => heightOf(b) - heightOf(a) || (b.tbr ?? 0) - (a.tbr ?? 0))[0] ?? null
+/** Das Beste mit beidem: das höchste, das passt, sicherer Ton zuerst, eine Datei vor einem Stream. */
+function pickWhole(formats, maxHeight) {
+  const all = formats.filter((f) => isWhole(f) && isPlainFile(f))
+  const fits = all.filter((f) => !maxHeight || heightOf(f) <= maxHeight)
+  return (
+    (fits.length > 0 ? fits : all).sort(
+      (a, b) =>
+        heightOf(b) - heightOf(a) ||
+        Number(Boolean(b.acodec)) - Number(Boolean(a.acodec)) ||
+        Number(isHlsFormat(a)) - Number(isHlsFormat(b)) ||
+        (b.tbr ?? 0) - (a.tbr ?? 0),
+    )[0] ?? null
+  )
 }
 
 /* -- Aufträge -------------------------------------------------------------- */
@@ -1099,20 +1121,20 @@ async function resolve(body) {
   }
 
   // Bild und Ton. Liegt beides schon in einer Datei, ist nichts zu tun.
-  const progressive = pickProgressive(formats, maxHeight)
+  const whole = pickWhole(formats, maxHeight)
   const video = pickVideo(formats, maxHeight)
   const audio = pickAudio(formats)
 
-  if (progressive && (!video || !audio || heightOf(progressive) >= heightOf(video))) {
+  if (whole && !isHlsFormat(whole) && (!isVideoOnly(video) || !audio || heightOf(whole) >= heightOf(video))) {
     return {
       status: 'tunnel',
-      url: makeJob(progressive, 'video/mp4'),
-      filename: `${stem} (${heightOf(progressive)}p).${progressive.ext ?? 'mp4'}`,
+      url: makeJob(whole, 'video/mp4'),
+      filename: `${stem}${heightOf(whole) ? ` (${heightOf(whole)}p)` : ''}.${whole.ext ?? 'mp4'}`,
     }
   }
 
-  if (!video || !audio) {
-    const only = formats.find((f) => isPlainFile(f)) ?? null
+  if (!video || !audio || !isVideoOnly(video) || (whole && heightOf(whole) >= heightOf(video))) {
+    const only = whole ?? video ?? audio ?? formats.find((f) => isPlainFile(f)) ?? null
     if (!only) return { status: 'error', error: { code: 'error.api.fetch.empty' } }
     if (isHlsFormat(only)) {
       return {
@@ -1138,7 +1160,8 @@ async function resolve(body) {
       makeJob(audio, 'audio/mp4'),
     ],
     output: { filename: `${stem} (${heightOf(video)}p).mp4`, type: 'video/mp4' },
-    isHLS: isHlsFormat(video),
+    // Beides kann eine Playlist sein; die Seite sieht sich jede Antwort an, bevor sie ihr glaubt.
+    isHLS: isHlsFormat(video) || isHlsFormat(audio),
   }
 }
 

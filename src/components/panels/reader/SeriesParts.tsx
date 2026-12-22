@@ -62,18 +62,23 @@ import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
 import { cover, coverNow } from '../../../lib/mangaCache'
 import { SeriesTracking } from './ComickTracking'
 
-/** Covers are made two at a time, and only for tiles that are on the screen. */
-let coverQueue: Promise<unknown> = Promise.resolve()
+/**
+ * Covers are made a few at a time, and only for tiles that are on the screen. From Drive nearly all of it is waiting
+ * for the answer, so five wait together (1.3.9: three, with a pause of 60 ms between them).
+ */
+const COVERS_TOGETHER = 5
 let coverRunning = 0
+const coversWaiting: (() => void)[] = []
 async function limited<T>(job: () => Promise<T>): Promise<T> {
-  while (coverRunning >= 3) await coverQueue.catch(() => undefined).then(() => new Promise((resolve) => setTimeout(resolve, 60)))
-  coverRunning += 1
-  const run = job()
-  coverQueue = run.catch(() => undefined)
+  // Whoever ends hands its place on, so nobody slips in between.
+  if (coverRunning >= COVERS_TOGETHER) await new Promise<void>((resolve) => coversWaiting.push(resolve))
+  else coverRunning += 1
   try {
-    return await run
+    return await job()
   } finally {
-    coverRunning -= 1
+    const next = coversWaiting.shift()
+    if (next) next()
+    else coverRunning -= 1
   }
 }
 
