@@ -1010,7 +1010,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   ging **ohne Meldung** verloren (die Stände auch). Jetzt geht jede Änderung an Stand,
   Serien-Einstellungen, Lesereinstellungen, Quelle, Ansicht und Comick-Zuordnungen im
   selben Augenblick auch nach IndexedDB (`sondra-lesen-daten`) und in der App in eine
-  Datei (`userData/lesen-daten/`, je Schlüssel, über eine Temporärdatei, nur
+  Datei (`userData/lesen-daten/`, je Schlüssel, über eine Temporärdatei — seit 1.3.9 mit Wiederholung, denn Windows
+  lehnt das Umbenennen ab, solange jemand die alte Datei offen hat (`replaceFile`), und der Wert war still weg —, nur
   `sondra:lesen:*` und `sondra:comick:*`, **nie das Token**). Beim Öffnen von „Lesen“
   gewinnt je Schlüssel die neueste der drei Kopien (`hydrateLesen`, Zeit in
   `<Schlüssel>@`); `getLesen` liest den Gewinner auch dort, wo `localStorage` ihn nicht
@@ -1255,7 +1256,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `scripts/android-abi.mjs` prüft im Workflow 60 zufällige Erweiterungen eines öffentlichen Stores
   gegen den Release-Dex (jede Klasse, Methode, jedes Feld), ausser `SChapter.Thumbnail`, das Keiyoushis Kern (12.2026)
   nur anfasst, wenn die App `getThumbnail` hat (per Reflection gefragt, erkannt am Text "getThumbnail") — Sondra hat es
-  nicht, Kapitelbilder gibt es also nicht; **Mihons Bilddecoder** (`tachiyomi.decoder`, `ca.mpreg.imagedecoder`) fehlt
+  nicht, Kapitelbilder gibt es also nicht (seit dem
+  22.12.2026 fragt der Kern so auch nach Wertung, Zahlen, Links, Zusatzangaben und Zugang, „tachiyomix 1.7“: `GUARDED` in
+  `scripts/android-abi.mjs`, vor jedem neuen Eintrag in `AppSupport.kt`/`LibConversions.kt` des Stores nachlesen); **Mihons Bilddecoder** (`tachiyomi.decoder`, `ca.mpreg.imagedecoder`) fehlt
   in Sondra, die wenigen Erweiterungen, die Seiten damit entwürfeln (z. B. Toonlook), gehen nicht — die Prüfung nennt sie,
   bricht aber nicht ab, und `QuellenProbe` (nur `adb shell`,
   `android.permission.DUMP`) spielt auf dem Emulator den ganzen Weg: Store, Erweiterung

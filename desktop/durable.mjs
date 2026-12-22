@@ -18,6 +18,22 @@ const MAX = 40 * 1024 * 1024
 /** A key's file name: the key with its colons turned into dashes. */
 export const durableFile = (key) => `${String(key).replace(/:/g, '-')}.json`
 
+/**
+ * Puts the finished file in the place of the old one. Windows refuses that (EPERM) while anyone has the old one open —
+ * the page reading it, a virus scanner, a backup —, and the value was lost without a word. They let go within
+ * milliseconds, so it is tried again, for about two seconds.
+ */
+async function replaceFile(temporary, file) {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await fs.rename(temporary, file)
+    } catch (failure) {
+      if (tries >= 40 || !['EPERM', 'EACCES', 'EBUSY'].includes(failure?.code)) throw failure
+      await new Promise((resolve) => setTimeout(resolve, Math.min(60, 5 + tries * 5)))
+    }
+  }
+}
+
 export function createDurable({ dataDir, log = () => undefined }) {
   const dir = path.join(dataDir, 'lesen-daten')
   /** One write after another per key, so a later value never lands before an earlier one. */
@@ -51,7 +67,7 @@ export function createDurable({ dataDir, log = () => undefined }) {
         await fs.mkdir(dir, { recursive: true })
         const temporary = `${file}.${process.pid}.tmp`
         await fs.writeFile(temporary, JSON.stringify({ key, value, at }), 'utf8')
-        await fs.rename(temporary, file)
+        await replaceFile(temporary, file)
         return true
       } catch (failure) {
         log(`Lesen-Daten: Schreiben gescheitert (${failure?.code ?? failure?.message ?? 'Fehler'})`)
@@ -92,7 +108,7 @@ export function createDurable({ dataDir, log = () => undefined }) {
         await fs.mkdir(dataDir, { recursive: true })
         const temporary = `${dbFile}.${process.pid}.tmp`
         await fs.writeFile(temporary, buffer)
-        await fs.rename(temporary, dbFile)
+        await replaceFile(temporary, dbFile)
         return true
       } catch (failure) {
         log(`Sondra.sqlite: Schreiben gescheitert (${failure?.code ?? failure?.message ?? 'Fehler'})`)

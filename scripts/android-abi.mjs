@@ -231,6 +231,17 @@ const GUARDED = {
   'Leu/kanade/tachiyomi/source/model/SManga$ContentRating;': 'getContentRating',
   'Leu/kanade/tachiyomi/source/model/SManga$ReadingMode;': 'getReadingMode',
   'Leu/kanade/tachiyomi/source/model/SManga$Tracker;': 'getTrackers',
+  // 22.12.2026, read in its source (LibConversions.kt): each use stands behind the same question.
+  'Leu/kanade/tachiyomi/source/model/SManga$Rating;': 'getRating',
+  'Leu/kanade/tachiyomi/source/model/SManga$Stats;': 'getStats',
+  'Leu/kanade/tachiyomi/source/model/SManga$ExternalLink;': 'getExternalLinks',
+  'Leu/kanade/tachiyomi/source/model/SManga$ExtraInfo;': 'getExtraInfo',
+  'Leu/kanade/tachiyomi/source/model/SChapter$Stats;': 'getStats',
+  'Leu/kanade/tachiyomi/source/model/SChapter$ContentAccess;': 'getContentAccess',
+  'Leu/kanade/tachiyomi/source/model/SChapter$ContentAccess$Open;': 'getContentAccess',
+  'Leu/kanade/tachiyomi/source/model/SChapter$ContentAccess$Unlocked;': 'getContentAccess',
+  'Leu/kanade/tachiyomi/source/model/SChapter$ContentAccess$Locked;': 'getContentAccess',
+  'Leu/kanade/tachiyomi/source/model/SChapter$ContentAccess$Scheduled;': 'getContentAccess',
 }
 // Mihon's image decoder (native) is not in Sondra: the few extensions that unscramble pages with it fail there. Known
 // and said, not hidden — but no reason to stop a build that did not change it.

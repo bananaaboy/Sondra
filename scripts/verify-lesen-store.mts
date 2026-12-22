@@ -94,6 +94,17 @@ check('ein fremder Schlüssel wird nicht angenommen', await (durable.handle('wri
 check('… auch kein Pfad', await (durable.handle('write', ['../../etc:lesen:x', 'x', 1]) as Promise<unknown>), false)
 check('ein eigener Schlüssel schon', await (durable.handle('write', ['sondra:comick:links', '{}', 1]) as Promise<unknown>), true)
 check('der Dateiname hat keine Doppelpunkte', durableFile('sondra:lesen:stand'), 'sondra-lesen-stand.json')
+// Windows refuses to replace a file that is being read; half of these were lost before 1.3.9.
+let lost = 0
+for (let round = 0; round < 200; round += 1) {
+  const write = durable.handle('write', ['sondra:lesen:stand', `v${round}`, round]) as Promise<unknown>
+  const reads = [durable.handle('read', []), durable.handle('read', [])]
+  await new Promise((resolve) => setImmediate(resolve))
+  reads.push(durable.handle('read', []))
+  if ((await write) !== true) lost += 1
+  await Promise.all(reads)
+}
+check('Schreiben, während gelesen wird: nichts geht verloren', [lost, await onDisk('sondra:lesen:stand')], [0, 'v199'])
 const names = await fs.readdir(path.join(dataDir, 'lesen-daten'))
 check('keine halbe Datei bleibt liegen', names.filter((name) => name.endsWith('.tmp')), [])
 

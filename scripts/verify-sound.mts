@@ -47,7 +47,8 @@ check('Eine Datei, von der yt-dlp nichts sagt, gilt nicht als stumm', pickWhole(
 
 // The bridge for the website carries the same rules in a file of its own.
 const rules = (file: string) => {
-  const text = readFileSync(file, 'utf8')
+  // Windows checks files out with CRLF.
+  const text = readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
   return [/acodec === 'none'\n/.test(text), /acodec !== 'none' &&/.test(text), /said === -1 \? 0/.test(text), /const only = whole \?\? video \?\? audio/.test(text)].every(Boolean)
 }
 check('Die Brücke hat dieselben Regeln', rules('public/sondra-ytdlp.mjs') && rules('desktop/downloader.mjs'))
