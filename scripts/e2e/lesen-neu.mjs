@@ -278,7 +278,11 @@ check('… und gleitet von rechts herein', coming > 1, String(coming))
 await swipeTo(60, 330)
 await phone.page.waitForTimeout(700)
 check('Seite: nach rechts gewischt geht es zurück', Number(await pageNow()) === turnFrom, `${turnFrom} → ${await pageNow()}`)
-check('Nach dem Wischen hängt kein Versatz an der Seite', Math.abs(await layer.evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).e)) < 1)
+// Nothing may stay: a slow machine still slides after 700 ms, so it gets two seconds more — a page that hangs does not come back.
+const offBy = () => layer.evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).e)
+for (let i = 0; i < 20 && Math.abs(await offBy()) >= 1; i += 1) await phone.page.waitForTimeout(100)
+const off = await offBy()
+check('Nach dem Wischen hängt kein Versatz an der Seite', Math.abs(off) < 1, String(off))
 await phone.context.close()
 
 /* -- The gallery shows the screenshots in Drive -------------------------------------------------------------------- */
