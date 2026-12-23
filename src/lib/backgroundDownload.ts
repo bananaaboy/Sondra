@@ -6,6 +6,7 @@
  * - Audio chime on download completion (custom synthesized Web Audio tone)
  */
 
+import { tellRunning } from './background'
 import { APP_BRIDGE } from './desktop'
 
 const CHIME_PREF_KEY = 'sondra:download_chime'
@@ -77,6 +78,7 @@ export function updateDownloadProgressState(options: {
   currentName?: string | null
 }): void {
   const { activeCount, fraction, currentName } = options
+  tellRunning(activeCount, fraction)
 
   if (typeof document !== 'undefined') {
     if (defaultDocumentTitle === null) {

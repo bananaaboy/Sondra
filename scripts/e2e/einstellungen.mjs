@@ -20,6 +20,20 @@ watch(page)
 await page.goto(BASE)
 const gear = page.locator('header [data-settings-button]')
 await gear.waitFor({ timeout: 15_000 })
+// The window opens on the click itself, also when nothing of it is here yet: held back, its code comes later.
+{
+  const slow = await desk.newPage()
+  let letGo = () => undefined
+  const held = new Promise((resolve) => (letGo = resolve))
+  await slow.route(/assets\/SettingsDialog-/, async (route) => (await held, route.continue()))
+  await slow.goto(BASE)
+  await slow.locator('header [data-settings-button]').click()
+  const frame = slow.locator('dialog[open]').filter({ hasText: 'Einstellungen' })
+  check('Das Fenster geht sofort auf und sagt „Lädt …“, solange sein Inhalt noch kommt', await frame.getByText('Lädt …').waitFor({ timeout: 5000 }).then(() => true, () => false))
+  letGo()
+  check('… und füllt sich, ohne sich neu zu öffnen', await frame.locator('[data-settings-nav]').first().waitFor({ timeout: 8000 }).then(() => true, () => false))
+  await slow.close()
+}
 check('Das Zahnrad steht in der Kopfzeile, kein Reiter heisst „Einstellungen“', (await gear.getAttribute('aria-label')) === 'Einstellungen' && (await page.locator('header nav').getByText('Einstellungen').count()) === 0)
 await gear.click()
 const sheet = page.locator('[data-settings]')
@@ -27,6 +41,8 @@ await sheet.waitFor()
 const parts = await sheet.locator('[data-settings-nav]').allTextContents()
 check('Das Fenster hat Darstellung, Drive, PIN, Geräte, Lesen, Abspielen und „Über Sondra“ — links als Leiste', ['Darstellung', 'Google Drive', 'Sperre', 'Geräte', 'Lesen', 'Abspielen und Herunterladen', 'Über Sondra'].every((title) => parts.some((part) => part.startsWith(title))), parts.join(', '))
 check('Am Computer steht gleich „Darstellung“ daneben, mit dem Bild aus Formen', (await sheet.locator('[data-settings-part="darstellung"]').count()) === 1 && (await sheet.locator('[data-settings-part] header .shape-morph').count()) === 3)
+// Each part is fetched when it is opened (1.3.10): the window stands before its content does.
+await sheet.getByText('kann nicht vibrieren').waitFor()
 check('Ohne Handy: Vibration ist ein Satz, kein Schalter', (await sheet.getByRole('switch', { name: 'Vibration' }).count()) === 0 && (await sheet.getByText('kann nicht vibrieren').count()) === 1)
 const nav = (id) => sheet.locator(`[data-settings-nav="${id}"]`).click()
 // The picture plays along (1.3.1: „die Animation soll besser und interaktiv sein“) — and never turns.
@@ -360,6 +376,7 @@ check('Beim Minimieren pausieren: derselbe Schalter wie im Player', (await page.
 
 // Devices without Drive: the way to Drive is said, and this device's PIN state.
 await nav('geraete')
+await sheet.locator('[data-device-self]').waitFor()
 check('„Geräte“ ohne Drive: zuerst anmelden; dieses Gerät ohne PIN', (await sheet.getByText('Melden Sie sich zuerst').count()) === 1 && (await sheet.locator('[data-device-self]').getByText('ohne PIN').count()) === 1)
 
 // The PIN, set in the window itself — and a half-typed entry gone when the window is put away.
@@ -618,7 +635,7 @@ const buzzes = () => phone.evaluate(() => window.__haptics.slice())
 await phone.locator('header [data-settings-button]').click()
 const phoneSheet = phone.locator('[data-settings]')
 await phoneSheet.waitFor()
-check('Am Handy steht zuerst die Liste der Teile, kein Teil offen', (await phoneSheet.locator('[data-settings-nav]').count()) === 8 && (await phoneSheet.locator('[data-settings-part]').count()) === 0)
+check('Am Handy steht zuerst die Liste der Teile, kein Teil offen', (await phoneSheet.locator('[data-settings-nav]').count()) === 9 && (await phoneSheet.locator('[data-settings-part]').count()) === 0)
 await phone.screenshot({ path: `${OUT}einstellungen-handy.png` })
 const phoneNav = async (id) => {
   if (await phoneSheet.locator('[data-settings-back]').count()) await phoneSheet.locator('[data-settings-back]').click()
@@ -626,6 +643,7 @@ const phoneNav = async (id) => {
 }
 await phoneNav('darstellung')
 const vibration = phoneSheet.getByRole('switch', { name: 'Vibration' })
+await vibration.waitFor()
 check('In der App: „Vibration“ ist ein Schalter, an', (await vibration.count()) === 1 && (await vibration.getAttribute('aria-checked')) === 'true')
 
 // The demo (1.3.1): a bounce taps at each landing, the dial ticks at each notch and switches on.

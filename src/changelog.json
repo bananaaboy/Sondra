@@ -2,6 +2,33 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.10",
+      "date": "2026-12-23",
+      "items": [
+        "Sperre für mehr Bereiche: Mit Schaltern wählen Sie unter Einstellungen → Sperre, was dahinter steht — Merkliste, Kalender und „Lesen“, dazu neu Galerie, Ordner und Geräte (vorgewählt), Player, Heruntergeladenes, die letzte Sitzung und das gespiegelte Handy. „Alles“ bleibt als eigene Wahl. Die Bilder der Galerie und der Zwischenspeicher von „Lesen“ liegen mit einer Sperre verschlüsselt auf dem Gerät.",
+        "Sofort sperren: ein Knopf in der Kopfzeile, Strg+Umschalt+L, oder das Handy mit dem Bildschirm nach unten hinlegen (einschaltbar). Was spielt, hält an.",
+        "Einzelnes sperren: Eine einzelne Serie oder ein Ordner der Galerie lässt sich für sich sperren. Er verschwindet überall und fragt noch einmal nach.",
+        "Tresor: ein Ordner, dessen Dateien wirklich verschlüsselt in Sondra liegen. Filme und Musik spielen direkt daraus, herausnehmen geht jederzeit. Er braucht eine Sperre — und wer sie vergisst, verliert den Inhalt.",
+        "Handy als Fernbedienung: Steuern Sie den Player am Computer vom Handy aus — anhalten, springen, Lautstärke, nächste Folge. Unter „Geräte“, direkt von Gerät zu Gerät.",
+        "Gemeinsam schauen: Zwei Geräte spielen denselben Film im selben Moment. Hält eines an oder muss es laden, wartet das andere.",
+        "Zwei Untertitel gleichzeitig: Im Player lässt sich zum ersten Untertitel ein zweiter dazunehmen, etwa Deutsch und Japanisch.",
+        "Liedtexte laufen mit: Liegt neben einem Lied eine .lrc-Datei mit demselben Namen, zeigt der Player die Zeile, die gerade gesungen wird. Gibt es keine, erkennt Sondra den Text auf Wunsch am Gesang.",
+        "Bücher lesen: „Lesen“ öffnet jetzt EPUB — Romane und Light Novels, mit Schriftgrösse, Zeilenabstand, Papierton, Inhaltsverzeichnis und Lesezeichen. Die Stelle wird gemerkt wie bei Manga.",
+        "Fortsetzung gefunden: Ist eine Serie fertig, sieht Sondra auf Ihren Klick bei AniList nach, ob es weitergeht, und nimmt die nächste Staffel oder den Film auf die Merkliste.",
+        "Wochenziel: Auf der Startseite steht, wie viele Folgen und Kapitel Sie diese Woche schon haben — wenn Sie sich ein Ziel setzen.",
+        "Speicher: Unter Einstellungen → Speicher sehen Sie, was Sondra auf diesem Gerät belegt, und räumen einzeln auf.",
+        "Bilder vergrössern ohne Matsch: Das Bild-Werkzeug macht Bilder zwei- oder viermal so gross und zeichnet Kanten sauber nach — auf Ihrem Gerät, ohne Hochladen.",
+        "Text aus Bildern lesen: im Bild-Werkzeug, in der Galerie und direkt im Leser aus einem Ausschnitt, in acht Sprachen, auch senkrechtes Japanisch.",
+        "Standort aus Fotos entfernen: Sondra zeigt, was ein Foto über Ort, Zeit und Gerät verrät, und nimmt es heraus. Das Bild selbst bleibt Punkt für Punkt gleich.",
+        "Windows-App: Downloads planen. „Später laden …“ beginnt zum Beispiel nachts um zwei und schaltet den Computer danach auf Wunsch aus. Sondra muss dafür laufen.",
+        "Windows-App: Weiterlaufen mit geschlossenem Fenster. Sondra steht dann neben der Uhr; Downloads, Erinnerungen und die Suche nach neuen Folgen gehen weiter. Beim Schliessen fragt Sondra nur, wenn gerade etwas lädt — die Wahl steht unter Einstellungen → Abspielen und Herunterladen.",
+        "Android-App: zwei Widgets für den Startbildschirm. „Weiter“ zeigt, bei welcher Folge Sie stehen, „Neue Kapitel“, was diese Woche dazukam. Gilt eine Sperre, nennen sie keine Titel.",
+        "Lesestände gleichen sich schneller ab: Was Sie an einem Gerät lesen, steht kurz darauf am anderen, und ein Gerät mit Comick meldet auch das, was Sie an den anderen gelesen haben.",
+        "Einstellungen und Werkzeuge öffnen sofort: Eine Wartezeit von einem Drittel einer Sekunde beim ersten Öffnen ist weg.",
+        "Galerie: Ein geöffnetes Bild schliesst sich nicht mehr von selbst, wenn der Ordner im Hintergrund neu gelesen wird."
+      ]
+    },
+    {
       "version": "1.3.9",
       "date": "2026-12-22",
       "items": [

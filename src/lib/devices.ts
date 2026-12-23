@@ -196,7 +196,9 @@ export function ownCaps(): string[] {
   // 1.3.1: whether this device is sealed by a PIN, and whether that PIN is the account's — shown under „Geräte“ in
   // „Einstellungen“. Signed with the rest, so no other device can claim it for this one.
   const pin = vaultSettings()
-  return ['text', 'play', 'folder', ...(ANDROID_BRIDGE?.openSave ? [] : ['resume']), ...(pin ? ['pin'] : ['pin-off']), ...(pin?.shared ? ['pin-shared'] : [])]
+  // 1.3.10: the remote control and „Gemeinsam schauen“ (`deviceLink.ts`) need a line between the two.
+  const line = typeof RTCPeerConnection === 'undefined' ? [] : ['remote', 'together']
+  return ['text', 'play', 'folder', ...line, ...(ANDROID_BRIDGE?.openSave ? [] : ['resume']), ...(pin ? ['pin'] : ['pin-off']), ...(pin?.shared ? ['pin-shared'] : [])]
 }
 
 const sameCaps = (a: string[] | undefined, b: string[]) => [...(a ?? [])].sort().join() === [...b].sort().join()
@@ -501,15 +503,21 @@ function schedule() {
   timers = []
   if (!state().enabled) return
   const next = () => {
-    const waiting = state().transfers.some((entry) => WAITING.includes(entry.state) && entry.state !== 'asking')
+    const waiting = lines > 0 || state().transfers.some((entry) => WAITING.includes(entry.state) && entry.state !== 'asking')
     const wait = waiting ? POLL_BUSY : document.visibilityState === 'visible' ? POLL_FRONT : POLL_BACK
     timers = [window.setTimeout(() => void round().finally(next), wait)]
   }
   void round().finally(next)
 }
 
+/** Lines being set up (`deviceLink.ts`): the post is read quickly meanwhile, as for a transfer. */
+let lines = 0
+export function readPostFast(on: boolean): void {
+  lines = Math.max(0, lines + (on ? 1 : -1))
+}
+
 /** Something was just sent that the other side will answer: look again soon, not in fifteen seconds. */
-function lookSoon() {
+export function lookSoon() {
   if (!state().enabled) return
   for (const timer of timers) window.clearTimeout(timer)
   timers = [window.setTimeout(() => schedule(), 400)]
@@ -654,7 +662,13 @@ export function refreshDevices(): void {
 /* Messages                                                                   */
 /* -------------------------------------------------------------------------- */
 
-async function post(to: string, type: string, transfer: string, body: unknown): Promise<void> {
+/** The parts that take their own messages (`deviceLink.ts`), by how the type begins. */
+const takers = new Map<string, (type: string, from: string, peerName: string, id: string, body: unknown) => void>()
+export function onPost(prefix: string, take: (type: string, from: string, peerName: string, id: string, body: unknown) => void): void {
+  takers.set(prefix, take)
+}
+
+export async function post(to: string, type: string, transfer: string, body: unknown): Promise<void> {
   const client = deviceDrive()
   if (!client || !own) throw new Error('Google Drive ist nicht verbunden.')
   const message = await sealMessage(own.keys, { id: randomId(), from: selfId, to, at: Date.now(), type, transfer, body })
@@ -684,6 +698,8 @@ async function handle(type: string, from: string, transferId: string, body: unkn
   if (!TRANSFER_ID.test(transferId)) return
   const transfer = state().transfers.find((entry) => entry.id === transferId)
   const peerName = state().devices.find((device) => device.id === from)?.name ?? shortId(from)
+  const take = takers.get(type.split('-')[0])
+  if (take) return take(type, from, peerName, transferId, body)
   if (type === 'text') {
     const raw = (body as { text?: unknown } | null)?.text
     const text = typeof raw === 'string' ? raw.slice(0, TEXT_MAX).trim() : ''
@@ -794,7 +810,7 @@ async function handle(type: string, from: string, transferId: string, body: unkn
  * Eight seconds at most: a phone names its addresses over mDNS first, and
  * three seconds sent descriptions without them.
  */
-function gathered(pc: RTCPeerConnection): Promise<void> {
+export function gathered(pc: RTCPeerConnection): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve()
   return new Promise((resolve) => {
     const timer = window.setTimeout(resolve, 8000)
@@ -837,7 +853,7 @@ function wireOf(channel: RTCDataChannel, pc: RTCPeerConnection): Wire {
 
 /** Android lets multicast in only while asked to; outside the app this does nothing. */
 let multicastHolds = 0
-function holdMulticast(on: boolean) {
+export function holdMulticast(on: boolean) {
   multicastHolds = Math.max(0, multicastHolds + (on ? 1 : -1))
   void ANDROID_BRIDGE?.multicast?.(multicastHolds > 0)
 }

@@ -225,6 +225,10 @@ export interface AndroidBridge {
   onYtdlp: (callback: (event: YtdlpEvent) => void) => () => void
   /** „Quellen“ (`lib/quellen.ts`); an app before 1.2.12 answers `{ ok: false, error: 'rejected' }`. */
   quellen: (action: string, fields?: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** What the widgets on the home screen say (1.3.10, `lib/widgets.ts`); an older app answers `rejected`. */
+  widgets: (state: unknown) => Promise<{ ok: boolean; pin?: boolean }>
+  /** Asks Android to put a widget on the home screen; Android asks the person. */
+  pinWidget: (kind: 'next' | 'new') => Promise<boolean>
   onQuellenJob: (callback: (job: unknown) => void) => () => void
   /** The app asks for a Drive token or folder (1.2.18); an older app never does. */
   onQuellenDrive: (callback: () => void) => () => void
@@ -240,6 +244,8 @@ export const ANDROID_BRIDGE: AndroidBridge | null = port
         return () => signInListeners.delete(callback)
       },
       quellen: (action, fields = {}) => ask<Record<string, unknown>>('quellen', { action, ...fields }),
+      widgets: (state) => ask<{ ok: boolean; pin?: boolean }>('widgets', { state }),
+      pinWidget: (kind) => ask<{ ok: boolean }>('widget-pin', { kind }).then((answer) => answer.ok === true),
       onQuellenJob: (callback) => {
         quellenListeners.add(callback)
         return () => quellenListeners.delete(callback)

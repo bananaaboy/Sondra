@@ -94,6 +94,11 @@ und KI-Sprachverbesserung direkt auf der Aufnahme.
   Kennung = Hash des eigenen Schlüssels, Einträge und Nachrichten signiert:
   kein Gerät kann ein anderes überschreiben oder nachahmen (ausdrücklich so
   gewünscht). Das andere Gerät fragt vor dem Annehmen.
+- **Sperre (v1.3.10):** je Bereich wählbar, verschlüsselt auf dem Gerät; was nur
+  ausgeblendet wird (Ordner, Sitzung, einzelne Serien), sagt die Seite. Ein
+  Widget oder eine Meldung nennt bei gesetzter Sperre keinen Titel.
+- **Windows-App im Hintergrund (v1.3.10):** Schliessen fragt nur, solange etwas
+  lädt oder geplant ist; sonst entscheidet die Einstellung.
 - **Android-App:** startet auf der Startseite, lädt Portale mit yt-dlp auf
   dem Telefon (die APK ist dadurch rund 150 MB) und aktualisiert sich über
   GitHub-Releases selbst, mit Androids Installer.

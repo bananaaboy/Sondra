@@ -21,7 +21,7 @@
  */
 
 import type { Library, ReadStand } from './manga'
-import { standKey } from './manga'
+import { standKey, isBook } from './manga'
 
 export interface BackupChapter {
   name: string
@@ -191,7 +191,7 @@ const norm = (title: string) => standKey(title.replace(/['’‘`´]/g, ''), '')
  * chapter, so the name usually carries over, and the number covers the rest.
  */
 export function standsFromBackup(library: Pick<Library, 'series'>, backup: MihonBackup, existing: Record<string, ReadStand>, at = 1): BackupResult {
-  const byTitle = new Map(library.series.map((series) => [norm(series.title), series]))
+  const byTitle = new Map(library.series.filter((series) => !isBook(series)).map((series) => [norm(series.title), series]))
   const stands: Record<string, ReadStand> = {}
   let matched = 0
   let marked = 0

@@ -16,6 +16,7 @@
  */
 
 import { merkView, useMerkView } from './profiles'
+import { useVault } from './useVault'
 import { subtitlesBeside } from './subtitleFiles'
 import { useMemo } from 'react'
 import { create } from 'zustand'
@@ -263,12 +264,14 @@ function episodesBySeries(scan: FolderScan | null, items: SavedLinkItem[]): Map<
 export function useEpisodesInFolder(seriesId: string): FolderEpisode[] {
   const scan = useFolder((state) => state.scan)
   const items = useMerkView()
-  return useMemo(() => episodesBySeries(scan, items).get(seriesId) ?? EMPTY, [scan, items, seriesId])
+  const closed = useVault().closed.has('folder')
+  return useMemo(() => (closed ? EMPTY : (episodesBySeries(scan, items).get(seriesId) ?? EMPTY)), [scan, items, seriesId, closed])
 }
 
 /** How many series of the list have episodes in the folder. */
 export function useSeriesInFolderCount(): number {
   const scan = useFolder((state) => state.scan)
   const items = useMerkView()
-  return useMemo(() => episodesBySeries(scan, items).size, [scan, items])
+  const closed = useVault().closed.has('folder')
+  return useMemo(() => (closed ? 0 : episodesBySeries(scan, items).size), [scan, items, closed])
 }

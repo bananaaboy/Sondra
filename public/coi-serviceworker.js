@@ -182,9 +182,64 @@ async function driveMedia(request, url, clientId) {
   return new Response('Bei Google nicht angemeldet', { status: 401 })
 }
 
-/** The page asks whether this worker can stream from Drive — an older one cannot. */
+/**
+ * `safe-media/<id>?size=…&type=…`: a film out of the Tresor (1.3.10). Its pieces lie sealed and only the page holds
+ * the key, so the page opens them and hands them over in ranges; nothing opened is kept here or on the disk.
+ */
+const SAFE_STEP = 2 * 1024 * 1024
+async function safeMedia(request, url, clientId) {
+  const id = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf('/safe-media/') + '/safe-media/'.length))
+  const size = Number(url.searchParams.get('size')) || 0
+  const type = url.searchParams.get('type') || 'application/octet-stream'
+  const asked = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('Range') || '')
+  const start = asked ? Number(asked[1]) : 0
+  if (start >= size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
+  const last = asked && asked[2] ? Math.min(Number(asked[2]), size - 1) : size - 1
+  const client = (clientId && (await self.clients.get(clientId))) || (await self.clients.matchAll({ type: 'window' }))[0]
+  if (!client) return new Response(null, { status: 503 })
+  const piece = (from, to) =>
+    new Promise((resolve) => {
+      const channel = new MessageChannel()
+      const timer = setTimeout(() => resolve(null), 15000)
+      channel.port1.onmessage = (event) => {
+        clearTimeout(timer)
+        resolve(event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : null)
+      }
+      client.postMessage({ type: 'safe-range', id, start: from, end: to }, [channel.port2])
+    })
+  const first = await piece(start, Math.min(start + SAFE_STEP - 1, last))
+  if (!first) return new Response('Gesperrt', { status: 403 })
+  let at = start + first.length
+  let waiting = first
+  const body = new ReadableStream({
+    async pull(controller) {
+      const next = waiting || (at <= last ? await piece(at, Math.min(at + SAFE_STEP - 1, last)) : null)
+      if (!next) {
+        if (at <= last) controller.error(new Error('Gesperrt'))
+        else controller.close()
+        return
+      }
+      if (!waiting) at += next.length
+      waiting = null
+      controller.enqueue(next)
+    },
+  })
+  return new Response(body, {
+    status: asked ? 206 : 200,
+    headers: {
+      'Content-Type': type,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'Content-Length': String(last - start + 1),
+      ...(asked ? { 'Content-Range': `bytes ${start}-${last}/${size}` } : {}),
+    },
+  })
+}
+
+/** The page asks whether this worker can stream from Drive or the Tresor — an older one cannot. */
 self.addEventListener('message', (event) => {
   const data = event.data
+  if (data && data.type === 'safe-ping' && event.ports[0]) return event.ports[0].postMessage('safe-media')
   if (!data || data.type !== 'drive-ping' || !event.ports[0]) return
   event.ports[0].postMessage('drive-media')
 })
@@ -255,6 +310,10 @@ self.addEventListener('fetch', (event) => {
   if (sameOrigin && url.pathname.startsWith('/__app/')) return
   if (sameOrigin && request.method === 'GET' && url.pathname.includes('/drive-media/')) {
     event.respondWith(driveMedia(request, url, event.clientId).then(isolate))
+    return
+  }
+  if (sameOrigin && request.method === 'GET' && url.pathname.includes('/safe-media/')) {
+    event.respondWith(safeMedia(request, url, event.clientId).then(isolate))
     return
   }
   const cacheable = sameOrigin && request.method === 'GET'

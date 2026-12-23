@@ -37,7 +37,7 @@ import {
 } from '../../../lib/mangaSeries'
 import { AUTO_SPEEDS, readerHand, setReaderDevice, useReaderDevice } from '../../../lib/readerDevice'
 import { clearTrimCache, detectTrimFromUrl, hasTrim, measureImageTrim, trimmedRatio, type TrimInsets } from '../../../lib/readerTrim'
-import { holdScreenAwake } from '../../../lib/wakeLock'
+import { useReadingScreen } from '../../../hooks/useReadingScreen'
 import { lessMotion } from '../../../lib/snow'
 import { PageSlider } from './PageSlider'
 import { ReaderComfort } from './ReaderComfort'
@@ -48,13 +48,14 @@ import { addImage, SCREENSHOTS } from '../../../lib/gallery'
 import { driveReadable } from '../../../lib/googleDrive'
 import { syncGalleryWithDrive } from '../../../lib/galleryDrive'
 import { shotOfPages, shotOfRegion, type ShotRect } from '../../../lib/readerShot'
+import { later } from '../../../lib/later'
 import { zipProblem } from '../../../lib/zipRead'
-import { ANDROID_BRIDGE } from '../../../lib/android'
 import { IN_ANDROID_APP } from '../../../lib/desktop'
 import { Button, Toggle } from '../../ui/primitives'
 import { PAGE_GLYPHS, ShapeArt } from '../../ShapeArt'
 import { shapePath, type ShapeName } from '../../../lib/shapes'
 import { BAND_OPTIONS, DIRECTION_OPTIONS, FIT_OPTIONS, MODE_OPTIONS, nearestWidth, TileChoice, WIDTH_OPTIONS } from './ReadChoices'
+import { VaultClosedError } from '../../../lib/vaultFiles'
 
 interface Slot {
   url?: string
@@ -103,6 +104,8 @@ function spreadAt(index: number, count: number, slots: Slot[]): number[] {
   const wide = (i: number) => (slots[i]?.ratio ?? 0.7) > 1.15
   return wide(index) || wide(index + 1) ? [index] : [index, index + 1]
 }
+
+const ReadTextDialog = later<{ blob: Blob | null; name: string; onClose: () => void }>(() => import('../../ReadText').then((module) => module.ReadTextDialog))
 
 export function MangaReader({
   root,
@@ -245,7 +248,9 @@ export function MangaReader({
   const croppingRef = useRef(false)
   croppingRef.current = cropping
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
-  const [shotNote, setShotNote] = useState<{ text: string; failed?: boolean; plain?: boolean } | null>(null)
+  const [shotNote, setShotNote] = useState<{ text: string; failed?: boolean; plain?: boolean; shot?: { blob: Blob; name: string } } | null>(null)
+  /** A part taken as a picture whose text is being read. */
+  const [reading, setReading] = useState<{ blob: Blob; name: string } | null>(null)
   /** Laden aus der Quelle (1.3.1): the menu, and the chapters queued from here in this sitting. */
   const [keepMenu, setKeepMenu] = useState(false)
   const [queued, setQueued] = useState<Set<string>>(() => new Set())
@@ -295,12 +300,6 @@ export function MangaReader({
     setBelow(null)
   }, [])
   useEffect(() => dropTrail, [dropTrail])
-  // In the Android app the system bars go while the reader is open; an older app does not know it, which is fine.
-  useEffect(() => {
-    if (!ANDROID_BRIDGE?.setImmersive) return undefined
-    void ANDROID_BRIDGE.setImmersive(true).catch(() => undefined)
-    return () => void ANDROID_BRIDGE?.setImmersive(false).catch(() => undefined)
-  }, [])
 
   /* -- Zoom: the wheel, +/−, a double click or tap, two fingers -------------------------------------------------- */
   // What is drawn follows the hand directly — a transform written to the element, no render in between — and React
@@ -1122,27 +1121,8 @@ export function MangaReader({
     }
   }, [pages, settings.mode, ensure, ensureBelow, release, slots.length, below?.chapter.id, below?.slots.length, readingMoved])
 
-  /* -- The screen stays on while reading (1.3.5) ------------------------------------------------------ */
-  // A phone dims after its half minute; a page read slowly is longer than that. The browser lets go of the lock when
-  // the page is hidden, so it is asked again on coming back.
-  useEffect(() => {
-    if (!device.awake) return
-    let release: (() => void) | null = null
-    let gone = false
-    const hold = () => {
-      release?.()
-      release = null
-      void holdScreenAwake().then((letGo) => (gone ? letGo() : (release = letGo)))
-    }
-    hold()
-    const back = () => document.visibilityState === 'visible' && hold()
-    document.addEventListener('visibilitychange', back)
-    return () => {
-      gone = true
-      document.removeEventListener('visibilitychange', back)
-      release?.()
-    }
-  }, [device.awake])
+  // It stays on while one reads (1.3.5), and in the Android app the system bars go.
+  useReadingScreen(device.awake)
 
   /* -- Scrolling by itself (1.3.5) ------------------------------------------------------------------- */
   // Only in the strip. A finger on the page holds it, the wheel pauses it a moment; it goes on along the road into
@@ -1387,7 +1367,7 @@ export function MangaReader({
   /* -- Keys ------------------------------------------------------------------------------------------- */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector('dialog[open]')) return
       touched.current = Date.now()
       const target = event.target as HTMLElement | null
       if (target && (/^(input|select|textarea)$/i.test(target.tagName) || target.getAttribute('role') === 'slider' || target.isContentEditable)) return
@@ -1767,9 +1747,9 @@ export function MangaReader({
         void syncGalleryWithDrive()
         text += ' Auch nach Drive — auf allen Geräten zu sehen.'
       }
-      setShotNote({ text })
-    } catch {
-      setShotNote({ text: 'Das Bild liess sich nicht speichern.', failed: true })
+      setShotNote({ text, shot: { blob, name: stamp } })
+    } catch (error) {
+      setShotNote({ text: error instanceof VaultClosedError ? error.message : 'Das Bild liess sich nicht speichern.', failed: true })
     }
   }
   const takeRegion = async (rect: ShotRect) => {
@@ -2298,6 +2278,7 @@ export function MangaReader({
         </div>
       ) : null}
 
+      {reading ? <ReadTextDialog blob={reading.blob} name={reading.name} onClose={() => setReading(null)} /> : null}
       {chrome && !cropping && shotNote ? (
         <div className="pointer-events-none absolute inset-x-0 top-[calc(max(10px,var(--edge-top))+60px)] z-20 flex justify-center px-[12px]">
           <p role="status" className={`${capsule} rise m-0 px-[16px] py-[8px] text-small ${shotNote.failed ? 'font-semibold' : ''}`}>
@@ -2305,6 +2286,11 @@ export function MangaReader({
             {!shotNote.failed && !shotNote.plain && onGallery ? (
               <button type="button" onClick={onGallery} className="ml-[10px] font-semibold underline">
                 Galerie ansehen
+              </button>
+            ) : null}
+            {shotNote.shot ? (
+              <button type="button" onClick={() => setReading(shotNote.shot ?? null)} className="ml-[10px] font-semibold underline">
+                Text lesen
               </button>
             ) : null}
           </p>

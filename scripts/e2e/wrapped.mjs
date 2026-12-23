@@ -51,7 +51,8 @@ const about = async (page) => {
   const sheet = page.locator('[data-settings]')
   await sheet.waitFor()
   await sheet.locator('[data-settings-nav="ueber"]').click()
-  await sheet.locator('[data-settings-part="ueber"]').waitFor()
+  // The part's own code comes when it is opened: its button stands when it is there.
+  await sheet.locator('[data-settings-part="ueber"]').getByRole('button', { name: 'Was ist neu' }).waitFor()
   return sheet
 }
 const tapArt = async (sheet, times) => {

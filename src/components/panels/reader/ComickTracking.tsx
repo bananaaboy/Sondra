@@ -254,7 +254,9 @@ const hitFacts = (hit: ComickHit) => [COUNTRY[hit.country ?? ''] ?? hit.country?
 export function SeriesTracking({ series, onChanged }: { series: Series; onChanged?: () => void }) {
   const { settings, links, problem } = useComick()
   const connected = comickConnected(settings)
-  const link = links[linkKey(series.title)] ?? null
+  const held = links[linkKey(series.title)]
+  // Taken off by hand stays as an empty mark; there is no title then.
+  const link = held?.hid ? held : null
   const start = displayName(series.title, prefsOf(series.title))
   const [changing, setChanging] = useState(false)
   const [query, setQuery] = useState(start)

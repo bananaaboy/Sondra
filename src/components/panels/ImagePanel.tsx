@@ -49,9 +49,12 @@ import {
   IconBatch,
   IconColor,
   IconCrop,
+  IconEnlarge,
   IconExport,
+  IconPlace,
   IconSharpen,
   IconSize,
+  IconText,
   IconTransform,
 } from '../editor/icons'
 import { Button, Card, Notice, Progress, Slider, TextInput, Toggle, RotateIcon } from '../ui/primitives'
@@ -61,8 +64,10 @@ import { saveEditedToGallery, SCREENSHOTS, useGalleryEditLink, type GalleryEditL
 import { syncGalleryWithDrive } from '../../lib/galleryDrive'
 import { driveLinked } from '../../lib/googleDrive'
 import { ToolHead, Feature, Features } from '../PageHead'
+import { EnlargeTool, FactsTool } from '../editor/ImageExtras'
+import { ReadText } from '../ReadText'
 
-type ToolId = 'crop' | 'transform' | 'size' | 'color' | 'sharpen' | 'export' | 'batch'
+type ToolId = 'crop' | 'transform' | 'size' | 'enlarge' | 'color' | 'sharpen' | 'text' | 'facts' | 'export' | 'batch'
 
 const WIDTH_PRESETS = [
   { value: 0, label: 'Original' },
@@ -359,6 +364,14 @@ export function ImagePanel() {
     log('bilder', `${name} in die Sitzung übernommen (${formatBytes(result.bytes.byteLength)})`)
   }
 
+  /** The enlarged picture is a new one beside the old: every other tool works on it, and nothing is lost. */
+  const takeEnlarged = async (blob: Blob, name: string) => {
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    addAsset({ name, bytes, mime: blob.type, sizeBytes: bytes.byteLength, kind: 'image', audio: null, durationSeconds: null, origin: 'derived' })
+    setTool('export')
+    log('bilder', `${name} in der Sitzung (${formatBytes(bytes.byteLength)})`)
+  }
+
   const saveToGallery = async (mode: 'copy' | 'replace') => {
     if (!galleryLink || !asset || !bitmap) return
     setSavingGallery(true)
@@ -474,6 +487,12 @@ export function ImagePanel() {
               <Feature index={3} title="Stapelverarbeitung (Batch)" icon={<svg viewBox="0 0 20 20" className="size-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <path d="M4 4h10v10H4zM8 8h10v10H8z" />
                   </svg>}>Mehrere Bilder in einem Rutsch umwandeln, verkleinern und gesammelt als ZIP speichern.</Feature>
+
+              <Feature index={4} title="Vergrössern ohne Matsch" icon={IconEnlarge}>Doppelt oder vierfach, mit neu gezeichneten Kanten. Rechnet auf diesem Gerät.</Feature>
+
+              <Feature index={5} title="Text aus Bildern lesen" icon={IconText}>Bildschirmfoto, Schild oder Seite: der Text zum Kopieren, in neun Sprachen.</Feature>
+
+              <Feature index={6} title="Standort entfernen" icon={IconPlace}>Zeigt, was ein Foto über Ort, Zeit und Kamera verrät, und nimmt es heraus.</Feature>
             </Features>
           </div>
         </div>
@@ -492,6 +511,7 @@ export function ImagePanel() {
       touched: changed((o) => o.rotate !== 0 || o.flipH || o.flipV),
     },
     { id: 'size', label: 'Größe', icon: IconSize, touched: changed((o) => o.width > 0) },
+    { id: 'enlarge', label: 'Vergrössern', icon: IconEnlarge },
     {
       id: 'color',
       label: 'Farbe',
@@ -499,6 +519,8 @@ export function ImagePanel() {
       touched: changed((o) => o.brightness !== 1 || o.contrast !== 1 || o.saturation !== 1),
     },
     { id: 'sharpen', label: 'Schärfe', icon: IconSharpen, touched: changed((o) => o.sharpen > 0 || o.blur > 0) },
+    { id: 'text', label: 'Text lesen', icon: IconText },
+    { id: 'facts', label: 'Standort', icon: IconPlace },
     { id: 'export', label: 'Speichern', icon: IconExport },
     ...(images.length > 1 ? [{ id: 'batch' as const, label: 'Stapel', icon: IconBatch }] : []),
   ]
@@ -675,6 +697,26 @@ export function ImagePanel() {
           </>
         }
         inspector={
+          tool === 'enlarge' ? (
+            <EnlargeTool
+              key={asset.id}
+              bitmap={bitmap}
+              name={asset.name}
+              lossy={/jpe?g|webp|avif|hei[cf]/.test(asset.mime)}
+              onDone={(blob, name) => void takeEnlarged(blob, name)}
+            />
+          ) : tool === 'text' ? (
+            <>
+              <ToolHeading title="Text lesen" hint={ops.crop ? 'Nur im gewählten Ausschnitt.' : 'Ein Ausschnitt um den Text herum macht es genauer.'} />
+              <ReadText key={asset.id} name={asset.name} stacked source={async () => {
+                if (!bitmap) throw new Error(decodeError ?? 'Das Bild ist noch nicht geöffnet.')
+                const picture = await processImage(bitmap, { ...ops, width: 0, format: 'png' })
+                return new Blob([picture.bytes as BlobPart], { type: picture.mime })
+              }} />
+            </>
+          ) : tool === 'facts' ? (
+            <FactsTool asset={asset} images={images} />
+          ) : (
           <Inspector
             tool={tool}
             ops={ops}
@@ -699,6 +741,7 @@ export function ImagePanel() {
             busy={busy}
             onBatch={(archive) => void runBatch(archive)}
           />
+          )
         }
         status={
           <>
@@ -852,7 +895,7 @@ function Inspector({
           {target.width} × {target.height} px
           {source && target.width > frame.width ? (
             <span className="mt-[4px] block text-muted">
-              Größer als die Quelle — das erfindet keine Details dazu.
+              Größer als die Quelle — das zieht die Punkte nur breiter. Schärfer wird es unter „Vergrössern“.
             </span>
           ) : null}
         </div>

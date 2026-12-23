@@ -21,9 +21,10 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, Notification, powerSaveBlocker, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, safeStorage, screen, session, shell, Tray } from 'electron'
 
 import { createAnytype } from './anytype.mjs'
+import { createBackground } from './background.mjs'
 import { createPower } from './power.mjs'
 import { createPush } from './push.mjs'
 import { createWebdav } from './webdav.mjs'
@@ -349,13 +350,9 @@ ipcMain.handle('sondra:discord-enabled', (_event, enabled) => {
 })
 
 // A click on a notice (a new episode) brings the window forward.
-ipcMain.handle('sondra:focus', () => {
-  if (!window) return false
-  if (window.isMinimized()) window.restore()
-  window.show()
-  window.focus()
-  return true
-})
+ipcMain.handle('sondra:focus', () => background.open())
+
+ipcMain.handle('sondra:background', (_event, action, value) => background.handle(action, value))
 
 ipcMain.handle('sondra:always-on-top', (_event, flag) => {
   if (window) {
@@ -369,25 +366,21 @@ ipcMain.handle('sondra:is-always-on-top', () => {
   return window ? window.isAlwaysOnTop() : false
 })
 
-ipcMain.handle('sondra:notify', (_event, title, body) => {
+ipcMain.handle('sondra:notify', (_event, title, body) => notify(title, body))
+function notify(title, body) {
   try {
     if (!Notification.isSupported()) return false
     const n = new Notification({
       title: String(title || 'Sondra Studio'),
       body: String(body || ''),
     })
-    n.on('click', () => {
-      if (!window) return
-      if (window.isMinimized()) window.restore()
-      window.show()
-      window.focus()
-    })
+    n.on('click', () => background.open())
     n.show()
     return true
   } catch {
     return false
   }
-})
+}
 
 ipcMain.handle('sondra:get-download-dir', () => {
   try {
@@ -483,12 +476,9 @@ app.on('second-instance', (_event, argv, workingDirectory) => {
     waitingFiles.push(...files)
   }
   log('Zweiter Start: bringe das offene Fenster nach vorn.')
-  if (!window) return
-  // `show` as well as `focus`: a window that is hidden does not come back
+  // `show` as well as `focus` in there: a window that is hidden does not come back
   // from `focus` alone, and the second start then looked like nothing at all.
-  if (window.isMinimized()) window.restore()
-  window.show()
-  window.focus()
+  background.open()
 })
 
 /**
@@ -611,10 +601,43 @@ const shield = { armed: false, timer: undefined }
 ipcMain.on('sondra:privacy', (event, action, on) => {
   if (!window || event.sender !== window.webContents) return
   if (action === 'armed') shield.armed = on === true
-  else if (action === 'painted' && !window.isMinimized()) {
+  else if (action === 'painted' && window.isVisible() && !window.isMinimized()) {
     clearTimeout(shield.timer)
     if (window.getOpacity() < 1) window.setOpacity(1)
   }
+})
+
+/**
+ * Windows brings a window back with its last picture. With locking after some minutes set, that picture stays
+ * unseen until the page has drawn anew (src/lib/privacyCover.ts): what was on the screen, or the lock. The page
+ * answers within a frame or two; should it not, the window must not stay invisible.
+ */
+function cover(gone) {
+  clearTimeout(shield.timer)
+  if (gone) {
+    if (shield.armed) window?.setOpacity(0)
+  } else if ((window?.getOpacity() ?? 1) < 1) shield.timer = setTimeout(() => window?.setOpacity(1), 1500)
+}
+
+/** The site's files beside the app archive (see scripts/build-desktop.mjs). */
+const siteRoot = () => process.env.SONDRA_APP_DIR ?? path.join(process.resourcesPath, 'site')
+
+/** Sondra beside the clock once its window is closed (1.3.10). */
+const background = createBackground({
+  file: path.join(app.getPath('userData'), 'hintergrund.json'),
+  window: () => window,
+  icon: () => {
+    const size = Math.round(16 * screen.getPrimaryDisplay().scaleFactor)
+    return nativeImage.createFromPath(path.join(siteRoot(), 'icon-192.png')).resize({ width: size, height: size, quality: 'best' })
+  },
+  Tray,
+  Menu,
+  dialog,
+  powerSaveBlocker,
+  notify,
+  quit: () => app.quit(),
+  onHidden: cover,
+  log,
 })
 
 /** Settle `promise`, or give up waiting after `ms` — whichever comes first. */
@@ -657,17 +680,19 @@ async function open() {
 
   // The page decides what a minimised window means („Beim Minimieren pausieren“); it only has to be told.
   window.on('minimize', () => {
-    // Windows brings a window back with its last picture. With locking after some minutes set, that picture stays
-    // unseen until the page has drawn anew (src/lib/privacyCover.ts): what was on the screen, or the lock.
-    if (shield.armed) window?.setOpacity(0)
+    cover(true)
     window?.webContents.send('sondra:window-state', 'minimized')
   })
   window.on('restore', () => {
     window?.webContents.send('sondra:window-state', 'restored')
-    // The page answers within a frame or two; should it not, the window must not stay invisible.
-    clearTimeout(shield.timer)
-    if ((window?.getOpacity() ?? 1) < 1) shield.timer = setTimeout(() => window?.setOpacity(1), 1500)
+    cover(false)
   })
+  // Closed: Sondra ends, or goes on beside the clock (desktop/background.mjs).
+  window.on('close', (event) => {
+    if (!SMOKE && !ANSWER) background.onClose(event)
+  })
+  window.webContents.on('will-prevent-unload', (event) => background.onHeldBack(event))
+  if (!SMOKE && !ANSWER) background.start()
 
   try {
     globalShortcut.register('MediaPlayPause', () => {
@@ -729,8 +754,7 @@ async function open() {
     }
   }
 
-  // Plain files next to the app archive (see scripts/build-desktop.mjs).
-  const root = process.env.SONDRA_APP_DIR ?? path.join(process.resourcesPath, 'site')
+  const root = siteRoot()
   const { url } = await startServer({ root, port: PORT, dataDir: app.getPath('userData'), webdav: webdavLink(), onError: (message) => log(`Server: ${message}`) })
   const origin = url.replace(/\/$/, '')
   log(`Server auf ${url}`)
@@ -926,7 +950,10 @@ if (primary) app.whenReady().then(() => {
   })
 })
 
+app.on('before-quit', () => background.quitting())
+
 app.on('will-quit', () => {
+  background.end()
   globalShortcut.unregisterAll()
 })
 

@@ -502,6 +502,7 @@ export function Dialog({
   return createPortal(
     <dialog
       ref={ref}
+      aria-label={title}
       onClose={onClose}
       onClick={(event) => {
         if (event.target === ref.current) onClose()
@@ -512,7 +513,7 @@ export function Dialog({
           : size === 'xl'
           ? 'w-[min(1080px,calc(100vw-36px))]'
           : 'w-[min(960px,calc(100vw-28px))]'
-      } rounded-[20px] overflow-hidden bg-canvas p-0 text-prose shadow-2xl ring-1 ring-rule/70 backdrop:bg-ink/50 backdrop:backdrop-blur-[2px]`}
+      } rounded-[20px] overflow-hidden bg-canvas p-0 text-prose shadow-2xl ring-1 ring-rule/70 backdrop:bg-ink/50`}
     >
       <div className="flex max-h-[min(88vh,900px)] flex-col">
         <div className="flex items-center justify-between gap-[12px] border-b border-rule/60 px-[26px] py-[18px]">

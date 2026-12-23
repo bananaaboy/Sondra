@@ -72,7 +72,7 @@ import {
 } from '../../lib/studio'
 import { serviceConnection } from '../../lib/serviceState'
 import { kindFromMime, useSession } from '../../state/store'
-import { ArrowRight, Button, Card, Notice, Progress, Select, Toggle } from '../ui/primitives'
+import { ArrowRight, Button, Card, Notice, Progress, Select, Toggle, Dialog } from '../ui/primitives'
 import { ChoiceRow } from '../editor/EditorShell'
 import { loadFfmpeg, runFfmpeg } from '../../lib/ffmpegClient'
 import { AdvancedDownloader } from './DownloaderAdvanced'
@@ -92,6 +92,10 @@ import {
 } from '../../lib/merkliste'
 import { AUDIO_QUALITY_OPTIONS, LANGUAGE_OPTIONS, VIDEO_QUALITY_OPTIONS, episodeKindOf } from './merklisteShared'
 import { EpisodePicker } from './EpisodePicker'
+import { useVault } from '../../lib/useVault'
+import { Locked } from '../VaultGate'
+import { addPlan, planTaken, usePlans, whenText, type DownloadPlan, type PlannedItem } from '../../lib/downloadPlan'
+import { PlanDialog, PlannedDownloads, type PlanChoice } from './DownloadPlan'
 
 export type AudioOutputFormat = 'original' | 'mp3' | 'wav' | 'm4a' | 'flac' | 'opus'
 
@@ -644,6 +648,8 @@ interface BatchItem {
   groupTitle?: string
   /** The title the list itself gave this entry (a feed's episode title). */
   sourceTitle?: string
+  /** The plan (`lib/downloadPlan.ts`) that brought this entry; its run loads these and leaves the others alone. */
+  plan?: string
 }
 
 interface NetworkAdapter {
@@ -886,6 +892,18 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const [waysOpen, setWaysOpen] = useState(false)
 
   const [history, setHistory] = useState<DownloadHistoryItem[]>(loadDownloadHistory)
+  // Behind the lock (1.3.10) the kept list cannot be read or written: what finished meanwhile waits here and joins it on opening.
+  const [historyAsking, setHistoryAsking] = useState(false)
+  const historyShut = useVault().closed.has('downloads')
+  useEffect(() => {
+    if (historyShut) return
+    setHistory((now) => {
+      const merged = [...now, ...loadDownloadHistory()].filter((item, at, all) => all.findIndex((other) => other.url === item.url) === at)
+      const next = merged.sort((a, b) => b.timestamp - a.timestamp).slice(0, 20)
+      if (now.length > 0) saveDownloadHistory(next)
+      return next
+    })
+  }, [historyShut])
 
   /**
    * Remembers which version of an episode of a series on the Merkliste just
@@ -903,6 +921,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   // „Danach“: what happens when the downloads are done. Never kept — set for this run.
   const [powerAfter, setPowerAfter] = useState<PowerAfter>('none')
   const [powerCountdown, setPowerCountdown] = useState<{ action: Exclude<PowerAfter, 'none'>; done: number; failed: number } | null>(null)
+  /** The plan whose run „Danach“ waits for, if a plan asked for it. */
+  const [powerPlan, setPowerPlan] = useState<string | null>(null)
   /** Downloads finished since the choice was made, counted where each one is recorded. */
   const finishedRun = useRef(0)
 
@@ -1811,6 +1831,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
               status: 'pending',
               groupId: gId,
               groupTitle: gTitle,
+              ...(entry.plan ? { plan: entry.plan } : {}),
             }),
           )
           updateBatch((list) => list.flatMap((item) => (item.id === id ? expanded : [item])))
@@ -2372,7 +2393,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     }
   }
 
-  const downloadAllBatch = async () => {
+  /** Loads the list, or only what a plan brought into it. */
+  const downloadAllBatch = async (plan?: string) => {
     if (!batchEntriesRef.current) return
     const controller = new AbortController()
     batchAbortRef.current = controller
@@ -2384,7 +2406,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       const claimed = new Set<string>()
       const nextEntry = () =>
         batchEntriesRef.current?.find(
-          (entry) => !claimed.has(entry.id) && entry.status !== 'done' && entry.status !== 'downloading',
+          (entry) => !claimed.has(entry.id) && entry.status !== 'done' && entry.status !== 'downloading' && (!plan || entry.plan === plan),
         )
       const maxParallel = Math.max(1, Math.min(5, concurrency))
       const workers = Array.from({ length: maxParallel }, async () => {
@@ -2398,7 +2420,16 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       })
       await Promise.all(workers)
       if (!controller.signal.aborted && batchEntriesRef.current) {
-        const doneCount = batchEntriesRef.current.filter((e) => e.status === 'done').length
+        const doneCount = batchEntriesRef.current.filter((e) => e.status === 'done' && (!plan || e.plan === plan)).length
+        if (plan && doneCount === 0) {
+          sendAppNotification({
+            title: 'Der geplante Download ging nicht',
+            body: 'Was der Grund war, steht in Sondra unter „Herunterladen“.',
+            kind: 'batch',
+            push: 'downloads',
+            onClick: () => setPanel('downloader'),
+          })
+        }
         if (doneCount > 0) {
           playCompletionChime()
           haptic('success')
@@ -2417,23 +2448,94 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     }
   }
 
+  /* -- For later (1.3.10, Windows app) ---------------------------------------------------------------------- */
+  const [planning, setPlanning] = useState<'list' | 'one' | null>(null)
+  const plannable: PlannedItem[] =
+    planning === 'one'
+      ? result
+        ? [{ url: extractAddresses(url)[0] ?? url.trim(), title: result.title }]
+        : []
+      : (batchEntries ?? [])
+          .filter((entry) => entry.status !== 'done' && entry.status !== 'downloading')
+          .map(({ url: address, result: found, titleHint, groupId, groupTitle, sourceTitle }) => ({
+            url: address,
+            title: found?.title || sourceTitle || titleHint || address,
+            groupId,
+            groupTitle,
+            sourceTitle,
+          }))
+  const planIt = ({ at, after, wake }: PlanChoice) => {
+    const prefs = filePrefsRef.current
+    addPlan({
+      at,
+      after,
+      wake,
+      items: plannable,
+      way: { audioOnly: filterAudioOnlyRef.current, audioFormat: targetAudioFormatRef.current, language: prefs.aniworldLanguage, videoPref: prefs.videoPref, audioPref: prefs.audioPref },
+    })
+    log('holen', `${plannable.length} ${plannable.length === 1 ? 'Download' : 'Downloads'} geplant: ${whenText(at)}`)
+    if (planning === 'one') {
+      setResult(null)
+      setUrl('')
+    } else {
+      const rest = (batchEntriesRef.current ?? []).filter((entry) => entry.status === 'done' || entry.status === 'downloading')
+      replaceBatch(rest.length > 0 ? rest : null)
+    }
+    setPlanning(null)
+  }
+  /** A plan's time has come: its entries join the list, load the way they were planned, and the settings go back. */
+  const runPlan = async (plan: DownloadPlan) => {
+    const before = { audioOnly: filterAudioOnlyRef.current, format: targetAudioFormatRef.current, prefs: filePrefsRef.current }
+    const use = (audioOnly: boolean, format: AudioOutputFormat, prefs: DownloadFilePreferences) => {
+      setFilterAudioOnly((filterAudioOnlyRef.current = audioOnly))
+      setTargetAudioFormat((targetAudioFormatRef.current = format))
+      setFilePrefs((filePrefsRef.current = prefs))
+    }
+    const way = plan.way as { audioOnly: boolean; audioFormat: AudioOutputFormat; language: AniworldLanguagePref; videoPref: VideoFilePref; audioPref: AudioFilePref }
+    use(way.audioOnly, way.audioFormat, { ...before.prefs, aniworldLanguage: way.language, videoPref: way.videoPref, audioPref: way.audioPref })
+    log('holen', `Geplanter Download beginnt: ${plan.items.length} ${plan.items.length === 1 ? 'Eintrag' : 'Einträge'}`)
+    const entries = plan.items.map(({ url: address, title, groupId, groupTitle, sourceTitle }) => newBatchItem({ url: address, titleHint: title, status: 'pending', groupId, groupTitle, sourceTitle, plan: plan.id }))
+    setResult(null)
+    setError(null)
+    replaceBatch([...(batchEntriesRef.current ?? []), ...entries])
+    finishedRun.current = 0
+    setPowerPlan(plan.after === 'none' ? null : plan.id)
+    setPowerAfter(plan.after)
+    try {
+      await downloadAllBatch(plan.id)
+    } finally {
+      use(before.audioOnly, before.format, before.prefs)
+    }
+  }
+  // Once the downloader is free: a download of one's own is never cut short for a planned one.
+  const startingPlan = usePlans((state) => state.start)
+  useEffect(() => {
+    if (!startingPlan || busy || batchBusy || looking) return
+    planTaken()
+    void runPlan(startingPlan)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startingPlan, busy, batchBusy, looking])
+
   // The run is over when nothing is loading or waiting: then the countdown starts —
   // only with at least one download done, and never after a cancelled run (its
   // entries go back to waiting).
   useEffect(() => {
     if (powerAfter === 'none' || powerCountdown || finishedRun.current === 0) return
-    const open = batchEntries?.some((e) => e.status === 'pending' || e.status === 'ready' || e.status === 'downloading' || e.status === 'resolving')
+    // After a planned run the computer waits for that run alone, not for what else stands in the list.
+    const run = batchEntries?.filter((e) => !powerPlan || e.plan === powerPlan) ?? []
+    const open = run.some((e) => e.status === 'pending' || e.status === 'ready' || e.status === 'downloading' || e.status === 'resolving')
     if (busy || batchBusy || open) return
     setPowerCountdown({
       action: powerAfter,
       done: finishedRun.current,
-      failed: batchEntries?.filter((e) => e.status === 'error').length ?? 0,
+      failed: run.filter((e) => e.status === 'error').length,
     })
-  }, [powerAfter, powerCountdown, busy, batchBusy, batchEntries])
+  }, [powerAfter, powerCountdown, powerPlan, busy, batchBusy, batchEntries])
 
   const stopPower = () => {
     setPowerCountdown(null)
     setPowerAfter('none')
+    setPowerPlan(null)
     finishedRun.current = 0
   }
 
@@ -2491,6 +2593,9 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       ? [selectedAdapter === 'default' ? 'Netzwerk automatisch' : `Netzwerk ${adapters.find((a) => a.id === selectedAdapter)?.name ?? selectedAdapter}`]
       : []),
   ].join(' · ')
+
+  // Planned with the lock closed, the list could not be kept: its key is sealed until it opens.
+  const canPlan = Boolean(APP_BRIDGE?.background) && !historyShut
 
   const isAnyDownloading = busy !== null || batchBusy || (batchEntries ?? []).some((e) => e.status === 'downloading')
 
@@ -3375,8 +3480,13 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           </div>
 
           {result && !batchEntries ? (
-            <div className="mt-[12px] flex justify-end">
-              <PowerAfterSelect value={powerAfter} onChange={(next) => { setPowerAfter(next); finishedRun.current = 0 }} />
+            <div className="mt-[12px] flex flex-wrap items-center justify-end gap-[8px]">
+              {canPlan ? (
+                <Button size="sm" variant="quiet" disabled={busy !== null} onClick={() => setPlanning('one')}>
+                  Später laden …
+                </Button>
+              ) : null}
+              <PowerAfterSelect value={powerAfter} onChange={(next) => { setPowerAfter(next); setPowerPlan(null); finishedRun.current = 0 }} />
             </div>
           ) : null}
 
@@ -3435,13 +3545,20 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         </Card>
       ) : null}
 
+      {APP_BRIDGE?.background ? (
+        <>
+          <PlannedDownloads shut={historyShut} />
+          <PlanDialog open={planning !== null} count={plannable.length} inSession={deliveryMode === 'session_only'} onClose={() => setPlanning(null)} onPlan={planIt} />
+        </>
+      ) : null}
+
       {batchEntries ? (
         <Card tone="keylime" className="rise">
           <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line pb-[12px]">
             <div>
               <h3 className="flex items-center gap-[10px] text-subheading text-ink">
                 <ShapeMark shape="cookie7" tint={batchBusy ? "bg-ink" : "bg-panel-mid"} />
-                {batchEntries.length} Einträge
+                {batchEntries.length === 1 ? '1 Eintrag' : `${batchEntries.length} Einträge`}
               </h3>
               <p className="mt-[2px] text-small text-muted">
                 {batchEntries.filter((e) => e.status === 'done').length} von {batchEntries.length} geladen
@@ -3474,7 +3591,12 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   </option>
                 ))}
               </Select>
-              <PowerAfterSelect value={powerAfter} onChange={(next) => { setPowerAfter(next); finishedRun.current = 0 }} />
+              <PowerAfterSelect value={powerAfter} onChange={(next) => { setPowerAfter(next); setPowerPlan(null); finishedRun.current = 0 }} />
+              {canPlan && !batchBusy && batchEntries.some((e) => e.status !== 'done' && e.status !== 'downloading') ? (
+                <Button size="sm" variant="quiet" onClick={() => setPlanning('list')}>
+                  Später laden …
+                </Button>
+              ) : null}
               {batchBusy ? (
                 <Button
                   size="sm"
@@ -3856,7 +3978,20 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         </div>
 
       {/* Download-Verlauf (Historie) */}
-      {history.length > 0 ? (
+      {historyShut ? (
+        <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-line pb-[10px]" data-history-locked>
+          <h3 className="flex items-center gap-[10px] text-subheading text-ink">
+            <ShapeMark shape="squircle" />
+            Zuletzt geladen <span className="text-small font-normal text-prose">gesperrt</span>
+          </h3>
+          <Button size="sm" variant="quiet" onClick={() => setHistoryAsking(true)}>
+            Entsperren …
+          </Button>
+          <Dialog open={historyAsking} onClose={() => setHistoryAsking(false)} title="Zuletzt geladen" size="md">
+            {historyAsking ? <Locked area="downloads" ask /> : null}
+          </Dialog>
+        </div>
+      ) : history.length > 0 ? (
         <section aria-labelledby="download-history" className="flex flex-col">
           <div className="flex flex-wrap items-end justify-between gap-[8px] border-b border-line pb-[10px]">
             <div>

@@ -2,7 +2,7 @@
  * Seasonal decorations („Festtage“) and their calendar rules: seven annual occasions with fixed or movable dates,
  * priority resolution when two overlap (e.g. Christmas or New Year's over December snow), mutually exclusive
  * „Immer“ mode, and migration from the legacy `sondra:schnee` key. Pure rules and state here; rendering lives in
- * `components/Festtage.tsx` and settings UI in `components/SettingsDialog.tsx`.
+ * `components/Festtage.tsx` and settings UI in `components/settings/LookPart.tsx`.
  */
 import { create } from 'zustand'
 import type { ShapeName } from './shapes'

@@ -2,12 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import './styles/theme.css'
-import { installVaultShim, vaultOpen, vaultSettings } from './lib/vault'
+import { installVaultShim, setCopyHolders, vaultOpen, vaultSettings } from './lib/vault'
 import { painted, watchCover } from './lib/privacyCover'
 import { watchScrolling } from './lib/scrolling'
 
 // Before any module reads the Merkliste or „Lesen“: guarded keys are sealed and opened from here on (1.2.21, PIN).
 installVaultShim()
+setCopyHolders(() => Promise.all([import('./lib/gallery'), import('./lib/mangaCache'), import('./lib/lesenStore'), import('./lib/sondraDb')]))
 watchCover()
 watchScrolling()
 

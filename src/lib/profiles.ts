@@ -24,12 +24,14 @@
  * kept as tombstones — like `Sondra-Sperre.json`.
  */
 
-import { useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { merkItems, onMerkliste, setItemView, setProgressRouter, type MerkSeason, type SavedLinkItem, type WatchHistoryEntry } from './merkliste'
 import { readStands, saveStands, setStandPrefix, type ReadStand } from './manga'
 import type { ShapeName } from './shapes'
-import { onVaultOpen, onVaultState, tabsHidden } from './vault'
+import { onVaultOpen, onVaultState, privateHidden, tabsHidden } from './vault'
+import { useSeriesPrefs } from './mangaSeries'
+import { useVault } from './useVault'
 
 export const MAIN = 'main'
 const KEY = 'sondra:profile'
@@ -378,7 +380,7 @@ export function copyMerkProgress(profileId: string, ids: string[]): void {
 }
 
 const NOTHING: SavedLinkItem[] = []
-let viewCache: { items: SavedLinkItem[]; file: ProfileFile; active: string; view: SavedLinkItem[] } | null = null
+let viewCache: { items: SavedLinkItem[]; file: ProfileFile; active: string; shut: boolean; view: SavedLinkItem[] } | null = null
 
 /** The Merkliste as the active profile sees it: hidden series gone, own progress laid over. Same array while nothing changed. */
 export function merkView(): SavedLinkItem[] {
@@ -386,7 +388,8 @@ export function merkView(): SavedLinkItem[] {
   if (tabsHidden()) return NOTHING
   const items = merkItems()
   const { file, active } = useProfiles.getState()
-  if (viewCache && viewCache.items === items && viewCache.file === file && viewCache.active === active) return viewCache.view
+  const shut = privateHidden()
+  if (viewCache && viewCache.items === items && viewCache.file === file && viewCache.active === active && viewCache.shut === shut) return viewCache.view
   const profile = file.profiles.find((entry) => entry.id === active)
   let view = items
   if (profile && profile.id !== MAIN) {
@@ -397,7 +400,9 @@ export function merkView(): SavedLinkItem[] {
       view = view.map((item) => withOverlay(item, mine[item.id] ?? freshOverlay()))
     }
   }
-  viewCache = { items, file, active, view }
+  // Locked one by one (1.3.10): there for nobody until the secret was asked once more.
+  if (shut && view.some((item) => item.locked)) view = view.filter((item) => !item.locked)
+  viewCache = { items, file, active, shut, view }
   return view
 }
 
@@ -457,7 +462,24 @@ export function standPrefix(): string {
 }
 
 /** Whether a series (`seriesKey`) of „Lesen“ shows in the active profile. */
-export const lesenShown = (key: string): boolean => shows(activeProfile().lesen, key)
+export const lesenShown = (key: string): boolean => shows(activeProfile().lesen, key) && !(privateHidden() && useSeriesPrefs.getState().map[key]?.locked)
+
+/** `lesenShown`, kept current in a component: the profile in use, and what is locked by itself. */
+export function useLesenShown(): (key: string) => boolean {
+  const { lesen } = useActiveProfile()
+  const { privateHidden: shut } = useVault()
+  const map = useSeriesPrefs((state) => state.map)
+  return useCallback((key: string) => shows(lesen, key) && !(shut && map[key]?.locked), [lesen, shut, map])
+}
+
+/** Series locked by themselves that the profile in use would show, for „2 Serien einzeln gesperrt · Zeigen …“. */
+export function useLockedCount(part: ProfilePart, lesenKeys?: string[]): number {
+  const profile = useActiveProfile()
+  const items = useSyncExternalStore(onMerkliste, merkItems, merkItems)
+  const map = useSeriesPrefs((state) => state.map)
+  if (part === 'merk') return items.filter((item) => item.locked && shows(profile.merk, item.id)).length
+  return (lesenKeys ?? Object.keys(map)).filter((key) => map[key]?.locked && shows(profile.lesen, key)).length
+}
 
 setStandPrefix(standPrefix)
 

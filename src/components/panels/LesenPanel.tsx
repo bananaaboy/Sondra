@@ -9,9 +9,9 @@
  */
 
 import { PAGE_GLYPHS, ShapeArt, ShapeMark, stateShape } from '../ShapeArt'
-import { shows, useActiveProfile } from '../../lib/profiles'
+import { useActiveProfile, useLesenShown, useLockedCount } from '../../lib/profiles'
 import { PinDialog } from '../PinDialog'
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { haptic } from '../../lib/haptics'
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
@@ -23,7 +23,7 @@ import { readLastSource, readView, rememberLastSource, rememberMangaFolder, reme
 import { MenuItem, MoreMenu, PageHead, ShelfDivider, StatePills, TagPills, ViewChoice, pillClass } from '../MerkParts'
 import { archivedBy, useArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
-import { comickConnected, pushComickMeta, reloadComickLinks, syncComickLibrary, useComick } from '../../lib/comick'
+import { comickConnected, pushComickMeta, reloadComickLinks, syncComickLibrary, useComick, watchComickDatabase } from '../../lib/comick'
 import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { ProfileBulk, ProfileSwitch } from '../Profiles'
 import { openSettings } from '../Settings'
@@ -36,6 +36,9 @@ import { DriveSource } from './reader/DriveSource'
 import { MihonImport } from './reader/MihonImport'
 import { useSession } from '../../state/store'
 import { MangaReader } from './reader/MangaReader'
+
+/** Only for who reads books (1.3.10): fetched with the first one opened. */
+const BookReader = later(() => import('./reader/BookReader').then((code) => code.BookReader))
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { LesenTable, ReadingCard, SeriesKachel, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
@@ -44,10 +47,14 @@ import { mihonDriveScan, mihonRootFrom, sendPhoneChaptersToDrive } from '../../l
 import { chaptersAdded, noteNewChapters, splitNew, useNewChapters } from '../../lib/newChapters'
 import { downloadedIn, NewChaptersDialog } from './reader/NewChapters'
 import { connectDrive, driveProblemText, driveReadable, useDrive } from '../../lib/googleDrive'
+import { PrivateLine, LockBulk } from '../VaultGate'
+import { later } from '../../lib/later'
+import { onBooks } from '../../lib/openBooks'
+import { OPEN_NEW_EVENT, takeNewChaptersWanted } from '../../lib/openPart'
 
 /** „Quellen“ only exists in the Android app; elsewhere its code is never fetched. */
-const QuellenView = lazy(() => import('./reader/QuellenView').then((m) => ({ default: m.QuellenView })))
-const KeptBooks = lazy(() => import('./reader/KeptBooks').then((m) => ({ default: m.KeptBooks })))
+const QuellenView = later(() => import('./reader/QuellenView').then((m) => m.QuellenView))
+const KeptBooks = later(() => import('./reader/KeptBooks').then((m) => m.KeptBooks))
 
 /**
  * What was read stays read for the session (3.12.2026: „Lesen soll geladen
@@ -182,9 +189,7 @@ export function LesenPanel() {
           }}
         />
       ) : (
-        <Suspense fallback={<p className="text-body text-muted">Quellen werden geladen …</p>}>
-          <QuellenView onLibrary={() => (setPhoneAsk((n) => n + 1), setPart('library'))} />
-        </Suspense>
+        <QuellenView waiting={<p className="text-body text-muted">Quellen werden geladen …</p>} onLibrary={() => (setPhoneAsk((n) => n + 1), setPart('library'))} />
       )}
     </div>
   )
@@ -251,7 +256,7 @@ function LesenLibrary({
     let off = () => undefined as void
     let live = true
     void (async () => {
-      const [{ syncLesen, watchLesen, onLesenApplied }, { driveIo }] = await Promise.all([import('../../lib/lesenDrive'), import('../../lib/lesenDriveIo')])
+      const [{ lookForLesen, onLesenApplied }, { driveIo }] = await Promise.all([import('../../lib/lesenDrive'), import('../../lib/lesenDriveIo')])
       await lesenReady().catch(() => [])
       if (!live) return
       off = onLesenApplied(() => {
@@ -260,8 +265,7 @@ function LesenLibrary({
         setStands(readStands())
         setView(readView())
       })
-      stop = watchLesen(driveIo)
-      void syncLesen(driveIo)
+      stop = lookForLesen(driveIo)
     })()
     return () => {
       live = false
@@ -281,9 +285,12 @@ function LesenLibrary({
   const fullLibrary = useMemo(() => (root ? buildLibrary(root.paths, root.name) : null), [root])
   // What the profile in use shows (1.3.2): a series it hides is not there for anything on this page.
   const profile = useActiveProfile()
+  const lesenShows = useLesenShown()
+  const lockedKeys = useMemo(() => (fullLibrary?.series ?? []).map((series) => seriesKey(series.title)), [fullLibrary])
+  const lockedCount = useLockedCount('lesen', lockedKeys)
   const library = useMemo(
-    () => (fullLibrary && profile.lesen.mode !== 'all' ? { ...fullLibrary, series: fullLibrary.series.filter((series) => shows(profile.lesen, seriesKey(series.title))) } : fullLibrary),
-    [fullLibrary, profile],
+    () => (fullLibrary ? { ...fullLibrary, series: fullLibrary.series.filter((series) => lesenShows(seriesKey(series.title))) } : fullLibrary),
+    [fullLibrary, lesenShows],
   )
   // The stands of another profile: read again when the profile changes.
   useEffect(() => {
@@ -513,8 +520,12 @@ function LesenLibrary({
     }
   }
 
-  const fromList = (list: FileList | null) => {
+  const files = useRef<HTMLInputElement>(null)
+  /** Files opened by themselves, one book for example: a single series goes straight to its page. */
+  const direct = useRef(false)
+  const fromList = (list: ArrayLike<File> | null, single = false) => {
     if (!list || list.length === 0) return
+    direct.current = single
     readGen.current++
     setProblem(null)
     setRoot(mangaFromFileList(list))
@@ -522,9 +533,24 @@ function LesenLibrary({
     setOpenId(null)
   }
 
+  // An .epub dropped on Sondra, or opened with it, lands here.
+  useEffect(() => onBooks((books) => fromList(books, true)), [])
+  useEffect(() => {
+    if (!direct.current || !library || !root?.id?.startsWith('list:')) return
+    direct.current = false
+    if (library.series.length === 1) setOpenId(library.series[0].id)
+  }, [library, root])
+
   // Signed in at Comick: the library is matched there and entered, in the background, whenever it is read.
   useEffect(() => {
-    if (library && comickOn) void syncComickLibrary(library.series, readStands())
+    if (!library || !comickOn) return
+    // The shared database first (1.3.10): Comick is asked and told with what every device has read, not only this one.
+    void (async () => {
+      const [{ syncLesen }, { driveIo }] = await Promise.all([import('../../lib/lesenDrive'), import('../../lib/lesenDriveIo')])
+      await Promise.race([syncLesen(driveIo), new Promise((done) => window.setTimeout(done, 15_000))]).catch(() => undefined)
+      watchComickDatabase()
+      await syncComickLibrary(library.series, readStands())
+    })()
   }, [library, comickOn])
 
   // Once a folder has been chosen, the page opens it by itself every time: Drive when that was the last
@@ -582,6 +608,16 @@ function LesenLibrary({
   }, [driveConnected, starting])
 
   const opened = library?.series.find((series) => series.id === openId) ?? null
+
+  // „Neue Kapitel“ asked for from outside: the widget of the Android app, an address `#lesen/neu`.
+  useEffect(() => {
+    const take = () => {
+      if (takeNewChaptersWanted()) setDialog('new')
+    }
+    take()
+    window.addEventListener(OPEN_NEW_EVENT, take)
+    return () => window.removeEventListener(OPEN_NEW_EVENT, take)
+  }, [])
 
   // Global search integration: consume any queued `sondra:open-lesen` entry on mount and listen to `sondra:lesen-open`.
   useEffect(() => {
@@ -749,7 +785,7 @@ function LesenLibrary({
   const onlyFollowed = useNewChapters((state) => state.settings.onlyFollowed)
   const seriesByKey = new Map(all.map((series) => [seriesKey(series.title), series]))
   const newShown = newList.filter((entry) => {
-    if (!shows(profile.lesen, seriesKey(entry.series))) return false
+    if (!lesenShows(seriesKey(entry.series))) return false
     if (!onlyFollowed) return true
     const series = seriesByKey.get(seriesKey(entry.series))
     return !series || (stateOf(series) !== 'done' && stateOf(series) !== 'dropped')
@@ -792,7 +828,29 @@ function LesenLibrary({
         aria-hidden
         tabIndex={-1}
       />
-      {reading && root ? (
+      <input
+        ref={files}
+        type="file"
+        className="hidden"
+        multiple
+        accept=".epub,.cbz,.zip,.cbr,.rar,.pdf"
+        data-lesen-files
+        onChange={(event) => (fromList(event.target.files, true), (event.target.value = ''))}
+        aria-hidden
+        tabIndex={-1}
+      />
+      {reading && root && reading.series.chapters[reading.start]?.type === 'epub' ? (
+        <BookReader
+          key={reading.series.chapters[reading.start].id}
+          waiting={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-canvas text-body text-prose">Öffnet das Buch …</div>}
+          root={root}
+          series={reading.series}
+          start={reading.start}
+          startPage={reading.startPage}
+          onClose={() => setReading(null)}
+          onVolume={(start) => setReading({ series: reading.series, start })}
+        />
+      ) : reading && root ? (
         <MangaReader
           root={root}
           series={reading.series}
@@ -953,13 +1011,16 @@ function LesenLibrary({
           {choosing ? (
             <div className="grid gap-[24px] border-t border-line pt-[20px] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <div className="flex flex-col gap-[12px]">
-                <p className="text-subheading text-ink">Welche Mangas lesen Sie?</p>
+                <p className="text-subheading text-ink">Was lesen Sie?</p>
                 <p className="max-w-[60ch] text-small leading-[1.55] text-prose">
-                  Wählen Sie den Ordner mit Ihren Kapiteln — CBZ-Dateien oder Ordner voller Bilder, etwa die Downloads von Mihon. Sondra öffnet ihn danach jedes Mal von selbst und merkt sich, was Sie
+                  Wählen Sie den Ordner mit Ihren Mangas und Büchern — CBZ- und EPUB-Dateien oder Ordner voller Bilder, etwa die Downloads von Mihon. Sondra öffnet ihn danach jedes Mal von selbst und merkt sich, was Sie
                   gelesen haben. Es gibt keine eingebauten Quellen, und nichts wird hochgeladen.
                 </p>
                 <div className="flex flex-wrap items-center gap-[8px]">
                   <Button onClick={() => void choose()}>Ordner wählen</Button>
+                  <Button variant="quiet" onClick={() => files.current?.click()}>
+                    Einzelne Dateien öffnen
+                  </Button>
                   {remembered ? (
                     <Button variant="quiet" onClick={() => void read(remembered)}>
                       „{remembered.name}“ wieder öffnen
@@ -981,7 +1042,7 @@ function LesenLibrary({
                     </Button>
                   ) : null}
                 </div>
-                <p className="text-micro leading-[1.5] text-muted">CB7, 7z und EPUB liest Sondra noch nicht.</p>
+                <p className="text-micro leading-[1.5] text-muted">Auch Bücher: .epub ohne Kopierschutz. CB7 und 7z liest Sondra noch nicht.</p>
               </div>
             </div>
           ) : null}
@@ -997,11 +1058,11 @@ function LesenLibrary({
             <div className="flex max-w-[34em] flex-col gap-[8px] border-t border-line pt-[20px]">
               <p className="text-subheading text-ink">In „{root.name}“ liegen keine Kapitel.</p>
               <p className="text-small leading-[1.55] text-prose">
-                Gesucht werden .cbz-, .cbr- und .pdf-Dateien (auch .zip und .rar) und Ordner mit Bildern. Bei Mihon wählen Sie den Ordner, der `downloads` und `local` enthält — oder einen dieser beiden selbst.
+                Gesucht werden .cbz-, .cbr-, .pdf- und .epub-Dateien (auch .zip und .rar) und Ordner mit Bildern. Bei Mihon wählen Sie den Ordner, der `downloads` und `local` enthält — oder einen dieser beiden selbst.
               </p>
               {library.unsupported > 0 ? (
                 <p className="text-small text-prose">
-                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} im Format CB7, 7z oder EPUB liest Sondra noch nicht.
+                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} im Format CB7 oder 7z liest Sondra noch nicht.
                 </p>
               ) : null}
             </div>
@@ -1045,6 +1106,7 @@ function LesenLibrary({
                     </button>
                   </p>
                 ) : null}
+                <PrivateLine count={lockedCount} one="Eine Serie ist einzeln gesperrt." many="Serien sind einzeln gesperrt." />
               </div>
 
               <div {...pick.capture} className="contents">
@@ -1161,6 +1223,7 @@ function LesenLibrary({
                     <Button size="sm" variant="quiet" disabled={pick.chosen.size === 0} onClick={() => changeChosen(() => ({ archive: { state: view.filter === 'archive' ? 'out' : 'in', at: Date.now() } }))}>
                       {view.filter === 'archive' ? 'Aus dem Archiv holen' : 'Archivieren'}
                     </Button>
+                    <LockBulk disabled={pick.chosen.size === 0} onLock={(locked) => changeChosen(() => ({ locked }))} />
                     <ProfileBulk part="lesen" hide ids={(fullLibrary?.series ?? []).filter((series) => pick.chosen.has(series.id)).map((series) => seriesKey(series.title))} />
                     <Select
                       aria-label="Art der ausgewählten setzen"
@@ -1197,7 +1260,7 @@ function LesenLibrary({
               />
               {library.unsupported > 0 ? (
                 <p className="m-0 text-small text-muted">
-                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CB7, 7z, EPUB …) liest Sondra noch nicht.
+                  {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CB7, 7z) liest Sondra noch nicht.
                 </p>
               ) : null}
               {root.truncated ? <p className="m-0 text-small text-muted">Der Ordner ist sehr gross, es sind nicht alle Dateien erfasst.</p> : null}
@@ -1205,9 +1268,7 @@ function LesenLibrary({
           ) : null}
 
           {onBook && !busy ? (
-            <Suspense fallback={null}>
-              <KeptBooks exclude={new Set((fullLibrary?.series ?? []).map((series) => seriesKey(series.title)))} query={query} onOpen={onBook} />
-            </Suspense>
+            <KeptBooks exclude={new Set((fullLibrary?.series ?? []).map((series) => seriesKey(series.title)))} query={query} onOpen={onBook} />
           ) : null}
         </>
       )}

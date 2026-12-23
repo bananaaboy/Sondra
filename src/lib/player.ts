@@ -13,8 +13,16 @@
 
 import type { EpisodeHint } from './episodeMatch'
 import { AUDIO_PATTERN, MEDIA_ACCEPT, VIDEO_PATTERN } from './mediaFormats'
+import { decodeText, readTimedText, toVttText, type TextLine } from './timedText'
 
 export type PlayerKind = 'video' | 'audio'
+
+/** Subtitles or lyrics: as WebVTT for the browser, and as lines for what Sondra draws itself (`lib/timedText.ts`). */
+export interface PlayerText {
+  label: string
+  url: string
+  lines: TextLine[]
+}
 
 export interface PlayerItem {
   id: string
@@ -24,7 +32,7 @@ export interface PlayerItem {
   /** The picked File, or a session file. Read where it lies. */
   source: Blob
   /** Subtitles for this item, already WebVTT, as object URLs. */
-  subtitles: { label: string; url: string }[]
+  subtitles: PlayerText[]
   /** Set when the item came from the session rather than from disk. */
   assetId?: string
   /** Direct URL if available (e.g. streaming) */
@@ -40,7 +48,8 @@ export interface PlayerItem {
   streamVariants?: { height: number; url: string; label?: string }[]
 }
 
-const SUBTITLE_EXTENSIONS = /\.(srt|vtt)$/i
+/** `.lrc`: lyrics with times. */
+const SUBTITLE_EXTENSIONS = /\.(srt|vtt|lrc)$/i
 
 export function playerKind(file: { name: string; type: string }): PlayerKind | null {
   if (file.type.startsWith('video/') || VIDEO_PATTERN.test(file.name)) return 'video'
@@ -50,7 +59,7 @@ export function playerKind(file: { name: string; type: string }): PlayerKind | n
 
 export const isSubtitleFile = (file: { name: string }) => SUBTITLE_EXTENSIONS.test(file.name)
 
-export const PLAYER_ACCEPT = `${MEDIA_ACCEPT},.srt,.vtt`
+export const PLAYER_ACCEPT = `${MEDIA_ACCEPT},.srt,.vtt,.lrc`
 
 /** The name without its extension, lower case — how a film finds its subtitles. */
 export const stemOf = (name: string) => name.replace(/\.[^.]+$/, '').toLowerCase()
@@ -64,10 +73,15 @@ export function srtToVtt(text: string): string {
   return body.trimStart().startsWith('WEBVTT') ? body : `WEBVTT\n\n${body.trim()}\n`
 }
 
-export async function subtitleUrl(file: File): Promise<string> {
-  const text = await file.text()
-  const vtt = /\.vtt$/i.test(file.name) ? text : srtToVtt(text)
-  return URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
+export function textOf(label: string, lines: TextLine[], vtt = toVttText(lines)): PlayerText {
+  return { label, lines, url: URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })) }
+}
+
+export async function readTextFile(file: File): Promise<PlayerText> {
+  const text = decodeText(new Uint8Array(await file.arrayBuffer()))
+  const label = file.name.replace(SUBTITLE_EXTENSIONS, '')
+  const lines = readTimedText(file.name, text)
+  return /\.lrc$/i.test(file.name) ? textOf(label, lines) : textOf(label, lines, srtToVtt(text))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -95,9 +109,9 @@ export function playerInbox(): ((files: File[]) => void) | null {
  * ones after it), else they join it. Kept until the player takes them, in
  * case its chunk is still on the way.
  */
-/** A file in Google Drive, played from there without being copied here first. */
+/** A file in Google Drive, played from there without being copied here first — or one of the Tresor (`safe`). */
 export interface RemoteMedia {
-  kind: 'drive'
+  kind: 'drive' | 'safe'
   id: string
   name: string
   size: number
@@ -164,6 +178,8 @@ const PLACES_KEY = 'sondra:abspielen:stellen'
 const SETTINGS_KEY = 'sondra:abspielen'
 
 const placeKey = (item: { name: string; size: number }) => `${item.name}|${item.size}`
+/** A film out of the Tresor leaves no trace outside it: no place, no bookmarks. */
+export const fromSafe = (item: object): boolean => (item as { remote?: RemoteMedia }).remote?.kind === 'safe'
 
 /**
  * Where a file was left: seconds, and when that was noted (1.3.8). `s: 0` is a file finished or begun again — kept
@@ -235,6 +251,7 @@ export function rememberedPlace(item: { name: string; size: number }): number | 
 
 /** Remembers where a file was left; null forgets it (and says so to the other devices). */
 export function rememberPlace(item: { name: string; size: number }, seconds: number | null): void {
+  if (fromSafe(item)) return
   const places = readPlaces()
   const key = placeKey(item)
   const s = seconds === null ? 0 : Math.round(seconds)
@@ -276,6 +293,8 @@ export interface PlayerSettings {
   rate: number
   captionSize: CaptionSize
   captionBackground: boolean
+  /** Where a second subtitle stands: under the first, or at the top of the picture. */
+  captionSecond: 'unten' | 'oben'
   fit: Fit
   brightness: number
   contrast: number
@@ -316,6 +335,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   rate: 1,
   captionSize: 'mittel',
   captionBackground: true,
+  captionSecond: 'unten',
   fit: 'contain',
   brightness: 1,
   contrast: 1,
@@ -403,6 +423,7 @@ export function rememberedSettings(): PlayerSettings {
       rate: oneOf(saved.rate, RATES, d.rate),
       captionSize: oneOf(saved.captionSize, ['klein', 'mittel', 'gross'] as const, d.captionSize),
       captionBackground: saved.captionBackground !== false,
+      captionSecond: oneOf(saved.captionSecond, ['unten', 'oben'] as const, d.captionSecond),
       fit: oneOf(saved.fit, ['contain', 'cover', 'fill'] as const, d.fit),
       brightness: within(saved.brightness, 0.5, 1.5, d.brightness),
       contrast: within(saved.contrast, 0.5, 1.5, d.contrast),
@@ -486,6 +507,7 @@ export function marksFor(item: { name: string; size: number }): PlayerMark[] {
 
 /** Keeps a file's bookmarks; an empty list forgets the file. The newest hundred files stay. */
 export function saveMarks(item: { name: string; size: number }, marks: PlayerMark[]): void {
+  if (fromSafe(item)) return
   try {
     const all = readAllMarks()
     delete all[placeKey(item)]

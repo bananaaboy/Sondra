@@ -33,6 +33,7 @@ import { DeviceGlyph, TransferRow } from '../DeviceSend'
 import { Button, Card, Field, Notice, Reveal, SectionHead, TextInput } from '../ui/primitives'
 import { serverProblem, setServers, useServers } from '../../lib/deviceServers'
 import { ToolHead } from '../PageHead'
+import { RemoteButton, TrustedDevices } from '../DeviceLink'
 
 function seenLabel(device: DeviceRecord, now: number): string {
   if (isOnline(device, now)) return 'offen'
@@ -261,6 +262,7 @@ function OtherDevice({ device, now }: { device: DeviceRecord; now: number }) {
               Text senden
             </Button>
           ) : null}
+          <RemoteButton device={device} online={online} />
         </span>
         {can(device, 'text') ? null : (
           <span className="max-w-[34ch] text-small text-prose sm:text-right">Dort läuft eine ältere Version. Text, Links und Ordner gehen nach deren Update.</span>
@@ -574,6 +576,12 @@ export function DevicesPanel() {
               </button>
               .
             </p>
+            <p className="text-small leading-[1.55] text-prose">
+              „Fernbedienung“ macht dieses Gerät zur Fernbedienung für den Player des anderen: anhalten, springen, Lautstärke, nächste
+              Folge. „Gemeinsam schauen“ steht im Player unter dem Bild: beide spielen denselben Film im Takt, und was einer drückt, gilt
+              für beide. Beides geht nur direkt von Gerät zu Gerät, nie über Drive.
+            </p>
+            <TrustedDevices />
             <OwnServer />
             <div>
               <button

@@ -12,7 +12,7 @@ import { lessMotion } from '../../lib/snow'
 import { saveBytes } from '../../lib/download'
 import { createZip } from '../../lib/zip'
 import { computeWrapped, readCounts, type Wrapped as WrappedData } from '../../lib/wrapped'
-import { merkView, activeProfile, shows } from '../../lib/profiles'
+import { merkView, lesenShown } from '../../lib/profiles'
 import { currentStandPrefix, readStands, seriesKey } from '../../lib/manga'
 import { lesenTitles, useSeriesPrefs } from '../../lib/mangaSeries'
 import { allRecords, SCREENSHOTS } from '../../lib/gallery'
@@ -22,7 +22,6 @@ import { CROSSING, drawCrossing, H, readPalette, scenesFor, W, type Palette, typ
 import { WrappedSummary } from './WrappedSummary'
 
 async function gather(year: number): Promise<WrappedData> {
-  const profile = activeProfile()
   const names = new Map<string, string>()
   for (const title of lesenTitles()) names.set(seriesKey(title), title)
   const prefs = useSeriesPrefs.getState().map
@@ -37,7 +36,7 @@ async function gather(year: number): Promise<WrappedData> {
     items: merkView(),
     stands: readStands(),
     prefix: currentStandPrefix(),
-    showsSeries: (key) => shows(profile.lesen, key),
+    showsSeries: lesenShown,
     nameOf: (key) => prefs[key]?.name?.trim() || names.get(key) || key,
     counts: readCounts(),
     pictures,

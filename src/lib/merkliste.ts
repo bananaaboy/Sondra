@@ -197,6 +197,8 @@ export interface SavedLinkItem {
   airing?: Airing
   /** 1.3.3: put into the archive or taken out of it by hand (`lib/archive.ts`); the rules need no mark. */
   archive?: ArchiveMark
+  /** 1.3.10: locked by itself — shown only after the secret was asked once more (`lib/vault.ts`, `privateHidden`). */
+  locked?: boolean
   /** The version each episode was loaded in, `season:episode` → code (see `lib/languages.ts`). */
   langs?: EpisodeLanguages
   /** Episodes for which a better version is out than the one loaded — offered, never swapped in. */
@@ -333,6 +335,7 @@ function normalize(raw: Partial<SavedLinkItem>): SavedLinkItem {
     ...(normalizeGoal(raw.goal) ? { goal: normalizeGoal(raw.goal) } : {}),
     ...(normalizeAiring(raw.airing) ? { airing: normalizeAiring(raw.airing) } : {}),
     ...(normalizeMark(raw.archive) ? { archive: normalizeMark(raw.archive) } : {}),
+    ...(raw.locked === true ? { locked: true } : {}),
     ...(normalizeLangs(raw.langs) ? { langs: normalizeLangs(raw.langs) } : {}),
     ...(normalizeUpgrades(raw.upgrades) ? { upgrades: normalizeUpgrades(raw.upgrades) } : {}),
     ...(typeof raw.upgradeCheckedAt === 'number' ? { upgradeCheckedAt: raw.upgradeCheckedAt } : {}),
@@ -1735,9 +1738,29 @@ export function sharedFileText(list: SavedLinkItem[], removed: Record<string, nu
   return JSON.stringify({ kind: EXPORT_KIND, version: 2, exportedAt: new Date().toISOString(), items: list.map(travelling), removed }, null, 2)
 }
 
-/** What decides whether the file has to be written again: list and removals, never the date. */
+/**
+ * What decides whether the file has to be written again: list and removals, never the date — and not what differs
+ * between two devices that agree: the order the entries stand in, the order of an entry's fields, and the mark of a
+ * picture that stayed on the other device. With those in it, two devices wrote the file over each other in every
+ * round (found in 1.3.10, when the rounds became frequent).
+ */
 export function sharedKey(list: SavedLinkItem[], removed: Record<string, number>): string {
-  return JSON.stringify({ items: list.map(travelling), removed })
+  return keyOf(list.map(travelling), removed)
+}
+function keyOf(items: unknown[], removed: unknown): string {
+  const plain = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(plain)
+    if (!value || typeof value !== 'object') return value
+    const entry = value as Record<string, unknown>
+    return Object.fromEntries(
+      Object.keys(entry)
+        .filter((key) => entry[key] !== undefined && entry[key] !== LOCAL_PICTURE)
+        .sort()
+        .map((key) => [key, plain(entry[key])]),
+    )
+  }
+  const id = (item: unknown) => String((item as { id?: unknown } | null)?.id ?? '')
+  return JSON.stringify({ items: [...items].sort((a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0)).map(plain), removed: plain(removed) })
 }
 
 /**
@@ -1777,7 +1800,7 @@ export function readSharedFile(input: string | Uint8Array): { items: SavedLinkIt
     .filter((item): item is Partial<SavedLinkItem> => Boolean(item) && typeof item === 'object')
     .map((item) => createMerkItem(item))
   // As written, so a file this device wrote compares equal to its own list.
-  return { items, removed, key: JSON.stringify({ items: raw.items, removed: raw.removed ?? {} }), lesen: null }
+  return { items, removed, key: keyOf(raw.items, raw.removed ?? {}), lesen: null }
 }
 
 /** Takes the merged removals as this device's own. */

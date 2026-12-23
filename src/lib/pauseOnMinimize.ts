@@ -111,6 +111,8 @@ export function initPauseOnMinimize(): void {
   if (APP_BRIDGE?.onWindowState) {
     APP_BRIDGE.onWindowState((state) => {
       if (state === 'minimized') minimised()
+      // The window closed while Sondra goes on beside the clock (1.3.10): a film nobody sees stops, whatever the switch says.
+      else if (state === 'closed') pauseEverything()
     })
     return
   }

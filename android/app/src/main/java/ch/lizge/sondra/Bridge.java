@@ -242,6 +242,17 @@ final class Bridge {
                 else activity.setArmed(message.optBoolean("armed", false));
                 break;
 
+            // --- The widgets on the home screen (1.3.10): what the page says they show, and putting one there ---
+            case "widgets": {
+                JSONObject state = message.optJSONObject("state");
+                if (state != null) Widgets.keep(activity, state);
+                answer(reply, id, new JSONObject().put("ok", state != null).put("pin", Widgets.canPin(activity)));
+                break;
+            }
+            case "widget-pin":
+                answer(reply, id, new JSONObject().put("ok", Widgets.pin(activity, message.optString("kind"))));
+                break;
+
             // --- Reading: the system bars away while the reader is open (1.2.21) ---
             case "immersive":
                 activity.setReading(message.optBoolean("on", false));

@@ -26,6 +26,8 @@ import {
   type MangaRoot,
   type ReadStand,
   type Series,
+  isBook,
+  partsOf,
 } from '../../../lib/manga'
 import {
   activeBookmarks,
@@ -61,6 +63,7 @@ import { whenLabel } from '../merklisteShared'
 import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
 import { cover, coverNow } from '../../../lib/mangaCache'
 import { SeriesTracking } from './ComickTracking'
+import { LockItem } from '../../VaultGate'
 
 /**
  * Covers are made a few at a time, and only for tiles that are on the screen. From Drive nearly all of it is waiting
@@ -377,7 +380,7 @@ export function ReadingCard({
       }
       fraction={series.chapters.length ? read / series.chapters.length : 0}
       progress={`${read} von ${series.chapters.length} gelesen`}
-      meta={unread > 0 ? `noch ${unread} ${unread === 1 ? 'Kapitel' : 'Kapitel'}` : undefined}
+      meta={unread > 0 ? `noch ${unread} ${partsOf(series, unread)}` : undefined}
       onOpen={onOpen}
       actions={
         next ? (
@@ -581,7 +584,7 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
 
         <Group label="Gelesen bis">
           <Select
-            aria-label="Gelesen bis Kapitel"
+            aria-label={`Gelesen bis ${isBook(series) ? 'Band' : 'Kapitel'}`}
             value={lastRead}
             onChange={(event) => {
               const index = Number(event.target.value)
@@ -601,6 +604,9 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
           <span className="text-small leading-[1.45] text-muted">Alles bis dahin gilt als gelesen, alles danach als ungelesen.</span>
         </Group>
 
+        {/* A book has neither: how text is set belongs to the device, in its own reader. */}
+        {isBook(series) ? null : (
+        <>
         <Group label="Art">
           <ChoiceRow<SeriesKind | 'none'>
             value={prefs.kind ?? 'none'}
@@ -675,6 +681,8 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
             ) : null}
           </span>
         </Group>
+        </>
+        )}
 
         <div className="flex flex-col gap-[8px] border-t border-line pt-[14px]">
           <SaveLesenLine place="editor" className="sm:justify-end" />
@@ -718,7 +726,8 @@ export function SeriesPage({
   const poster = useCoversShown() && cover && cover !== broken ? cover : null
   const [editing, setEditing] = useState(false)
   const [tracking, setTracking] = useState(false)
-  const trackLink = useComick((state) => state.links[linkKey(series.title)])
+  const linked = useComick((state) => state.links[linkKey(series.title)])
+  const trackLink = linked?.hid ? linked : undefined
   const next = nextChapter(series, stands)
   const nextIndex = next ? series.chapters.indexOf(next) : 0
   const stand = next ? stands[standKey(series.title, next.title)] : undefined
@@ -816,14 +825,17 @@ export function SeriesPage({
               <Button variant="quiet" onClick={() => setEditing(true)}>
                 Bearbeiten
               </Button>
-              <Button variant="quiet" onClick={() => setTracking(true)}>
-                Tracking
-              </Button>
+              {isBook(series) ? null : (
+                <Button variant="quiet" onClick={() => setTracking(true)}>
+                  Tracking
+                </Button>
+              )}
               <MoreMenu align="left" size="md">
                 <MenuItem onClick={() => mark(series.chapters, true)}>Alle als gelesen markieren</MenuItem>
                 <MenuItem onClick={() => mark(series.chapters, false)}>Alle als ungelesen markieren</MenuItem>
                 {onMigrate ? <MenuItem onClick={onMigrate}>Migrieren …</MenuItem> : null}
                 <MenuItem onClick={() => setSeriesPrefs(series.title, { archive: { state: archived ? 'out' : 'in', at: Date.now() } })}>{archived ? 'Aus dem Archiv holen' : 'Archivieren'}</MenuItem>
+                <LockItem locked={Boolean(prefs.locked)} onChange={(locked) => setSeriesPrefs(series.title, { locked: locked || undefined })} />
               </MoreMenu>
             </div>
           </div>
@@ -831,9 +843,9 @@ export function SeriesPage({
           <div className="hidden shrink-0 self-stretch border-l border-line pl-[28px] lg:flex lg:w-[240px] lg:flex-col lg:justify-end xl:w-[280px]">
             <Figures
               items={[
-                { value: `${read}/${series.chapters.length}`, label: 'Kapitel gelesen' },
+                { value: `${read}/${series.chapters.length}`, label: `${partsOf(series, series.chapters.length)} gelesen` },
                 { value: String(unread), label: 'ungelesen' },
-                ...(stand && !isFinished(stand) ? [{ value: `${stand.page + 1}/${stand.total}`, label: 'Seite im Kapitel' }] : []),
+                ...(stand && !isFinished(stand) ? [{ value: `${stand.page + 1}/${stand.total}`, label: isBook(series) ? 'Seite im Band' : 'Seite im Kapitel' }] : []),
                 ...(last ? [{ value: last, label: 'zuletzt gelesen' }] : []),
               ]}
             />
@@ -888,9 +900,9 @@ export function SeriesPage({
         </section>
       ) : null}
 
-      <section aria-label="Kapitel" className="flex flex-col gap-[14px]">
+      <section aria-label={partsOf(series, 2)} className="flex flex-col gap-[14px]">
         <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
-          Kapitel
+          {partsOf(series, 2)}
           <span className="value text-small text-muted">{series.chapters.length}</span>
         </h3>
         {/* In columns on a wide screen, read down each one: a long list of chapters across the whole width was one thin line per row. */}

@@ -49,6 +49,34 @@
             android:exported="true"
             android:permission="android.permission.DUMP" />
 
+        <!-- The widgets on the home screen (Widgets.java), and their check for the shell alone. -->
+        <receiver
+            android:name=".WidgetNext"
+            android:exported="false"
+            android:label="@string/widgetNextName">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next" />
+        </receiver>
+        <receiver
+            android:name=".WidgetNew"
+            android:exported="false"
+            android:label="@string/widgetNewName">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_new" />
+        </receiver>
+        <receiver
+            android:name=".WidgetProbe"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
         <service
             android:name=".quellen.QuellenService"
             android:exported="false"
@@ -103,6 +131,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="application/epub+zip" />
             </intent-filter>
 
             <!--
@@ -115,13 +144,14 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
-            <!-- „Öffnen mit“ for a film or a song. -->
+            <!-- „Öffnen mit“ for a film, a song or a book (EPUB, 1.3.10). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="application/epub+zip" />
             </intent-filter>
 
             <!--

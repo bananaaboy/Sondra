@@ -85,6 +85,13 @@ export const PANELS: PanelMeta[] = [
     icon: <path d="M2 4.6c0-.6.5-1.1 1.1-1.1h3l1.4 1.5h5.4c.6 0 1.1.5 1.1 1.1v5.8c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z" />,
   },
   {
+    id: 'safe',
+    slug: 'tresor',
+    label: 'Tresor',
+    summary: 'Dateien, die verschlüsselt in Sondra liegen — nur mit Ihrer Sperre zu öffnen',
+    icon: <path d="M2.6 3h10.8v9.6H2.6zM4.4 12.6v1.2M11.6 12.6v1.2M8 5.6a2.2 2.2 0 100 4.4 2.2 2.2 0 000-4.4zM8 7.8h2.2M12 6.4v2.8" />,
+  },
+  {
     id: 'downloader',
     slug: 'herunterladen',
     label: 'Herunterladen',
@@ -203,7 +210,7 @@ export const PANELS: PanelMeta[] = [
  *
  * A family (2.12.2026, „fass alle Tabs zusammen, wo es Sinn macht“) is a task
  * with a second view that belongs to it: the devices and the phone shown on
- * this screen. One tab that opens the first of them, no menu — the others
+ * this screen, and since 1.3.10 the folder and the Tresor. One tab that opens the first of them, no menu — the others
  * stand as a switch at the top of the page (`FamilySwitch`). The gallery, the
  * player and the folder keep tabs of their own (asked for the same day), and
  * the Kalender is a tab again, apart from the Merkliste (4.12.2026,
@@ -236,7 +243,7 @@ export const TAB_ENTRIES: TabEntry[] = [
   single('reader'),
   single('gallery'),
   single('player'),
-  single('folder'),
+  family('ordner', 'Ordner', ['folder', 'safe']),
   single('downloader'),
   family('geraete', 'Geräte', ['devices', 'phone']),
   group('bearbeiten', 'Bearbeiten', ['converter', 'video', 'images', 'subtitles']),

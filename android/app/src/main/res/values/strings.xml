@@ -17,4 +17,23 @@
     <string name="noBrowser">Keine App, die diese Adresse öffnet.</string>
     <string name="micDenied">Ohne Mikrofon-Erlaubnis kann Sondra nicht aufnehmen.</string>
     <string name="storageDenied">Ohne Speicher-Erlaubnis kann Sondra nicht in Downloads speichern.</string>
+    <!-- The widgets on the home screen (Widgets.java). -->
+    <string name="widgetNextName">Weiter</string>
+    <string name="widgetNextAbout">Bei welcher Folge Sie stehen. Antippen öffnet die Serie.</string>
+    <string name="widgetNextSample">Weiter: Folge 5</string>
+    <string name="widgetNewName">Neue Kapitel</string>
+    <string name="widgetNewAbout">Was diese Woche in „Lesen“ dazugekommen ist und noch nicht gelesen.</string>
+    <string name="widgetNewSample">Kapitel 12\u201314</string>
+    <string name="widgetFirst">Sondra einmal öffnen</string>
+    <string name="widgetFirstLine">Dann steht es hier</string>
+    <string name="widgetLocked">Gesperrt</string>
+    <string name="widgetLockedLine">Antippen und entsperren</string>
+    <string name="widgetNoneNext">Nichts angefangen</string>
+    <string name="widgetNoneNextLine">Zur Merkliste</string>
+    <string name="widgetNoneNew">Keine neuen Kapitel</string>
+    <string name="widgetNoneNewLine">Alles gelesen oder gesehen</string>
+    <plurals name="widgetNew">
+        <item quantity="one">Ein neues Kapitel</item>
+        <item quantity="other">%d neue Kapitel</item>
+    </plurals>
 </resources>

@@ -10,7 +10,10 @@
 import { reloadBooks, checkBooks, useBooks, type CheckResult } from './quellenLibrary'
 import { quellen, QuellenError } from './quellen'
 import { lesenReady } from './sondraDb'
-import { tabsHidden } from './vault'
+import { useSeriesPrefs } from './mangaSeries'
+import { seals, tabsHidden } from './vault'
+import { lesenShown } from './profiles'
+import { seriesKey } from './manga'
 
 const LAST_KEY = 'sondra:quellen:geprueft'
 export const CHECK_EVERY = 3 * 60 * 60 * 1000
@@ -35,10 +38,12 @@ function rememberRound(at: number): void {
 }
 
 /** The sentence of the notice: „Solo Leveling: 2 neue Kapitel“, or the titles for several. */
-export function newsText(news: CheckResult['news']): { title: string; text: string } | null {
+export function newsText(news: CheckResult['news'], unnamed = false): { title: string; text: string } | null {
   if (news.length === 0) return null
   const total = news.reduce((sum, item) => sum + item.added, 0)
   const title = total === 1 ? 'Ein neues Kapitel' : `${total} neue Kapitel`
+  // The notice stays on the lock screen: where a lock covers „Lesen“, it names no title (1.3.10).
+  if (unnamed) return { title, text: 'In „Lesen“ → „Quellen“.' }
   if (news.length === 1) return { title: `${news[0].title}: ${title.replace('Ein neues', 'ein neues')}`, text: 'Gemerkt in „Lesen“ → „Quellen“.' }
   const names = news
     .slice(0, 6)
@@ -64,7 +69,10 @@ async function round(): Promise<void> {
     // A round where no source answered is tried again at the next look, not in three hours.
     if (result.failed > 0 && result.failed >= useBooks.getState().books.length) return
     rememberRound(Date.now())
-    const notice = newsText(result.news)
+    const notice = newsText(
+      result.news.filter((item) => lesenShown(seriesKey(item.title)) && !useSeriesPrefs.getState().map[seriesKey(item.title)]?.locked),
+      seals('lists'),
+    )
     if (notice) {
       await quellen.notifyNew(notice.title, notice.text).catch((error) => {
         // An app before 1.2.17 has no notice; the tiles still say „neu“.

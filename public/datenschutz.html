@@ -78,7 +78,7 @@
       <a class="back" href="./">Zurück zu Sondra</a>
 
       <h1>Datenschutz</h1>
-      <p class="stand">Stand: 20. November 2026 · gilt für die Website, die Windows-App, das native Windows-Programm und die Android-App</p>
+      <p class="stand">Stand: 23. Dezember 2026 · gilt für die Website, die Windows-App, das native Windows-Programm und die Android-App</p>
 
       <p class="kurz">
         Sondra bearbeitet Ihre Dateien auf Ihrem Gerät. Nichts davon wird zu uns hochgeladen. Es gibt keine
@@ -178,7 +178,28 @@
         </ul>
         <p>
           Diese Einträge verlassen Ihr Gerät nicht. Sie löschen sie, indem Sie in Ihrem Browser die
-          Websitedaten für diese Seite löschen.
+          Websitedaten für diese Seite löschen. Was Sondra wo belegt, zeigt „Einstellungen → Speicher“; dort lässt es sich
+          auch einzeln löschen.
+        </p>
+        <h3>Sperre und Tresor</h3>
+        <p>
+          Legen Sie eine Sperre fest, liegen Merkliste, „Lesen“, Kalender und die Bilder der Galerie verschlüsselt auf
+          diesem Gerät, je nachdem, welche Bereiche Sie gewählt haben. Dateien in einem Ordner Ihres Geräts, die Dateien der
+          Sitzung und einzeln gesperrte Serien blendet Sondra nur aus; verschlüsselt sind sie dadurch nicht. Was Sie in den
+          Tresor legen, liegt immer verschlüsselt und nur auf diesem Gerät. Ihr Geheimnis speichert Sondra nirgends:
+          Vergessen Sie es, lässt sich das Verschlüsselte nicht mehr öffnen, nur löschen.
+        </p>
+        <h3>Bilder</h3>
+        <p>
+          Vergrössern, Text lesen und das Entfernen von Standort und Kameradaten geschehen auf Ihrem Gerät. Das Modell und
+          die Sprachdaten dafür kommen beim ersten Gebrauch von dieser Website, nicht von Dritten; das Bild wird nicht
+          gesendet.
+        </p>
+        <h3>„Geht es weiter?“</h3>
+        <p>
+          Fragen Sie bei einer fertigen Serie der Merkliste, ob es eine Fortsetzung gibt, schickt Ihr Browser den Titel an
+          AniList (<code>graphql.anilist.co</code>, AniList LLC). AniList sieht dabei Ihre IP-Adresse. Das geschieht nur auf
+          Ihren Klick.
         </p>
       </section>
 
@@ -335,6 +356,16 @@
       </section>
 
       <section>
+        <h2>Fernbedienung und gemeinsam schauen</h2>
+        <p>
+          Steuert eines Ihrer Geräte den Player eines anderen oder schauen zwei gemeinsam, geht die Verbindung direkt von
+          Gerät zu Gerät, verschlüsselt wie eine Übertragung. Über Ihr Drive läuft nur die Anfrage, mit der sie sich finden.
+          Zu sehen bekommt das andere Gerät, was der Player zeigt: Titel, Stelle und Liste. Es fragt vorher, ausser Sie haben
+          dort „Künftig ohne Nachfrage“ gewählt.
+        </p>
+      </section>
+
+      <section>
         <h2>Das Mikrofon</h2>
         <p>
           Sondra greift nur auf Ihr Mikrofon zu, wenn Sie unter „Mikrofon“ selbst auf „Mikrofon einschalten“
@@ -396,6 +427,11 @@
             Downloads zeigt Android eine Benachrichtigung mit dem Fortschritt.
           </li>
           <li>
+            Für die Widgets auf dem Startbildschirm legt die App in ihrem eigenen Speicher ab, was darin steht: bis zu vier
+            Serien mit Folge und kleinem Bild und die neuen Kapitel dieser Woche. Gilt eine Sperre für Merkliste und „Lesen“,
+            stehen dort keine Titel. In Android-Sicherungen geht diese Datei nicht mit.
+          </li>
+          <li>
             20 Sekunden nach dem Start fragt die App bei GitHub nach, ob es eine neue Fassung gibt; GitHub sieht dabei
             Ihre IP-Adresse und die installierte Version. Die neue Fassung lädt die App erst, wenn Sie
             „Aktualisieren“ wählen, ebenfalls von GitHub, und Android fragt vor dem Installieren.
@@ -442,6 +478,10 @@
             Verschlüsselung von Windows in <code>%APPDATA%\Sondra</code>; „Trennen“ löscht ihn. Was Anytype mit
             der Seite tut, etwa sie mit Ihren anderen Geräten abgleichen, richtet sich nach Anytype und Ihren
             Einstellungen dort. Covers aus Dateien gehen nicht mit.
+          </li>
+          <li>
+            Schliessen Sie das Fenster und lassen Sondra weiterlaufen, geht alles weiter, was hier beschrieben ist, auch
+            geplante Downloads. Beenden lässt es sich mit der rechten Maustaste auf dem Symbol neben der Uhr.
           </li>
           <li>
             Einstellungen und Protokoll liegen in <code>%APPDATA%\Sondra</code>. Nach dem Deinstallieren

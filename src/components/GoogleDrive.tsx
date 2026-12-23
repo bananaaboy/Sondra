@@ -658,7 +658,7 @@ function DriveDialog({ onClose }: { onClose: () => void }) {
                   label="Kalender über Drive abgleichen"
                   checked={drive.settings.kalender}
                   onChange={(next) => setDriveSetting({ kalender: next })}
-                  hint="Ihre eigenen Einträge im Kalender — mit Uhrzeit, Wiederholung und Erinnerung — sind auf jedem Gerät gleich. Sie liegen als Sondra-Kalender.json im Ordner Kalender."
+                  hint="Ihre eigenen Einträge im Kalender — mit Uhrzeit, Wiederholung und Erinnerung — und Ihr Wochenziel sind auf jedem Gerät gleich. Sie liegen als Sondra-Kalender.json im Ordner Kalender."
                 />
                 <SharedLine id="kalender" />
                 <Toggle

@@ -29,7 +29,7 @@ import {
 import { haptic } from '../lib/haptics'
 import { requestOpenSeries } from '../lib/merkliste'
 import { lesenTitles, useSeriesPrefs } from '../lib/mangaSeries'
-import { shows, standPrefix, useActiveProfile, useMerkView } from '../lib/profiles'
+import { standPrefix, useLesenShown, useMerkView } from '../lib/profiles'
 import { useSession, type PanelId } from '../state/store'
 import { ACTION_ICONS, PANELS, ToolIcon } from './panelMeta'
 import { openSettings } from './Settings'
@@ -229,10 +229,12 @@ export function CommandPalette() {
   const activeAsset = assets.find((asset) => asset.id === activeId) ?? null
 
   const merkliste = useMerkView()
-  const activeProfile = useActiveProfile()
+  const lesenShows = useLesenShown()
   const prefsMap = useSeriesPrefs((state) => state.map)
   /** Behind the lock no title is found: neither of „Lesen“ (its cached names lie open) nor of the Merkliste. */
-  const { hidden } = useVault()
+  const { hidden, closed, privateHidden } = useVault()
+  const noGallery = closed.has('gallery')
+  const noSession = closed.has('session')
 
   /* -- Global shortcut & open event ----------------------------------------- */
   useEffect(() => {
@@ -285,7 +287,7 @@ export function CommandPalette() {
     return () => {
       cancelled = true
     }
-  }, [open])
+  }, [open, noGallery, privateHidden])
 
   /* -- Build searchable Lesen list & run ranked global search --------------- */
   const lesenItems = useMemo(
@@ -297,10 +299,10 @@ export function CommandPalette() {
             prefsMap,
             stands,
             standPrefix: standPrefix(),
-            isVisible: (key) => shows(activeProfile.lesen, key),
+            isVisible: lesenShows,
           })
         : [],
-    [open, hidden, scanSeries, rememberedTitles, prefsMap, stands, activeProfile],
+    [open, hidden, scanSeries, rememberedTitles, prefsMap, stands, lesenShows],
   )
 
   const output = useMemo(
@@ -309,13 +311,13 @@ export function CommandPalette() {
         ? searchGlobal(query, {
             merkliste,
             lesen: lesenItems,
-            galerie: folders,
-            files: assets,
+            galerie: noGallery ? [] : folders.filter((folder) => !(folder as { closed?: boolean }).closed),
+            files: noSession ? [] : assets,
             activeFileId: activeId,
             activeFileKind: activeAsset?.kind ?? null,
           })
         : EMPTY_SEARCH_OUTPUT,
-    [open, query, merkliste, lesenItems, folders, assets, activeId, activeAsset],
+    [open, query, merkliste, lesenItems, folders, assets, activeId, activeAsset, noGallery, noSession],
   )
 
   useEffect(() => {

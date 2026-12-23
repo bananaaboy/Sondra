@@ -19,7 +19,7 @@
  * a swipe with the finger, Pos1/Ende and Entf.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
   addDeviceFolder,
@@ -30,6 +30,7 @@ import {
   folderReadable,
   formatGalleryZoom,
   importImages,
+  saveEditedToGallery,
   isGalleryFavorite,
   listFolders,
   listItems,
@@ -54,6 +55,7 @@ import {
   type GalleryMetaTarget,
   type GalleryViewTransform,
   type SlideshowSeconds,
+  lockFolder,
 } from '../../lib/gallery'
 import { saveBytes } from '../../lib/download'
 import { connectDrive, driveLinked, saveResultToDrive, useDrive } from '../../lib/googleDrive'
@@ -66,6 +68,12 @@ import { createZip } from '../../lib/zip'
 import { MenuItem, MoreMenu } from '../MerkParts'
 import { Button, Dialog, Select, TextInput } from '../ui/primitives'
 import { ToolHead } from '../PageHead'
+import { photoFacts, placeText, stripPhoto, type PhotoFacts } from '../../lib/photoPrivacy'
+import { later } from '../../lib/later'
+
+const ReadTextDialog = later<{ blob: Blob | null; name: string; onClose: () => void }>(() => import('../ReadText').then((module) => module.ReadTextDialog))
+import { useVault } from '../../lib/useVault'
+import { LockItem, PrivateEntry, LockGlyph } from '../VaultGate'
 
 export {
   clampGalleryPan,
@@ -150,7 +158,7 @@ const typeText = (blob: Blob | null, name: string) => {
 }
 
 /** What is known of one picture: a side column on a wide screen, a sheet from below on a phone. */
-function FileInfo({ item, folder, blob, width, height, onClose }: { item: GalleryItem; folder: GalleryFolder; blob: Blob | null; width?: number; height?: number; onClose: () => void }) {
+function FileInfo({ item, folder, blob, width, height, facts, onForgetPlace, onClose }: { item: GalleryItem; folder: GalleryFolder; blob: Blob | null; width?: number; height?: number; facts: PhotoFacts | null; onForgetPlace: () => void; onClose: () => void }) {
   const parts = item.name.split('/')
   const where =
     folder.kind === 'device'
@@ -167,6 +175,9 @@ function FileInfo({ item, folder, blob, width, height, onClose }: { item: Galler
     ['Art', typeText(blob, item.name)],
     ['Liegt', where],
     ...(item.from ? ([['Aus', item.from]] as [string, ReactNode][]) : []),
+    ...(facts?.taken ? ([['Aufgenommen', facts.taken]] as [string, ReactNode][]) : []),
+    ...(facts?.camera ? ([['Kamera', facts.camera]] as [string, ReactNode][]) : []),
+    ...(facts?.place || facts?.placeName ? ([['Standort', [facts.placeName, facts.place ? placeText(facts.place) : null].filter(Boolean).join(' · ')]] as [string, ReactNode][]) : []),
   ]
   return (
     <aside
@@ -184,10 +195,21 @@ function FileInfo({ item, folder, blob, width, height, onClose }: { item: Galler
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-stage-ink/70">{label}</dt>
-            <dd className={`m-0 text-stage-ink ${label === 'Name' || label === 'Hinzugefügt' || label === 'Geändert' || label === 'Abmessungen' || label === 'Grösse' ? 'value' : ''}`}>{value}</dd>
+            <dd className={`m-0 text-stage-ink ${label === 'Name' || label === 'Hinzugefügt' || label === 'Geändert' || label === 'Abmessungen' || label === 'Grösse' || label === 'Aufgenommen' || label === 'Kamera' || label === 'Standort' ? 'value' : ''}`}>{value}</dd>
           </div>
         ))}
       </dl>
+      {facts?.place || facts?.placeName ? (
+        <div className="flex flex-col gap-[8px] border-t border-white/10 pt-[12px] text-small" data-gallery-place>
+          <p className="m-0 max-w-none text-stage-ink/85">
+            Wer dieses Foto bekommt, sieht, wo es gemacht wurde.
+            {folder.kind === 'device' ? '' : item.driveId ? ' Die Fassung mit Standort geht danach in den Papierkorb von Drive.' : ''}
+          </p>
+          <button type="button" onClick={onForgetPlace} className="press self-start rounded-nav bg-white/15 px-[12px] py-[8px] font-semibold text-stage-ink hover:bg-white/25">
+            {folder.kind === 'device' ? 'Ohne Standort speichern' : 'Standort entfernen'}
+          </button>
+        </div>
+      ) : null}
     </aside>
   )
 }
@@ -224,6 +246,21 @@ function Viewer({
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   /** What „Als Cover verwenden“ did, said in the viewer itself. */
   const [said, setSaid] = useState<string | null>(null)
+  /** What the file says besides the picture; read once the picture is here. */
+  const [facts, setFacts] = useState<PhotoFacts | null>(null)
+  const [reading, setReading] = useState<Blob | null>(null)
+  useEffect(() => {
+    setFacts(null)
+    if (!blob) return undefined
+    let live = true
+    blob.arrayBuffer().then(
+      (bytes) => live && setFacts(photoFacts(new Uint8Array(bytes))),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [blob])
   /** Slideshow state: off, playing, or paused; speed remembered on this device. */
   const [slideshow, setSlideshow] = useState<'off' | 'playing' | 'paused'>(() => (initialSlideshow && items.length > 1 ? 'playing' : 'off'))
   const [slideshowSeconds, setSlideshowSeconds] = useState<SlideshowSeconds>(readSlideshowSeconds)
@@ -254,6 +291,22 @@ function Viewer({
 
   /** The file's details beside the picture (1.3.5): when, how large, where it lies. Remembered on this device. */
   const [info, setInfo] = useState(() => localStorage.getItem(INFO_KEY) === '1')
+  const forgetPlace = async () => {
+    if (!blob) return
+    try {
+      const clean = new Blob([stripPhoto(new Uint8Array(await blob.arrayBuffer()), 'place') as BlobPart], { type: blob.type || mimeOf(item.name) })
+      if (folder.kind === 'device') {
+        saveBytes(clean, fileName(item), clean.type)
+        return setSaid('Ohne Standort gespeichert. Die Datei im Ordner bleibt, wie sie ist.')
+      }
+      await saveEditedToGallery(clean, item.name, 'replace', { itemId: item.id, folderId: folder.id, folderKind: folder.kind, folderName: folder.name, name: item.name, assetId: '', driveId: item.driveId })
+      setBlob(clean)
+      setSaid('Standort entfernt.')
+      onChanged()
+    } catch (error) {
+      setSaid(error instanceof Error ? error.message : 'Der Standort liess sich nicht entfernen.')
+    }
+  }
   const showInfo = (on: boolean) => {
     setInfo(on)
     try {
@@ -288,8 +341,8 @@ function Viewer({
     return { rect, viewport, center, content }
   }, [])
 
+  const itemId = item?.id
   useEffect(() => {
-    let live = true
     setBlob(null)
     setAsking(false)
     setView({ scale: 1, x: 0, y: 0 })
@@ -299,7 +352,11 @@ function Viewer({
     pinchRef.current = null
     dragRef.current = null
     setSize(null)
-    void item?.blob().then((value) => live && setBlob(value))
+  }, [itemId])
+  // The folder read anew hands over the same picture as a new entry: it stays on the stage unless it really changed.
+  useEffect(() => {
+    let live = true
+    void item?.blob().then((value) => live && setBlob((now) => (now && value && now.size === value.size && now.type === value.type ? now : value)))
     return () => {
       live = false
     }
@@ -333,7 +390,7 @@ function Viewer({
   }, [])
 
   // Slideshow timer + GPU-composited progress bar animation.
-  const slideshowRunning = slideshow === 'playing' && Boolean(blob) && items.length > 1 && !covering && !asking
+  const slideshowRunning = slideshow === 'playing' && Boolean(blob) && items.length > 1 && !covering && !reading && !asking
   useEffect(() => {
     const bar = progressBarRef.current
     let animation: Animation | null = null
@@ -428,7 +485,7 @@ function Viewer({
       aria-label="Bild ansehen"
       tabIndex={-1}
       onKeyDown={(event) => {
-        if (covering) return
+        if (covering || reading) return
         const tag = (event.target as HTMLElement).tagName
         if (tag === 'SELECT') return
         if (event.key === 'Escape') {
@@ -534,12 +591,13 @@ function Viewer({
             }
           }}
           className={btn}
+          title="Im Bild-Werkzeug öffnen"
         >
           <Icon>
             <path d="M11.5 2.5l2 2-7.5 7.5-2.8.8.8-2.8z" />
             <path d="M9.8 4.2l2 2" />
           </Icon>
-          <span className="max-sm:sr-only">Im Bild-Werkzeug öffnen</span>
+          <span className="max-sm:sr-only">Bearbeiten</span>
         </button>
         <button type="button" aria-pressed={info} onClick={() => showInfo(!info)} className={`${btn} ${info ? 'bg-white/25' : ''}`} data-gallery-info-toggle>
           <Icon>
@@ -547,6 +605,21 @@ function Viewer({
             <path d="M8 7.2v3.8M8 5.1v.1" />
           </Icon>
           <span className="max-sm:sr-only">Infos</span>
+        </button>
+        {facts?.place || facts?.placeName ? (
+          <button type="button" onClick={() => (stopSlideshow(), showInfo(true))} className={btn} data-gallery-has-place title="In diesem Foto steht, wo es gemacht wurde">
+            <Icon>
+              <path d="M8 14s4-3.7 4-6.9a4 4 0 10-8 0C4 10.3 8 14 8 14z" />
+              <path d="M8 8.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" />
+            </Icon>
+            <span className="max-sm:sr-only">Standort</span>
+          </button>
+        ) : null}
+        <button type="button" disabled={!blob} onClick={() => (stopSlideshow(), setReading(blob))} className={btn} data-gallery-read>
+          <Icon>
+            <path d="M2.5 5V2.5H5M11 2.5h2.5V5M13.5 11v2.5H11M5 13.5H2.5V11M5.4 5.6h5.2M8 5.6v5" />
+          </Icon>
+          <span className="max-sm:sr-only">Text lesen</span>
         </button>
         <button type="button" disabled={!blob} onClick={() => (stopSlideshow(), setCovering(true))} className={`${btn} font-semibold`}>
           <Icon>
@@ -826,7 +899,8 @@ function Viewer({
           </Icon>
         </button>
       </div>
-      {info ? <FileInfo item={item} folder={folder} blob={blob} width={width} height={height} onClose={() => showInfo(false)} /> : null}
+      {reading ? <ReadTextDialog blob={reading} name={fileName(item)} onClose={() => setReading(null)} /> : null}
+      {info ? <FileInfo item={item} folder={folder} blob={blob} width={width} height={height} facts={facts} onForgetPlace={() => void forgetPlace()} onClose={() => showInfo(false)} /> : null}
       </div>
       <p className="m-0 flex max-w-none flex-wrap gap-x-[14px] border-t border-white/10 px-[max(12px,var(--edge-left))] pb-[max(8px,var(--edge-bottom))] pt-[8px] text-small opacity-80 max-sm:hidden">
         <span>← → blättern · +/−/0 Zoom · F Favorit · Leertaste Diashow · I Infos · Esc schliesst</span>
@@ -928,9 +1002,10 @@ export function GalleryPanel() {
   const folder = folders.find((entry) => entry.id === current) ?? folders[0] ?? null
 
   const reloadFolders = useCallback(async () => setFolders(await listFolders()), [])
+  const { privateHidden } = useVault()
   useEffect(() => {
     void reloadFolders()
-  }, [reloadFolders])
+  }, [reloadFolders, privateHidden])
 
   // Global search & return-from-editor hook: switch directly to the requested gallery folder.
   useEffect(() => {
@@ -984,6 +1059,8 @@ export function GalleryPanel() {
       if (current()) setItems([])
     }
   }, [folder])
+  // Another folder starts afresh; the same one, read anew (a save, a round with Drive), leaves the open picture alone.
+  const folderId = folder?.id
   useEffect(() => {
     setItems(null)
     setViewing(null)
@@ -992,8 +1069,8 @@ export function GalleryPanel() {
     setChoosing(false)
     setChosen(new Set())
     setAskingMany(false)
-    void reloadItems()
-  }, [reloadItems])
+  }, [folderId])
+  useEffect(() => void reloadItems(), [reloadItems])
 
   // Every own folder is a folder in Drive, the same on every device (1.3.4; „Screenshots“ since 1.3.1):
   // a round when the gallery opens, whenever Drive comes (back) and when the window comes back to the
@@ -1158,6 +1235,20 @@ export function GalleryPanel() {
           ? a.createdAt - b.createdAt
           : b.createdAt - a.createdAt,
     )
+  // The open picture stays the open one when others come or go around it.
+  const open = useRef<{ at: number; id: string | undefined } | null>(null)
+  useLayoutEffect(() => {
+    if (viewing === null) return void (open.current = null)
+    const here = shown[viewing]?.id
+    if (open.current?.at === viewing && open.current.id !== here) {
+      const moved = shown.findIndex((item) => item.id === open.current?.id)
+      if (moved >= 0) {
+        open.current = { at: moved, id: shown[moved].id }
+        return setViewing(moved)
+      }
+    }
+    open.current = { at: viewing, id: here }
+  })
   // All pictures together, without headings by day (1.3.5): when one was made stands under „Infos“ in the viewer.
   const groups: { label: string; items: GalleryItem[] }[] = [{ label: '', items: shown.slice(0, limit) }]
   const rowHeight = look.size === 'gross' ? (phone ? 180 : 260) : phone ? 112 : 168
@@ -1238,6 +1329,30 @@ export function GalleryPanel() {
     } finally {
       setBusy(null)
     }
+  }
+  /** The place out of every chosen photo; what has none stays as it is. */
+  const forgetPlaces = async () => {
+    if (!folder) return
+    setBusy('Sieht die Fotos durch …')
+    let cleaned = 0
+    let failed = 0
+    for (const item of chosenItems) {
+      try {
+        const blob = await item.blob()
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        const facts = photoFacts(bytes)
+        if (!facts.place && !facts.placeName) continue
+        const clean = new Blob([stripPhoto(bytes, 'place') as BlobPart], { type: blob.type || mimeOf(item.name) })
+        await saveEditedToGallery(clean, item.name, 'replace', { itemId: item.id, folderId: folder.id, folderKind: folder.kind, folderName: folder.name, name: item.name, assetId: '', driveId: item.driveId })
+        cleaned += 1
+      } catch {
+        failed += 1
+      }
+    }
+    setBusy(null)
+    setNote(`${cleaned === 0 && failed === 0 ? 'In keinem der gewählten Fotos steht ein Standort.' : `Standort aus ${cleaned} ${cleaned === 1 ? 'Foto' : 'Fotos'} entfernt.`}${failed ? ` Bei ${failed} ging es nicht.` : ''}`)
+    stopChoosing()
+    void reloadItems()
   }
   const moveChosen = async (target: string) => {
     const name = folders.find((entry) => entry.id === target)?.name ?? ''
@@ -1374,6 +1489,18 @@ export function GalleryPanel() {
                     Ordner umbenennen …
                   </MenuItem>
                 ) : null}
+                {folder.kind === 'app' ? (
+                  <LockItem
+                    locked={Boolean(folder.locked)}
+                    onChange={(on) => {
+                      setBusy(on ? 'Bilder werden verschlüsselt …' : 'Bilder werden entschlüsselt …')
+                      void lockFolder(folder.id, on)
+                        .catch((error) => setNote(error instanceof Error ? error.message : 'Das liess sich nicht ändern.'))
+                        .then(reloadFolders)
+                        .finally(() => setBusy(null))
+                    }}
+                  />
+                ) : null}
                 {folder.kind === 'device' ? <MenuItem onClick={() => void copyToGallery()}>In die Galerie übernehmen (alle Geräte)</MenuItem> : null}
                 <MenuItem onClick={() => setDialog('remove')}>{folder.kind === 'device' ? 'Reiter entfernen …' : 'Ordner löschen …'}</MenuItem>
               </div>
@@ -1416,6 +1543,7 @@ export function GalleryPanel() {
                 )}
               </Icon>
               {entry.name}
+              {entry.locked ? <LockGlyph label="einzeln gesperrt" /> : null}
               {entry.kind === 'device' ? <span className={active ? 'opacity-80' : 'text-prose'}> · nur hier</span> : null}
             </button>
           )
@@ -1428,7 +1556,12 @@ export function GalleryPanel() {
         </p>
       ) : null}
 
-      {locked && folder ? (
+      {folder?.closed ? (
+        <div className="flex flex-col items-center gap-[10px]" data-gallery-closed>
+          <p className="m-0 text-body text-ink">Dieser Ordner ist einzeln gesperrt.</p>
+          <PrivateEntry />
+        </div>
+      ) : locked && folder ? (
         <div className="flex flex-col items-start gap-[8px]">
           <p className="m-0 text-body text-prose">Der Browser hat die Erlaubnis für „{folder.name}“ vergessen.</p>
           <Button
@@ -1789,6 +1922,11 @@ export function GalleryPanel() {
               <Button size="sm" variant="quiet" onClick={() => void zipChosen()}>
                 Als ZIP speichern
               </Button>
+              {editable ? (
+                <Button size="sm" variant="quiet" data-gallery-forget-places onClick={() => void forgetPlaces()}>
+                  Standort entfernen
+                </Button>
+              ) : null}
               {editable && folders.some((entry) => entry.kind === 'app' && entry.id !== folder?.id) ? (
                 <Select
                   aria-label="Ausgewählte verschieben"

@@ -116,7 +116,7 @@ const files = {
   'local/Eigener/cover.png': png(200, 280, [200, 60, 60]),
   'local/Eigener/Kapitel 1.cbz': zip(pages(2)),
   'autobackup/mihon_2026-11-29.tachibk': gzipSync(mihonBackup()),
-  'local/Alt/Buch.epub': Buffer.from('PK'),
+  'local/Alt/Buch.cb7': Buffer.from('7z'),
 }
 const encoded = Object.fromEntries(Object.entries(files).map(([path, data]) => [path, data.toString('base64')]))
 /** .cbr (a real RAR), a .cbr that is really a ZIP, and a PDF: one series of three chapters. */
@@ -124,7 +124,7 @@ const formatFiles = {
   'downloads/Test/Rarbuch/Chapter 1.cbr': makeRar5(pages(2)),
   'downloads/Test/Rarbuch/Chapter 2.cbr': zip(pages(2)),
   'downloads/Test/Rarbuch/Chapter 3.pdf': makePdf([[0.8, 0.2, 0.2], [0.2, 0.4, 0.8]]),
-  'local/Alt/Notizen.epub': Buffer.from('PK'),
+  'local/Alt/Notizen.cb7': Buffer.from('7z'),
 }
 const encodedFormats = Object.fromEntries(Object.entries(formatFiles).map(([path, data]) => [path, data.toString('base64')]))
 
@@ -188,8 +188,9 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   const { context, page } = await open()
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('heading', { name: 'Lesen', exact: true }).waitFor({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Ordner wählen' }).waitFor()
   check('Der Reiter „Lesen“ ist der gewählte, die Seite ist leer: kein Ordner, keine Quelle', ((await page.locator('nav [aria-current="page"]').first().textContent()) ?? '').includes('Lesen') && (await page.getByRole('button', { name: 'Ordner wählen' }).count()) === 1 && (await page.locator('button:has(img)').count()) === 0)
-  check('Die Seite sagt, was nicht geht', (await page.getByText('CB7, 7z und EPUB liest Sondra noch nicht.').count()) === 1)
+  check('Die Seite sagt, was nicht geht', (await page.getByText('Auch Bücher: .epub ohne Kopierschutz. CB7 und 7z liest Sondra noch nicht.').count()) === 1)
   await page.screenshot({ path: `${OUT}lesen-leer.png` })
 
   /* -- The library -------------------------------------------------------------------------------------- */
@@ -199,7 +200,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   const heading = ((await page.locator('main header').first().innerText()) ?? '').replace(/\s+/g, ' ')
   check('Die Bibliothek: drei Serien (nichts begonnen: alle „Später“), Mihons Sicherungen und _tmp zählen nicht', /0 am Lesen/.test(heading) && /3 später/.test(heading) && /Mihon/.test(heading) && (await page.locator('main section[aria-label="Später"] div.group').count()) === 3, heading)
   check('Titel und Quelle stehen an den Kacheln', (await page.getByText('Berserk', { exact: true }).count()) >= 1 && (await page.getByText('MangaDex', { exact: true }).count()) === 1 && (await page.getByText('Asura', { exact: true }).count()) === 1)
-  check('Was Sondra nicht liest, wird gezählt (EPUB)', (await page.getByText('1 Datei (CB7, 7z, EPUB …) liest Sondra noch nicht.').count()) === 1)
+  check('Was Sondra nicht liest, wird gezählt (CB7)', (await page.getByText('1 Datei (CB7, 7z) liest Sondra noch nicht.').count()) === 1)
   await page.waitForTimeout(800)
   check('Titelbilder: cover.png wird genommen, sonst die erste Seite — als Zeichenfläche in Geräte-Pixeln, kein <img>', (await page.locator('main button canvas').count()) === 3 && (await page.locator('main button img').count()) === 0)
   await page.screenshot({ path: `${OUT}lesen-bibliothek.png` })
@@ -1282,7 +1283,7 @@ async function saveKeepsHeader(page, label) {
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('button', { name: 'Ordner wählen' }).click()
   await page.getByRole('radio', { name: /^Alle\s*1/ }).waitFor({ timeout: 15_000 })
-  check('Formate: das Fremde (EPUB) wird gezählt, .cbr und .pdf nicht', (await page.getByText('1 Datei (CB7, 7z, EPUB …) liest Sondra noch nicht.').count()) === 1)
+  check('Formate: das Fremde (CB7) wird gezählt, .cbr und .pdf nicht', (await page.getByText('1 Datei (CB7, 7z) liest Sondra noch nicht.').count()) === 1)
   await page.getByRole('button', { name: /Rarbuch/ }).first().click()
   const rows = await page.locator('ol li > button:first-child').allTextContents()
   check('Formate: .cbr, .cbr (ein ZIP) und .pdf sind drei Kapitel', rows.length === 3, rows.join('|'))
@@ -1414,6 +1415,14 @@ async function saveKeepsHeader(page, label) {
   await page.mouse.up()
   await dialog(page).getByText('In der Galerie gespeichert').waitFor({ timeout: 10_000 })
   check('Aufnehmen: nach dem Ziehen ist der Ausschnitt gespeichert, die Aufnahme ist aus', (await dialog(page).getByText('In der Galerie gespeichert').count()) === 1 && (await dialog(page).getByRole('button', { name: 'Bild', exact: true }).getAttribute('aria-pressed')) === 'false')
+  // The part cut out can be read as text: a window over the reader, and Escape closes only that.
+  await dialog(page).getByRole('button', { name: 'Text lesen' }).click()
+  const words = page.getByRole('dialog', { name: 'Text aus dem Bild' })
+  await words.waitFor()
+  check('Aufnehmen: „Text lesen“ zeigt den Ausschnitt mit den Sprachen', (await words.getByRole('img').count()) === 1 && (await words.getByRole('button', { name: 'Deutsch' }).count()) === 1)
+  await page.keyboard.press('Escape')
+  await words.waitFor({ state: 'hidden' })
+  check('Aufnehmen: Escape schliesst nur dieses Fenster, der Leser bleibt offen', (await dialog(page).getByRole('button', { name: 'Bild', exact: true }).count()) === 1)
   // A tiny drag is not a capture.
   await dialog(page).getByRole('button', { name: 'Bild', exact: true }).click()
   await page.mouse.move(first.x + 20, first.y + 20)

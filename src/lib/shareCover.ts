@@ -44,6 +44,8 @@ const RAW_BYTES = 1 + Math.ceil((RAW_W * RAW_H * 4 + CELLS * 2 * 4) / 8)
 const SIZED = {
   klein: { width: 40, quality: 0.35, limit: 1100 },
   gross: { width: 96, quality: 0.55, limit: 4500 },
+  /** The Android widget (1.3.10): never in a link. */
+  widget: { width: 168, quality: 0.8, limit: THUMB_MAX - 1 },
 } as const
 
 /** The cover an entry shows as its poster: its own, or the first one a season or a part of it has. */
@@ -164,7 +166,7 @@ async function packed(canvas: HTMLCanvasElement, quality: number, limit: number)
 }
 
 /** The picture of a cover at a size; null when there is none to be had. */
-export async function thumbOf(cover: { src: string; frame?: CoverFrame }, tile: TileFormat, tier: CoverTier): Promise<Uint8Array | null> {
+export async function thumbOf(cover: { src: string; frame?: CoverFrame }, tile: TileFormat, tier: CoverTier | 'widget'): Promise<Uint8Array | null> {
   const bitmap = await bitmapOf(cover.src)
   if (!bitmap) return null
   try {

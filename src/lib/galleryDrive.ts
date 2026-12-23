@@ -26,11 +26,14 @@ import {
   emptyGalleryMeta,
   GALLERY_META_FILE,
   galleryItemKey,
+  galleryReadable,
   listFolders,
   mergeGalleryMeta,
   newImageId,
   onGalleryMetaChange,
   parseGalleryMeta,
+  pictureOf,
+  pictureSize,
   promoteGalleryMetaKey,
   putFolder,
   putRecord,
@@ -42,10 +45,12 @@ import {
   setGallerySavedListener,
   setRemoteFetcher,
   setRemovedListener,
+  shutDriveFolders,
   type GalleryFolder,
   type ImageRecord,
 } from './gallery'
 import { md5OfBlob } from './md5'
+import { onVaultOpen } from './vault'
 import { driveLinked, driveProblemCode, driveProblemText, folderInSondra, moveInSondra, putIntoSondra, readDriveFile, readDriveTree, renameInDrive, trashDriveFiles } from './googleDrive'
 
 /** Below „Sondra“: where the reader's pictures have gone since 1.2.7. */
@@ -141,6 +146,7 @@ function scheduleMetaSync(): void {
 }
 
 onGalleryMetaChange(() => scheduleMetaSync())
+onVaultOpen(() => window.setTimeout(() => void syncGalleryWithDrive(), 0))
 setGallerySavedListener(() => {
   for (const listener of changed) listener()
   requestFollowUpSync()
@@ -152,6 +158,8 @@ setGallerySavedListener(() => {
  */
 export function syncGalleryWithDrive(): Promise<void> {
   if (!driveLinked()) return Promise.resolve()
+  // Locked: what lies here was not read — a round would take it for gone, or bring it all a second time.
+  if (!galleryReadable()) return Promise.resolve()
   round ??= runRound().finally(() => {
     round = null
     if (pendingRound) {
@@ -246,14 +254,16 @@ async function runRound(): Promise<void> {
   let changedFolders = false
   try {
     await binRemoved()
-    const removed = new Set(removedHere())
+    // A folder locked by itself whose pictures cannot be read now is passed over, as if it were not there.
+    const shut = await shutDriveFolders()
+    const removed = new Set([...removedHere(), ...shut])
     const { files, dirIds, truncated } = await readDriveTree({ under: PICTURES_IN_DRIVE, make: false, limit: 20_000 })
 
     /* -- Folders: one level below „Bilder“ is one folder of the gallery ------------------------------------ */
     const driveDirs = Object.entries(dirIds)
       .filter(([path, id]) => path && !path.includes('/') && !removed.has(id))
       .map(([name, id]) => ({ name, id }))
-    let folders = (await listFolders()).filter((folder) => folder.kind === 'app')
+    let folders = (await listFolders({ forDrive: true })).filter((folder) => folder.kind === 'app')
     const taken = new Set<string>()
     for (const folder of folders) {
       if (folder.id === SCREENSHOTS) continue
@@ -294,7 +304,7 @@ async function runRound(): Promise<void> {
       await createFolder(dir.name, dir.id)
       changedFolders = true
     }
-    folders = (await listFolders()).filter((folder) => folder.kind === 'app')
+    folders = (await listFolders({ forDrive: true })).filter((folder) => folder.kind === 'app')
     const byDriveDir = new Map(folders.filter((folder) => folder.driveId).map((folder) => [folder.driveId!, folder]))
     const pathOf = (folder: GalleryFolder | undefined) => (!folder || folder.id === SCREENSHOTS ? PICTURES_IN_DRIVE : [...PICTURES_IN_DRIVE, folder.name])
     const folderById = new Map(folders.map((folder) => [folder.id, folder]))
@@ -392,7 +402,7 @@ async function runRound(): Promise<void> {
       }
       if (!record.blob) continue
       // The same bytes: Drive's checksum against this picture's (a name can differ, a size can match by chance).
-      const sum = await md5OfBlob(record.blob).catch(() => null)
+      const sum = await pictureOf(record).then((blob) => md5OfBlob(blob!)).catch(() => null)
       const key = `${record.folder}:${sum}`
       if (sum && unsentHere.has(key)) {
         // Twice in one folder here, with the same bytes: one is enough.
@@ -402,7 +412,7 @@ async function runRound(): Promise<void> {
       }
       if (sum) unsentHere.set(key, record.id)
       const named = namesIn.get(record.folder)?.get(record.name)
-      const twin = (sum ? sumsIn.get(record.folder)?.get(sum) : undefined) ?? (named && !named.md5Checksum && (named.size === null || named.size === record.blob.size) ? named : undefined)
+      const twin = (sum ? sumsIn.get(record.folder)?.get(sum) : undefined) ?? (named && !named.md5Checksum && (named.size === null || named.size === pictureSize(record)) ? named : undefined)
       if (twin) {
         promoteGalleryMetaKey(galleryItemKey({ id: record.id }), galleryItemKey({ driveId: twin.id }))
         if (known.has(twin.id)) {
@@ -426,7 +436,7 @@ async function runRound(): Promise<void> {
       let name = record.name
       for (let n = 2; names.has(name); n += 1) name = record.name.replace(/(\.[a-z0-9]+)?$/i, (ext) => ` (${n})${ext}`)
       try {
-        const blob = record.blob!
+        const blob = (await pictureOf(record))!
         const put = await putIntoSondra(pathOf(folder), name, blob, blob.type || mimeOf(name))
         names.set(name, { id: put.id, name, size: put.size, modifiedTime: null, path: name, ...(sum ? { md5Checksum: sum } : {}) })
         await putRecord({ ...record, name, driveId: put.id, syncedFolder: record.folder })

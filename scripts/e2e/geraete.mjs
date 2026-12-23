@@ -18,6 +18,8 @@ async function device({ name, android }) {
     serviceWorkers: 'block',
   })
   await context.route('https://www.googleapis.com/**', drive)
+  // The link sent below is opened for real: its page is played here, so the test needs no network.
+  await context.route('https://example.org/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Folge</title>' }))
   await context.addInitScript(
     ([android, enabled]) => {
       localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com' }))

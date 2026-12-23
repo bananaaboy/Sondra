@@ -7,10 +7,17 @@
  * Pictures live in IndexedDB of this browser (not in `localStorage`, which is
  * small and shared): the picture itself and a small preview for the grid.
  * From the viewer they can be saved to the device or to Drive.
+ *
+ * Behind the lock (1.3.10): the pictures, their previews, their names and the names of the folders lie sealed
+ * (`vaultFiles.ts`) while the lock covers the gallery — or for one folder locked by itself. What stays readable is
+ * what the match with Drive and the order need: ids, times and measures. A folder of this device is only hidden:
+ * its files are the system's.
  */
 
 import { create } from 'zustand'
 import { IMAGE_EXT, naturalCompare } from './manga'
+import { onForget, onReseal, onVaultOpen, vaultWritable, privateHidden, seals, vaultOpen, vaultSet } from './vault'
+import { openBlob, openJson, sealBlob, sealJson, VaultClosedError } from './vaultFiles'
 import { note } from './wrappedLog'
 
 const DB = 'sondra-galerie'
@@ -27,6 +34,10 @@ export interface GalleryFolder {
   driveId?: string
   /** Renamed here and not yet in Drive: the next round renames the folder there. */
   renamed?: boolean
+  /** Locked by itself (1.3.10): shows only after the secret, whatever else is open. */
+  locked?: boolean
+  /** Not to be shown now: locked by itself, and nobody asked for it yet. Never stored. */
+  closed?: boolean
 }
 
 /** What is used of a directory handle. */
@@ -53,7 +64,20 @@ interface ImageRecord {
   driveId?: string
   /** The folder it was in when last matched with Drive: another one now means it was moved here (1.3.4). */
   syncedFolder?: string
+  /** `blob` holds the sealed bytes as they lie there (`allRecords`, which must not open every picture). */
+  still?: { type: string; size: number }
 }
+
+/** How a record lies there while it is sealed: name and origin, the picture, the preview. */
+interface SealedPicture {
+  about: Uint8Array<ArrayBuffer>
+  blob: Blob | null
+  type: string
+  size: number
+  thumb: Uint8Array<ArrayBuffer> | null
+}
+type StoredRecord = ImageRecord & { sealed?: SealedPicture }
+type StoredFolder = GalleryFolder & { sealedName?: Uint8Array<ArrayBuffer> }
 
 export type { ImageRecord }
 
@@ -104,18 +128,176 @@ async function run<T>(stores: string[], mode: IDBTransactionMode, work: (tx: IDB
 
 const idOf = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
+/* -- Sealed and plain -------------------------------------------------------------------------------------- */
+
+/** The folders locked by themselves, as last read. */
+let lockedFolders: ReadonlySet<string> | null = null
+async function folderLocked(id: string): Promise<boolean> {
+  if (!lockedFolders) await rawFolders()
+  return lockedFolders?.has(id) ?? false
+}
+const sealsFolder = async (id: string): Promise<boolean> => seals('gallery') || (vaultSet() && (await folderLocked(id)))
+
+async function toStored(record: ImageRecord): Promise<StoredRecord> {
+  const { still, ...rest } = record
+  if (!(await sealsFolder(record.folder))) return still ? { ...rest, blob: await openBlob(await bytesOf(record.blob!), still.type) } : rest
+  if (!vaultOpen()) throw new VaultClosedError('Die Galerie')
+  return {
+    ...rest,
+    name: '',
+    from: undefined,
+    blob: null,
+    thumb: null,
+    sealed: {
+      about: await sealJson({ name: record.name, from: record.from }),
+      blob: record.blob ? (still ? record.blob : new Blob([await sealBlob(record.blob)])) : null,
+      type: still?.type ?? record.blob?.type ?? '',
+      size: still?.size ?? record.blob?.size ?? 0,
+      thumb: record.thumb ? await sealBlob(record.thumb) : null,
+    },
+  }
+}
+const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer())
+/** A record as it can be used; the picture itself stays sealed (`still`) until `pictureOf`. Null while it is locked. */
+async function fromStored(stored: StoredRecord): Promise<ImageRecord | null> {
+  const { sealed, ...rest } = stored
+  if (!sealed) return rest
+  if (!vaultOpen()) return null
+  try {
+    const { name, from } = await openJson<{ name: string; from?: string }>(sealed.about)
+    return {
+      ...rest,
+      name,
+      from,
+      blob: sealed.blob,
+      thumb: sealed.thumb ? await openBlob(sealed.thumb, 'image/jpeg') : null,
+      ...(sealed.blob ? { still: { type: sealed.type, size: sealed.size } } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+const readable = async (stored: StoredRecord[]): Promise<ImageRecord[]> => (await Promise.all(stored.map(fromStored))).filter((record): record is ImageRecord => record !== null)
+/** The picture of a record, opened. */
+export async function pictureOf(record: ImageRecord): Promise<Blob | null> {
+  if (!record.blob || !record.still) return record.blob
+  return openBlob(await bytesOf(record.blob), record.still.type)
+}
+/** Pictures that lie in Drive as well and whose bytes were fetched here: they can go and come again when looked at. */
+async function eachFetched(take: (stored: StoredRecord) => Promise<void> | void): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  for (const id of await keysOf('images')) {
+    const stored = await rawRecord(id)
+    if (stored?.driveId && stored.syncedFolder === stored.folder && (stored.sealed ? stored.sealed.blob : stored.blob)) await take(stored)
+  }
+}
+export async function fetchedPictures(): Promise<{ count: number; bytes: number }> {
+  const sum = { count: 0, bytes: 0 }
+  await eachFetched((stored) => {
+    sum.count += 1
+    sum.bytes += (stored.sealed ? stored.sealed.blob : stored.blob)?.size ?? 0
+  })
+  return sum
+}
+export const dropFetchedPictures = (): Promise<void> =>
+  eachFetched(async (stored) => {
+    const next: StoredRecord = stored.sealed ? { ...stored, sealed: { ...stored.sealed, blob: null } } : { ...stored, blob: null }
+    await run(['images'], 'readwrite', (tx) => tx.objectStore('images').put(next))
+  })
+
+/** How big the picture is, sealed or not. */
+export const pictureSize = (record: ImageRecord): number => record.still?.size ?? record.blob?.size ?? 0
+
+async function folderToStored(folder: GalleryFolder): Promise<StoredFolder> {
+  const { closed: _closed, ...rest } = folder
+  void _closed
+  if (!(seals('gallery') || (vaultSet() && folder.locked))) return rest
+  if (!vaultOpen()) throw new VaultClosedError('Die Galerie')
+  return { ...rest, name: '', sealedName: await sealJson(folder.name) }
+}
+async function writeFolder(folder: GalleryFolder): Promise<void> {
+  const stored = await folderToStored(folder)
+  await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(stored))
+  lockedFolders = null
+}
+async function rawFolders(): Promise<StoredFolder[]> {
+  const stored = await run<StoredFolder[]>(
+    ['folders'],
+    'readonly',
+    (tx) => tx.objectStore('folders').getAll(),
+    (request) => (request?.result ?? []) as StoredFolder[],
+  )
+  lockedFolders = new Set(stored.filter((folder) => folder.locked).map((folder) => folder.id))
+  return stored
+}
+
+const keysOf = (store: 'images' | 'folders') => run<IDBValidKey[]>([store], 'readonly', (tx) => tx.objectStore(store).getAllKeys(), (request) => (request?.result ?? []) as IDBValidKey[])
+const rawRecord = (id: IDBValidKey) => run<StoredRecord | undefined>(['images'], 'readonly', (tx) => tx.objectStore('images').get(id), (request) => request?.result as StoredRecord | undefined)
+
+/** Writes what lies in the wrong form again, one at a time: sealed where the lock covers it now, plain where not. */
+async function resealGallery(only?: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  for (const folder of await rawFolders()) {
+    if (only && folder.id !== only) continue
+    const name = folder.sealedName ? await openJson<string>(folder.sealedName).catch(() => null) : folder.name
+    if (name === null) continue
+    const { sealedName, ...rest } = folder
+    if (Boolean(sealedName) !== (seals('gallery') || (vaultSet() && Boolean(folder.locked)))) await writeFolder({ ...rest, name })
+  }
+  await rawFolders()
+  for (const id of await keysOf('images')) {
+    const stored = await rawRecord(id)
+    if (!stored || (only && stored.folder !== only) || Boolean(stored.sealed) === (await sealsFolder(stored.folder))) continue
+    const record = await fromStored(stored)
+    if (record) await putRecord(record)
+  }
+}
+onReseal(() => resealGallery(), 'files')
+// Forgotten: what is sealed can never be opened again.
+onForget(async () => {
+  if (typeof indexedDB === 'undefined') return
+  for (const id of await keysOf('images')) if ((await rawRecord(id))?.sealed) await deleteRecordQuietly(String(id))
+  for (const folder of await rawFolders()) if (folder.sealedName || folder.locked) await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').delete(folder.id))
+  lockedFolders = null
+})
+
+/** Locks one folder by itself, or takes that away; its pictures change form at once. */
+export async function lockFolder(id: string, locked: boolean): Promise<void> {
+  const folder = (await listFolders()).find((entry) => entry.id === id)
+  if (!folder || folder.closed) return
+  const { locked: _before, ...rest } = folder
+  void _before
+  const next: GalleryFolder = locked ? { ...rest, locked: true } : rest
+  if (loose.has(id)) loose.set(id, next)
+  else await writeFolder(next)
+  await resealGallery(id)
+}
+
 /** Device folders whose handle could not be stored (no structured clone): kept for this visit. */
 const loose = new Map<string, GalleryFolder>()
 
 /* -- Folders -------------------------------------------------------------------------------------------- */
 
-export async function listFolders(): Promise<GalleryFolder[]> {
-  const stored = await run<GalleryFolder[]>(
-    ['folders'],
-    'readonly',
-    (tx) => tx.objectStore('folders').getAll(),
-    (request) => (request?.result ?? []) as GalleryFolder[],
-  )
+/** Whether this device's pictures can be read now: the match with Drive waits otherwise. */
+export const galleryReadable = (): boolean => vaultWritable('gallery')
+/** Drive ids of folders locked by themselves that cannot be read now: a round passes over them. */
+export async function shutDriveFolders(): Promise<string[]> {
+  if (vaultOpen()) return []
+  return (await rawFolders()).filter((folder) => folder.sealedName && folder.driveId).map((folder) => folder.driveId!)
+}
+
+/** The folders. `forDrive`: with their real names, also those locked by themselves — for the match with Drive, never to show. */
+export async function listFolders({ forDrive = false }: { forDrive?: boolean } = {}): Promise<GalleryFolder[]> {
+  const stored = (
+    await Promise.all(
+      (await rawFolders()).map(async ({ sealedName, ...folder }): Promise<GalleryFolder | null> => {
+        const closed = !forDrive && Boolean(folder.locked) && privateHidden()
+        const name = sealedName ? (vaultOpen() ? await openJson<string>(sealedName).catch(() => null) : null) : folder.name
+        if (closed) return { ...folder, name: 'Gesperrt', closed }
+        return name === null ? null : { ...folder, name }
+      }),
+    )
+  ).filter((folder): folder is GalleryFolder => folder !== null)
   const all = [...stored, ...[...loose.values()].filter((folder) => !stored.some((known) => known.id === folder.id))]
   const screenshots = all.find((folder) => folder.id === SCREENSHOTS) ?? { id: SCREENSHOTS, name: 'Screenshots', kind: 'app' as const, createdAt: 0 }
   return [screenshots, ...all.filter((folder) => folder.id !== SCREENSHOTS).sort((a, b) => a.createdAt - b.createdAt)]
@@ -123,7 +305,7 @@ export async function listFolders(): Promise<GalleryFolder[]> {
 
 export async function createFolder(name: string, driveId?: string): Promise<GalleryFolder> {
   const folder: GalleryFolder = { id: idOf(), name: cleanName(name) || 'Ordner', kind: 'app', createdAt: Date.now(), ...(driveId ? { driveId } : {}) }
-  await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(folder))
+  await writeFolder(folder)
   return folder
 }
 
@@ -132,16 +314,17 @@ export async function renameFolder(id: string, name: string): Promise<void> {
   if (!clean || id === SCREENSHOTS) return
   const folders = await listFolders()
   const folder = folders.find((entry) => entry.id === id)
-  if (!folder) return
+  if (!folder || folder.closed) return
   const renamed = { ...folder, name: clean, ...(folder.driveId ? { renamed: true } : {}) }
   if (loose.has(id)) loose.set(id, renamed)
-  else await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(renamed))
+  else await writeFolder(renamed)
 }
 
 /** A folder's record as it is (for the match with Drive). */
 export async function putFolder(folder: GalleryFolder): Promise<void> {
+  if (folder.closed) return
   if (loose.has(folder.id)) loose.set(folder.id, folder)
-  else await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(folder))
+  else await writeFolder(folder)
 }
 
 /** Called with the Drive id of an own folder removed here, so it goes from Drive (and every device) too. */
@@ -153,7 +336,7 @@ export function setFolderRemovedListener(listener: (driveId: string) => void): v
 /** An app folder with its pictures, or the tab of a device folder (its files stay where they are). */
 export async function removeFolder(id: string, quietly = false): Promise<void> {
   if (id === SCREENSHOTS) return
-  const known = quietly ? undefined : (await listFolders()).find((folder) => folder.id === id)
+  const known = quietly ? undefined : (await listFolders({ forDrive: true })).find((folder) => folder.id === id)
   if (known?.kind === 'app' && known.driveId) onFolderRemoved?.(known.driveId)
   loose.delete(id)
   const handle = await open()
@@ -182,7 +365,7 @@ export async function addDeviceFolder(handle: FileSystemDirectoryHandleLike): Pr
   }
   const folder: GalleryFolder = { id: idOf(), name: cleanName(handle.name) || 'Ordner', kind: 'device', createdAt: Date.now(), handle }
   try {
-    await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').put(folder))
+    await writeFolder(folder)
   } catch {
     loose.set(folder.id, folder)
   }
@@ -218,7 +401,7 @@ async function measure(blob: Blob): Promise<{ width: number; height: number; thu
 export async function addImage(folder: string, blob: Blob, name: string, from?: string): Promise<string> {
   const { width, height, thumb } = await measure(blob)
   const record: ImageRecord = { id: idOf(), folder, name: cleanName(name) || 'Bild', blob, thumb, width, height, createdAt: Date.now(), from }
-  await run(['images'], 'readwrite', (tx) => tx.objectStore('images').put(record))
+  await putRecord(record)
   // A picture from the reader: one line in Wrapped's journal, which keeps it if the picture is deleted later.
   if (folder === SCREENSHOTS) note([{ id: `pic:${record.id}`, t: record.createdAt, k: 'pic', ref: record.id }])
   return record.id
@@ -233,12 +416,12 @@ export function setRemoteFetcher(fetcher: (record: ImageRecord) => Promise<Blob>
 function itemOf(record: ImageRecord): GalleryItem {
   let fetched: Promise<Blob> | null = null
   const blob = async (): Promise<Blob> => {
-    if (record.blob) return record.blob
+    if (record.blob) return (await pictureOf(record))!
     if (!fetchRemote) throw new Error('Dieses Bild liegt in Google Drive — melden Sie Drive an.')
     fetched ??= fetchRemote(record).then(async (bytes) => {
       // Kept here from now on: the next visit shows it without Drive.
       const { width, height, thumb } = await measure(bytes)
-      record = { ...record, blob: bytes, thumb: record.thumb ?? thumb, width: width || record.width, height: height || record.height }
+      record = { ...record, still: undefined, blob: bytes, thumb: record.thumb ?? thumb, width: width || record.width, height: height || record.height }
       await putRecord(record).catch(() => undefined)
       return bytes
     })
@@ -250,15 +433,17 @@ function itemOf(record: ImageRecord): GalleryItem {
 /* -- For the match with Drive (`galleryDrive.ts`) ------------------------------------------------------------- */
 
 export async function allRecords(): Promise<ImageRecord[]> {
-  return run<ImageRecord[]>(['images'], 'readonly', (tx) => tx.objectStore('images').getAll(), (request) => (request?.result ?? []) as ImageRecord[])
+  return readable(await run<StoredRecord[]>(['images'], 'readonly', (tx) => tx.objectStore('images').getAll(), (request) => (request?.result ?? []) as StoredRecord[]))
 }
 
 export async function putRecord(record: ImageRecord): Promise<void> {
-  await run(['images'], 'readwrite', (tx) => tx.objectStore('images').put(record))
+  const stored = await toStored(record)
+  await run(['images'], 'readwrite', (tx) => tx.objectStore('images').put(stored))
 }
 
 export async function getRecord(id: string): Promise<ImageRecord | undefined> {
-  return run<ImageRecord | undefined>(['images'], 'readonly', (tx) => tx.objectStore('images').get(id), (request) => request?.result as ImageRecord | undefined)
+  const stored = await rawRecord(id)
+  return stored ? ((await fromStored(stored)) ?? undefined) : undefined
 }
 
 export { idOf as newImageId, measure as measureImage }
@@ -270,6 +455,7 @@ export const DEVICE_LIMIT = 5000
 const SKIPPED_DIRS = /^(\.|__MACOSX$|Sondra-Papierkorb$|\$RECYCLE\.BIN$|System Volume Information$)/
 
 export async function listItems(folder: GalleryFolder): Promise<GalleryItem[]> {
+  if (folder.closed) return []
   if (folder.kind === 'device' && folder.handle) {
     // The folder and every folder in it: a gallery of „Bilder“ has its years and trips below.
     const items: GalleryItem[] = []
@@ -288,27 +474,20 @@ export async function listItems(folder: GalleryFolder): Promise<GalleryItem[]> {
     await walk(folder.handle, '', 0)
     return items.sort((a, b) => naturalCompare(a.name, b.name))
   }
-  const records = await run<ImageRecord[]>(
-    ['images'],
-    'readonly',
-    (tx) => tx.objectStore('images').index('folder').getAll(IDBKeyRange.only(folder.id)),
-    (request) => (request?.result ?? []) as ImageRecord[],
+  const records = await readable(
+    await run<StoredRecord[]>(
+      ['images'],
+      'readonly',
+      (tx) => tx.objectStore('images').index('folder').getAll(IDBKeyRange.only(folder.id)),
+      (request) => (request?.result ?? []) as StoredRecord[],
+    ),
   )
   return records.sort((a, b) => b.createdAt - a.createdAt).map(itemOf)
 }
 
 export async function moveImage(id: string, folder: string): Promise<void> {
-  const handle = await open()
-  await new Promise<void>((resolve, reject) => {
-    const tx = handle.transaction(['images'], 'readwrite')
-    const store = tx.objectStore('images')
-    const get = store.get(id)
-    get.onsuccess = () => {
-      if (get.result) store.put({ ...(get.result as ImageRecord), folder })
-    }
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
+  const record = await getRecord(id)
+  if (record) await putRecord({ ...record, folder })
 }
 
 /** Called with the Drive id of a picture removed here, so it goes from Drive (and every device) too. */
@@ -334,17 +513,8 @@ export async function removeImage(id: string): Promise<void> {
 export async function renameImage(id: string, name: string): Promise<void> {
   const clean = cleanName(name)
   if (!clean) return
-  const handle = await open()
-  await new Promise<void>((resolve, reject) => {
-    const tx = handle.transaction(['images'], 'readwrite')
-    const store = tx.objectStore('images')
-    const get = store.get(id)
-    get.onsuccess = () => {
-      if (get.result) store.put({ ...(get.result as ImageRecord), name: clean })
-    }
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
+  const record = await getRecord(id)
+  if (record) await putRecord({ ...record, name: clean })
 }
 
 /** A permission the browser may have dropped for a device folder: answers whether it is held, asking only when `ask` (from a click). */
@@ -632,6 +802,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     if (event.key === GALLERY_META_KEY) reloadGalleryMeta()
   })
 }
+onVaultOpen(() => void reloadGalleryMeta())
 
 /* -- Bridge to the image editor (`ImagePanel.tsx`) ------------------------------------------------------ */
 
@@ -702,6 +873,7 @@ export async function saveEditedToGallery(
       const { width, height, thumb } = await measure(blob)
       const updated: ImageRecord = {
         ...existing,
+        still: undefined,
         folder: targetFolderId,
         name: finalName,
         blob,

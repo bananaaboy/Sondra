@@ -6,7 +6,7 @@
 
 import { stemOf } from './player'
 
-const SUBTITLE = /\.(srt|vtt)$/i
+const SUBTITLE = /\.(srt|vtt|lrc)$/i
 
 /** `Film.srt`, `Film.de.srt`, `Film.vtt`: the stem of a subtitle file, with a language tag cut off. */
 const subtitleStem = (name: string) => stemOf(name).replace(/\.[a-z]{2,3}$/, '')

@@ -449,7 +449,9 @@ in Wahrheit bei 90 Zeichen landete.
 
 **Die Dialog- und Lightbox-Regel (Moderne Weite, Rundung & Visuals statt Clutter).**
 Modale Dialoge und Lightboxes (`<dialog>`, Popovers) schweben als fokussierte
-Bühne über der abgedunkelten Seite (`backdrop:bg-ink/50 backdrop-blur-[2px]`).
+Bühne über der abgedunkelten Seite (`backdrop:bg-ink/50`). Keine Unschärfe
+dahinter (seit 1.3.10): sie rechnete bei jedem Bild die ganze Seite neu und
+liess Fenster zäh aufgehen.
 - **Eckenabrundungen (`rounded-[20px]`)**: Keine harten, scharfen Ecken mehr.
   Lightboxes erhalten markante, elegante Eckenabrundungen (`rounded-[20px]`),
   die dem Fenster ein modernes, freundliches und geschlossenes Erscheinungsbild
@@ -1092,6 +1094,9 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
   Mono darunter.
 - **Auswahlkarten** („Wofür?" beim Mikrofon): Knöpfe mit `role="radio"` im
   Kartenraster, `rounded-card`, gewählt gefüllte Tinte, sonst `panel-soft`.
+- **Die Android-Widgets** (1.3.10, `res/layout/widget*.xml`): `panel-soft`, Titel in
+  Tinte, Zeile in `prose`, das Poster mit 8 dp Ecke — ohne Schatten, ohne Logo, ohne
+  Überschrift, wo nur eine Zeile Platz hat. Sie folgen dem Dunkelmodus des Handys.
 - **Keine toten Bedienelemente.** Was ohne Voraussetzung nichts tut, steht
   nicht ausgegraut da, sondern erscheint mit der Voraussetzung: die Schnitte
   mit einer Auswahl, „Alle Dateien umwandeln" ab der zweiten Datei, „Stille

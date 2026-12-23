@@ -965,7 +965,7 @@ export function serializeSondraSqlite(snapshot: SqliteMerklisteSnapshot<Record<s
 }
 
 /** Fields of a Merkliste entry that travel in `extra_json` (no column of their own). */
-const ITEM_EXTRA = ['archive', 'airing'] as const
+const ITEM_EXTRA = ['archive', 'airing', 'locked'] as const
 
 function itemExtra(item: Record<string, unknown>): string | null {
   const extra = Object.fromEntries(ITEM_EXTRA.filter((field) => item[field] !== undefined && item[field] !== null).map((field) => [field, item[field]]))

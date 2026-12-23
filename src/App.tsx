@@ -21,10 +21,16 @@ import { WhatsNewDialog, WhatsNewLine } from './components/WhatsNew'
 import { watchCalendarReminders } from './lib/calendarReminders'
 import { ANDROID_BRIDGE } from './lib/android'
 import { initDevices } from './lib/devices'
+import { watchLockNow } from './lib/lockNow'
 import { initPauseOnMinimize } from './lib/pauseOnMinimize'
+import { watchBackground } from './lib/background'
+import { APP_BRIDGE } from './lib/desktop'
+import { watchPlans } from './lib/downloadPlan'
 import { startSondraDb } from './lib/sondraDb'
 import { watchProfiles } from './lib/profilesDrive'
 import { watchShared } from './lib/driveShared'
+import { onVaultOpen } from './lib/vault'
+import { RemotePad } from './components/DeviceLink'
 
 export default function App() {
   const { choice, resolved, setChoice } = useTheme()
@@ -35,6 +41,26 @@ export default function App() {
   useNewEpisodes()
   useEffect(() => initDevices(), [])
   useEffect(() => initPauseOnMinimize(), [])
+  // Windows app (1.3.10): planned downloads start at their time, and Sondra may go on with its window closed.
+  useEffect(() => {
+    if (!APP_BRIDGE?.background) return
+    watchBackground()
+    return watchPlans()
+  }, [])
+  useEffect(() => watchLockNow(), [])
+  // Signed in to Comick on this device: what the shared database brings from the others goes on there (1.3.10).
+  useEffect(() => {
+    const start = () => {
+      if (!/"(refresh|access)":"[^"]/.test(localStorage.getItem('sondra:comick') ?? '')) return
+      void import('./lib/comick').then(({ watchComickDatabase }) => watchComickDatabase())
+    }
+    const timer = window.setTimeout(start, 3000)
+    const off = onVaultOpen(start)
+    return () => {
+      window.clearTimeout(timer)
+      off()
+    }
+  }, [])
   useEffect(() => watchCalendarReminders(), [])
   // The one database of this device (Merkliste and „Lesen“ in `Sondra.sqlite`), kept in step from the start.
   useEffect(() => startSondraDb(), [])
@@ -47,12 +73,15 @@ export default function App() {
     if (!ANDROID_BRIDGE) return
     let stop: (() => void) | undefined
     let gone = false
-    void Promise.all([import('./lib/quellenWatch'), import('./lib/mihonDrive')]).then(([{ watchBooks }, { watchAppDrive }]) => {
+    void Promise.all([import('./lib/quellenWatch'), import('./lib/mihonDrive'), import('./lib/widgets')]).then(([{ watchBooks }, { watchAppDrive }, { watchWidgets }]) => {
       if (gone) return
       // New chapters of kept titles (1.2.17), and the Drive access for chapters sent straight to Drive (1.2.18).
       const books = watchBooks()
       const drive = watchAppDrive()
+      // What the widgets on the home screen say (1.3.10).
+      const widgets = watchWidgets()
       stop = () => {
+        widgets()
         books()
         drive()
       }
@@ -78,6 +107,7 @@ export default function App() {
         <WhatsNewDialog />
         <SharedListDialog />
         <DeviceInbox />
+        <RemotePad />
         <ReminderLines />
         <Festtage />
         <WrappedHost />

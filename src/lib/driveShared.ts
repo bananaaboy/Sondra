@@ -17,6 +17,7 @@ import { cleanPlaces, mergePlaces, onPlacesChanged, readPlaces, writePlaces, typ
 import { sharedRound, type SharedDoc, type SharedId, type SharedIo } from './sharedRound'
 import { applyJournal, localJournal, mergeJournals, readJournalFile, useWrappedLog, type Journal } from './wrappedLog'
 import { onVaultOpen, vaultSettings, vaultWritable } from './vault'
+import { useWeekGoal } from './weekGoal'
 
 interface PlacesFile {
   v: 1
@@ -53,7 +54,7 @@ const calendarDoc: SharedDoc<CalendarFile> = {
   check: readCalendarFile,
   merge: mergeCalendars,
   apply: (file) => applied(() => applyCalendar(file)),
-  empty: (file) => file.events.length === 0 && Object.keys(file.removed).length === 0,
+  empty: (file) => file.events.length === 0 && Object.keys(file.removed).length === 0 && !file.goal,
 }
 
 const placesDoc: SharedDoc<PlacesFile> = {
@@ -156,6 +157,7 @@ export function watchShared(): void {
   useCalendar.subscribe((state, before) => {
     if (state.events !== before.events) changed('kalender', 2500, false)
   })
+  useWeekGoal.subscribe(() => changed('kalender', 2500, false))
   onPlacesChanged(() => changed('weiter', 30_000, true))
   useDrive.subscribe((state, before) => {
     if (state.connected && !before.connected) void syncShared()

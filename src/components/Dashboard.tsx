@@ -3,7 +3,7 @@
  * away underneath it.
  */
 
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 import { ErrorBoundary } from './ErrorBoundary'
 import { detectCapabilities, hasWebGpuAdapter, suggestedThreads } from '../lib/capabilities'
@@ -11,6 +11,8 @@ import { onServiceConnection, serviceConnection, type ServiceConnection } from '
 import { loadFfmpeg, onFfmpegStatus, type FfmpegStatus } from '../lib/ffmpegClient'
 import type { ResolvedTheme } from '../lib/theme'
 import { FETCH_LIGHT } from '../lib/desktop'
+import { usePlans } from '../lib/downloadPlan'
+import { later } from '../lib/later'
 import { useSession, type PanelId } from '../state/store'
 /*
  * Each tool is its own chunk, fetched when it is opened. The start screen used
@@ -18,62 +20,61 @@ import { useSession, type PanelId } from '../state/store'
  * tile could be drawn. Once the page has settled the rest come down in the
  * background, so opening a tool later does not wait on the network either.
  */
-const TOOLS = {
-  folder: () => import('./panels/FolderPanel').then((m) => ({ default: m.FolderPanel })),
-  devices: () => import('./panels/DevicesPanel').then((m) => ({ default: m.DevicesPanel })),
-  downloader: () => import('./panels/DownloaderPanel').then((m) => ({ default: m.DownloaderPanel })),
-  merkliste: () => import('./panels/MerklistePanel').then((m) => ({ default: m.MerklistePanel })),
-  calendar: () => import('./panels/CalendarPanel').then((m) => ({ default: m.CalendarPanel })),
-  reader: () => import('./panels/LesenPanel').then((m) => ({ default: m.LesenPanel })),
-  gallery: () => import('./panels/GalleryPanel').then((m) => ({ default: m.GalleryPanel })),
-  converter: () => import('./panels/ConverterPanel').then((m) => ({ default: m.ConverterPanel })),
-  audio: () => import('./panels/AudioEditorPanel').then((m) => ({ default: m.AudioEditorPanel })),
-  video: () => import('./panels/VideoPanel').then((m) => ({ default: m.VideoPanel })),
-  images: () => import('./panels/ImagePanel').then((m) => ({ default: m.ImagePanel })),
-  stems: () => import('./panels/StemsPanel').then((m) => ({ default: m.StemsPanel })),
-  normalize: () => import('./panels/NormalizePanel').then((m) => ({ default: m.NormalizePanel })),
-  sampler: () => import('./panels/SamplerPanel').then((m) => ({ default: m.SamplerPanel })),
-  harmony: () => import('./panels/HarmonyPanel').then((m) => ({ default: m.HarmonyPanel })),
-  mic: () => import('./panels/MicPanel').then((m) => ({ default: m.MicPanel })),
-  subtitles: () => import('./panels/SubtitlesPanel').then((m) => ({ default: m.SubtitlesPanel })),
-  screen: () => import('./panels/ScreenPanel').then((m) => ({ default: m.ScreenPanel })),
-  phone: () => import('./panels/PhoneMirrorPanel').then((m) => ({ default: m.PhoneMirrorPanel })),
-  mix: () => import('./panels/MixPanel').then((m) => ({ default: m.MixPanel })),
-  player: () => import('./panels/PlayerPanel').then((m) => ({ default: m.PlayerPanel })),
-} satisfies Record<string, () => Promise<{ default: ComponentType<{ theme: ResolvedTheme }> | ComponentType<{ hidden?: boolean }> | ComponentType }>>
+const FolderPanel = later(() => import('./panels/FolderPanel').then((m) => m.FolderPanel))
+const SafePanel = later(() => import('./panels/SafePanel').then((m) => m.SafePanel))
+const DevicesPanel = later(() => import('./panels/DevicesPanel').then((m) => m.DevicesPanel))
+const DownloaderPanel = later<{ hidden?: boolean }>(() => import('./panels/DownloaderPanel').then((m) => m.DownloaderPanel))
+const MerklistePanel = later(() => import('./panels/MerklistePanel').then((m) => m.MerklistePanel))
+const CalendarPanel = later(() => import('./panels/CalendarPanel').then((m) => m.CalendarPanel))
+const LesenPanel = later(() => import('./panels/LesenPanel').then((m) => m.LesenPanel))
+const GalleryPanel = later(() => import('./panels/GalleryPanel').then((m) => m.GalleryPanel))
+const ConverterPanel = later(() => import('./panels/ConverterPanel').then((m) => m.ConverterPanel))
+const AudioEditorPanel = later(() => import('./panels/AudioEditorPanel').then((m) => m.AudioEditorPanel))
+const VideoPanel = later(() => import('./panels/VideoPanel').then((m) => m.VideoPanel))
+const ImagePanel = later(() => import('./panels/ImagePanel').then((m) => m.ImagePanel))
+const StemsPanel = later(() => import('./panels/StemsPanel').then((m) => m.StemsPanel))
+const NormalizePanel = later(() => import('./panels/NormalizePanel').then((m) => m.NormalizePanel))
+const SamplerPanel = later(() => import('./panels/SamplerPanel').then((m) => m.SamplerPanel))
+const HarmonyPanel = later(() => import('./panels/HarmonyPanel').then((m) => m.HarmonyPanel))
+const MicPanel = later(() => import('./panels/MicPanel').then((m) => m.MicPanel))
+const SubtitlesPanel = later(() => import('./panels/SubtitlesPanel').then((m) => m.SubtitlesPanel))
+const ScreenPanel = later(() => import('./panels/ScreenPanel').then((m) => m.ScreenPanel))
+const PhoneMirrorPanel = later(() => import('./panels/PhoneMirrorPanel').then((m) => m.PhoneMirrorPanel))
+const MixPanel = later(() => import('./panels/MixPanel').then((m) => m.MixPanel))
+const PlayerPanel = later<{ hidden?: boolean }>(() => import('./panels/PlayerPanel').then((m) => m.PlayerPanel))
 
-const FolderPanel = lazy(TOOLS.folder)
-const DevicesPanel = lazy(TOOLS.devices)
-const DownloaderPanel = lazy(TOOLS.downloader)
-const MerklistePanel = lazy(TOOLS.merkliste)
-const CalendarPanel = lazy(TOOLS.calendar)
-const LesenPanel = lazy(TOOLS.reader)
-const GalleryPanel = lazy(TOOLS.gallery)
-const ConverterPanel = lazy(TOOLS.converter)
-const AudioEditorPanel = lazy(TOOLS.audio)
-const VideoPanel = lazy(TOOLS.video)
-const ImagePanel = lazy(TOOLS.images)
-const StemsPanel = lazy(TOOLS.stems)
-const NormalizePanel = lazy(TOOLS.normalize)
-const SamplerPanel = lazy(TOOLS.sampler)
-const HarmonyPanel = lazy(TOOLS.harmony)
-const MicPanel = lazy(TOOLS.mic)
-const SubtitlesPanel = lazy(TOOLS.subtitles)
-const ScreenPanel = lazy(TOOLS.screen)
-const PhoneMirrorPanel = lazy(TOOLS.phone)
-const MixPanel = lazy(TOOLS.mix)
-const PlayerPanel = lazy(TOOLS.player)
+const TOOLS = [
+  FolderPanel,
+  SafePanel,
+  DevicesPanel,
+  DownloaderPanel,
+  MerklistePanel,
+  CalendarPanel,
+  LesenPanel,
+  GalleryPanel,
+  ConverterPanel,
+  AudioEditorPanel,
+  VideoPanel,
+  ImagePanel,
+  StemsPanel,
+  NormalizePanel,
+  SamplerPanel,
+  HarmonyPanel,
+  MicPanel,
+  SubtitlesPanel,
+  ScreenPanel,
+  MixPanel,
+  PlayerPanel,
+]
 
 /** Fetches every tool's chunk once the page is idle — not on a phone (`FETCH_LIGHT`). */
 function usePrefetchTools() {
   useEffect(() => {
     if (FETCH_LIGHT) return
-    // Not the phone mirror: it is the one tool with a large library of its own
-    // (USB, ADB, a video decoder), used rarely and on one kind of desktop.
-    const load = () =>
-      Object.entries(TOOLS).forEach(([id, get]) => {
-        if (id !== 'phone') void get().catch(() => undefined)
-      })
+    // Not the phone mirror, which is missing from the list on purpose: it is the
+    // one tool with a large library of its own (USB, ADB, a video decoder), used
+    // rarely and on one kind of desktop.
+    const load = () => TOOLS.forEach((tool) => tool.ahead())
     let idle: number | null = null
     const timer = window.setTimeout(() => {
       if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(load, { timeout: 4000 })
@@ -356,6 +357,11 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
   useEffect(() => {
     setOpened((seen) => (seen.has(panel) ? seen : new Set(seen).add(panel)))
   }, [panel])
+  // A planned download starts behind any tool (1.3.10), and stays once it began.
+  const planned = usePlans((state) => state.start !== null)
+  useEffect(() => {
+    if (planned) setOpened((seen) => (seen.has('downloader') ? seen : new Set(seen).add('downloader')))
+  }, [planned])
   const keepDownloader = opened.has('downloader') || panel === 'downloader'
   const keepPlayer = opened.has('player') || panel === 'player'
 
@@ -372,6 +378,7 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
     panel === 'calendar' ||
     panel === 'reader' ||
     panel === 'gallery' ||
+    panel === 'safe' ||
     panel === 'video' ||
     panel === 'images' ||
     panel === 'audio' ||
@@ -401,41 +408,58 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
             <NothingLoaded panel={panel} label={current?.label ?? ''} summary={current?.summary ?? ''} />
           ) : (
             <ErrorBoundary panel={panel}>
-              <Suspense fallback={<ToolLoading />}>
+              <>
                 {panel === 'start' ? <Home /> : null}
-                {panel === 'folder' ? <FolderPanel /> : null}
+                {panel === 'folder' ? (
+                  <VaultGate area="folder">
+                    <FolderPanel waiting={<ToolLoading />} />
+                  </VaultGate>
+                ) : null}
 
                 {panel === 'merkliste' ? (
                   <VaultGate what="Die Merkliste">
-                    <MerklistePanel />
+                    <MerklistePanel waiting={<ToolLoading />} />
                   </VaultGate>
                 ) : null}
                 {panel === 'calendar' ? (
                   <VaultGate what="Der Kalender">
-                    <CalendarPanel />
+                    <CalendarPanel waiting={<ToolLoading />} />
                   </VaultGate>
                 ) : null}
                 {panel === 'reader' ? (
                   <VaultGate what="„Lesen“">
-                    <LesenPanel />
+                    <LesenPanel waiting={<ToolLoading />} />
                   </VaultGate>
                 ) : null}
-                {panel === 'gallery' ? <GalleryPanel /> : null}
-                {panel === 'devices' ? <DevicesPanel /> : null}
-                {panel === 'converter' ? <ConverterPanel /> : null}
-                {panel === 'audio' ? <AudioEditorPanel /> : null}
-                {panel === 'video' ? <VideoPanel /> : null}
-                {panel === 'images' ? <ImagePanel /> : null}
-                {panel === 'stems' ? <StemsPanel /> : null}
-                {panel === 'normalize' ? <NormalizePanel /> : null}
-                {panel === 'sampler' ? <SamplerPanel theme={theme} /> : null}
-                {panel === 'harmony' ? <HarmonyPanel /> : null}
-                {panel === 'mic' ? <MicPanel /> : null}
-                {panel === 'subtitles' ? <SubtitlesPanel /> : null}
-                {panel === 'screen' ? <ScreenPanel /> : null}
-                {panel === 'mix' ? <MixPanel /> : null}
-                {panel === 'phone' ? <PhoneMirrorPanel /> : null}
-              </Suspense>
+                {panel === 'safe' ? <SafePanel waiting={<ToolLoading />} /> : null}
+                {panel === 'gallery' ? (
+                  <VaultGate area="gallery">
+                    <GalleryPanel waiting={<ToolLoading />} />
+                  </VaultGate>
+                ) : null}
+                {panel === 'devices' ? (
+                  <VaultGate area="devices">
+                    <DevicesPanel waiting={<ToolLoading />} />
+                  </VaultGate>
+                ) : null}
+                {panel === 'converter' ? <ConverterPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'audio' ? <AudioEditorPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'video' ? <VideoPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'images' ? <ImagePanel waiting={<ToolLoading />} /> : null}
+                {panel === 'stems' ? <StemsPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'normalize' ? <NormalizePanel waiting={<ToolLoading />} /> : null}
+                {panel === 'sampler' ? <SamplerPanel waiting={<ToolLoading />} theme={theme} /> : null}
+                {panel === 'harmony' ? <HarmonyPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'mic' ? <MicPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'subtitles' ? <SubtitlesPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'screen' ? <ScreenPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'mix' ? <MixPanel waiting={<ToolLoading />} /> : null}
+                {panel === 'phone' ? (
+                  <VaultGate area="phone">
+                    <PhoneMirrorPanel waiting={<ToolLoading />} />
+                  </VaultGate>
+                ) : null}
+              </>
             </ErrorBoundary>
           )}
         </div>
@@ -450,9 +474,7 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
       >
         {keepDownloader ? (
           <ErrorBoundary panel="downloader">
-            <Suspense fallback={null}>
-              <DownloaderPanel hidden={panel !== 'downloader'} />
-            </Suspense>
+            <DownloaderPanel hidden={panel !== 'downloader'} />
           </ErrorBoundary>
         ) : null}
       </div>
@@ -466,9 +488,7 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
       >
         {keepPlayer ? (
           <ErrorBoundary panel="player">
-            <Suspense fallback={null}>
-              <PlayerPanel hidden={panel !== 'player'} />
-            </Suspense>
+            <PlayerPanel hidden={panel !== 'player'} />
           </ErrorBoundary>
         ) : null}
       </div>

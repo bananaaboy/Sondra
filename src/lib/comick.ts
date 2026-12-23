@@ -24,9 +24,10 @@
 import { create } from 'zustand'
 
 import { getLesen, setLesen } from './lesenStore'
-import { chapterKey, chapterNumber, isFinished, markChapters, readStands, standKey, unreadCount, type ReadStand, type Series } from './manga'
-import { prefsOf, setSeriesPrefs, statusFor, type ReadStatus, type SeriesKind } from './mangaSeries'
+import { chapterKey, chapterNumber, isFinished, markChapters, readStands, standKey, unreadCount, type ReadStand, type Series, readRemovedStands, saveStands, isBook } from './manga'
+import { prefsOf, setSeriesPrefs, statusFor, type ReadStatus, type SeriesKind, useSeriesPrefs, reloadSeriesPrefs } from './mangaSeries'
 import { onVaultOpen } from './vault'
+import { useLesenSync } from './lesenSyncState'
 
 export const COMICK = {
   authorize: 'https://comick.dev/api/auth/oauth2/authorize',
@@ -109,6 +110,11 @@ export interface ComickLink {
   reported?: number
   /** When what Comick holds as read was last taken over. */
   pulledAt?: number
+  /** 1.3.10: when it was chosen, or taken off by hand (then `hid` is empty) — the later choice holds on every device. */
+  at?: number
+  /** The state and stars last sent, and when: one device sends them, the others need not. */
+  meta?: string
+  metaAt?: number
 }
 
 const EMPTY: ComickSettings = { clientId: '', access: '', refresh: '', expiresAt: 0, user: '', auto: true, meta: true, autoAdd: true, pull: true }
@@ -224,14 +230,20 @@ async function comickFetch(url: string, init: { method?: string; headers?: Recor
 
 /** Titles compare without case, accents and punctuation, as the reader's places do. */
 export const linkKey = (title: string) => chapterKey(title, '').replace(/\|$/, '')
-export const comickLinkOf = (title: string): ComickLink | null => state().links[linkKey(title)] ?? null
+export const comickLinkOf = (title: string): ComickLink | null => {
+  const link = state().links[linkKey(title)]
+  return link?.hid ? link : null
+}
+/** Taken off by hand: not matched again by itself. */
+const takenOff = (title: string) => state().links[linkKey(title)]?.hid === ''
 
 export function linkComick(title: string, hit: { hid: string; title: string }) {
-  saveLinks({ ...state().links, [linkKey(title)]: { hid: hit.hid, title: hit.title } })
+  saveLinks({ ...state().links, [linkKey(title)]: { hid: hit.hid, title: hit.title, at: Date.now() } })
 }
 export function unlinkComick(title: string) {
-  const { [linkKey(title)]: _gone, ...rest } = state().links
-  saveLinks(rest)
+  if (!comickLinkOf(title)) return
+  // Kept as a mark: without it the next round with the shared database would bring the link back.
+  saveLinks({ ...state().links, [linkKey(title)]: { hid: '', title: '', at: Date.now() } })
 }
 
 /* -- Sign-in --------------------------------------------------------------------------------------- */
@@ -639,12 +651,14 @@ export function pushComickMeta(series: Pick<Series, 'title' | 'chapters'>, stand
     window.setTimeout(async () => {
       pushing.delete(key)
       const meta = comickMeta(series, stands)
+      const prefs = prefsOf(series.title)
       try {
         const path = `/me/library/${encodeURIComponent(link.hid)}`
         const have = await api<{ data?: Entry }>(path)
         if (!have?.data) await api(path, { method: 'PUT', body: { status: meta.status, progress: null } })
         else await api(path, { method: 'PATCH', body: { status: meta.status, ...(meta.rating ? { rating: meta.rating } : {}) } })
         if (!have?.data && meta.rating) await api(path, { method: 'PATCH', body: { rating: meta.rating } })
+        noteLink(key, link.hid, { meta: metaMark(prefs), metaAt: Date.now() })
       } catch (error) {
         useComick.setState({ problem: comickProblem(error) })
       }
@@ -707,7 +721,7 @@ const PULL_HOURS = 6
  */
 export async function pullProgress(series: Pick<Series, 'title' | 'chapters'>): Promise<number> {
   const link = comickLinkOf(series.title)
-  if (!link) return 0
+  if (!link || isBook(series)) return 0
   const body = await api<{ data?: Entry & { rating?: number | null } }>(`/me/library/${encodeURIComponent(link.hid)}`)
   const entry = body?.data
   const remote = Number(entry?.progress?.number ?? 0)
@@ -717,13 +731,19 @@ export async function pullProgress(series: Pick<Series, 'title' | 'chapters'>): 
   if (!entry) return 0
   let marked = 0
   if (Number.isFinite(remote) && remote > 0) {
+    // The shared database comes first (1.3.10): what was made unread there stays unread, and a chapter only Comick
+    // knows is noted with the oldest stamp, so a real place from any other device wins over it in the next round.
     const stands = readStands()
+    const removed = readRemovedStands()
     const todo = series.chapters.filter((chapter) => {
       const number = chapterNumber(chapter.title)
-      return number !== null && number <= remote && !isFinished(stands[standKey(series.title, chapter.title)])
+      const key = standKey(series.title, chapter.title)
+      return number !== null && number <= remote && !isFinished(stands[key]) && removed[key] === undefined
     })
     if (todo.length > 0) {
-      markChapters(series, todo, true)
+      const begun = todo.filter((chapter) => stands[standKey(series.title, chapter.title)])
+      if (begun.length > 0) markChapters(series, begun, true)
+      saveStands(Object.fromEntries(todo.filter((chapter) => !begun.includes(chapter)).map((chapter) => [standKey(series.title, chapter.title), { page: 0, total: 1, at: 1, mt: 1 }])))
       marked = todo.length
     }
   }
@@ -747,9 +767,11 @@ export async function syncComickLibrary(shelf: Pick<Series, 'title' | 'chapters'
   const due = (one: Pick<Series, 'title' | 'chapters'>) => {
     const link = comickLinkOf(one.title)
     if (link) return (lastFinished(one, stands) ?? 0) > (link.reported ?? 0) || pullDue(link)
+    if (takenOff(one.title)) return false
     return force || Date.now() - (misses[linkKey(one.title)] ?? 0) > MISS_DAYS * 86_400_000
   }
-  const queue = shelf.filter(due)
+  // Comick keeps comics; a novel of the same name is another work (1.3.10).
+  const queue = shelf.filter((one) => !isBook(one) && due(one))
   if (queue.length === 0) return
   stopSync = false
   useComick.setState({ sync: { running: true, done: 0, total: queue.length, added: 0, unmatched: [], pulled: 0 }, problem: null })
@@ -850,7 +872,7 @@ export async function reportFinished(seriesTitle: string, chapterTitle: string, 
   if (number === null) return
   try {
     // A series not linked yet is looked up now, once, when the library is to be entered by itself.
-    if (!link && settings.autoAdd && series && !(readMisses()[linkKey(seriesTitle)] > Date.now() - MISS_DAYS * 86_400_000)) {
+    if (!link && !takenOff(seriesTitle) && settings.autoAdd && series && !(readMisses()[linkKey(seriesTitle)] > Date.now() - MISS_DAYS * 86_400_000)) {
       if (await matchSeries(series)) link = comickLinkOf(seriesTitle)
       else writeMisses({ ...readMisses(), [linkKey(seriesTitle)]: Date.now() })
     }
@@ -861,4 +883,88 @@ export async function reportFinished(seriesTitle: string, chapterTitle: string, 
   } catch (error) {
     useComick.setState({ problem: comickProblem(error) })
   }
+}
+
+/* -- From the shared database ------------------------------------------------------------------------- */
+
+/** Notes something about a link, unless it was changed to another title meanwhile. */
+function noteLink(key: string, hid: string, patch: Partial<ComickLink>): void {
+  const now = state().links[key]
+  if (now?.hid === hid) saveLinks({ ...state().links, [key]: { ...now, ...patch } })
+}
+const metaMark = (prefs: { status?: ReadStatus; rating?: number }) => `${prefs.status ?? ''}/${prefs.rating ?? ''}`
+
+let reporting = false
+/**
+ * What the shared SQLite file holds goes to Comick from any device signed in there (1.3.10): chapters read, state and
+ * stars set on a device without Comick reach it as soon as this one has done its round — no folder has to be open,
+ * the stands themselves say how far each linked series is. Only forward, only what no device sent yet (`reported`,
+ * `meta` travel with the link). Answers how many series were sent.
+ */
+export async function reportFromDatabase(): Promise<number> {
+  const { settings, sync } = state()
+  if (reporting || sync.running || !comickConnected(settings) || !settings.auto) return 0
+  reporting = true
+  let sent = 0
+  // A round writes what is kept, not what this page still holds of it: read both as they are now.
+  reloadComickLinks()
+  reloadSeriesPrefs()
+  try {
+    const furthest = new Map<string, number>()
+    for (const [key, stand] of Object.entries(readStands())) {
+      // The stands of a profile with its own progress (`@…@`) are not the person's place at Comick.
+      if (key.startsWith('@') || !isFinished(stand)) continue
+      const cut = key.indexOf('|')
+      const number = chapterNumber(key.slice(cut + 1))
+      if (cut < 0 || number === null) continue
+      const series = key.slice(0, cut)
+      if (number > (furthest.get(series) ?? 0)) furthest.set(series, number)
+    }
+    const map = useSeriesPrefs.getState().map
+    const unmarked: Record<string, ComickLink> = {}
+    for (const [key, link] of Object.entries(state().links)) {
+      if (!link.hid) continue
+      const number = furthest.get(key) ?? 0
+      const prefs = map[key] ?? {}
+      const mark = metaMark(prefs)
+      const newer = number > (link.reported ?? 0)
+      // A link from before 1.3.10 has no mark: its state was sent when it was set; only what changes now goes.
+      const changed = settings.meta && link.meta !== undefined && link.meta !== mark && mark !== '/'
+      if (!newer && !changed) {
+        if (link.meta === undefined) unmarked[key] = { ...link, meta: mark, metaAt: 1 }
+        continue
+      }
+      const rating = comickRating(prefs.rating)
+      if (newer) await reportProgress(link.hid, number, settings.meta && prefs.status ? { status: COMICK_STATUS[prefs.status], rating } : undefined)
+      if (changed && (!newer || !prefs.status)) {
+        const body = { ...(prefs.status ? { status: COMICK_STATUS[prefs.status] } : {}), ...(rating ? { rating } : {}) }
+        await api(`/me/library/${encodeURIComponent(link.hid)}`, { method: 'PATCH', body })
+      }
+      noteLink(key, link.hid, { ...(newer ? { reported: number } : {}), meta: mark, metaAt: Date.now() })
+      sent += 1
+    }
+    if (Object.keys(unmarked).length > 0) {
+      const links = { ...state().links }
+      for (const [key, link] of Object.entries(unmarked)) if (links[key]?.hid === link.hid && links[key].meta === undefined) links[key] = { ...links[key], meta: link.meta, metaAt: 1 }
+      saveLinks(links)
+    }
+  } catch (error) {
+    useComick.setState({ problem: comickProblem(error) })
+  } finally {
+    reporting = false
+  }
+  return sent
+}
+
+let watchingDatabase = false
+/** After every round with the shared database (and once now): what it brought goes on to Comick. */
+export function watchComickDatabase(): void {
+  if (watchingDatabase || typeof window === 'undefined') return
+  watchingDatabase = true
+  const run = () => comickConnected() && void reportFromDatabase()
+  useLesenSync.subscribe((now, before) => {
+    if (now.at !== before.at && !now.running) run()
+  })
+  // The round of the start may be over already, or there is none (no Drive): what lies here goes too.
+  window.setTimeout(() => !useLesenSync.getState().running && run(), 4000)
 }

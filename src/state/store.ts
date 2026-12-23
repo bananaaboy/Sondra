@@ -57,6 +57,7 @@ export interface LogLine {
 export type PanelId =
   | 'start'
   | 'folder'
+  | 'safe'
   | 'reader'
   | 'gallery'
   | 'downloader'

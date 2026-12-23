@@ -16,7 +16,7 @@ g.localStorage = {
 const { setLesen, getLesen } = await import('../src/lib/lesenStore')
 const { syncLesen, watchLesen, onLesenApplied, localLesen } = await import('../src/lib/lesenDrive')
 const { useLesenSync } = await import('../src/lib/lesenSyncState')
-const { mergeLesen, emptyLesen, lesenFromTables, lesenToTables } = await import('../src/lib/lesenMerge')
+const { lesenKey, mergeComickLink, mergeLesen, emptyLesen, lesenFromTables, lesenToTables } = await import('../src/lib/lesenMerge')
 const { serializeSondraSqlite, deserializeSondraSqlite, coerceToSqliteBytes } = await import('../src/lib/sqlite')
 type LesenFile = ReturnType<typeof emptyLesen>
 const { saveStands, removeStands, readStands, readRemovedStands } = await import('../src/lib/manga')
@@ -107,7 +107,16 @@ const reset = () => {
   }
   check('Merge: was nur eine Seite kennt, bleibt', [file.series.t?.notes, file.series.u?.notes], ['nur hier', 'nur dort'])
   check('Merge: die späteren Einstellungen gewinnen', file.settings?.value, '{"mode":"single"}')
-  check('Merge: Zuordnungen zu Comick — die eigene Wahl, sonst die andere', file.comickLinks, { s: { hid: 'a' }, t: { hid: 'c' } })
+  check('Merge: Zuordnungen zu Comick, beide Richtungen gleich', [file.comickLinks.t, JSON.stringify(mergeLesen(b, a).file.comickLinks.s) === JSON.stringify(file.comickLinks.s)], [{ hid: 'c', title: '' }, true])
+  {
+    // 1.3.10: the later choice holds everywhere, and what one device sent to Comick holds for the others.
+    const old = { hid: 'x', title: 'Alt', at: 10, reported: 7, pulledAt: 100, meta: 'reading/3', metaAt: 5 }
+    const same = { metaAt: 9, meta: 'done/5', reported: 4, pulledAt: 300, title: 'Alt', hid: 'x', at: 10 }
+    check('Comick: für denselben Titel gilt, was irgendein Gerät schon meldete', mergeComickLink(old, same), { hid: 'x', title: 'Alt', at: 10, reported: 7, pulledAt: 300, meta: 'done/5', metaAt: 9 })
+    check('… Wort für Wort gleich, egal welches Gerät zusammenführt', JSON.stringify(mergeComickLink(old, same)) === JSON.stringify(mergeComickLink(same, old)), true)
+    check('Comick: ein später gewählter anderer Titel gewinnt, ohne den Stand des alten', mergeComickLink(old, { hid: 'y', title: 'Neu', at: 20 }), { hid: 'y', title: 'Neu', at: 20 })
+    check('Comick: „Lösen“ bleibt gelöst', [mergeComickLink(old, { hid: '', title: '', at: 30 })?.hid, mergeComickLink({ hid: '', title: '', at: 5 }, old)?.hid], ['', 'x'])
+  }
   check('Merge: gezählt wird, was von drüben kam', received.stands + received.series > 0, true)
   const again = mergeLesen(file, file)
   check('Merge: gleich mit gleich verändert nichts', JSON.stringify(again.file) === JSON.stringify(file) && again.received.stands === 0 && again.received.series === 0, true)
@@ -115,6 +124,13 @@ const reset = () => {
   back.stands.z = { page: 0, total: 1, at: 1, mt: 300 }
   const gone = emptyLesen()
   gone.removed.z = 250
+  {
+    const one = emptyLesen()
+    const two = emptyLesen()
+    one.series.s = { rating: 4, status: 'reading', updatedAt: 5, reader: { mode: 'strip', width: 75 } }
+    two.series.s = { updatedAt: 5, reader: { width: 75, mode: 'strip' }, status: 'reading', rating: 4, notes: undefined }
+    check('Gleich ist gleich, in welcher Reihenfolge die Datenbank es zurückgibt (sonst schriebe jede Runde)', lesenKey(one) === lesenKey(two), true)
+  }
   check('Merge: neu gesetzt (nach der Entfernung) kommt zurück', mergeLesen(back, gone).file.stands.z?.mt, 300)
 }
 

@@ -4,8 +4,11 @@
  * a dialog in the way: the page works while it stands there.
  */
 
+import { useState } from 'react'
 import { describeOffer, useKept } from '../hooks/useKeptSession'
-import { Button, Mark } from './ui/primitives'
+import { useVault } from '../lib/useVault'
+import { Locked } from './VaultGate'
+import { Button, Dialog, Mark } from './ui/primitives'
 
 export function RestoreOffer() {
   const offer = useKept((state) => state.offer)
@@ -15,7 +18,24 @@ export function RestoreOffer() {
   const restore = useKept((state) => state.restore)
   const discard = useKept((state) => state.discard)
 
+  const locked = useVault().closed.has('session')
+  const [asking, setAsking] = useState(false)
+
   if (!offer || !keep) return null
+  if (locked)
+    return (
+      <div role="region" aria-label="Letzte Sitzung" className="rise flex flex-wrap items-center justify-between gap-[12px] border-b border-line pb-[16px]" data-session-locked>
+        <p className="m-0 text-small text-prose">
+          <span className="font-semibold text-ink">Letzte Sitzung: </span>gesperrt
+        </p>
+        <Button size="sm" variant="quiet" onClick={() => setAsking(true)}>
+          Entsperren …
+        </Button>
+        <Dialog open={asking} onClose={() => setAsking(false)} title="Letzte Sitzung" size="md">
+          {asking ? <Locked area="session" ask /> : null}
+        </Dialog>
+      </div>
+    )
 
   return (
     <div role="region" aria-label="Letzte Sitzung" className="rise flex flex-wrap items-center gap-x-[16px] gap-y-[8px] border-b border-line pb-[16px]">

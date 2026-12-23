@@ -204,7 +204,7 @@ await panel.getByText(SECRET).first().waitFor({ timeout: 20_000 })
 /* -- „Alles“ ------------------------------------------------------------------------------------------------------ */
 await panel.getByRole('button', { name: 'Mehr', exact: true }).first().click()
 await page.getByRole('button', { name: 'Sperre …' }).click()
-check('Gesperrt sind von sich aus Merkliste und Lesen', (await dialog.getByRole('radio', { name: 'Merkliste und Lesen' }).getAttribute('aria-checked')) === 'true')
+check('Gesperrt sind von sich aus einzelne Bereiche', (await dialog.getByRole('radio', { name: 'Einzelne Bereiche' }).getAttribute('aria-checked')) === 'true')
 await dialog.getByRole('radio', { name: 'Alles', exact: true }).click()
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
@@ -221,6 +221,7 @@ await page.evaluate(() => {
   const meta = JSON.parse(localStorage.getItem('sondra:sperre'))
   delete meta.scope
   delete meta.method
+  delete meta.areas
   meta.idle = 0
   localStorage.setItem('sondra:sperre', JSON.stringify(meta))
 })

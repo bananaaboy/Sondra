@@ -254,13 +254,18 @@ check('Stände wie bei Mihon: Später ist „Plan to read“', comick.COMICK_STA
 check('Treffer: nur ein Titel mit genau diesem Namen (Gross-/Kleinschreibung, Satzzeichen egal)', [comick.pickHit('berserk', [{ hid: 'a', title: 'Berserk!', year: null, country: null, cover: null }])?.hid, comick.pickHit('Frieren', [{ hid: 'f', title: 'Frieren: Beyond Journey’s End', year: null, country: null, cover: null }])], ['a', null])
 check('Treffer: bei zwei gleichnamigen gilt das Land der Art (Manhwa → kr)', comick.pickHit('Tower of God', [{ hid: 'jp', title: 'Tower of God', year: null, country: 'jp', cover: null }, { hid: 'kr', title: 'Tower of God', year: null, country: 'kr', cover: null }], 'manhwa')?.hid, 'kr')
 {
+  // As a device that never linked it (a link taken off by hand stays off since 1.3.10).
+  const forget = (key: string) => {
+    const { [key]: _gone, ...rest } = comick.useComick.getState().links
+    comick.useComick.setState({ links: rest })
+  }
   const shelf = [
     { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] },
     { title: 'Frieren', chapters: [{ title: 'Chapter 1' }] },
     { title: 'Tower of God', chapters: [{ title: 'Chapter 1' }] },
   ]
   const places = { [standKey('Solo Leveling', 'Chapter 1')]: { page: 9, total: 10, at: Date.now() } }
-  comick.unlinkComick('Solo Leveling')
+  forget('solo leveling')
   setSeriesPrefs('Tower of God', { kind: 'manhwa' })
   library.clear()
   sent.length = 0
@@ -279,7 +284,7 @@ check('Treffer: bei zwei gleichnamigen gilt das Land der Art (Manhwa → kr)', c
   check('„Jetzt abgleichen“ fragt auch nach Frieren noch einmal', sent.some((r) => r.path.startsWith('/titles?') && r.path.includes('q=Frieren')), true)
 
   comick.setComickAutoAdd(false)
-  comick.unlinkComick('Tower of God')
+  forget('tower of god')
   sent.length = 0
   await comick.syncComickLibrary(shelf as never, places)
   check('„Meine Serien eintragen“ aus: kein Abgleich von selbst', sent.length, 0)
@@ -404,6 +409,30 @@ check('Verknüpfung lösen', comick.comickLinkOf('Solo Leveling'), null)
   sent.length = 0
   await comick.syncComickLibrary([series] as never, manga.readStands())
   check('nicht noch einmal, solange es nicht fällig ist (6 Stunden)', sent.length, 0)
+  wipe()
+
+  // 1.3.10: the shared database comes first, and a device with Comick sends on what the others read.
+  manga.saveStands({ 'solo leveling|chapter 1': { page: 0, total: 1, at: 1 } })
+  manga.markChapters(series as never, series.chapters.filter((chapter) => chapter.title === 'Chapter 1') as never, false)
+  library.set('AbCd1234', { status: 1, progress: { number: '2' }, rating: null })
+  await comick.pullProgress(series as never)
+  check('was in der Datenbank „ungelesen“ gemacht wurde, bringt Comick nicht zurück', finished(), ['Chapter 2'])
+  check('… und was nur Comick weiss, weicht jedem echten Stand (ältester Stempel)', manga.readStands()['solo leveling|chapter 2']?.mt, 1)
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+  wipe()
+  sent.length = 0
+  // As a round brings it: read on the phone, which has no Comick.
+  manga.saveStands({ 'solo leveling|chapter 10': { page: 19, total: 20, at: 5000, mt: 6000 }, '@p1@solo leveling|chapter 99': { page: 0, total: 1, at: 1, mt: 6000 } })
+  check('gelesen auf einem Gerät ohne Comick: dieses meldet es, ohne offenen Ordner', [await comick.reportFromDatabase(), library.get('AbCd1234')?.progress?.number], [1, '10'])
+  sent.length = 0
+  check('… und nur einmal', [await comick.reportFromDatabase(), sent.length], [0, 0])
+  setSeriesPrefs('Solo Leveling', { status: 'paused', rating: 3 })
+  await comick.reportFromDatabase()
+  check('Stand und Sterne von einem anderen Gerät gehen auch hin', [library.get('AbCd1234')?.status, (library.get('AbCd1234') as { rating?: number }).rating], [3, 6])
+  comick.unlinkComick('Solo Leveling')
+  check('gelöst: kein Titel mehr, und der Abgleich ordnet nicht wieder zu', [comick.comickLinkOf('Solo Leveling'), (await comick.syncComickLibrary([series] as never, manga.readStands()), comick.comickLinkOf('Solo Leveling'))], [null, null])
+  setSeriesPrefs('Solo Leveling', { rating: undefined, status: undefined })
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
   wipe()
 }
 

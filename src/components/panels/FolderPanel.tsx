@@ -77,6 +77,7 @@ import { Button, Dialog, Notice } from '../ui/primitives'
 import { haptic } from '../../lib/haptics'
 import { ToolHead } from '../PageHead'
 import { useVault } from '../../lib/useVault'
+import { waitForSafe } from '../../lib/tresor'
 
 type View = 'kacheln' | 'liste'
 interface Preferences {
@@ -798,7 +799,7 @@ function FolderSheet({ title, onClose, children }: { title: string; onClose: () 
   }, [onClose])
   return createPortal(
     <div className="sm:hidden">
-      <div className="fixed inset-0 z-40 bg-ink/50 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
+      <div className="fixed inset-0 z-40 bg-ink/50" onClick={onClose} aria-hidden />
       <div
         ref={box}
         role="dialog"
@@ -2215,6 +2216,11 @@ export function FolderPanel() {
               onClick={() => saveFilesToDrive(chosen.flatMap((file) => (file.file ? [{ file: file.file, kind: file.kind }] : [])))}
             >
               In Drive
+            </Button>
+          ) : null}
+          {!fromDrive ? (
+            <Button type="button" size="sm" variant="quiet" onClick={() => (waitForSafe(chosen.flatMap((file) => (file.file ? [file.file] : []))), setPanel('safe'))}>
+              In den Tresor
             </Button>
           ) : null}
           {scan.handle || fromDrive ? (

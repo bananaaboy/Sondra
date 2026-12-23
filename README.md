@@ -21,13 +21,16 @@ der Navigationsleiste:
 |---|---|---|
 | **Ordner** | `#ordner` | Lokale Ordner oder Google Drive durchsuchen; Kachel- und Listenansicht, Weiterschauen der Merkliste, Duplikate-Finder, Löschen (in Drive in den Papierkorb) |
 | **Herunterladen** | `#herunterladen` | Videos und Musik von Adressen holen; Hintergrund-Downloads mit Floating-Minibar, Zero-RAM Direct-to-Disk, Sofort-Abspielen, Wake-Lock und Fertigstellungs-Gong; in der Android-App mit yt-dlp auf dem Telefon in voller Auflösung |
-| **Merkliste** | `#merkliste` | Serien und Filme verfolgen; Staffeln, Folgen, Rechner „Bis wohin?“, Ziel-Planung, AniList/MAL-Sync, Anytype- und Google-Drive-Abgleich |
-| **Geräte** | `#geraete` | Dateien direkt zwischen den eigenen Geräten (Handy, Laptop, Rechner): gefunden über das Google-Konto, übertragen per WebRTC, das andere Gerät fragt vorher; „An Gerät“ neben jedem „In Drive“ |
+| **Merkliste** | `#merkliste` | Serien und Filme verfolgen; Staffeln, Folgen, Rechner „Bis wohin?“, Ziel-Planung, Wochenziel, „Geht es weiter?“ (AniList, auf Klick), AniList/MAL-Sync, Anytype- und Google-Drive-Abgleich |
+| **Lesen** | `#lesen` | Manga, Manhwa, Comics (CBZ, CBR, PDF, Bilderordner) und Bücher (EPUB) aus einem Ordner oder Google Drive; Stand, Sterne, Lesezeichen auf jedem Gerät |
+| **Galerie** | `#galerie` | Bilder in Ordnern, Screenshots aus dem Leser, Diashow, Text in Bildern lesen |
+| **Tresor** | `#tresor` | Dateien, die wirklich verschlüsselt in Sondra liegen; Filme und Musik spielen direkt daraus |
+| **Geräte** | `#geraete` | Dateien direkt zwischen den eigenen Geräten (Handy, Laptop, Rechner): gefunden über das Google-Konto, übertragen per WebRTC, das andere Gerät fragt vorher; „An Gerät“ neben jedem „In Drive“; das Handy als Fernbedienung für den Player, gemeinsam schauen |
 | **Umwandeln** | `#umwandeln` | Ton und Video in andere Formate; die Ziele richten sich nach der Quelle, Vorlagen für WhatsApp, Instagram Reels oder Hörbücher, Stapel als ZIP |
 | **Ton** | `#ton` | Schneiden an der Wellenform, Kopieren/Einfügen/Verdoppeln, Stille einfügen, Zoom (auch mit dem Mausrad) und Schleife; Filter, KI-Sprachverbesserung & Rauschentfernung, Echo, Hall, Pegel, Blenden, Tonhöhe und Tempo — live vorhören |
 | **Video** | `#video` | Schneiden an der Zeitleiste, Ausschnitt, Drehen; GPU-beschleunigte Konvertierung (NVENC/AMF/QSV), Bildfilter (Helligkeit, Kontrast, Sättigung, Looks, schärfen, entrauschen, stabilisieren), Blenden, Lautstärke und Lautheit, Tempo, rückwärts, Ton herauslösen, GIF |
 | **Abspielen** | `#abspielen` | Media Player für Filme und Musik: Direkt-Stream ohne Download, Smart Prefetch ab 75 %, Timeline-Vorschaubilder, Kapitel, Untertitel (.srt/.vtt), Vollbild, Kinomodus, Nachtmodus, automatische Merklisten-Abhaking |
-| **Bilder** | `#bilder` | Skalieren, zuschneiden, Farbe, umwandeln, Stapel als ZIP |
+| **Bilder** | `#bilder` | Skalieren, zuschneiden, Farbe, umwandeln, Stapel als ZIP; vergrössern (2×, 4×), Text lesen und Standort entfernen, alles auf dem Gerät |
 | **Mischen** | `#mischen` | Stimme und Musik in eine Datei; die Musik wird beim Sprechen weich leiser (Schwelle aus der Aufnahme, Haltezeit, Vorlauf, Ausklang), Vorher/Nachher, als WAV oder unter das Video gelegt |
 | **Spuren trennen** | `#spuren-trennen` | Gesang, Schlagzeug, Bass, Übriges — ohne Modell-Download direkt im Browser oder mit eigenem ONNX-Modell |
 | **Lautstärke** | `#lautstaerke` | EBU R128 / ITU-R BS.1770-4 mit True-Peak-Grenze, mehrere Dateien auf einmal als ZIP |
@@ -88,7 +91,11 @@ baut einmal und startet `npm run dev:service`.
 4. **Das Mikrofon bleibt im Tab.** Es wird nur auf Knopfdruck geöffnet, roh
    (ohne die Filter des Browsers), und beim Verlassen des Werkzeugs wieder
    freigegeben. Aufnahmen liegen nur im Arbeitsspeicher.
-5. **Von Gerät zu Gerät ohne Umweg.** Unter „Geräte“ gehen Dateien direkt
+5. **Sperre und Tresor.** Eine Sperre (Muster, PIN, Passwort, Fingerabdruck)
+   verschlüsselt je Bereich, was Sondra auf dem Gerät behält; der Tresor hält
+   ganze Dateien verschlüsselt. Ordner, Sitzung und einzeln gesperrte Serien
+   werden nur ausgeblendet. Ein vergessenes Geheimnis stellt niemand wieder her.
+6. **Von Gerät zu Gerät ohne Umweg.** Unter „Geräte“ gehen Dateien direkt
    und verschlüsselt (WebRTC) auf ein anderes eigenes Gerät, kein Server von
    Sondra und kein fremder Vermittler liegt dazwischen. Im Drive liegt dafür
    nur je Gerät ein kleiner, signierter Eintrag und für Sekunden die
@@ -320,6 +327,8 @@ Ein hochperformanter Media Player für Filme und Musik:
 - **Akustische Vorspann-Erkennung:** Haitsma/Kalker-Audio-Fingerprinting
   erkennt gemeinsame Intros über zwei Folgen hinweg und bietet
   „Vorspann überspringen“ an.
+- **Zwei Untertitel und Liedtexte:** ein zweiter Untertitel zum ersten;
+  bei Musik läuft der Text mit (`.lrc` neben dem Lied, oder am Gesang erkannt).
 - **Klang- & Bildoptimierung:** Nachtmodus (Dynamikkompression für Sprache),
   Lautstärke-Boost bis 300 %, Kinomodus (T), Fensterfüllung (W) und Vollbild (F).
 
@@ -427,6 +436,11 @@ die Website ausliefert, ohne Bereitstellungsdateien, Service Worker und
   das MSIX-Paket (Artefakt „Sondra-Store-MSIX“); eine Setup-Adresse ohne
   Umleitung braucht es dafür nicht mehr.
 
+Mit geschlossenem Fenster kann Sondra weiterlaufen (Symbol neben der Uhr):
+Downloads, geplante Downloads („Später laden …“), Erinnerungen und die Suche
+nach neuen Folgen gehen weiter. Was Schliessen heisst, steht unter
+Einstellungen → Abspielen und Herunterladen.
+
 Die App schreibt ein Protokoll nach `%APPDATA%\Sondra\sondra.log`.
 
 ## Als Android-App
@@ -450,6 +464,9 @@ Google Drive die Merkliste und den Ordner mit den anderen Geräten zusammen.
   Installer. Apps vor 1.1.20 kennen das nicht; ihnen bietet die Seite die
   APK über den Browser an.
 - **Geräte:** Dateien von anderen Geräten landen in Downloads/Sondra.
+- **Widgets:** „Weiter“ (bei welcher Folge man steht) und „Neue Kapitel“; mit
+  einer Sperre nennen sie keine Titel. Hinzufügen über den Startbildschirm
+  oder Einstellungen → Darstellung.
 
 - **GitHub Actions → „Android":** baut die APKs (eine universelle und je eine
   für arm64-v8a, armeabi-v7a und x86_64) und das AAB, prüft sie und legt sie

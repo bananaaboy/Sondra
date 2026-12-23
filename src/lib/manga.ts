@@ -16,6 +16,7 @@
 
 import { CATCH_UP, chapterId, note } from './wrappedLog'
 import { openPdf, openRar, sniffArchive } from './comicFormats'
+import { EpubError, openEpub } from './epub'
 import { blobSource, openZip, type ByteSource, type OpenedZip, type ZipEntryInfo } from './zipRead'
 import type { DirectoryHandle } from './folder'
 import { getLesen, setLesen } from './lesenStore'
@@ -23,7 +24,9 @@ import { getLesen, setLesen } from './lesenStore'
 export const IMAGE_EXT = /\.(jpe?g|jfif|png|webp|gif|avif|bmp)$/i
 export const ARCHIVE_EXT = /\.(cbz|zip|cbr|rar|pdf)$/i
 /** Comic formats that are not read: counted, so the page can say so. */
-export const UNSUPPORTED_EXT = /\.(7z|cb7|epub)$/i
+export const UNSUPPORTED_EXT = /\.(7z|cb7)$/i
+/** Books (1.3.10): text, read by `BookReader` — a volume is a chapter of its series. */
+export const BOOK_EXT = /\.epub$/i
 
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
 export const naturalCompare = (a: string, b: string) => collator.compare(a, b)
@@ -65,9 +68,9 @@ export interface Chapter {
   title: string
   /** 12 or 12.5; `null` when the name says no number. */
   number: number | null
-  /** The .cbz / .cbr / .pdf itself, or the folder of page images. */
+  /** The .cbz / .cbr / .pdf / .epub itself, or the folder of page images. */
   path: string
-  type: 'cbz' | 'cbr' | 'pdf' | 'folder'
+  type: 'cbz' | 'cbr' | 'pdf' | 'folder' | 'epub'
 }
 
 export interface Series {
@@ -131,7 +134,50 @@ function compareChapters(a: Chapter, b: Chapter): number {
 interface DirInfo {
   images: string[]
   archives: string[]
+  books: string[]
 }
+
+/** „Overlord, Vol. 3 (Light Novel)“ → „Overlord“ and 3; „Frieren 02“ → „Frieren“ and 2 when there are more of it. */
+export function bookVolume(fileName: string): { stem: string; number: number | null; bare: boolean } {
+  const name = fileName.replace(BOOK_EXT, '').replace(/_/g, ' ').trim()
+  const marked = /^(.*?)[\s,;:–—([-]*(?<![\p{L}\p{N}])(?:band|bd|vol(?:ume)?|buch|book|teil|part|tome|v)\.?\s*0*(\d+(?:[.,]\d+)?)(?![\p{L}\p{N}])/iu.exec(name) ?? /^(.*?)\s*#\s*0*(\d+(?:[.,]\d+)?)(?!\d)/.exec(name)
+  if (marked) return { stem: marked[1].trim(), number: Number(marked[2].replace(',', '.')), bare: false }
+  const ending = /^(.*\p{L}.*?)[\s–—-]+0*(\d{1,3})$/u.exec(name)
+  return ending ? { stem: ending[1].trim(), number: Number(ending[2]), bare: true } : { stem: name, number: null, bare: false }
+}
+
+/** The books of one folder as series: volumes of one name together, each other book by itself. */
+function shelve(dir: string, names: string[], rootName: string): Series[] {
+  const groups = new Map<string, { title: string; books: { name: string; number: number | null }[] }>()
+  const read = names.map((name) => ({ name, ...bookVolume(name) }))
+  const alike = new Map<string, number>()
+  for (const book of read) alike.set(norm(book.stem), (alike.get(norm(book.stem)) ?? 0) + 1)
+  const folder = dir.slice(dir.lastIndexOf('/') + 1) || rootName
+  for (const book of read) {
+    // „Fahrenheit 451“ alone is a title, not volume 451 of „Fahrenheit“.
+    const whole = book.bare && alike.get(norm(book.stem)) === 1
+    const title = whole ? book.name.replace(BOOK_EXT, '') : book.stem || folder
+    const group = groups.get(norm(title)) ?? { title, books: [] }
+    group.books.push({ name: book.name, number: whole ? null : book.number })
+    groups.set(norm(title), group)
+  }
+  return [...groups].map(([key, group]) => ({
+    id: `${dir || rootName}#buch:${key}`,
+    title: group.title,
+    source: '',
+    dir,
+    cover: null,
+    chapters: group.books.map(({ name, number }) => {
+      const path = dir ? `${dir}/${name}` : name
+      return { id: path, title: name.replace(BOOK_EXT, ''), number, path, type: 'epub' as const }
+    }),
+  }))
+}
+
+/** A series of books, not of comics: volumes instead of chapters, text instead of pictures. */
+export const isBook = (series: { chapters: readonly Pick<Chapter, 'type'>[] }): boolean => series.chapters[0]?.type === 'epub'
+/** What its parts are called: „3 Bände“, „12 Kapitel“. */
+export const partsOf = (series: { chapters: readonly Pick<Chapter, 'type'>[] }, count: number): string => (isBook(series) ? (count === 1 ? 'Band' : 'Bände') : 'Kapitel')
 
 /**
  * The library in a list of file paths.
@@ -148,7 +194,7 @@ export function buildLibrary(paths: string[], rootName = 'Ordner'): Library {
   const dirOf = (dir: string) => {
     let info = dirs.get(dir)
     if (!info) {
-      info = { images: [], archives: [] }
+      info = { images: [], archives: [], books: [] }
       dirs.set(dir, info)
       // Every folder on the way is known to its parent, so the walk up from a page finds the series.
       let child = dir
@@ -171,6 +217,7 @@ export function buildLibrary(paths: string[], rootName = 'Ordner'): Library {
     const dir = parts.join('/')
     if (IMAGE_EXT.test(name)) dirOf(dir).images.push(name)
     else if (ARCHIVE_EXT.test(name)) dirOf(dir).archives.push(name)
+    else if (BOOK_EXT.test(name)) dirOf(dir).books.push(name)
     else if (UNSUPPORTED_EXT.test(name)) unsupported += 1
   }
 
@@ -219,6 +266,11 @@ export function buildLibrary(paths: string[], rootName = 'Ordner'): Library {
   }
 
   const all = [...series.values()].filter((entry) => entry.chapters.length > 0)
+  const comics = new Set(all.map((entry) => norm(entry.title)))
+  for (const [dir, info] of dirs) {
+    // The novel beside the manga of the same name is a series of its own: covers, stars and places go by the title.
+    for (const book of info.books.length > 0 ? shelve(dir, info.books, rootName) : []) all.push(comics.has(norm(book.title)) ? { ...book, title: `${book.title} (Buch)` } : book)
+  }
   for (const entry of all) entry.chapters.sort(compareChapters)
   all.sort((a, b) => naturalCompare(a.title, b.title) || naturalCompare(a.source, b.source))
   return { series: all, unsupported }
@@ -251,6 +303,18 @@ export async function openChapter(root: MangaRoot, chapter: Chapter): Promise<Pa
     return { count: pages.length, load: (index) => root.blob(pages[index]) }
   }
   const source = await root.byteSource(chapter.path)
+  if (chapter.type === 'epub') {
+    // Its text is `BookReader`'s; here it is only ever asked for the picture on its front.
+    const book = await openEpub(source)
+    return {
+      count: 1,
+      async load() {
+        const cover = await book.cover()
+        if (!cover) throw new EpubError('empty')
+        return cover
+      },
+    }
+  }
   // The first bytes decide, not the name: a .cbr is often a ZIP, and a .cbz now and then a RAR.
   const kind = await sniffArchive(source)
   if (kind === 'rar') {
@@ -370,7 +434,8 @@ export function deviceRoot(root: DirectoryHandle, paths: string[], truncated: bo
 /** A folder from the file picker (`webkitdirectory`, the Android app): every file is already in hand. */
 export function mangaFromFileList(list: ArrayLike<File>): MangaRoot {
   const all = Array.from(list) as (File & { webkitRelativePath?: string })[]
-  const name = (all[0]?.webkitRelativePath ?? '').split('/')[0] || 'Ordner'
+  // Single files have no folder around them.
+  const name = (all[0]?.webkitRelativePath ?? '').split('/')[0] || 'Geöffnete Dateien'
   const byPath = new Map<string, File>()
   for (const file of all.slice(0, MANGA_SCAN_LIMIT)) {
     const relative = (file.webkitRelativePath || file.name).split('/').slice(1).join('/') || file.name
@@ -533,7 +598,8 @@ const formatNumber = (n: number) => String(Math.round(n * 1000) / 1000).replace(
  * Hunt“); else its place in the list — never a hash or a file name left to
  * stand alone. `index` counts from 0.
  */
-export function chapterLabel(chapter: Pick<Chapter, 'title' | 'number'>, index: number): { label: string; sub: string | null } {
+export function chapterLabel(chapter: Pick<Chapter, 'title' | 'number'> & { type?: Chapter['type'] }, index: number): { label: string; sub: string | null } {
+  if (chapter.type === 'epub') return chapter.number === null ? { label: chapter.title, sub: null } : { label: `Band ${formatNumber(chapter.number)}`, sub: chapter.title }
   const number = chapter.number ?? chapterNumber(chapter.title)
   const label = number !== null ? `Kapitel ${formatNumber(number)}` : `Kapitel ${index + 1}`
   const rest = chapter.title.replace(/\b(kapitel|chapter|chap|ch|kap|episode|ep|vol|volume|band|bd)\b\.?/gi, '').replace(/[\d#.,:;_\-–—\s]+/g, '')

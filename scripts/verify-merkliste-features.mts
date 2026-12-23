@@ -443,6 +443,9 @@ console.log('--- Testing Merkliste Mega Features ---')
   assert.ok(back, 'eigene Datei lesbar')
   assert.strictEqual(back!.key, sharedKey(mine, removed), 'eigene Datei gilt als gleich — nichts zu schreiben')
   assert.deepStrictEqual(back!.removed, removed, 'Entferntes reist mit')
+  // Another device with the same entries in another order, without the picture that stayed here: it agrees.
+  const there = [createMerkItem({ title: 'Dark', id: 'b', updatedAt: 10 }), createMerkItem({ updatedAt: 10, id: 'a', title: 'Frieren' })]
+  assert.strictEqual(back!.key, sharedKey(there, removed), 'gleiche Liste in anderer Reihenfolge, ohne das Bild des anderen Geräts: nichts zu schreiben')
   assert.strictEqual(back!.items.find((item) => item.id === 'b')?.cover, 'sondra:lokal', 'Cover aus Dateien bleiben auf dem Gerät')
   assert.ok(readMerklisteFile(text).length === 2, 'auch als gewöhnliche Datei einlesbar')
   // An older Sondra's backup: no removals, covers inside.

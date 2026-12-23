@@ -67,7 +67,8 @@ import {
   saveMarks,
   sleepFade,
   stemOf,
-  subtitleUrl,
+  readTextFile,
+  textOf,
   withMark,
   type DirectStreamPayload,
   type PlayerItem,
@@ -75,9 +76,10 @@ import {
   type RemoteMedia,
   type PlayerSettings,
   type SleepTimer,
+  fromSafe,
 } from '../../lib/player'
 import Hls from 'hls.js'
-import { buildUrlWithEpisode } from '../../lib/download'
+import { buildUrlWithEpisode, saveBytes } from '../../lib/download'
 import { isHlsStream, resolveViaService } from '../../lib/studio'
 import { holdScreenAwake } from '../../lib/wakeLock'
 import { connectDrive, DRIVE_PROBLEM, DriveError, driveMediaUrl, driveReadable, readDriveFile } from '../../lib/googleDrive'
@@ -89,7 +91,7 @@ import { INTROS_KEPT, OPENING_MAX, OPENING_MIN, updateMerkItem } from '../../lib
 import { haptic } from '../../lib/haptics'
 import { decodeHead, findIntro, keepIntro, keptIntro, learnIntro, printTag, type FoundIntro } from '../../lib/introDetect'
 import { EqualizerDrawer } from '../player/EqualizerDrawer'
-import { SettingsMenu, type Quality, type QualityState, type TrackState } from '../player/SettingsMenu'
+import { SettingsMenu, type ListeningState, type Page as MenuPage, type Quality, type QualityState, type TrackState } from '../player/SettingsMenu'
 import { MerklisteTick } from '../player/MerklisteTick'
 import { ArrowRight, Button, Dialog, Select } from '../ui/primitives'
 import { ToolHead, Feature, Features } from '../PageHead'
@@ -97,6 +99,11 @@ import { ShapeMark } from '../ShapeArt'
 import { syncShared, useShared } from '../../lib/driveShared'
 import { useVault } from '../../lib/useVault'
 import { Locked } from '../VaultGate'
+import { safeBlob, safeMediaUrl } from '../../lib/tresor'
+import { TogetherButton, TogetherLine, SteeredLine } from '../DeviceLink'
+import { setPlayerPort, playerChanged, type PlayerPort } from '../../lib/playerPort'
+import { DualCaptions, Lyrics } from '../player/TimedText'
+import { toLrc, toVttText } from '../../lib/timedText'
 
 /* -------------------------------------------------------------------------- */
 /* Icons — the project's own stroke set                                         */
@@ -660,7 +667,10 @@ function CoverPicker({ image, onClose }: { image: string; onClose: () => void })
   )
 }
 
-export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
+export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {}) {
+  // Locked (1.3.10), the player goes on as behind another tool: what runs runs on, without a name.
+  const shut = useVault().closed.has('player')
+  const hidden = away || shut
   const sessionAssets = useSession((state) => state.assets)
   const setActiveAsset = useSession((state) => state.setActiveAsset)
   const setPanel = useSession((state) => state.setPanel)
@@ -723,12 +733,21 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
   /** Asks the effect below to try a file from Drive again, after signing in. */
   const [remoteTry, setRemoteTry] = useState(0)
   const [captions, setCaptions] = useState(-1)
+  /** A second subtitle beside the first (1.3.10); two are drawn by Sondra, one by the browser. */
+  const [secondCaptions, setSecondCaptions] = useState(-1)
+  const [listening, setListening] = useState<ListeningState | null>(null)
+  const listenAbort = useRef<AbortController | null>(null)
   const [resume, setResume] = useState<number | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [theater, setTheater] = useState(false)
   const [fill, setFill] = useState(false)
   const [idle, setIdle] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  /** Opened by a control at one page; opened by the gear it begins at the first again. */
+  const [menuPage, setMenuPage] = useState<MenuPage>()
+  useEffect(() => {
+    if (!menuOpen) setMenuPage(undefined)
+  }, [menuOpen])
   const [eqDrawerOpen, setEqDrawerOpen] = useState(false)
   const [remaining, setRemaining] = useState(false)
   const [loopA, setLoopA] = useState<number | null>(null)
@@ -781,11 +800,18 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
     setLoopB(null)
   }, [currentId])
 
+  // What came out of the Tresor goes with it: locked, the list no longer holds it.
+  const { privateHidden: safeShut } = useVault()
+  useEffect(() => {
+    if (!safeShut) return
+    setItems((list) => (list.some(fromSafe) ? list.filter((item) => !fromSafe(item)) : list))
+  }, [safeShut])
+
   // Each file brings its own bookmarks.
   useEffect(() => {
     setMarks(current ? marksFor(current) : [])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.name, current?.size])
+  }, [current?.name, current?.size, shut])
 
   useEffect(() => {
     if (!markNote) return
@@ -837,6 +863,8 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const [dragging, setDragging] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
+  /** The small correction of „Gemeinsam schauen“, on top of the chosen speed. */
+  const nudgeRef = useRef(1)
   const frameRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const pickRef = useRef<HTMLInputElement>(null)
@@ -951,7 +979,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
           pool.find((item) => stemOf(item.name) === stem || stemOf(item.name) === stem.replace(/\.[a-z]{2,3}$/, '')) ??
           pool.find((item) => item.id === currentIdRef.current) ??
           added[0]
-        if (owner) owner.subtitles = [...owner.subtitles, { label: file.name.replace(/\.(srt|vtt)$/i, ''), url: await subtitleUrl(file) }]
+        if (owner) owner.subtitles = [...owner.subtitles, await readTextFile(file)]
       }
       if (media.length === 0 && subs.length === 0 && list.length > 0) {
         log('abspielen', `${list.length === 1 ? list[0].name : `${list.length} Dateien`} übersprungen — kein Video und kein Ton`, 'warn')
@@ -1269,19 +1297,19 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
       setFetching(null)
       void (async () => {
         try {
-          const stream = await driveMediaUrl(remote)
+          const stream = remote.kind === 'safe' ? await safeMediaUrl(remote) : await driveMediaUrl(remote)
           if (controller.signal.aborted) return
           if (stream) return setOriginalUrl(stream)
           setFetching({ id, fraction: 0 })
-          const bytes = await readDriveFile(remote.id, controller.signal, (loaded) =>
-            setFetching({ id, fraction: remote.size > 0 ? Math.min(1, loaded / remote.size) : null }),
-          )
+          const share = (loaded: number) => setFetching({ id, fraction: remote.size > 0 ? Math.min(1, loaded / remote.size) : null })
+          const whole = remote.kind === 'safe' ? await safeBlob(remote.id, share, controller.signal) : new Blob([(await readDriveFile(remote.id, controller.signal, share)) as BlobPart], { type: remote.type })
           if (controller.signal.aborted) return
-          made = URL.createObjectURL(new Blob([bytes as BlobPart], { type: remote.type }))
+          made = URL.createObjectURL(whole)
           setOriginalUrl(made)
           setFetching(null)
         } catch (error) {
           if (controller.signal.aborted) return
+          if (remote.kind === 'safe') return setFetching({ id, fraction: null, problem: error instanceof Error ? error.message : 'Die Datei liess sich nicht entschlüsseln.' })
           const code = error instanceof DriveError ? error.code : 'failed'
           setFetching({ id, fraction: null, problem: DRIVE_PROBLEM[code], signIn: code === 'expired' || code === 'unauthorized' })
         }
@@ -1408,16 +1436,17 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
     if (!node) return
     node.volume = settings.volume
     node.muted = settings.muted
-    node.playbackRate = settings.rate
+    node.playbackRate = settings.rate * nudgeRef.current
   }, [settings.volume, settings.muted, settings.rate, sourceUrl])
 
+  const both = Boolean(current?.kind === 'video' && captions >= 0 && secondCaptions >= 0 && secondCaptions !== captions && current.subtitles[captions] && current.subtitles[secondCaptions])
   useEffect(() => {
     const node = videoRef.current
     if (!node) return
     Array.from(node.textTracks).forEach((track, at) => {
-      track.mode = at === captions ? 'showing' : 'disabled'
+      track.mode = at === captions && !both ? 'showing' : 'disabled'
     })
-  }, [captions, sourceUrl, current?.subtitles.length])
+  }, [captions, both, sourceUrl, current?.subtitles.length])
 
   // Equalizer, bass boost, karaoke, night mode and the visualizer's analyser,
   // through Web Audio. The visualizer belongs to a sound file's stage; a film
@@ -1690,19 +1719,21 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !current) return
 
     const artwork: MediaImage[] = []
-    const coverSrc = series?.item.cover || coverPickerImage
+    const coverSrc = shut ? null : series?.item.cover || coverPickerImage
     if (coverSrc) {
       artwork.push({ src: coverSrc, sizes: '512x512', type: 'image/webp' })
     }
 
-    const titleText = series?.item.title
+    const titleText = shut || fromSafe(current)
+      ? 'Sondra'
+      : series?.item.title
       ? `${series.item.title} — S${series.season}E${series.episode}`
       : current.name.replace(/\.[^.]+$/, '')
 
     navigator.mediaSession.metadata = new MediaMetadata({
       title: titleText,
-      artist: series?.item.title ?? 'Sondra',
-      album: series ? `Staffel ${series.season}` : undefined,
+      artist: (shut ? null : series?.item.title) ?? 'Sondra',
+      album: series && !shut ? `Staffel ${series.season}` : undefined,
       artwork,
     })
 
@@ -1728,7 +1759,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
         try { navigator.mediaSession.setActionHandler(action, null) } catch {}
       })
     }
-  }, [current?.id, current?.name, series, series?.item.cover, coverPickerImage, index, items.length])
+  }, [current?.id, current?.name, series, series?.item.cover, coverPickerImage, index, items.length, shut])
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return
@@ -2163,6 +2194,108 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
   /* -- keys ------------------------------------------------------------------------------ */
 
+  /* -- for the remote control and „Gemeinsam schauen“ (1.3.10, `lib/playerPort.ts`) ---------- */
+
+  const realTime = () => (version?.windowStart ?? 0) + (video()?.currentTime ?? 0)
+  // Made anew with every render, so it always speaks of what is there now; the port itself stays the same.
+  const portRef = useRef<PlayerPort | null>(null)
+  portRef.current = {
+    snapshot: () => {
+      if (!current) return null
+      const bare = (name: string) => name.replace(/\.[^.]+$/, '')
+      const secret = shut || current.remote?.kind === 'safe'
+      return {
+        ...(secret ? { secret: true } : {}),
+        id: secret ? null : current.id,
+        title: shut ? 'Dort gesperrt' : secret ? 'Aus dem Tresor' : bare(current.name),
+        kind: current.kind,
+        playing: Boolean(video() && !video()!.paused),
+        time: realTime(),
+        duration,
+        volume: settings.volume,
+        muted: settings.muted,
+        rate: settings.rate,
+        list: secret ? [] : items.filter((item) => item.remote?.kind !== 'safe').map((item) => ({ id: item.id, title: bare(item.name) })).slice(0, 200),
+      }
+    },
+    command: async (command) => {
+      const node = video()
+      wake()
+      if (command.do === 'toggle' || command.do === 'play' || command.do === 'pause') {
+        if (!node) return false
+        if (command.do === 'pause' || (command.do === 'toggle' && !node.paused)) node.pause()
+        else return node.play().then(() => true, () => false)
+      } else if (command.do === 'seek') seek(command.value)
+      else if (command.do === 'skip') (seek(realTime() + command.value), pulse(command.value < 0 ? 'back' : 'forward'))
+      else if (command.do === 'volume') updateSettings({ volume: command.value, muted: false })
+      else if (command.do === 'mute') updateSettings({ muted: !settings.muted })
+      else if (command.do === 'next' || command.do === 'prev') {
+        wasPlaying.current = true
+        goTo(command.do === 'next' ? 1 : -1)
+      } else if (command.do === 'open' && items.some((item) => item.id === command.id && item.remote?.kind !== 'safe')) {
+        wasPlaying.current = true
+        setCurrentId(command.id)
+      }
+      return true
+    },
+    film: () => {
+      if (!current || shut || current.remote?.kind === 'safe' || current.directUrl) return null
+      const { remote } = current
+      return {
+        name: current.name,
+        size: current.size,
+        ...(remote ? { drive: { id: remote.id, name: remote.name, size: remote.size, type: remote.type, ...(remote.hint ? { hint: remote.hint } : {}) } } : {}),
+        file: remote ? null : current.source instanceof File ? current.source : new File([current.source], current.name, { type: current.source.type }),
+      }
+    },
+    openFilm: (film) => {
+      const found = items.find((item) => (film.drive ? item.remote?.id === film.drive.id : false) || (item.name === film.name && item.size === film.size))
+      if (found && found.id !== currentId) setCurrentId(found.id)
+      return Boolean(found)
+    },
+    engine: {
+      time: realTime,
+      duration: () => duration,
+      playing: () => Boolean(video() && !video()!.paused),
+      rate: () => settings.rate,
+      ready: () => (video()?.readyState ?? 0) >= 3 && !video()?.seeking,
+      play: () => video()?.play(),
+      pause: () => video()?.pause(),
+      seek,
+      setRate: (rate) => updateSettings({ rate }),
+      nudge: (factor) => {
+        nudgeRef.current = factor
+        const node = video()
+        if (node && Math.abs(node.playbackRate - settings.rate * factor) > 0.001) node.playbackRate = settings.rate * factor
+      },
+    },
+  }
+  useEffect(() => {
+    const now = () => portRef.current!
+    setPlayerPort({
+      snapshot: () => now().snapshot(),
+      command: (command) => now().command(command),
+      film: () => now().film(),
+      openFilm: (film) => now().openFilm(film),
+      engine: {
+        time: () => now().engine.time(),
+        duration: () => now().engine.duration(),
+        playing: () => now().engine.playing(),
+        rate: () => now().engine.rate(),
+        ready: () => now().engine.ready(),
+        play: () => now().engine.play(),
+        pause: () => now().engine.pause(),
+        seek: (seconds) => now().engine.seek(seconds),
+        setRate: (rate) => now().engine.setRate(rate),
+        nudge: (factor) => now().engine.nudge(factor),
+      },
+    })
+    return () => setPlayerPort(null)
+  }, [])
+  useEffect(() => playerChanged('film'), [currentId, shut])
+  useEffect(() => playerChanged('list'), [items, duration, settings.volume, settings.muted])
+  useEffect(() => playerChanged('act'), [settings.rate])
+
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined)
   keys.current = (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey || !current || menuOpen) return
@@ -2438,6 +2571,48 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
     [sessionAssets, items],
   )
 
+  /** The whole file here: as it lies, or fetched once from Drive or the Tresor. */
+  const wholeFile = async (item: PlayerItem): Promise<Blob> => {
+    if (!item.remote) return item.source
+    return item.remote.kind === 'safe' ? safeBlob(item.remote.id) : new Blob([(await readDriveFile(item.remote.id)) as BlobPart])
+  }
+  /** Lyrics or subtitles by listening, with the speech model that runs here. */
+  const listenForText = async (choice: { model: string; language: string }) => {
+    if (!current || listening?.busy) return
+    const item = current
+    const abort = new AbortController()
+    listenAbort.current = abort
+    setListening({ id: item.id, busy: true, words: 'Liest den Ton …', fraction: null })
+    try {
+      const { listenTo } = await import('../../lib/autoSubtitles')
+      const { lines } = await listenTo(await wholeFile(item), item.name, {
+        ...choice,
+        signal: abort.signal,
+        onStage: (stage) =>
+          setListening({
+            id: item.id,
+            busy: true,
+            words: stage.kind === 'sound' ? 'Liest den Ton …' : stage.kind === 'loading' ? 'Lädt das Sprachmodell (nur dieses Mal) …' : 'Hört zu …',
+            fraction: stage.kind === 'loading' ? stage.loaded / Math.max(1, stage.total) : stage.fraction,
+          }),
+      })
+      const at = itemsRef.current.find((entry) => entry.id === item.id)?.subtitles.length ?? 0
+      setItems((value) => value.map((entry) => (entry.id === item.id ? { ...entry, subtitles: [...entry.subtitles, textOf('Erkannt', lines)] } : entry)))
+      if (currentIdRef.current === item.id) setCaptions(at)
+      setListening({ id: item.id, busy: false, made: at })
+    } catch (error) {
+      setListening(abort.signal.aborted ? null : { id: item.id, busy: false, problem: error instanceof Error && /Sprache|Ton/.test(error.message) ? error.message : 'Das hat nicht geklappt. Beim ersten Mal braucht es das Internet für das Sprachmodell.' })
+      if (!abort.signal.aborted) log('abspielen', `${item.name}: ${String(error)}`, 'warn')
+    }
+  }
+  const saveText = async (at: number) => {
+    const text = current?.subtitles[at]
+    if (!current || !text) return
+    const song = current.kind === 'audio'
+    const name = `${current.name.replace(/\.[^.]+$/, '')}.${song ? 'lrc' : 'vtt'}`
+    await saveBytes(new TextEncoder().encode(song ? toLrc(text.lines) : toVttText(text.lines)), name, 'text/plain')
+  }
+
   const [toEditor, setToEditor] = useState(false)
   const openInEditor = async () => {
     if (!current) return
@@ -2447,10 +2622,11 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
       // Editing needs the file here: fetched from Drive once.
       setToEditor(true)
       try {
-        const bytes = await readDriveFile(current.remote.id)
-        await ingest([new File([bytes as BlobPart], current.name, { type: current.remote.type })], 'aus Google Drive übernommen')
+        const safe = current.remote.kind === 'safe'
+        const whole = await wholeFile(current)
+        await ingest([new File([whole], current.name, { type: current.remote.type })], safe ? 'aus dem Tresor übernommen' : 'aus Google Drive übernommen')
       } catch (error) {
-        log('abspielen', `${current.name} nicht aus Google Drive geladen: ${error instanceof DriveError ? DRIVE_PROBLEM[error.code] : String(error)}`, 'warn')
+        log('abspielen', `${current.name} nicht geladen: ${error instanceof DriveError ? DRIVE_PROBLEM[error.code] : String(error)}`, 'warn')
         return
       } finally {
         setToEditor(false)
@@ -2509,7 +2685,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
     ) : null
 
   if (!current) {
-    if (hidden) return null
+    if (hidden) return shut && !away ? <Locked area="player" ask /> : null
     // The same door as every other tool's — but this one never reads the
     // file into the session: it is played where it lies.
     return (
@@ -2517,6 +2693,8 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
         {fileInputs}
         <div className="flex flex-col gap-[20px]">
           <ToolHead panel="player" title="Medien direkt von der Festplatte abspielen" line="Selbst riesige 4K-Filme und Mehrkanal-Aufnahmen öffnen augenblicklich ohne Upload." formats={['MP4', 'MKV', 'AVI', 'MOV', 'WEBM', 'MP3', 'FLAC', 'WAV']} />
+          <TogetherLine onPick={() => pickRef.current?.click()} />
+          <SteeredLine />
 
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-[20px] items-start">
             <div
@@ -2585,6 +2763,8 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const waiting = version && version.reason === 'needed' && !version.url
   const making = version?.started && version.fraction < 1
   const captionLabels = current.subtitles.map((track) => track.label)
+  /** The lyrics of a song, while they are on. */
+  const sung = current.kind === 'audio' && current.subtitles[captions]?.lines.length ? current.subtitles[captions] : null
   const pictureFilter = `brightness(${settings.brightness}) contrast(${settings.contrast}) saturate(${settings.saturation})`
   const title = current.name.replace(/\.[^.]+$/, '')
   const extension = /\.([a-z0-9]{2,5})$/i.exec(current.name)?.[1]?.toUpperCase() ?? null
@@ -2627,8 +2807,16 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
       quality={qualityState}
       onQuality={(quality) => void chooseQuality(quality)}
       onProbe={() => void probe(current)}
-      captions={{ tracks: captionLabels, current: captions }}
-      onCaption={setCaptions}
+      captions={{ tracks: captionLabels, current: captions, second: secondCaptions }}
+      onCaption={(at) => {
+        setCaptions(at)
+        if (at < 0 || at === secondCaptions) setSecondCaptions(-1)
+      }}
+      onSecondCaption={setSecondCaptions}
+      listening={listening}
+      onListen={current.directUrl ? undefined : (choice) => void listenForText(choice)}
+      onStopListening={() => listenAbort.current?.abort()}
+      onSaveText={saveText}
       onLoadCaptions={() => subtitlePickRef.current?.click()}
       audio={trackState}
       onAudio={(at) => void chooseAudio(at)}
@@ -2660,6 +2848,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
       }}
       zoom={zoomer.zoom.scale}
       onZoom={(direction) => (direction === 0 ? zoomer.reset() : zoomer.step(direction))}
+      page={menuPage}
       onClose={() => setMenuOpen(false)}
     />
   )
@@ -2702,7 +2891,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   <span className={`truncate ${here ? 'font-semibold text-ink' : 'text-prose'}`}>{item.name.replace(/\.[^.]+$/, '')}</span>
                   <span className="value truncate text-muted">
                     {formatBytes(item.size)}
-                    {item.subtitles.length > 0 ? ' · Untertitel' : ''}
+                    {item.subtitles.length > 0 ? (item.kind === 'audio' ? ' · Liedtext' : ' · Untertitel') : ''}
                   </span>
                 </span>
               </button>
@@ -2741,7 +2930,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
           {playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
         </button>
         <div className="flex min-w-0 flex-1 flex-col gap-[4px]">
-          <p className="truncate text-small font-semibold">{title}</p>
+          <p className="truncate text-small font-semibold">{shut ? 'Gesperrt' : title}</p>
           <div className="h-[3px] w-full overflow-hidden rounded-pill bg-stage-line">
             <div className="h-full bg-stage-accent" style={{ width: `${duration > 0 ? (time / duration) * 100 : 0}%` }} />
           </div>
@@ -2749,19 +2938,22 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
             {clock(time)} / {clock(duration)}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setPanel('player')}
-          className="press shrink-0 rounded-nav px-[12px] py-[8px] text-small text-stage-ink ring-1 ring-inset ring-stage-line hover:bg-stage-soft"
-        >
-          Öffnen
-        </button>
+        {away ? (
+          <button
+            type="button"
+            onClick={() => setPanel('player')}
+            className="press shrink-0 rounded-nav px-[12px] py-[8px] text-small text-stage-ink ring-1 ring-inset ring-stage-line hover:bg-stage-soft"
+          >
+            Öffnen
+          </button>
+        ) : null}
       </div>
     ) : null
 
   return (
     <>
       {miniBar}
+      {shut && !away ? <Locked area="player" ask /> : null}
       <div className={hidden ? 'hidden' : 'flex flex-col gap-[16px]'}>
         {!hidden ? fileInputs : null}
         <style>{`
@@ -2821,7 +3013,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
               ref={stageRef}
               data-player-stage
               className={`relative flex items-center justify-center overflow-hidden ${zoomer.zoom.scale > 1 ? 'cursor-grab active:cursor-grabbing' : ''} ${
-                immersive ? 'h-full' : isVideo ? (theater ? 'aspect-video max-h-[82vh] w-full' : 'aspect-video max-h-[72vh] w-full') : 'h-[300px] sm:h-[360px]'
+                immersive ? 'h-full' : isVideo ? (theater ? 'aspect-video max-h-[82vh] w-full' : 'aspect-video max-h-[72vh] w-full') : sung ? 'h-[420px] sm:h-[500px]' : 'h-[300px] sm:h-[360px]'
               }`}
               onClick={(event) => {
                 if (gestures.justInteracted() || zoomer.justMoved()) return
@@ -2892,6 +3084,10 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                     setHlsOverrideId(current.id)
                     return
                   }
+                  if (current.remote?.kind === 'safe') {
+                    setFetching({ id: current.id, fraction: null, problem: 'Diese Datei spielt der Browser nicht ab. Nehmen Sie sie aus dem Tresor heraus — dann kann Sondra sie umwandeln.' })
+                    return
+                  }
                   if (current.remote) {
                     // From Drive: a missing sign-in looks the same to the element as a file it cannot play.
                     const signIn = !driveReadable()
@@ -2910,13 +3106,16 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   setFailed(true)
                   void look(current, true)
                 }}
+                onSeeked={() => playerChanged('act')}
                 onPlay={() => {
+                  playerChanged('act')
                   setPlaying(true)
                   setSleepNote(null)
                   void resumeAudioContext()
                   wake()
                 }}
                 onPause={() => {
+                  playerChanged('act')
                   setPlaying(false)
                   rememberPlace(current, (version?.windowStart ?? 0) + (video()?.currentTime ?? 0) || null)
                 }}
@@ -2924,6 +3123,7 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   const node = event.currentTarget
                   const currentRealTime = (version?.windowStart ?? 0) + node.currentTime
                   setTime(currentRealTime)
+                  playerChanged('tick')
                   // Verify native audio decoding after 0.8s of playback for direct files (e.g. MKV with DTS)
                   if (
                     isVideo &&
@@ -3005,10 +3205,23 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
               {/* A sound file: what plays, over its picture of the sound — the
                   visualizer, or the mark's five bars when that is switched off.
                   The bottom stays free for the controls. */}
+              {both ? (
+                <DualCaptions
+                  first={current.subtitles[captions].lines}
+                  second={current.subtitles[secondCaptions].lines}
+                  now={realTime}
+                  size={settings.captionSize}
+                  background={settings.captionBackground}
+                  place={settings.captionSecond}
+                  raised={controlsShown}
+                />
+              ) : null}
               {!isVideo ? (
                 <div className="pointer-events-none absolute inset-x-0 top-0 bottom-[84px] flex flex-col gap-[16px] px-[20px] pt-[20px] sm:px-[28px] sm:pt-[28px]">
                   <div className="relative grid min-h-0 flex-1 place-items-center">
-                    {showVisualizer ? (
+                    {sung ? (
+                      <Lyrics key={current.id} lines={sung.lines} now={realTime} onSeek={(at) => (seek(at), wake())} />
+                    ) : showVisualizer ? (
                       <canvas ref={visualizerCanvasRef} className="absolute inset-0 h-full w-full" aria-hidden />
                     ) : (
                       <span className="flex h-[56px] items-center gap-[7px]" aria-hidden>
@@ -3515,15 +3728,32 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 {settings.rate !== 1 ? (
                   <span className="value mr-[4px] hidden rounded-pill px-[8px] py-[2px] text-small text-white ring-1 ring-inset ring-white/30 sm:inline">{rateLabel(settings.rate)}</span>
                 ) : null}
-                {isVideo ? (
-                  <Control
-                    label={current.subtitles.length ? (captions >= 0 ? 'Untertitel aus (C)' : 'Untertitel an (C)') : 'Untertitel laden'}
-                    active={captions >= 0 && current.subtitles.length > 0}
-                    onClick={() => (current.subtitles.length ? setCaptions((value) => (value >= 0 ? -1 : 0)) : subtitlePickRef.current?.click())}
-                  >
-                    <CaptionIcon />
-                  </Control>
-                ) : null}
+                <Control
+                  label={
+                    isVideo
+                      ? current.subtitles.length
+                        ? captions >= 0
+                          ? 'Untertitel aus (C)'
+                          : 'Untertitel an (C)'
+                        : 'Untertitel laden'
+                      : current.subtitles.length
+                        ? captions >= 0
+                          ? 'Liedtext ausblenden (C)'
+                          : 'Liedtext einblenden (C)'
+                        : 'Liedtext laden oder erkennen'
+                  }
+                  active={captions >= 0 && current.subtitles.length > 0}
+                  onClick={() => {
+                    if (current.subtitles.length) setCaptions((value) => (value >= 0 ? -1 : 0))
+                    else if (isVideo) subtitlePickRef.current?.click()
+                    else {
+                      setMenuPage('captions')
+                      setMenuOpen(true)
+                    }
+                  }}
+                >
+                  <CaptionIcon />
+                </Control>
                 <Control
                   wideOnly
                   label={eqDrawerOpen ? 'Equalizer schliessen' : 'Equalizer (5-Band)'}
@@ -3619,10 +3849,15 @@ export function PlayerPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 <p className="value text-small text-muted">{meta.join(' · ')}</p>
               </div>
             ) : null}
-            <Button size="sm" variant="quiet" disabled={toEditor} onClick={() => void openInEditor()}>
-              {toEditor ? 'Lädt aus Drive …' : current.kind === 'audio' ? 'Im Ton-Editor öffnen' : 'Im Video-Editor öffnen'}
-            </Button>
+            <div className="flex flex-wrap justify-end gap-[8px]">
+              <TogetherButton sharable={!current.directUrl && current.remote?.kind !== 'safe'} />
+              <Button size="sm" variant="quiet" disabled={toEditor} onClick={() => void openInEditor()}>
+                {toEditor ? 'Lädt aus Drive …' : current.kind === 'audio' ? 'Im Ton-Editor öffnen' : 'Im Video-Editor öffnen'}
+              </Button>
+            </div>
           </div>
+          <TogetherLine onPick={() => pickRef.current?.click()} />
+          <SteeredLine />
           <MerklisteTick name={current.name} hint={current.remote?.hint ?? current.hint} time={time} duration={duration} enabled={settings.merkliste} />
           {sleep || sleepNote ? (
             <p role="status" className="flex flex-wrap items-baseline gap-x-[10px] gap-y-[4px] text-small text-prose">

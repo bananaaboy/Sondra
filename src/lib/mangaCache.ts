@@ -12,8 +12,15 @@
  *   (from Drive that was a download each time). Kept in this module's memory
  *   for the session as well, so a tile coming back needs no read at all.
  *
+ * Behind the lock (1.3.10) both are sealed and their keys — which name the
+ * series — are hashes: `vaultFiles.ts`. When the lock comes, goes or stops
+ * covering „Lesen“ the whole cache is emptied and fills again; it is a cache.
+ *
  * Nothing here is needed: a browser without IndexedDB reads as before.
  */
+
+import { onForget, onReseal, seals, vaultOpen } from './vault'
+import { openBlob, openJson, sealBlob, sealJson } from './vaultFiles'
 
 const DB = 'sondra-lesen-cache'
 const SCANS = 'scans'
@@ -53,7 +60,7 @@ function db(): Promise<IDBDatabase | null> {
   return opening
 }
 
-async function get<T>(store: string, key: string): Promise<T | null> {
+async function rawGet<T>(store: string, key: string): Promise<T | null> {
   const base = await db()
   if (!base) return null
   return new Promise((resolve) => {
@@ -67,7 +74,7 @@ async function get<T>(store: string, key: string): Promise<T | null> {
   })
 }
 
-async function put(store: string, key: string, value: unknown): Promise<void> {
+async function rawPut(store: string, key: string, value: unknown): Promise<void> {
   const base = await db()
   if (!base) return
   await new Promise<void>((resolve) => {
@@ -82,6 +89,82 @@ async function put(store: string, key: string, value: unknown): Promise<void> {
     }
   })
 }
+
+/* -- Behind the lock --------------------------------------------------------------------------------------- */
+
+interface Sealed {
+  sealed: Uint8Array<ArrayBuffer>
+  /** Set for a picture: its kind. */
+  type?: string
+}
+const isSealed = (value: unknown): value is Sealed => typeof value === 'object' && value !== null && (value as Sealed).sealed instanceof Uint8Array
+
+/** The key as it is stored: hashed while it lies sealed, so no title stands in it. */
+async function placeOf(key: string): Promise<string> {
+  if (!seals('lists')) return key
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`Sondra ${key}`)))
+  return `x${Array.from(hash.subarray(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
+}
+
+async function get<T>(store: string, key: string): Promise<T | null> {
+  if (seals('lists') && !vaultOpen()) return null
+  const value = await rawGet<T | Sealed>(store, await placeOf(key))
+  if (!isSealed(value)) return value
+  try {
+    return (value.type !== undefined ? await openBlob(value.sealed, value.type) : await openJson<T>(value.sealed)) as T
+  } catch {
+    return null
+  }
+}
+async function put(store: string, key: string, value: unknown): Promise<void> {
+  if (!seals('lists')) return rawPut(store, key, value)
+  try {
+    await rawPut(store, await placeOf(key), value instanceof Blob ? { sealed: await sealBlob(value), type: value.type } : { sealed: await sealJson(value) })
+  } catch {
+    // Locked meanwhile: read again next time.
+  }
+}
+
+/** Everything out: what lies there has the wrong form now, or was forgotten with the lock. */
+async function emptyCache(): Promise<void> {
+  const base = await db()
+  if (!base) return
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = base.transaction([SCANS, COVERS, DATES], 'readwrite')
+      for (const store of [SCANS, COVERS, DATES]) tx.objectStore(store).clear()
+      tx.oncomplete = tx.onerror = tx.onabort = () => resolve()
+    } catch {
+      resolve()
+    }
+  })
+}
+/** Whether the kept covers and names lie sealed, by the first one there; null for an empty cache. */
+async function liesSealed(): Promise<boolean | null> {
+  const base = await db()
+  if (!base) return null
+  for (const store of [SCANS, COVERS, DATES]) {
+    const first = await new Promise<unknown>((resolve) => {
+      try {
+        const cursor = base.transaction(store).objectStore(store).openCursor()
+        cursor.onsuccess = () => resolve(cursor.result?.value)
+        cursor.onerror = () => resolve(undefined)
+      } catch {
+        resolve(undefined)
+      }
+    })
+    if (first !== undefined) return isSealed(first)
+  }
+  return null
+}
+onReseal(async () => {
+  const lies = await liesSealed()
+  if (lies !== null && lies !== seals('lists')) await emptyCache()
+}, 'files')
+onForget(emptyCache)
+
+/** What „Speicher“ counts and clears (1.3.10). */
+export { emptyCache as clearLesenCache }
 
 /* -- When chapters were put there ------------------------------------------------------------------------ */
 

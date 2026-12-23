@@ -1,22 +1,31 @@
 /**
- * The lock in front of „Merkliste“, Kalender and „Lesen“ (1.3.9: „die Tabs Merkliste und Lesen standardmässig
- * gesperrt“): with a PIN, a password or a pattern set, the tab shows the lock instead of its content until it is
- * opened — the rest of Sondra goes on beside it. Nothing of the panel is mounted meanwhile. Without a secret there is
- * nothing to lock with, so the tab says once where to set one.
+ * The lock in front of a part of Sondra (1.3.9 for „Merkliste“, Kalender and „Lesen“; since 1.3.10 for every part
+ * with a switch, `lib/vaultAreas.ts`): with a PIN, a password or a pattern set, the tab shows the lock instead of its
+ * content until it is opened — the rest of Sondra goes on beside it. Nothing of the panel is mounted meanwhile.
+ * Without a secret there is nothing to lock with, so the tab says once where to set one.
+ *
+ * `PrivateDialog`: the same secret once more for one series or one folder that is locked by itself.
  */
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useVault } from '../lib/useVault'
-import { scopeNews, scopeNewsSeen, setVaultScope, vaultSet } from '../lib/vault'
+import { closePrivate, openPrivate, openPrivateWithFinger, scopeNews, scopeNewsSeen, setVaultScope, vaultSet, vaultSettings, waitBeforeTry, bioName, type VaultArea } from '../lib/vault'
+import { AREA_WORDS } from '../lib/vaultAreas'
+import { haptic } from '../lib/haptics'
+import { SecretEntry } from './SecretEntry'
+import { MenuItem } from './MerkParts'
 import { openSettings } from './Settings'
+import { Button, Dialog } from './ui/primitives'
+import { later } from '../lib/later'
 
-const LockScreen = lazy(() => import('./LockScreen').then((module) => ({ default: module.LockScreen })))
+const LockScreen = later(() => import('./LockScreen').then((module) => module.LockScreen))
 
 /** The lock in the place of something that names locked titles: a dialog, a part of the settings. */
-export function Locked({ what, ask = false }: { what: string; ask?: boolean }) {
+export function Locked({ what, area = 'lists', ask = false }: { what?: string; area?: VaultArea; ask?: boolean }) {
   return (
-    <Suspense fallback={<div className="min-h-[360px]" role="status" aria-label="Sperre wird geladen" />}>
-      <LockScreen inline what={what} ask={ask} />
-    </Suspense>
+    <LockScreen
+      waiting={<div className="min-h-[360px]" role="status" aria-label="Sperre wird geladen" />}
+      inline what={what ?? AREA_WORDS[area].what} state={AREA_WORDS[area].state} ask={ask}
+    />
   )
 }
 
@@ -29,8 +38,8 @@ const hintSeen = () => {
   }
 }
 
-export function VaultGate({ what, children }: { what: string; children: ReactNode }) {
-  const { hidden } = useVault()
+export function VaultGate({ what, area = 'lists', children }: { what?: string; area?: VaultArea; children: ReactNode }) {
+  const hidden = useVault().closed.has(area)
   // The lock lifts away before what it covered comes in (`LockScreen`, 650 ms).
   const [locked, setLocked] = useState(hidden)
   if (hidden && !locked) setLocked(true)
@@ -40,28 +49,31 @@ export function VaultGate({ what, children }: { what: string; children: ReactNod
     const timer = window.setTimeout(() => setLocked(false), still ? 0 : 650)
     return () => window.clearTimeout(timer)
   }, [hidden, locked])
-  if (hidden || locked) return <Locked what={what} ask />
+  if (hidden || locked) return <Locked what={what} area={area} ask />
   return (
     <>
-      <GateLine />
+      <GateLine area={area} />
       {children}
     </>
   )
 }
 
-function GateLine() {
+function GateLine({ area }: { area: VaultArea }) {
   const [news, setNews] = useState(scopeNews)
-  const [hint, setHint] = useState(() => !vaultSet() && !hintSeen())
+  const [hint, setHint] = useState(() => area === 'lists' && !vaultSet() && !hintSeen())
   const link = 'press text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink'
   if (news) {
     const seen = () => (scopeNewsSeen(), setNews(false))
     return (
       <p role="status" className="m-0 flex flex-wrap items-center gap-x-[14px] gap-y-[4px] text-small text-prose" data-vault-news>
         <span className="min-w-0 flex-1 basis-[280px]">
-          <strong className="text-ink">Neu:</strong> Gesperrt sind jetzt nur noch Merkliste, Kalender und „Lesen“ — der Rest von Sondra öffnet ohne Eingabe.
+          <strong className="text-ink">Neu:</strong> Mit Merkliste, Kalender und „Lesen“ sind jetzt auch Galerie, Ordner und Geräte gesperrt.
         </span>
-        <button type="button" className={link} onClick={() => (setVaultScope('all'), seen())}>
-          Wieder alles sperren
+        <button type="button" className={link} onClick={() => (seen(), openSettings('pin'))}>
+          Auswählen, was gesperrt ist
+        </button>
+        <button type="button" className={link} onClick={() => (void setVaultScope('all'), seen())}>
+          Alles sperren
         </button>
         <button type="button" className={link} onClick={seen}>
           Verstanden
@@ -80,7 +92,7 @@ function GateLine() {
   }
   return (
     <p className="m-0 flex flex-wrap items-center gap-x-[14px] gap-y-[4px] text-small text-prose" data-vault-hint>
-      <span className="min-w-0 flex-1 basis-[280px]">Merkliste, Kalender und „Lesen“ lassen sich sperren — mit Muster, PIN oder Passwort.</span>
+      <span className="min-w-0 flex-1 basis-[280px]">Merkliste, „Lesen“, Galerie und mehr lassen sich sperren — mit Muster, PIN oder Passwort.</span>
       <button type="button" className={link} onClick={() => openSettings('pin')}>
         Sperre einrichten …
       </button>
@@ -88,5 +100,129 @@ function GateLine() {
         Nicht nötig
       </button>
     </p>
+  )
+}
+
+/** Asks for the secret, then what is locked by itself shows until Sondra is locked or closed. */
+export function PrivateDialog({ open, onClose, onOpened }: { open: boolean; onClose: () => void; onOpened?: () => void }) {
+  return (
+    <Dialog open={open} onClose={onClose} title="Einzeln Gesperrtes zeigen" size="md">
+      {open ? <PrivateEntry onOpened={() => (onOpened?.(), onClose())} /> : null}
+    </Dialog>
+  )
+}
+export function PrivateEntry({ onOpened, text = 'Bis Sie Sondra sperren oder neu öffnen, ist es dann sichtbar.' }: { onOpened?: () => void; text?: string }) {
+  const [busy, setBusy] = useState(false)
+  const [wrong, setWrong] = useState(false)
+  const [wait, setWait] = useState(() => waitBeforeTry())
+  useEffect(() => {
+    if (wait <= 0) return undefined
+    const timer = window.setInterval(() => setWait(waitBeforeTry()), 1000)
+    return () => window.clearInterval(timer)
+  }, [wait])
+  const done = (ok: boolean) => {
+    setBusy(false)
+    haptic(ok ? 'success' : 'error')
+    if (ok) return onOpened?.()
+    setWrong(true)
+    setWait(waitBeforeTry())
+  }
+  const bio = vaultSettings()?.bio
+  return (
+    <div className="flex flex-col items-center gap-[14px] py-[6px]" data-private-entry>
+      <SecretEntry
+        busy={busy || wait > 0}
+        wrong={wrong}
+        onChange={() => setWrong(false)}
+        onSubmit={(secret) => {
+          setBusy(true)
+          void openPrivate(secret).then(done)
+        }}
+      />
+      {wait > 0 ? <p className="m-0 text-small text-prose">Nächster Versuch in {Math.ceil(wait / 1000)} s.</p> : null}
+      {bio ? (
+        <Button
+          size="sm"
+          variant="quiet"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true)
+            void openPrivateWithFinger().then((answer) => (answer.ok || answer.problem !== 'cancelled' ? done(answer.ok) : setBusy(false)))
+          }}
+        >
+          {bioName().with} zeigen
+        </Button>
+      ) : null}
+      <p className="m-0 text-small text-prose">{text}</p>
+    </div>
+  )
+}
+
+/** „2 Serien einzeln gesperrt · Zeigen“ under a list; nothing where there are none. */
+export function PrivateLine({ count, one, many }: { count: number; one: string; many: string }) {
+  const { privateHidden } = useVault()
+  const [open, setOpen] = useState(false)
+  if (!privateHidden || count === 0) return null
+  return (
+    <p className="m-0 flex flex-wrap items-center gap-x-[10px] text-small text-prose" data-private-line>
+      {count === 1 ? one : `${count} ${many}`}
+      <button type="button" className="press font-semibold text-ink underline underline-offset-[3px]" onClick={() => setOpen(true)}>
+        Zeigen …
+      </button>
+      <PrivateDialog open={open} onClose={() => setOpen(false)} />
+    </p>
+  )
+}
+
+const setLockFirst = () => openSettings('pin')
+
+/** „Einzeln sperren“ in the „Mehr“ of one series; without a lock it leads to setting one. */
+export function LockItem({ locked, onChange }: { locked: boolean; onChange: (locked: boolean) => void }) {
+  return (
+    <MenuItem
+      onClick={() => {
+        if (!locked && !vaultSet()) return setLockFirst()
+        haptic(locked ? 'toggle-off' : 'toggle-on')
+        onChange(!locked)
+        // What was just locked goes at once: that is what the click asked for.
+        if (!locked) closePrivate()
+      }}
+    >
+      {locked ? 'Nicht mehr einzeln sperren' : 'Einzeln sperren'}
+    </MenuItem>
+  )
+}
+
+/** The same for many at once, in the bar of `BulkEdit`. */
+export function LockBulk({ disabled, onLock }: { disabled: boolean; onLock: (locked: boolean) => void }) {
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="quiet"
+        disabled={disabled}
+        onClick={() => {
+          if (!vaultSet()) return setLockFirst()
+          onLock(true)
+          closePrivate()
+        }}
+      >
+        Einzeln sperren
+      </Button>
+      {vaultSet() ? (
+        <Button size="sm" variant="quiet" disabled={disabled} onClick={() => onLock(false)}>
+          Nicht mehr sperren
+        </Button>
+      ) : null}
+    </>
+  )
+}
+
+export function LockGlyph({ label, className = 'size-[13px]' }: { label: string; className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" role="img" aria-label={label} className={className} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="7" width="10" height="7" rx="2" />
+      <path d="M5.4 7V5.2a2.6 2.6 0 0 1 5.2 0V7" />
+    </svg>
   )
 }

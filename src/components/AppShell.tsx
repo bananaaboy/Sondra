@@ -14,6 +14,10 @@ import { useFilePicker } from '../hooks/useIngest'
 import { IN_ANDROID_APP, IN_DESKTOP_APP } from '../lib/desktop'
 import { driveLinked, openDriveDialog, useDrive } from '../lib/googleDrive'
 import { onFfmpegStatus, type FfmpegStatus } from '../lib/ffmpegClient'
+import { haptic } from '../lib/haptics'
+import { LOCK_SHORTCUT } from '../lib/lockNow'
+import { lockAtOnce } from '../lib/vault'
+import { useVault } from '../lib/useVault'
 import { openCommandPalette } from '../lib/globalSearch'
 import { APP_VERSION } from '../lib/version'
 import type { ThemeChoice } from '../lib/theme'
@@ -157,6 +161,27 @@ function SearchButton() {
   )
 }
 
+/** Everything the lock covers behind it at once (1.3.10); only there while there is something open to lock. */
+function LockButton() {
+  const { locked, set } = useVault()
+  if (locked || !set) return null
+  return (
+    <button
+      type="button"
+      onClick={() => (haptic('toggle-on'), lockAtOnce())}
+      title={`Jetzt sperren (${LOCK_SHORTCUT})`}
+      aria-label="Jetzt sperren"
+      data-lock-now
+      className="press grid h-[32px] w-[32px] shrink-0 place-items-center rounded-nav text-ink hover:bg-panel-soft"
+    >
+      <svg viewBox="0 0 16 16" className="h-[16px] w-[16px]" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <rect x="3" y="7" width="10" height="7" rx="2" />
+        <path d="M5.4 7V5.2a2.6 2.6 0 0 1 5.2 0V7" />
+      </svg>
+    </button>
+  )
+}
+
 /**
  * The one band of chrome above a tool.
  *
@@ -195,6 +220,7 @@ export function Header({
           <AppUpdateButton />
           <div className="flex shrink-0 items-center gap-[1px] min-[380px]:gap-[2px] sm:gap-[8px] max-sm:[&>button]:h-[32px] max-sm:[&>button]:w-[32px]">
             <SearchButton />
+            <LockButton />
             <ThemeToggle choice={themeChoice} onChange={onThemeChange} />
             <SettingsButton themeChoice={themeChoice} onThemeChange={onThemeChange} />
           </div>

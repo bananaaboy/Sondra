@@ -71,6 +71,7 @@ const PAGE_SHAPES: Partial<Record<PanelId, [ShapeName, ShapeName, ShapeName]>> =
   gallery: ['clover', 'squircle', 'cookie9'],
   player: ['cookie9', 'gem', 'flower'],
   folder: ['squircle', 'cookie4', 'clover'],
+  safe: ['cookie4', 'squircle', 'cookie9'],
   devices: ['cookie7', 'squircle', 'burst'],
   phone: ['gem', 'cookie9', 'squircle'],
   converter: ['flower', 'squircle', 'cookie4'],

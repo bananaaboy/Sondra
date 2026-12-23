@@ -14,14 +14,20 @@
  * overwritten by a page that could not read it; the stores read themselves again on `onVaultOpen`. „Alles sperren“ is
  * the lock as it was: nothing of Sondra loads before the PIN (`main.tsx`).
  *
+ * Which parts (1.3.10, `areas`): each part of Sondra has a switch of its own — Merkliste/Kalender/„Lesen“, the
+ * Galerie, Ordner, Geräte, the player, the downloads, the last session, the mirrored phone. `areaClosed(area)` says
+ * whether a part stands behind the lock now; `seals(area)` whether what it keeps here is encrypted. Pictures and files
+ * are sealed with a key of their own (`vaultFiles.ts`), which the data key wraps. One series or one folder of the
+ * gallery can be locked by itself (`privateHidden`): it asks once more, whatever else is open.
+ *
  * The secret is a PIN, a password or a pattern (`method`) — one way of deriving the key for all three. „PIN“ below
  * means whichever it is.
  *
  * What is guarded: `localStorage` keys of the Merkliste, „Lesen“, Comick, the calendar, the player's places, what
  * was downloaded, the Drive token of the hour (`isGuarded`) — through a shim on `Storage.prototype` — and, through
  * `sealText`/`sealBytes`, the copies „Lesen“ and the one SQLite database keep in IndexedDB and in the Windows app's
- * files. Not guarded: what lies in Google Drive or Anytype (their own sign-in guards them), the cover cache, the
- * gallery, the session's files.
+ * files. Not guarded: what lies in Google Drive or Anytype (their own sign-in guards them), the
+ * session's files, the files in a folder of this device (Sondra only hides its own view of them).
  *
  * Honest limits, also said where the PIN is set: a short PIN can be tried through offline by someone who has copied
  * this browser's data — six digits are a million tries; a longer one or a password is much stronger. The waiting
@@ -40,8 +46,12 @@ const TEXT_MARK = '§S1:'
 const BYTES_MARK = new TextEncoder().encode('SondraSperre1\0\0\0')
 const ROUNDS = 600_000
 
-/** `tabs`: Merkliste (with the Kalender) and „Lesen“; `all`: Sondra as a whole. */
+/** `tabs`: the chosen parts (`areas`); `all`: Sondra as a whole. */
 export type VaultScope = 'tabs' | 'all'
+/** A part of Sondra with a switch of its own (1.3.10). `lists` is Merkliste, Kalender and „Lesen“ together: one database holds them. */
+export type VaultArea = 'lists' | 'gallery' | 'folder' | 'devices' | 'player' | 'downloads' | 'session' | 'phone'
+export const VAULT_AREAS: readonly VaultArea[] = ['lists', 'gallery', 'folder', 'devices', 'player', 'downloads', 'session', 'phone']
+export const DEFAULT_AREAS: readonly VaultArea[] = ['lists', 'gallery', 'folder', 'devices']
 /** A pattern is the row of its dots, 1–9 from the top left („1478“), and derived like a PIN. */
 export type VaultMethod = 'pin' | 'password' | 'pattern'
 
@@ -56,6 +66,10 @@ export interface VaultMeta {
   idle: number
   /** What the tabs' lock covers: „Merkliste“ and „Lesen“, or all of Sondra. Missing on a PIN from before 1.3.9 (all). */
   scope?: VaultScope
+  /** Which parts the lock covers under `tabs` (1.3.10). Missing before: taken as `DEFAULT_AREAS` the next time it opens. */
+  areas?: VaultArea[]
+  /** Lock when the phone is laid on its face (1.3.10). */
+  flip?: boolean
   /** How it is entered. Missing before 1.3.9: a PIN when `digits`, else a password. */
   method?: VaultMethod
   /** Digits only: the phone then offers its number pad. */
@@ -80,7 +94,7 @@ export type BioRecord = { kind: 'android'; wrapped: string } | { kind: 'webauthn
 
 /* -- Which keys -------------------------------------------------------------------------------------------- */
 
-const EXACT = new Set([
+const LISTS = [
   'sondra:saved_links',
   'sondra:merkliste_removed',
   'sondra:merkliste:rechner',
@@ -90,36 +104,54 @@ const EXACT = new Set([
   'sondra:kalender',
   'sondra:kalender:erinnert',
   'sondra:kalender:entfernt',
-  'sondra:download_history',
   'sondra:neue_folgen',
   'sondra:neue_folgen_gemeldet',
-  'sondra:abspielen:stellen',
-  'sondra:abspielen:marken',
-  'sondra:abspielen:vorspann',
   'sondra:geteilt:teile',
-  'sondra:drive:token',
   'sondra:comick',
   // The profiles: their names and which series each hides (1.3.2).
   'sondra:profile',
   // Where „Lesen“ was left (1.3.3): the series names itself in its id.
   'sondra:lesestelle',
   'sondra:archiv',
-])
+]
 const PREFIXES = ['sondra:lesen:', 'sondra:comick:']
-/**
- * Guarded only when all of Sondra is locked: the player, the downloader and Google Drive work beside the locked tabs
- * and need these at once.
- */
-const ONLY_ALL = new Set(['sondra:download_history', 'sondra:abspielen:stellen', 'sondra:abspielen:marken', 'sondra:abspielen:vorspann', 'sondra:drive:token'])
+/** The keys of each part. `null`: guarded only when all of Sondra is locked — Drive works beside locked tabs. */
+const KEY_AREA = new Map<string, VaultArea | null>([
+  ...LISTS.map((key) => [key, 'lists'] as const),
+  ['sondra:galerie:meta', 'gallery'],
+  ['sondra:galerie:entfernt', 'gallery'],
+  ['sondra:ordner:je', 'folder'],
+  ['sondra:ordner:besuch', 'folder'],
+  ['sondra:ordner:ignoriert', 'folder'],
+  ['sondra:abspielen:stellen', 'player'],
+  ['sondra:abspielen:marken', 'player'],
+  ['sondra:abspielen:vorspann', 'player'],
+  ['sondra:download_history', 'downloads'],
+  ['sondra:download_plan', 'downloads'],
+  ['sondra:drive:token', null],
+])
+/** Wrapped by the lock whatever its parts are: the key of the sealed pictures and of the Tresor (`vaultFiles.ts`). */
+export const FILE_KEY = 'sondra:dateischluessel'
 
-/** The scope that holds now; kept beside the record so `isGuarded` need not parse it for every key. */
+/** The scope and the parts that hold now; kept beside the record so `isGuarded` need not parse it for every key. */
 let scopeNow: VaultScope = 'all'
-
-/** Whether a `localStorage` key is one the PIN guards. */
-export function isGuarded(key: string): boolean {
-  if (scopeNow === 'tabs' && ONLY_ALL.has(key)) return false
-  return EXACT.has(key) || PREFIXES.some((prefix) => key.startsWith(prefix))
+let areasNow: ReadonlySet<VaultArea> = new Set(DEFAULT_AREAS)
+const covers = (area: VaultArea): boolean => scopeNow === 'all' || areasNow.has(area)
+/** The part a key belongs to; undefined for a key no lock ever touches. */
+const areaOfKey = (key: string): VaultArea | null | undefined => {
+  const area = KEY_AREA.get(key)
+  return area !== undefined ? area : PREFIXES.some((prefix) => key.startsWith(prefix)) ? 'lists' : undefined
 }
+
+/** Whether a `localStorage` key is one the lock guards now. */
+export function isGuarded(key: string): boolean {
+  if (key === FILE_KEY) return true
+  const area = areaOfKey(key)
+  if (area === undefined) return false
+  return area === null ? scopeNow === 'all' : covers(area)
+}
+/** Whether a key may lie sealed: one of a part whose switch may just have moved. */
+const mayBeSealed = (key: string): boolean => key === FILE_KEY || areaOfKey(key) !== undefined
 
 /* -- Bytes and text ------------------------------------------------------------------------------------- */
 
@@ -159,19 +191,41 @@ export function vaultOpen(): boolean {
 const lockedNow = (): boolean => dataKey === null && openingKey === null && vaultSet()
 /** For the copies beside `localStorage` and the rounds with Drive: they stand still while the data is locked. */
 // Without the shim nothing is sealed (the checks under Node), so nothing is locked either.
-export const vaultWritable = (): boolean => raw === null || !lockedNow()
+export const vaultWritable = (area: VaultArea = 'lists'): boolean => raw === null || !covers(area) || !lockedNow()
+/** Whether what a part keeps on this device is encrypted (a lock is set and covers it). */
+export const seals = (area: VaultArea): boolean => vaultSet() && covers(area)
 
 /* -- The locked tabs (1.3.9) ----------------------------------------------------------------------------- */
 
 /** The tabs were locked again while the page goes on (a film, a download): the key stays, what they hold does not show. */
 let gated = false
-let shown = { open: true, hidden: false }
+/** Single series and folders locked by themselves are shown (1.3.10): asked for on their own, forgotten with the page. */
+let privateOpen = false
+export interface VaultState {
+  /** A lock is set, open or not. */
+  set: boolean
+  /** Guarded data can be read. */
+  open: boolean
+  /** Merkliste, Kalender and „Lesen“ stand behind the lock now. */
+  hidden: boolean
+  /** The lock stands, whatever it covers. */
+  locked: boolean
+  /** The parts that stand behind it. */
+  closed: ReadonlySet<VaultArea>
+  /** What is locked by itself does not show. */
+  privateHidden: boolean
+}
+let shown: VaultState = { set: false, open: true, hidden: false, locked: false, closed: new Set(), privateHidden: false }
 const watchers = new Set<() => void>()
 
-/** What the page may show: `open` — guarded data can be read; `hidden` — the tabs stand behind the lock. */
-export const vaultState = (): { open: boolean; hidden: boolean } => shown
+/** What the page may show now. */
+export const vaultState = (): VaultState => shown
+/** Whether a part of Sondra (and anything taken from it elsewhere) must not show now. */
+export const areaClosed = (area: VaultArea): boolean => shown.closed.has(area)
 /** Whether „Merkliste“, Kalender and „Lesen“ (and anything taken from them elsewhere) must not show now. */
 export const tabsHidden = (): boolean => shown.hidden
+/** Whether series and folders locked by themselves must not show now. */
+export const privateHidden = (): boolean => shown.privateHidden
 export function onVaultState(listener: () => void): () => void {
   watchers.add(listener)
   return () => watchers.delete(listener)
@@ -185,9 +239,13 @@ export function onArmedChange(listener: () => void): () => void {
 function publish(): void {
   for (const listener of armers) listener()
   const open = vaultOpen()
-  const hidden = vaultSet() && (!open || gated)
-  if (open === shown.open && hidden === shown.hidden) return
-  shown = { open, hidden }
+  const locked = vaultSet() && (!open || gated)
+  const closed = locked ? VAULT_AREAS.filter(covers) : []
+  const hidden = closed.includes('lists')
+  const secret = vaultSet() && !privateOpen
+  const set = vaultSet()
+  if (set === shown.set && open === shown.open && hidden === shown.hidden && locked === shown.locked && secret === shown.privateHidden && closed.length === shown.closed.size && closed.every((area) => shown.closed.has(area))) return
+  shown = { set, open, hidden, locked, closed: new Set(closed), privateHidden: secret }
   for (const listener of watchers) listener()
 }
 
@@ -204,12 +262,16 @@ function opened(key: Uint8Array): void {
   plainCache.clear()
   gated = false
   // A PIN from before 1.3.9 locked everything; from now on the two tabs, as said once in a line (`VaultGate.tsx`).
-  if (readMeta()?.scope === undefined && readMeta()) {
-    setVaultScope('tabs')
-    if (raw) raw.set.call(localStorage, SCOPE_NEWS, '1')
+  const meta = readMeta()
+  // One from before 1.3.10 named no parts: the pictures and folders join, said the same way — and are sealed now.
+  const joins = meta !== null && meta.areas === undefined
+  if (meta && joins) {
+    if (raw && meta.scope !== 'all') raw.set.call(localStorage, SCOPE_NEWS, '1')
+    cover({ scope: meta.scope ?? 'tabs', areas: [...DEFAULT_AREAS] })
   }
   if (!before) readAgain()
   publish()
+  if (joins) void resealCopies('files')
 }
 function readAgain(): void {
   for (const job of openers) {
@@ -224,29 +286,92 @@ function readAgain(): void {
 export function gateTabs(): void {
   if (!dataKey || scopeNow !== 'tabs') return
   gated = true
+  privateOpen = false
   publish()
 }
 
-/** What is locked from now on. What only „Alles“ guards is sealed or laid open at once. */
-export function setVaultScope(scope: VaultScope): boolean {
+/** Everything the lock covers goes behind it at once (1.3.10): the key press, the phone on its face. */
+const beforeLock = new Set<() => void>()
+/** Runs as Sondra is locked by hand: what plays stops, what floats goes. */
+export function onLockAtOnce(job: () => void): () => void {
+  beforeLock.add(job)
+  return () => beforeLock.delete(job)
+}
+export function lockAtOnce(): boolean {
+  if (!vaultSet() || (!dataKey && !privateOpen)) return false
+  for (const job of beforeLock) {
+    try {
+      job()
+    } catch (error) {
+      console.error('Sperre: ein Teil liess sich nicht anhalten', error)
+    }
+  }
+  if (scopeNow === 'all') lockNow()
+  else if (dataKey) gateTabs()
+  else {
+    privateOpen = false
+    publish()
+  }
+  return true
+}
+
+/* -- One series, one folder (1.3.10) -------------------------------------------------------------------------- */
+
+/** Shows what is locked by itself, after the secret; false for a wrong one. */
+export async function openPrivate(pin: string): Promise<boolean> {
+  const ok = dataKey && !gated ? await checkPin(pin) : await unlock(pin)
+  if (!ok) return false
+  privateOpen = true
+  publish()
+  return true
+}
+export async function openPrivateWithFinger(): Promise<{ ok: true } | { ok: false; problem: FingerprintProblem }> {
+  const answer = await unlockWithFingerprint()
+  if (answer.ok) {
+    privateOpen = true
+    publish()
+  }
+  return answer
+}
+export function closePrivate(): void {
+  privateOpen = false
+  publish()
+}
+
+/** What the lock covers from now on; every key that changes sides is sealed or laid open at once. */
+function cover({ scope, areas }: { scope: VaultScope; areas: readonly VaultArea[] }): boolean {
   const meta = readMeta()
   if (!meta || !dataKey || !raw) return false
-  for (const key of ONLY_ALL) {
+  const keys = storedKeys(mayBeSealed)
+  const was = new Map(keys.map((key) => [key, isGuarded(key)]))
+  writeMeta({ ...meta, scope, areas: VAULT_AREAS.filter((area) => areas.includes(area)) })
+  for (const key of keys) {
+    if (was.get(key) === isGuarded(key)) continue
     const stored = raw.get.call(localStorage, key)
-    const plain = stored === null ? null : openText(stored)
+    const plain = stored === null ? null : openWith(stored)
     if (plain === null) continue
     try {
-      raw.set.call(localStorage, key, scope === 'all' ? sealText(plain) : plain)
+      raw.set.call(localStorage, key, isGuarded(key) ? sealWith(plain) : plain)
     } catch {
       raw.remove.call(localStorage, key)
     }
   }
   plainCache.clear()
-  writeMeta({ ...meta, scope })
   publish()
   return true
 }
-/** Whether the change of 1.3.9 (only the two tabs) is still to be said, and that it was. */
+/** What is locked from now on: the chosen parts, or all of Sondra. */
+export async function setVaultScope(scope: VaultScope): Promise<boolean> {
+  const done = cover({ scope, areas: readMeta()?.areas ?? DEFAULT_AREAS })
+  if (done) await resealCopies()
+  return done
+}
+export async function setVaultAreas(areas: readonly VaultArea[]): Promise<boolean> {
+  const done = cover({ scope: readMeta()?.scope ?? 'tabs', areas })
+  if (done) await resealCopies()
+  return done
+}
+/** Whether what the lock covers changed with an update (1.3.9, 1.3.10) and is still to be said, and that it was. */
 export function scopeNews(): boolean {
   return Boolean(raw && raw.get.call(localStorage, SCOPE_NEWS)) && scopeNow === 'tabs' && vaultSet()
 }
@@ -255,12 +380,15 @@ export function scopeNewsSeen(): void {
 }
 
 /** Text sealed with the data key when a PIN is set and given; as it is otherwise. */
-export function sealText(value: string): string {
+function sealWith(value: string): string {
   if (!dataKey) return value
   return TEXT_MARK + b64(sealRaw(dataKey, new TextEncoder().encode(value)))
 }
+/** The same for a copy of Merkliste or „Lesen“: plain when the lock does not cover them. */
+export const sealText = (value: string): string => (covers('lists') ? sealWith(value) : value)
 /** Plain text from a sealed value (null where it cannot be opened), or the value itself when it was never sealed. */
-export function openText(value: string): string | null {
+export const openText = (value: string): string | null => openWith(value)
+function openWith(value: string): string | null {
   if (!value.startsWith(TEXT_MARK)) return value
   // While the data key changes (`adoptShared`), what was sealed with the old one still opens.
   for (const key of [dataKey, openingKey]) {
@@ -277,7 +405,7 @@ export const isSealedText = (value: string) => value.startsWith(TEXT_MARK)
 
 /** Bytes (the SQLite database) sealed behind a mark of their own; as they are without a PIN. */
 export function sealBytes(bytes: Uint8Array): Uint8Array {
-  if (!dataKey) return bytes
+  if (!dataKey || !covers('lists')) return bytes
   const sealed = sealRaw(dataKey, bytes)
   const out = new Uint8Array(BYTES_MARK.length + sealed.length)
   out.set(BYTES_MARK)
@@ -319,7 +447,7 @@ let shimmed = false
 export function installVaultShim(): void {
   if (shimmed || !raw || typeof window === 'undefined') return
   shimmed = true
-  scopeNow = readMeta()?.scope ?? 'all'
+  takeCover(readMeta())
   publish()
   // Another window of Sondra: what it wrote is read anew; a PIN it set or took away holds here too.
   if (typeof window.addEventListener === 'function') {
@@ -330,7 +458,7 @@ export function installVaultShim(): void {
       if (event.key !== null && event.key !== META) return
       const meta = readMeta()
       const scopeBefore = scopeNow
-      scopeNow = meta?.scope ?? 'all'
+      takeCover(meta)
       // Set over there: this page holds everything plain and has no key to seal it with — it starts again, locked. The
       // same where „Alles“ was chosen over there and this page has no key, and where a full lock is no longer one.
       if (!dataKey && had !== (meta !== null) && (meta !== null || scopeBefore === 'all')) return window.location.reload()
@@ -347,12 +475,12 @@ export function installVaultShim(): void {
     })
   }
   Storage.prototype.getItem = function (this: Storage, key: string) {
-    if (!isLocal(this) || !isGuarded(String(key))) return raw.get.call(this, key)
+    if (!isLocal(this) || !mayBeSealed(String(key))) return raw.get.call(this, key)
     const name = String(key)
     if (plainCache.has(name)) return plainCache.get(name) ?? null
     const stored = raw.get.call(this, name)
     if (stored === null || !isSealedText(stored)) return stored
-    const plain = openText(stored)
+    const plain = openWith(stored)
     if (plain !== null) plainCache.set(name, plain)
     return plain
   }
@@ -365,7 +493,7 @@ export function installVaultShim(): void {
       return raw.set.call(this, key, value)
     }
     const text = String(value)
-    raw.set.call(this, name, sealText(text))
+    raw.set.call(this, name, sealWith(text))
     plainCache.set(name, text)
   }
   Storage.prototype.removeItem = function (this: Storage, key: string) {
@@ -378,12 +506,13 @@ export function installVaultShim(): void {
 }
 
 /** Every guarded key in `localStorage` as it is stored. */
-function guardedKeys(): string[] {
+const guardedKeys = (): string[] => storedKeys(isGuarded)
+function storedKeys(take: (key: string) => boolean): string[] {
   if (!raw) return []
   const keys: string[] = []
   for (let i = 0; i < localStorage.length; i++) {
     const key = raw.key.call(localStorage, i)
-    if (key && isGuarded(key)) keys.push(key)
+    if (key && take(key)) keys.push(key)
   }
   return keys
 }
@@ -399,9 +528,13 @@ function readMeta(): VaultMeta | null {
     return null
   }
 }
+function takeCover(meta: VaultMeta | null): void {
+  scopeNow = meta?.scope ?? 'all'
+  areasNow = new Set(Array.isArray(meta?.areas) ? meta.areas : DEFAULT_AREAS)
+}
 function writeMeta(meta: VaultMeta | null): void {
   if (!raw) return
-  scopeNow = meta?.scope ?? 'all'
+  takeCover(meta)
   if (meta) raw.set.call(localStorage, META, JSON.stringify(meta))
   else raw.remove.call(localStorage, META)
 }
@@ -493,12 +626,14 @@ export interface VaultSettings {
   shared: number | null
   method: VaultMethod
   scope: VaultScope
+  areas: VaultArea[]
+  flip: boolean
 }
 
 /** The settings of the PIN, when one is set. */
 export function vaultSettings(): VaultSettings | null {
   const meta = readMeta()
-  return meta ? { method: methodOf(meta), scope: meta.scope ?? 'all', idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null, shared: meta.shared?.at ?? null } : null
+  return meta ? { method: methodOf(meta), scope: meta.scope ?? 'all', areas: [...(meta.areas ?? DEFAULT_AREAS)], flip: meta.flip === true, idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null, shared: meta.shared?.at ?? null } : null
 }
 
 /* -- One PIN for every device (1.3.1, the Drive side in `vaultShare.ts`) ------------------------------------- */
@@ -545,11 +680,14 @@ export async function adoptShared(pin: string, lock: SharedLock, at: number): Pr
   const idle = readMeta()?.idle ?? 0
   // What is locked is this device's own choice; a device without a PIN begins with the two tabs.
   const scope = readMeta()?.scope ?? 'tabs'
+  const areas = readMeta()?.areas ?? [...DEFAULT_AREAS]
+  const flip = readMeta()?.flip
   const hadBio = Boolean(readMeta()?.bio)
   openingKey = old
   dataKey = key
   scopeNow = scope
-  const next: VaultMeta = { v: 1, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, idle, scope, method: methodOf(lock), digits: lock.digits === true, ...(lock.length ? { length: lock.length } : {}), shared: { at } }
+  areasNow = new Set(areas)
+  const next: VaultMeta = { v: 1, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, idle, scope, areas, ...(flip ? { flip } : {}), method: methodOf(lock), digits: lock.digits === true, ...(lock.length ? { length: lock.length } : {}), shared: { at } }
   // The way to the key lies there before anything is sealed with it.
   if (!old) writeMeta(next)
   try {
@@ -594,6 +732,12 @@ export function lockNow(): void {
   // The key stays until the page is gone: what is written while it unloads must still be sealed.
   window.location.reload()
 }
+export function setVaultFlip(flip: boolean): void {
+  const meta = readMeta()
+  if (!meta || !dataKey) return
+  writeMeta({ ...meta, flip })
+  publish()
+}
 export function setVaultIdle(idle: number): void {
   const meta = readMeta()
   if (!meta || !dataKey) return
@@ -601,14 +745,24 @@ export function setVaultIdle(idle: number): void {
   publish()
 }
 
-/** Runs once the guarded data changed form: the copies beside `localStorage` are written again (lesenStore, sondraDb). */
-const resealers = new Set<() => Promise<void>>()
-export function onReseal(job: () => Promise<void>): () => void {
-  resealers.add(job)
+/**
+ * Runs once the guarded data changed form: the copies beside `localStorage` are written again — `lists` the database
+ * and „Lesen“ (`lesenStore`, `sondraDb`), `files` the pictures and the cover cache (1.3.10).
+ */
+type Reseal = 'lists' | 'files'
+const resealers = new Map<() => Promise<void>, Reseal>()
+export function onReseal(job: () => Promise<void>, kind: Reseal = 'lists'): () => void {
+  resealers.set(job, kind)
   return () => resealers.delete(job)
 }
-async function resealCopies(): Promise<void> {
-  for (const job of resealers) await job().catch(() => undefined)
+/** The parts with copies of their own may not be loaded yet (the gallery is, once it is opened): `main.tsx` says how. */
+let loadHolders: () => Promise<unknown> = async () => undefined
+export function setCopyHolders(load: () => Promise<unknown>): void {
+  loadHolders = load
+}
+async function resealCopies(only?: Reseal): Promise<void> {
+  await loadHolders().catch(() => undefined)
+  for (const [job, kind] of resealers) if (!only || kind === only) await job().catch((error) => console.error('Sperre: eine Kopie liess sich nicht neu schreiben', error))
 }
 
 /** Rewrites every guarded key of `localStorage` as the vault now says (sealed with a data key, plain without). */
@@ -628,8 +782,9 @@ function rewriteLocal(from: Uint8Array | null): void {
     }
     if (plain === null) continue
     try {
-      raw.set.call(localStorage, key, sealText(plain))
+      raw.set.call(localStorage, key, sealWith(plain))
     } catch {
+      if (key === FILE_KEY) continue
       // Too big for this browser once sealed: the copy in IndexedDB (sealed below) stays.
       raw.remove.call(localStorage, key)
     }
@@ -638,16 +793,18 @@ function rewriteLocal(from: Uint8Array | null): void {
 }
 
 /** Sets a new PIN — or, with one already given, changes it. Everything guarded is sealed at once. */
-export async function setPin(pin: string, idle = 0, { method, scope = 'tabs' }: { method?: VaultMethod; scope?: VaultScope } = {}): Promise<void> {
+export async function setPin(pin: string, idle = 0, { method, scope = 'tabs', areas = DEFAULT_AREAS }: { method?: VaultMethod; scope?: VaultScope; areas?: readonly VaultArea[] } = {}): Promise<void> {
   if (vaultSet() && !dataKey) throw new Error('locked')
   const key = dataKey ?? random(32)
   const before = readMeta()
   const meta = await wrap(pin, key, before?.idle ?? idle, method ?? (/^\d+$/.test(pin) ? 'pin' : 'password'))
   const fresh = !dataKey
   dataKey = key
+  // Whoever just chose it is here: what is locked by itself shows until the lock closes.
+  if (fresh) privateOpen = true
   // A new PIN wraps the same data key: the fingerprint's copy stays good, and a PIN shared with the account stays
   // shared (the next write to Drive carries the new wrapping).
-  writeMeta({ ...meta, scope: before?.scope ?? scope, ...(before?.bio ? { bio: before.bio } : {}), ...(before?.shared ? { shared: before.shared } : {}) })
+  writeMeta({ ...meta, scope: before?.scope ?? scope, areas: before?.areas ?? [...areas], ...(before?.flip ? { flip: true } : {}), ...(before?.bio ? { bio: before.bio } : {}), ...(before?.shared ? { shared: before.shared } : {}) })
   publish()
   if (fresh) {
     rewriteLocal(null)
@@ -692,8 +849,10 @@ export function onForget(job: () => Promise<void>): () => void {
 }
 export async function forgetAll(): Promise<void> {
   if (!raw) return
+  await loadHolders().catch(() => undefined)
+  const lists = covers('lists')
   for (const key of guardedKeys()) raw.remove.call(localStorage, key)
-  for (const name of ['sondra-lesen-daten', 'sondra-datenbank']) {
+  for (const name of ['sondra-tresor', ...(lists ? ['sondra-lesen-daten', 'sondra-datenbank'] : [])]) {
     await new Promise<void>((resolve) => {
       try {
         const request = indexedDB.deleteDatabase(name)

@@ -9,7 +9,9 @@
  * rounds never write the file over each other; `lesenStep` is the „Lesen“
  * half of it. What goes: the places in the chapters, the stars, notes, tags,
  * covers and the way each series is read, the general settings, the links to
- * Comick titles. Rounds run when Lesen opens and 2.5 s after any change.
+ * Comick titles. Rounds run when Sondra starts and when Lesen opens, 2.5 s after any change, at once when the
+ * page is left or put away, each minute while it is open, and whenever Sondra comes back to the front.
+ * A device signed in to Comick sends on what a round brought (`reportFromDatabase` in `comick.ts`).
  *
  * The talk to Drive is `LesenIo`, so the rounds can be tested without Drive
  * (`npm run verify:lesen-drive`); `lesenDriveIo.ts` is the real one.
@@ -152,6 +154,16 @@ export async function syncLesenNow(io: LesenIo): Promise<void> {
 /** Rounds after changes: watches what is kept, and syncs once things have been quiet for a moment. */
 export function watchLesen(io: LesenIo): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
+  // What waits goes now: the page is left or put away, and the next device may be picked up in a moment (1.3.10).
+  const flush = () => {
+    if (!timer) return
+    clearTimeout(timer)
+    timer = null
+    if (io.ready()) void syncLesen(io, { quiet: true })
+  }
+  const away = () => document.visibilityState === 'hidden' && flush()
+  const page = typeof document === 'undefined' ? null : document
+  page?.addEventListener('visibilitychange', away)
   const stop = onLesenChange(() => {
     if (applying || !io.ready()) return
     if (timer) clearTimeout(timer)
@@ -162,6 +174,19 @@ export function watchLesen(io: LesenIo): () => void {
   })
   return () => {
     stop()
-    if (timer) clearTimeout(timer)
+    page?.removeEventListener('visibilitychange', away)
+    flush()
   }
+}
+
+/**
+ * While „Lesen“ stands open another device may be reading too: a look now and each minute. It costs one small question
+ * while the file is the same (`sharedRound`).
+ */
+export function lookForLesen(io: LesenIo): () => void {
+  void syncLesen(io)
+  const timer = setInterval(() => {
+    if (document.visibilityState === 'visible' && io.ready()) void syncLesen(io, { quiet: true })
+  }, 60_000)
+  return () => clearInterval(timer)
 }

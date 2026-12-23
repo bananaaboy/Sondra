@@ -1216,3 +1216,116 @@ table,
   contain-intrinsic-size: auto 76px;
   overflow-clip-margin: 8px;
 }
+
+/* --- Books („Lesen“, EPUB, 1.3.10) ---------------------------------------
+   The book's own stylesheet is never applied: what of it carries meaning
+   (italic, centred …) is set on the elements by `lib/bookPage.ts`. This is
+   how text stands otherwise — paragraphs by their first line, as in print,
+   not by gaps. The paper follows the theme or is chosen for books alone. */
+.book-paper {
+  --paper: var(--color-canvas);
+  --paper-ink: var(--color-prose);
+  --paper-soft: var(--color-muted);
+  --paper-line: var(--color-rule);
+  --paper-link: var(--color-ink);
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+.book-paper[data-paper='hell'] {
+  --paper: #f8faf8;
+  --paper-ink: #111a14;
+  --paper-soft: #4e6355;
+  --paper-line: #a7bca9;
+  --paper-link: #0b4a22;
+}
+.book-paper[data-paper='dunkel'] {
+  --paper: #0a110d;
+  --paper-ink: #e4ede6;
+  --paper-soft: #adc2b2;
+  --paper-line: #5d7364;
+  --paper-link: #a6ecb9;
+}
+.book-room {
+  padding: max(68px, calc(var(--edge-top) + 24px)) max(24px, var(--edge-right)) max(68px, calc(var(--edge-bottom) + 34px)) max(24px, var(--edge-left));
+}
+.book-room > * {
+  max-width: var(--book-measure);
+  margin-inline: auto;
+  font-size: var(--book-size);
+}
+@media (max-width: 639px) {
+  .book-room {
+    padding-top: max(34px, calc(var(--edge-top) + 18px));
+    padding-bottom: max(44px, calc(var(--edge-bottom) + 26px));
+  }
+}
+.book-text {
+  font-size: var(--book-size);
+  line-height: var(--book-leading);
+  overflow-wrap: break-word;
+  hyphens: auto;
+  color: var(--paper-ink);
+}
+.book-serif {
+  font-family: Georgia, 'Noto Serif', 'Times New Roman', ui-serif, serif;
+}
+.book-columns {
+  height: 100%;
+  width: 100%;
+  columns: 1;
+  column-fill: auto;
+  will-change: transform;
+}
+@media (min-width: 1000px) {
+  .book-room[data-double] .book-columns {
+    columns: 2;
+  }
+}
+.book-text p {
+  margin: 0;
+  text-indent: 1.5em;
+  orphans: 2;
+  widows: 2;
+}
+.book-text :is(h1, h2, h3, h4, h5, h6, hr, blockquote, figure, ul, ol, table) + p,
+.book-text div > p:first-child {
+  text-indent: 0;
+}
+.book-text :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.4em 0 0.8em;
+  color: var(--paper-ink);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: start;
+  hyphens: manual;
+  break-after: avoid;
+  break-inside: avoid;
+}
+.book-text h1 { font-size: 1.5em; }
+.book-text h2 { font-size: 1.3em; }
+.book-text h3 { font-size: 1.15em; }
+.book-text :is(h4, h5, h6) { font-size: 1em; }
+.book-text :is(blockquote, figure, pre, table) { margin: 1em 0; }
+.book-text blockquote { padding-inline-start: 1.5em; }
+.book-text :is(ul, ol) { margin: 0.8em 0; padding-inline-start: 1.6em; }
+.book-text ul { list-style: disc; }
+.book-text ol { list-style: decimal; }
+.book-text hr { margin: 1.6em auto; width: 30%; border: 0; border-top: 1px solid var(--paper-line); }
+.book-text pre { overflow-x: auto; font-family: var(--font-value); font-size: 0.85em; white-space: pre-wrap; }
+.book-text a { color: var(--paper-link); text-decoration: underline; text-decoration-color: var(--paper-line); text-underline-offset: 3px; }
+.book-text :is(td, th) { padding: 0.3em 0.6em; border-bottom: 1px solid var(--paper-line); text-align: start; }
+.book-text :is(sup, sub) { line-height: 0; }
+.book-text rt { font-size: 0.5em; }
+.book-text figcaption { font-size: 0.85em; color: var(--paper-soft); }
+/* A picture is never taller than the page it stands on, nor cut by its edge. */
+.book-text img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 160px);
+  margin: 0.6em auto;
+  object-fit: contain;
+  break-inside: avoid;
+}
+.book-text :is(p, span, a) img { display: inline-block; margin: 0; vertical-align: middle; }

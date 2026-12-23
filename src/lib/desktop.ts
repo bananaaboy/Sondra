@@ -176,7 +176,9 @@ export interface AppBridge {
   /** Prevents OS sleep during long downloads. */
   setPowerSaveBlocker?: (active: boolean) => Promise<boolean>
   /** Told when the window is minimised or comes back; missing before 1.1.23, where the page being hidden stands in. */
-  onWindowState?: (callback: (state: 'minimized' | 'restored') => void) => () => void
+  onWindowState?: (callback: (state: 'minimized' | 'restored' | 'closed') => void) => () => void
+  /** 1.3.10: what closing the window means, and what goes on behind it (desktop/background.mjs, `lib/background.ts`). */
+  background?: (action: 'state' | 'set' | 'work', value?: unknown) => Promise<{ available: boolean; mode: 'ask' | 'keep' | 'quit' }>
   /** 1.3.9: the window stays unseen after minimising until the page has drawn (`lib/privacyCover.ts`). */
   privacy?: (action: 'armed' | 'painted', on?: boolean) => void
   updateState: () => Promise<UpdateState>

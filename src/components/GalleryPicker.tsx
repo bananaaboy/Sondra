@@ -32,6 +32,8 @@ export async function coverFromGallery(item: GalleryItem): Promise<string> {
 }
 
 export function GalleryPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (cover: string) => void }) {
+  const { closed, privateHidden } = useVault()
+  const shut = closed.has('gallery')
   const [folders, setFolders] = useState<GalleryFolder[]>([])
   const [current, setCurrent] = useState(SCREENSHOTS)
   const [items, setItems] = useState<GalleryItem[] | null>(null)
@@ -39,9 +41,9 @@ export function GalleryPicker({ open, onClose, onPick }: { open: boolean; onClos
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (!open) return
-    void listFolders().then(setFolders)
-  }, [open])
+    if (!open || shut) return
+    void listFolders().then((list) => setFolders(list.filter((folder) => !folder.closed)))
+  }, [open, shut, privateHidden])
   const folder = folders.find((entry) => entry.id === current) ?? folders[0] ?? null
   useEffect(() => {
     if (!open || !folder) return
@@ -71,7 +73,8 @@ export function GalleryPicker({ open, onClose, onPick }: { open: boolean; onClos
   return (
     <Dialog open={open} onClose={onClose} title="Cover aus der Galerie" size="lg">
       <div className="flex flex-col gap-[16px]">
-        <div role="tablist" aria-label="Ordner der Galerie" className="flex flex-wrap gap-[8px]">
+        {shut ? <Locked area="gallery" ask /> : null}
+        <div hidden={shut} role="tablist" aria-label="Ordner der Galerie" className="flex flex-wrap gap-[8px]">
           {folders.map((entry) => (
             <button
               key={entry.id}
@@ -95,7 +98,7 @@ export function GalleryPicker({ open, onClose, onPick }: { open: boolean; onClos
             Wird als Cover übernommen …
           </p>
         ) : null}
-        {items === null ? (
+        {shut ? null : items === null ? (
           <p role="status" className="m-0 text-small text-prose">
             Lädt …
           </p>

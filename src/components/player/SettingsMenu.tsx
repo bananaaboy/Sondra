@@ -30,6 +30,7 @@ import {
   type SleepTimer,
 } from '../../lib/player'
 import { hasWindowEvents, setPauseOnMinimize, usePauseOnMinimize } from '../../lib/pauseOnMinimize'
+import { SPEECH_LANGUAGES, SPEECH_MODELS } from '../../lib/transcribe'
 
 export type Quality = 'original' | number
 
@@ -67,7 +68,10 @@ export interface TrackState {
   making: boolean
 }
 
-type Page = 'main' | 'quality' | 'rate' | 'captions' | 'audio' | 'picture' | 'sound' | 'playback' | 'opening' | 'marks'
+/** Listening for the words of what plays (1.3.10): under way, done (`made`: which text), or not possible. */
+export type ListeningState = { id: string; busy: true; words: string; fraction: number | null } | { id: string; busy: false; made?: number; problem?: string }
+
+export type Page = 'main' | 'quality' | 'rate' | 'captions' | 'audio' | 'picture' | 'sound' | 'playback' | 'opening' | 'marks'
 
 const TITLES: Record<Exclude<Page, 'main'>, string> = {
   quality: 'Qualität',
@@ -293,6 +297,12 @@ export function SettingsMenu({
   captions,
   onCaption,
   onLoadCaptions,
+  onSecondCaption,
+  listening,
+  onListen,
+  onStopListening,
+  onSaveText,
+  page: asked,
   audio,
   onAudio,
   opening,
@@ -321,7 +331,15 @@ export function SettingsMenu({
   onQuality: (quality: Quality) => void
   /** Ask FFmpeg what is in the file, for qualities and sound tracks. */
   onProbe: () => void
-  captions: { tracks: string[]; current: number }
+  captions: { tracks: string[]; current: number; second: number }
+  onSecondCaption: (index: number) => void
+  listening: ListeningState | null
+  /** Missing where there is no file to listen to (a stream). */
+  onListen?: (choice: { model: string; language: string }) => void
+  onStopListening: () => void
+  onSaveText: (index: number) => void
+  /** Opens on this page instead of the first. */
+  page?: Page
   onCaption: (index: number) => void
   onLoadCaptions: () => void
   audio: TrackState
@@ -348,7 +366,8 @@ export function SettingsMenu({
   onZoom?: (direction: 1 | -1 | 0) => void
   onClose: () => void
 }) {
-  const [page, setPage] = useState<Page>('main')
+  const [page, setPage] = useState<Page>(asked ?? 'main')
+  const titleOf = (name: Page) => (name === 'main' ? 'Einstellungen' : name === 'captions' && kind === 'audio' ? 'Liedtext' : TITLES[name])
   const pauseOnMinimize = usePauseOnMinimize((state) => state.on)
   const box = useRef<HTMLDivElement>(null)
 
@@ -431,7 +450,7 @@ export function SettingsMenu({
     <>
       {/* Mobile backdrop */}
       <div
-        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] sm:hidden"
+        className="fixed inset-0 z-40 bg-black/60 sm:hidden"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -447,7 +466,7 @@ export function SettingsMenu({
       >
         {/* Mobile handle & title header */}
         <div className="flex sm:hidden items-center justify-between border-b border-stage-line/50 px-[16px] py-[10px]">
-          <span className="text-small font-semibold text-stage-ink">{page === 'main' ? 'Einstellungen' : TITLES[page]}</span>
+          <span className="text-small font-semibold text-stage-ink">{titleOf(page)}</span>
           <button
             type="button"
             aria-label="Schliessen"
@@ -473,7 +492,11 @@ export function SettingsMenu({
           <>
             <MainRow label="Qualität" value={qualityValue} onClick={() => open('quality')} hidden={kind !== 'video'} />
             <MainRow label="Tempo" value={rateLabel(settings.rate)} onClick={() => open('rate')} />
-            <MainRow label="Untertitel" value={captions.current >= 0 ? captions.tracks[captions.current] ?? 'An' : 'Aus'} onClick={() => open('captions')} hidden={kind !== 'video'} />
+            <MainRow
+              label={kind === 'audio' ? 'Liedtext' : 'Untertitel'}
+              value={captions.current >= 0 && captions.tracks[captions.current] ? [captions.tracks[captions.current], captions.tracks[captions.second]].filter(Boolean).join(' + ') : 'Aus'}
+              onClick={() => open('captions')}
+            />
             <MainRow
               label="Tonspur"
               value={audio.status === 'ready' ? audio.tracks[audio.current] ?? '—' : audio.status === 'pending' ? 'wird geprüft …' : 'Standard'}
@@ -532,17 +555,33 @@ export function SettingsMenu({
               ))}
               <button type="button" className={ROW} onClick={onLoadCaptions}>
                 <span className="w-[14px]" />
-                <span className="flex-1 text-stage-ink underline decoration-stage-line underline-offset-[3px]">Datei laden (.srt, .vtt) …</span>
+                <span className="flex-1 text-stage-ink underline decoration-stage-line underline-offset-[3px]">{kind === 'audio' ? 'Datei laden (.lrc, .srt, .vtt) …' : 'Datei laden (.srt, .vtt) …'}</span>
               </button>
             </Group>
-            <Group title="Grösse">
-              {SIZES.map((size) => (
-                <Option key={size.id} label={size.label} selected={settings.captionSize === size.id} onClick={() => update({ captionSize: size.id })} />
-              ))}
-            </Group>
-            <Group>
-              <Switch label="Dunkler Hintergrund" hint="Besser lesbar auf hellen Bildern" on={settings.captionBackground} onChange={(captionBackground) => update({ captionBackground })} />
-            </Group>
+            {kind === 'video' && captions.current >= 0 && captions.tracks.length > 1 ? (
+              <Group title="Zweite Sprache dazu">
+                <Option label="Keine" selected={captions.second < 0} onClick={() => onSecondCaption(-1)} />
+                {captions.tracks.map((label, index) =>
+                  index === captions.current ? null : <Option key={label + index} label={label} selected={captions.second === index} onClick={() => onSecondCaption(index)} />,
+                )}
+                {captions.second >= 0 ? (
+                  <Switch label="Zweite Sprache oben im Bild" hint="Sonst steht sie unter der ersten" on={settings.captionSecond === 'oben'} onChange={(top) => update({ captionSecond: top ? 'oben' : 'unten' })} />
+                ) : null}
+              </Group>
+            ) : null}
+            {onListen ? <ListenGroup kind={kind} listening={listening} onListen={onListen} onStop={onStopListening} onSave={onSaveText} /> : null}
+            {kind === 'video' ? (
+              <>
+                <Group title="Grösse">
+                  {SIZES.map((size) => (
+                    <Option key={size.id} label={size.label} selected={settings.captionSize === size.id} onClick={() => update({ captionSize: size.id })} />
+                  ))}
+                </Group>
+                <Group>
+                  <Switch label="Dunkler Hintergrund" hint="Besser lesbar auf hellen Bildern" on={settings.captionBackground} onChange={(captionBackground) => update({ captionBackground })} />
+                </Group>
+              </>
+            ) : null}
           </>
         ) : null}
 
@@ -860,5 +899,86 @@ export function SettingsMenu({
       </div>
     </div>
     </>
+  )
+}
+
+const kept = (key: string, fallback: string) => {
+  try {
+    return localStorage.getItem(key) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** The words by listening: the same model, language and choice as in the subtitle tool. */
+function ListenGroup({ kind, listening, onListen, onStop, onSave }: { kind: 'video' | 'audio'; listening: ListeningState | null; onListen: (choice: { model: string; language: string }) => void; onStop: () => void; onSave: (index: number) => void }) {
+  const [model, setModel] = useState(() => kept('sondra:sprachmodell', SPEECH_MODELS[0].id))
+  const [language, setLanguage] = useState(() => kept('sondra:sprache', 'auto'))
+  const chosen = SPEECH_MODELS.find((entry) => entry.id === model) ?? SPEECH_MODELS[0]
+  const keep = (key: string, value: string) => {
+    try {
+      localStorage.setItem(key, value)
+    } catch {
+      // Then it is asked again next time.
+    }
+  }
+  return (
+    <Group title={kind === 'audio' ? 'Aus dem Lied erkennen' : 'Aus dem Ton erkennen'}>
+      {listening?.busy ? (
+        <div className="flex flex-col gap-[8px] px-[16px] py-[10px]" role="status">
+          <p className="m-0 flex justify-between gap-[12px] text-small text-stage-ink">
+            {listening.words}
+            <span className="value">{listening.fraction === null ? '' : `${Math.round(listening.fraction * 100)} %`}</span>
+          </p>
+          <span className="h-[3px] overflow-hidden rounded-pill bg-stage-line">
+            <span className="block h-full origin-left bg-stage-accent transition-transform duration-200" style={{ transform: `scaleX(${listening.fraction ?? 0})` }} />
+          </span>
+          <button type="button" onClick={onStop} className="press self-start text-small text-stage-ink underline decoration-stage-line underline-offset-[3px]">
+            Abbrechen
+          </button>
+        </div>
+      ) : (
+        <>
+          {SPEECH_MODELS.map((entry) => (
+            <Option key={entry.id} label={entry.label} selected={chosen.id === entry.id} onClick={() => (setModel(entry.id), keep('sondra:sprachmodell', entry.id))} />
+          ))}
+          <label className={`${ROW} cursor-pointer`}>
+            <span className="flex-1">Sprache</span>
+            <select
+              value={language}
+              onChange={(event) => (setLanguage(event.target.value), keep('sondra:sprache', event.target.value))}
+              className="max-w-[170px] rounded-nav border-0 bg-white/10 px-[8px] py-[4px] text-small text-stage-ink [&>option]:bg-stage"
+            >
+              {SPEECH_LANGUAGES.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className={ROW} data-listen onClick={() => onListen({ model: chosen.id, language })}>
+            <span className="w-[14px]" />
+            <span className="flex-1 text-stage-ink underline decoration-stage-line underline-offset-[3px]">{kind === 'audio' ? 'Liedtext erkennen' : 'Untertitel erkennen'}</span>
+          </button>
+          {listening?.made !== undefined ? (
+            <div className="flex items-baseline justify-between gap-[12px] px-[16px] py-[6px] text-small text-stage-ink" role="status">
+              Erkannt.
+              <button type="button" onClick={() => onSave(listening.made!)} className="press underline decoration-stage-line underline-offset-[3px]">
+                {kind === 'audio' ? 'Als .lrc speichern' : 'Als .vtt speichern'}
+              </button>
+            </div>
+          ) : null}
+          {listening?.problem ? (
+            <p role="alert" className="m-0 px-[16px] py-[6px] text-small text-stage-ink">
+              ! {listening.problem}
+            </p>
+          ) : null}
+          <p className="m-0 px-[16px] pb-[8px] pt-[6px] text-micro leading-[1.45] text-stage-muted">
+            Das Sprachmodell kommt beim ersten Mal von Hugging Face (rund {Math.round(chosen.bytes / 1_000_000)} MB) und rechnet dann hier; der Ton verlässt dieses Gerät nicht.
+            {kind === 'audio' ? ' Gesang versteht es schlechter als Sprache. Speichern Sie den Text neben dem Lied, dann ist er beim nächsten Mal wieder da.' : ''}
+          </p>
+        </>
+      )}
+    </Group>
   )
 }

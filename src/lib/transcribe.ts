@@ -50,6 +50,9 @@ export const SPEECH_LANGUAGES: { id: string; label: string }[] = [
   { id: 'sr', label: 'Serbisch' },
   { id: 'hr', label: 'Kroatisch' },
   { id: 'ta', label: 'Tamil' },
+  { id: 'ja', label: 'Japanisch' },
+  { id: 'ko', label: 'Koreanisch' },
+  { id: 'zh', label: 'Chinesisch' },
 ]
 
 /** One channel at 16 kHz, resampled by the browser's own resampler. */

@@ -42,7 +42,7 @@ export async function listenTo(
   file: Blob,
   name: string,
   { model, language, signal, onStage }: { model: string; language: string; signal?: AbortSignal } & ListenHandlers,
-): Promise<{ srt: string; cues: number }> {
+): Promise<{ srt: string; cues: number; lines: TranscriptSegment[] }> {
   const samples = await speechSamplesOf(file, name, signal, (fraction) => onStage?.({ kind: 'sound', fraction }))
   const segments: TranscriptSegment[] = await transcribe(samples, {
     model,
@@ -53,5 +53,5 @@ export async function listenTo(
   })
   const cues = toCues(segments).filter((cue) => cue.text.trim())
   if (cues.length === 0) throw new Error('Es wurde keine Sprache erkannt.')
-  return { srt: toSrt(cues), cues: cues.length }
+  return { srt: toSrt(cues), cues: cues.length, lines: cues }
 }

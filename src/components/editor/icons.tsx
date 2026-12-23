@@ -183,3 +183,22 @@ export const IconRedo = (
     <path d="M13 5l3.5 3.5L13 12M16.5 8.5H8a4.5 4.5 0 000 9h1" />
   </EditorIcon>
 )
+
+export const IconEnlarge = (
+  <EditorIcon>
+    <path d="M3.5 11v5.5H9M16.5 9V3.5H11M3.8 16.2l5-5M16.2 3.8l-5 5" />
+  </EditorIcon>
+)
+
+export const IconText = (
+  <EditorIcon>
+    <path d="M3 6.5V3.5h3M14 3.5h3v3M17 13.5v3h-3M6 16.5H3v-3M6.8 7h6.4M10 7v6.4" />
+  </EditorIcon>
+)
+
+export const IconPlace = (
+  <EditorIcon>
+    <path d="M10 17s5-4.6 5-8.6a5 5 0 10-10 0C5 12.4 10 17 10 17z" />
+    <path d="M10 10.2a1.9 1.9 0 100-3.8 1.9 1.9 0 000 3.8z" />
+  </EditorIcon>
+)

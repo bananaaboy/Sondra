@@ -87,6 +87,24 @@ check "Teilen" "Geteilt oder geöffnet: 1 Datei(en)" \
 check "Zurück von Google" "Zurück von der Anmeldung bei Google" \
   -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "ch.lizge.sondra://angemeldet?state=app.probe\&code=probe"
 
+# A tap on a widget (1.3.10): the same address with the part it leads to; and both widgets, known to Android and drawn.
+check "Widget angetippt" "Adresse: https://sondra.lizge.ch/#lesen/neu" \
+  -a android.intent.action.VIEW -d "https://sondra.lizge.ch/#lesen/neu" "${main[@]}"
+widgets="$(adb shell dumpsys appwidget)"
+for one in WidgetNext WidgetNew; do
+  grep -q "$pkg/.*$one" <<< "$widgets" || fail "Widgets: Android kennt $one nicht"
+done
+adb logcat -c
+adb shell am broadcast -n "$pkg/.WidgetProbe" > /dev/null
+probe=""
+for _ in $(seq 1 20); do
+  probe="$(adb logcat -d | grep -o "SondraApp: Widget-Probe: .*" || true)"
+  [ -n "$probe" ] && break
+  sleep 1
+done
+echo "$probe"
+grep -q "Widget-Probe: gezeichnet" <<< "$probe" || fail "Widgets: sie lassen sich nicht zeichnen"
+
 # Cold again, with the page's state gone: the start must still hold.
 adb shell am force-stop "$pkg"
 check "Neustart" "Seite geladen: https://sondra.lizge.ch/" \

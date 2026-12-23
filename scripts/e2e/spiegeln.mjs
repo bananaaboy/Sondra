@@ -36,7 +36,7 @@ const hideUsb = () => Object.defineProperty(Navigator.prototype, 'usb', { get: (
   await page.waitForTimeout(700)
   const labels = await page.locator('[data-tab]').allInnerTexts()
   check('Reiter: zwölf Einträge, nichts hinter „Mehr“', labels.length === 12 && (await page.getByRole('button', { name: /^Mehr/ }).count()) === 0, labels.join(' | '))
-  check('Reiter: Geräte fasst zwei Ansichten; Kalender (4.12.2026), Galerie, Abspielen und Ordner sind eigene Reiter', (await page.locator('[data-family]').count()) === 1 && ['Merkliste', 'Kalender', 'Galerie', 'Abspielen', 'Ordner'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
+  check('Reiter: Geräte und Ordner (mit dem Tresor, 1.3.10) fassen je zwei Ansichten; Kalender, Galerie und Abspielen sind eigene Reiter', (await page.locator('[data-family]').count()) === 2 && ['Merkliste', 'Kalender', 'Galerie', 'Abspielen', 'Ordner'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
   check('Reiter: Gruppen Bearbeiten, Ton, Aufnehmen', ['Bearbeiten', 'Ton', 'Aufnehmen'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
 
   const group = page.locator('[data-group="ton"]')
@@ -178,11 +178,13 @@ for (const [label, withoutPip] of [['Bild-in-Bild', false], ['einfaches Fenster'
   const canvas = view.locator('canvas')
   const cb = await canvas.boundingBox()
   await page.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 4)
-  await page.mouse.click(cb.x + 20, cb.y + 20, { button: 'right' })
-  await page.mouse.click(cb.x + 20, cb.y + 20, { button: 'middle' })
+  // Halfway down: the top corner may lie under the sticky header once the page has scrolled.
+  await page.mouse.click(cb.x + 20, cb.y + cb.height / 2, { button: 'right' })
+  await page.mouse.click(cb.x + 20, cb.y + cb.height / 2, { button: 'middle' })
   await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2)
   await page.mouse.wheel(0, 200)
-  await page.waitForTimeout(200)
+  // On a busy machine the wheel arrives later than 200 ms.
+  for (let i = 0; i < 20 && !(await log()).some((e) => e[0] === 'scroll'); i += 1) await page.waitForTimeout(100)
   entries = await log()
   const touches = entries.filter((e) => e[0] === 'touch')
   check(`${label}: Klick ist Tippen`, touches.length >= 2 && touches[0][1] === 'down' && Math.abs(touches[0][2] - 50) <= 2 && Math.abs(touches[0][3] - 25) <= 2, JSON.stringify(touches.slice(0, 2)))

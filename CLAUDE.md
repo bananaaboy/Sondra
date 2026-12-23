@@ -107,7 +107,7 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   zu wischen; vorher endete die Zeile auf jedem Laptop in „Miki…“.
 - **Nichts steht vor der Seite.** FFmpeg lädt im Hintergrund, nie hinter einem
   Ladebildschirm. Ein Werkzeug, das wartet, zeigt das Warten bei sich. Jedes
-  Werkzeug ist ein eigener Chunk (`React.lazy` in `Dashboard.tsx`) und wird
+  Werkzeug ist ein eigener Chunk (`later` in `Dashboard.tsx`, seit 1.3.10 statt `React.lazy`) und wird
   erst beim Öffnen geholt, der Rest im Leerlauf; ein neues Panel gehört in
   `TOOLS` dort, nicht als statischer Import. **Auf einem Telefon wird nichts
   vorgeholt** (`FETCH_LIGHT` in `lib/desktop.ts`: Android, iPhone/iPad oder
@@ -1554,7 +1554,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Ziffern sind eine Million Versuche, PBKDF2 bremst nur); das Warten nach fünf Fehlversuchen (30 s, verdoppelt, bis
   eine Stunde, `sondra:sperre:fehl`) ist Höflichkeit, kein Schloss. Vergessen heisst löschen (`forgetAll`: die
   geschützten Schlüssel und beide IndexedDB-Datenbanken; Drive bringt seine Kopie bei der nächsten Runde zurück).
-  **Nicht geschützt:** was in Drive oder Anytype liegt (deren Anmeldung schützt es), der Zwischenspeicher der Cover
+  **Nicht geschützt** (seit 1.3.10 anders: je Bereich, siehe dort): was in Drive oder Anytype liegt (deren Anmeldung schützt es), der Zwischenspeicher der Cover
   und Kapitelnamen (`sondra-lesen-cache`), die Galerie, die Sitzung, die Einstellungen der Quellen und die Liste
   der geladenen Kapitel in der Android-App. `verify:sperre` (Siegel, Shim, falscher PIN, Warten, manipuliertes
   Siegel, Entfernen), Szenario „sperre“ (roh gelesen: nichts lesbar in `localStorage` und beiden IndexedDB-Kopien;
@@ -1947,6 +1947,49 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   nimmt der Dienst der App dieselbe Spur als Stream (`looseSelectors`; die Brücke meldet den Fehler nur). Mit echtem yt-dlp gelaufen: YouTube,
   Dailymotion, Apples und Mux’ Teststreams — alle mit Bild und Ton. **Spenden ruhen** (unten). **Nicht gelaufen:** auf
   einem Telefon, in der gebauten Windows-App, gegen echtes Google Drive, mit echtem Fingerabdruck oder Gesicht.
+- **1.3.10** (23.12.2026; Szenarien „sperre-bereiche“, „tresor“, „fernbedienung“, „untertitel“, „ziele“, „buch“,
+  „bilder“, „geplant“, „widgets“, „lesen-abgleich“; `verify:together`, `verify:timed-text`, `verify:sequel`,
+  `verify:epub`, `verify:photo`, `verify:background`): **Die Sperre gilt je Bereich** (`areas` in `lib/vault.ts`, Wörter in
+  `vaultAreas.ts`): Merkliste/Kalender/„Lesen“, Galerie, Ordner, Geräte (diese vier vorgewählt), Player, Heruntergeladenes,
+  Sitzung, gespiegeltes Handy; „Alles“ bleibt als eigene Wahl. `areaClosed(area)` fragt, ob etwas gerade dahinter steht,
+  `seals(area)`, ob es verschlüsselt wird. Bilder und Dateien (Galerie, Zwischenspeicher von „Lesen“, Tresor) versiegelt ein
+  eigener Schlüssel (`vaultFiles.ts`, AES-GCM), den die Sperre einwickelt — eine neue PIN schreibt nichts Grosses neu.
+  **Nur ausgeblendet, nicht verschlüsselt:** Dateien eines Ordners, die Sitzung, einzeln gesperrte Serien; die Seite sagt es.
+  **Einzelnes sperren** (`locked` an Serie oder Galerie-Ordner, `privateHidden`): fragt noch einmal, was auch offen ist.
+  **Sofort sperren** (`lockNow.ts`): Schloss in der Kopfzeile, Strg+Umschalt+L, Handy aufs Gesicht (`DeviceMotionEvent`, nur
+  solange es etwas zu sperren gibt); erst hält an, was spielt. **Tresor** (`#tresor`, `lib/tresor.ts`, `SafePanel.tsx`):
+  Dateien in versiegelten Stücken zu 1 MB in IndexedDB `sondra-tresor`, je Stück an Datei und Nummer gebunden; Filme spielen
+  per Range über den Service Worker, der die Seite fragt; nur auf diesem Gerät, keine Sicherung; im Reiter „Ordner“ die
+  zweite Ansicht (`family()`). Vergessen löscht ihn.
+  **Fernbedienung und „Gemeinsam schauen“** (`deviceLink.ts`, `watchTogether.ts`, `playerPort.ts`, `DeviceLink.tsx`): eine
+  offene WebRTC-Leitung, angeboten wie eine Übertragung (`caps`), nie über Drive als Umweg — ein Tastendruck, der vier
+  Sekunden später ankommt, steuert nichts. Beim gemeinsamen Schauen führt keine Seite: beide halten sich an eine Zeitlinie,
+  und die Uhren werden verglichen. **Player** (`timedText.ts`, `player/TimedText.tsx`): zwei Untertitel zugleich und
+  Liedtexte (`.lrc`, oder am Gesang erkannt) zeichnet Sondra selbst, einen einzelnen weiter der Browser. **Bücher**
+  (`epub.ts`, `bookPage.ts`, `reader/BookReader.tsx`, `bookDevice.ts`): die Seiten eines EPUB werden aus einer Liste erlaubter
+  Elemente **neu gebaut**, nie eingesetzt; die Stelle ist ein Anteil am Text und reist als gezählte Seite zu 1 500 Zeichen.
+  **Fortsetzung** (`sequel.ts`): fragt AniList nur auf Klick, nur mit dem Titel. **Wochenziel** (`weekGoal.ts`): gezählt aus
+  dem Verlauf und den Tagen der Stände, reist mit der Kalender-Datei. **Speicher** (`storageUse.ts`, Einstellungen →
+  Speicher): gemessen, wo es liegt, nicht aus der einen Zahl des Browsers. **Bilder** (`editor/ImageExtras.tsx`):
+  Vergrössern mit `src/assets/upscale/vergroessern-4x.onnx` (gebaut von `scripts/make-upscaler.py`; WebGPU, sonst WASM),
+  Text lesen (`ocr.ts`) — **spricht den Worker von tesseract.js selbst an**: dessen `createWorker` benennt mitgebrachte
+  Sprachdaten falsch und wartet dann ewig —, Standort entfernen (`photoPrivacy.ts`) ohne neu zu kodieren. Modell und Sprachen
+  kommen von der eigenen Adresse und stehen in `offline.json` unter `onDemand`. **Windows: weiterlaufen und planen**
+  (`desktop/background.mjs`, `lib/background.ts`, `lib/downloadPlan.ts`, `DownloadPlan.tsx`): Schliessen fragt nur, solange
+  etwas lädt oder geplant ist (oder „Weiterlaufen“/„Beenden“ gewählt), das Symbol steht neben der Uhr, `closed` hält alles
+  Spielende an; ohne Symbol wird minimiert statt versteckt. Ein Plan merkt sich Adresse und Art, nie die gefundene Datei,
+  und beginnt höchstens eine Viertelstunde verspätet von selbst. **Android-Widgets** (`Widgets.java`, `WidgetNext`,
+  `WidgetNew`, `lib/widgets.ts`): die Seite sagt, was darin steht, die App zeichnet es — so neu wie das letzte Mal, als Sondra
+  offen war. **Gilt die Sperre für „lists“, geht kein Titel hinaus, auch solange sie offen ist** (den Startbildschirm sieht
+  jeder); dasselbe gilt für die Meldung neuer Kapitel. Ein Tipp führt über `#merkliste/<id>` und `#lesen/neu`
+  (`lib/openPart.ts`). `WidgetProbe` zeichnet beide im Workflow auf dem Emulator. **Abgleich von „Lesen“**: Runden 2,5 s nach
+  jeder Änderung, beim Weggehen, jede Minute und beim Zurückkommen; ein Gerät mit Comick meldet, was eine Runde brachte.
+  **Schneller öffnen:** `React.lazy` + `Suspense` hielt jedes erste Öffnen 300 ms zurück — `later()` (`lib/later.tsx`) zeigt
+  Code, der da ist, sofort; ein neues Panel nimmt `later`, nicht `lazy`. Die Einstellungen sind in Teile zerlegt
+  (`components/settings/`), und kein Fenster legt mehr eine Unschärfe über die ganze Seite. Schliessen, Weiterlaufen,
+  Zurückholen und Beenden liefen in der echten App (Electron 44 unter Linux mit Xvfb), nicht unter Windows. **Nicht
+  gelaufen:** auf einem Telefon (Widgets, Umdrehen), Fernbedienung und
+  „Gemeinsam schauen“ zwischen zwei echten Geräten, gegen echtes AniList und Comick.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

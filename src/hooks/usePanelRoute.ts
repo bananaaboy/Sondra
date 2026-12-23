@@ -18,6 +18,7 @@
 import { useEffect, useRef } from 'react'
 
 import { PANELS } from '../components/panelMeta'
+import { openPart, splitHash } from '../lib/openPart'
 import { useSession, type PanelId } from '../state/store'
 
 const SLUG_OF = new Map<PanelId, string>(PANELS.map((panel) => [panel.id, panel.slug]))
@@ -25,8 +26,16 @@ const PANEL_OF = new Map<string, PanelId>(PANELS.map((panel) => [panel.slug, pan
 
 /** The panel a fragment names, or null when it names nothing we have. */
 function panelFromHash(): PanelId | null {
-  const slug = decodeURIComponent(window.location.hash.replace(/^#/, '')).trim().toLowerCase()
+  const { slug } = splitHash(window.location.hash)
   return slug ? (PANEL_OF.get(slug) ?? null) : null
+}
+
+/** `#merkliste/<id>`, `#lesen/neu`: opens that part, and leaves only the tool in the address. */
+function takePart(): void {
+  const { slug, part } = splitHash(window.location.hash)
+  if (!part || !PANEL_OF.has(slug)) return
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${slug}`)
+  openPart(slug, part)
 }
 
 export function usePanelRoute() {
@@ -45,6 +54,7 @@ export function usePanelRoute() {
   // The address wins on arrival, so a pasted link opens what it names.
   useEffect(() => {
     const target = panelFromHash()
+    takePart()
     if (target && target !== useSession.getState().panel) {
       fromUrl.current = true
       setPanel(target)
@@ -57,6 +67,7 @@ export function usePanelRoute() {
   useEffect(() => {
     const onPop = () => {
       const target = panelFromHash() ?? 'start'
+      takePart()
       // Only a step that changes the tool is the URL's to answer for. Back
       // from a series to the Merkliste stays on the same tool: no effect
       // runs to clear the flag, and the next click on a tab then left the

@@ -22,6 +22,7 @@ import { create } from 'zustand'
 
 import type { Airing } from './merkliste'
 import { onVaultOpen } from './vault'
+import { cleanGoal, laterGoal, putGoal, useWeekGoal, type WeekGoal } from './weekGoal'
 
 export type Repeat = 'none' | 'daily' | 'weekly'
 
@@ -320,6 +321,8 @@ export interface CalendarFile {
   events: CalEvent[]
   /** Deleted entries: id → when. */
   removed: Record<string, number>
+  /** The goal of the week (1.3.10, `weekGoal.ts`); missing where none was ever set. */
+  goal?: WeekGoal
 }
 
 function cleanRemoved(raw: unknown, now = Date.now()): Record<string, number> {
@@ -357,6 +360,7 @@ export function readCalendarFile(raw: unknown): CalendarFile | null {
     kind: 'sondra-kalender',
     events: file.events.map(normalizeEvent).filter((entry): entry is CalEvent => entry !== null).slice(0, EVENTS_MAX),
     removed: cleanRemoved(file.removed),
+    ...(cleanGoal(file.goal) ? { goal: cleanGoal(file.goal)! } : {}),
   }
 }
 
@@ -375,18 +379,20 @@ export function mergeCalendars(a: CalendarFile, b: CalendarFile): CalendarFile {
     .slice(0, EVENTS_MAX)
   // An entry changed after its deletion (on a device that had not heard of it) is back: its mark goes.
   for (const entry of events) delete removed[entry.id]
-  return { v: 1, kind: 'sondra-kalender', events, removed: cleanRemoved(removed) }
+  const goal = laterGoal(a.goal, b.goal)
+  return { v: 1, kind: 'sondra-kalender', events, removed: cleanRemoved(removed), ...(goal ? { goal } : {}) }
 }
 
 /** This device's calendar, as the file would hold it. */
 export function localCalendar(): CalendarFile {
-  return mergeCalendars({ v: 1, kind: 'sondra-kalender', events: useCalendar.getState().events, removed: readRemoved() }, { v: 1, kind: 'sondra-kalender', events: [], removed: {} })
+  return mergeCalendars({ v: 1, kind: 'sondra-kalender', events: useCalendar.getState().events, removed: readRemoved(), goal: useWeekGoal.getState().goal ?? undefined }, { v: 1, kind: 'sondra-kalender', events: [], removed: {} })
 }
 
 /** Puts a merged calendar in place (a Drive round). */
 export function applyCalendar(file: CalendarFile): void {
   writeRemoved(file.removed)
   write(file.events)
+  putGoal(file.goal)
 }
 
 /* -- Told reminders ------------------------------------------------------------- */

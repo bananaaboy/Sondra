@@ -9,6 +9,10 @@ import { lengthLabel } from './watchPlan'
 
 export const statusOf = (item: SavedLinkItem): SavedLinkStatus => item.status ?? 'watching'
 
+/** What one is watching, the last touched first: „Weiter: …“ on the start page and in the Android widget. */
+export const watchingNow = (items: SavedLinkItem[]): SavedLinkItem[] =>
+  items.filter((item) => statusOf(item) === 'watching').sort((a, b) => (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt))
+
 /**
  * What kind of numbering an address carries: seasons and episodes
  * (`series`), a place in a playlist (`list`), or none — a single video, where

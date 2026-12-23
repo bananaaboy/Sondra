@@ -1,12 +1,17 @@
 /**
  * The way into „Einstellungen“ (1.2.23): the gear in the header, which holds the window, and `openSettings()` for the
- * footer and anyone else. The window itself (`SettingsDialog.tsx`) is fetched and mounted only at the first opening —
- * the first visit of a phone does not pay for it — and stays mounted after, so it can leave as it came.
+ * footer and anyone else. The window opens at once, on the click itself (1.3.10); what it shows (`SettingsDialog.tsx`,
+ * and each part on its own) is fetched — ahead of the click in idle time or when the pointer comes near, so the first
+ * visit pays for nothing it did not ask for. Once mounted it stays, so it can leave as it came.
  */
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ThemeChoice } from '../lib/theme'
+import { later } from '../lib/later'
+import { ErrorBoundary } from './ErrorBoundary'
+import { Button, Dialog } from './ui/primitives'
 
-const SettingsDialog = lazy(() => import('./SettingsDialog'))
+const SettingsDialog = later(() => import('./SettingsDialog').then((code) => code.default))
+const { ahead } = SettingsDialog
 
 export const OPEN_SETTINGS_EVENT = 'sondra:einstellungen'
 
@@ -23,6 +28,18 @@ export function SettingsButton({ themeChoice, onThemeChange }: { themeChoice: Th
   useEffect(() => {
     if (open) setEver(true)
   }, [open])
+  // The list alone, a few kilobytes: on a phone too, where no tool is fetched ahead (`FETCH_LIGHT`).
+  useEffect(() => {
+    let idle = 0
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(ahead, { timeout: 5000 })
+      else ahead()
+    }, 2500)
+    return () => {
+      window.clearTimeout(timer)
+      if (idle) window.cancelIdleCallback(idle)
+    }
+  }, [])
   useEffect(() => {
     const onOpen = (event: Event) => {
       setPart((event as CustomEvent<string | null>).detail ?? null)
@@ -35,6 +52,9 @@ export function SettingsButton({ themeChoice, onThemeChange }: { themeChoice: Th
     <>
       <button
         type="button"
+        onPointerEnter={ahead}
+        onPointerDown={ahead}
+        onFocus={ahead}
         onClick={() => {
           setPart(null)
           setOpen(true)
@@ -51,9 +71,33 @@ export function SettingsButton({ themeChoice, onThemeChange }: { themeChoice: Th
         </svg>
       </button>
       {ever || open ? (
-        <Suspense fallback={null}>
-          <SettingsDialog open={open} part={part} onClose={() => setOpen(false)} themeChoice={themeChoice} onThemeChange={onThemeChange} />
-        </Suspense>
+        <Dialog open={open} onClose={() => setOpen(false)} title="Einstellungen" size="lg">
+          <ErrorBoundary
+            fallback={(_, again) => (
+              <div className="flex min-h-[160px] flex-wrap items-center gap-[12px]">
+                <p role="alert" className="m-0 text-small text-ink">
+                  ! Die Einstellungen liessen sich nicht laden.
+                </p>
+                <Button size="sm" variant="quiet" onClick={again}>
+                  Erneut versuchen
+                </Button>
+              </div>
+            )}
+          >
+            <SettingsDialog
+              waiting={
+                <p role="status" className="m-0 min-h-[min(520px,70vh)] text-small text-prose">
+                  Lädt …
+                </p>
+              }
+              open={open}
+              part={part}
+              onClose={() => setOpen(false)}
+              themeChoice={themeChoice}
+              onThemeChange={onThemeChange}
+            />
+          </ErrorBoundary>
+        </Dialog>
       ) : null}
     </>
   )

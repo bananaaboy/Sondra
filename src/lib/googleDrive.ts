@@ -50,7 +50,7 @@ import {
 } from './merkliste'
 import type { EpisodeHint } from './episodeMatch'
 import { hintProperties, seasonPath } from './folder'
-import { lesenStep } from './lesenDrive'
+import { lesenStep, watchLesen } from './lesenDrive'
 import { lesenReady } from './sondraDb'
 import { lesenFromTables, lesenKey, lesenToTables, mergeLesen, readLesenFile, type LesenFile } from './lesenMerge'
 import { useLesenSync } from './lesenSyncState'
@@ -705,12 +705,17 @@ export function initDrive(): void {
   if (started) return
   started = true
   onMerkliste(() => scheduleMerkliste())
+  // „Lesen“ too, whether its tab is open or not (1.3.10): what Comick was told, a cover set from the gallery.
+  void import('./lesenDriveIo').then(({ driveIo }) => watchLesen(driveIo))
   onVaultOpen(() => window.setTimeout(() => void syncMerklisteWithDrive({ quiet: true }), 0))
   answerStreamTokens()
   // Back at the window after a while: another device may have changed the list.
-  window.addEventListener('focus', () => {
-    if (Date.now() - lastRound > FOCUS_GAP) void syncMerklisteWithDrive({ quiet: true })
-  })
+  const back = () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastRound > FOCUS_GAP) void syncMerklisteWithDrive({ quiet: true })
+  }
+  window.addEventListener('focus', back)
+  // A phone taken up again tells it so, not with a focus.
+  document.addEventListener('visibilitychange', back)
   if (!IN_APP) {
     void resumeAppSignIn()
     if (webTokenUsable()) {
@@ -1017,7 +1022,9 @@ let roundAgain = false
 let applying = false
 let lastRound = 0
 /** Coming back to the window starts a round only after this long. */
-const FOCUS_GAP = 60_000
+const FOCUS_GAP = 15_000
+/** The shared file as last read or written: while Drive's checksum is the same, it is not fetched again. */
+let lastFile: { id: string; md5: string; bytes: Uint8Array } | null = null
 
 const setSync = (patch: Partial<MerkSync>) => set((current) => ({ merkSync: { ...current.merkSync, ...patch } }))
 
@@ -1062,7 +1069,12 @@ async function sharedRound(quiet: boolean): Promise<void> {
       file = await client.find('merkliste', LEGACY_MERKLISTE_FILE)
       if (file) isLegacy = true
     }
-    const remote = file ? readSharedFile(await client.read(file.id)) : null
+    let bytes: Uint8Array | null = null
+    if (file) {
+      bytes = lastFile && lastFile.id === file.id && lastFile.md5 === file.md5Checksum ? lastFile.bytes : await client.read(file.id)
+      lastFile = file.md5Checksum ? { id: file.id, md5: file.md5Checksum, bytes } : null
+    }
+    const remote = bytes ? readSharedFile(bytes) : null
     if (file && !remote) {
       if (merkOn) setSync({ running: false, problem: { code: 'unreadable' } })
       if (lesenOn) useLesenSync.setState({ running: false, problem: `„${file.name}“ in Google Drive ist keine Datenbank von Sondra — sie wird nicht überschrieben.` })
@@ -1121,7 +1133,8 @@ async function sharedRound(quiet: boolean): Promise<void> {
     if (!remote || isLegacy || merkDirty || lesenDirty) {
       if (lesen && lesenDirty) lesen.savedAt = Date.now()
       const sqliteBytes = sharedSqliteBytes(list, removed, lesen ? lesenToTables(lesen) : null)
-      await client.put('merkliste', MERKLISTE_FILE, new Blob([sqliteBytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.sqlite3' }), { mode: 'replace', mime: 'application/vnd.sqlite3' })
+      const put = await client.put('merkliste', MERKLISTE_FILE, new Blob([sqliteBytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.sqlite3' }), { mode: 'replace', mime: 'application/vnd.sqlite3' })
+      lastFile = put.file.md5Checksum ? { id: put.file.id, md5: put.file.md5Checksum, bytes: sqliteBytes } : null
       if (started !== connection) return
       log(
         `${[merkOn ? `Merkliste (${list.length} Einträge${received ? `, ${received} von dort` : ''})` : null, lesenOn ? `Lesen${lesenReceived ? ` (${lesenReceived} von dort)` : ''}` : null]

@@ -96,8 +96,8 @@ export function watchCover(): void {
     painted()
   }
   document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? away() : back()))
-  // The Windows app says it itself, a moment before the page is hidden.
-  APP_BRIDGE?.onWindowState?.((state) => (state === 'minimized' ? away() : back()))
+  // The Windows app says it itself, a moment before the page is hidden: minimised, or closed while Sondra goes on.
+  APP_BRIDGE?.onWindowState?.((state) => (state === 'restored' ? back() : away()))
   // A page put aside whole and brought back (phones do it): the same.
   window.addEventListener('pageshow', (event) => event.persisted && back())
 }

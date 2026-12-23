@@ -3,4 +3,8 @@
 <resources>
     <color name="canvas">#F8FAF8</color>
     <color name="canvasDark">#0A110D</color>
+    <!-- The widgets: panel-soft, ink and prose of the palette. -->
+    <color name="widgetPanel">#E0F0E5</color>
+    <color name="widgetInk">#0B4A22</color>
+    <color name="widgetProse">#111A14</color>
 </resources>

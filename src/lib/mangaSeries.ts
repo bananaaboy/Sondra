@@ -71,6 +71,8 @@ export interface SeriesPrefs {
   updatedAt?: number
   /** 1.3.3: put into the archive or taken out by hand (`lib/archive.ts`); travels in `extra_json`. */
   archive?: ArchiveMark
+  /** 1.3.10: locked by itself, see `SavedLinkItem.locked`; travels in `extra_json`. */
+  locked?: boolean
   /** 1.3.6: marked pages in chapters of this series (including tombstones for sync); travels in `extra_json`. */
   bookmarks?: PageBookmark[]
 }

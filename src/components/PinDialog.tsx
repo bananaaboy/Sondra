@@ -9,8 +9,10 @@
  * is set up and whenever it is changed; and what is locked — „Merkliste“ and „Lesen“, or all of Sondra.
  */
 import { useEffect, useState } from 'react'
-import { bioName, enrollFingerprint, fingerprintOffered, forgetFingerprint, lockMethod, lockNow, removePin, setPin, setVaultIdle, setVaultScope, unlock, vaultSettings, type BioRecord, type FingerprintProblem, type VaultMethod, type VaultScope } from '../lib/vault'
+import { bioName, enrollFingerprint, fingerprintOffered, forgetFingerprint, lockMethod, lockAtOnce, removePin, setPin, setVaultAreas, setVaultFlip, setVaultIdle, setVaultScope, DEFAULT_AREAS, VAULT_AREAS, unlock, vaultSettings, type BioRecord, type FingerprintProblem, type VaultArea, type VaultMethod, type VaultScope } from '../lib/vault'
 import { LOCK_WORDS } from '../lib/lockWords'
+import { AREA_WORDS } from '../lib/vaultAreas'
+import { flipOffered, LOCK_SHORTCUT, requestFlip } from '../lib/lockNow'
 import { haptic } from '../lib/haptics'
 import { useDrive } from '../lib/googleDrive'
 import { refreshDevices, useDevices } from '../lib/devices'
@@ -81,7 +83,8 @@ export function PinSettings({ open }: { open: boolean }) {
   const [method, setMethod] = useState<VaultMethod>('pin')
   /** What a lock that is being set up will cover. */
   const [cover, setCover] = useState<VaultScope>('tabs')
-  const { hidden } = useVault()
+  const [parts, setParts] = useState<readonly VaultArea[]>(DEFAULT_AREAS)
+  const { locked: hidden } = useVault()
   const [current, setCurrent] = useState('')
   const [first, setFirst] = useState('')
   const [second, setSecond] = useState('')
@@ -132,11 +135,11 @@ export function PinSettings({ open }: { open: boolean }) {
   const finish = async (pin: string) => {
     setBusy(true)
     try {
-      await setPin(pin, idle ? IDLE_MINUTES : 0, { method, scope: cover })
+      await setPin(pin, idle ? IDLE_MINUTES : 0, { method, scope: cover, areas: parts })
       if (changing) void afterPinChanged()
       fresh()
       haptic('success')
-      setNote({ text: changing ? `${words.fresh} gilt ab jetzt.` : `${words.name} festgelegt. ${cover === 'all' ? 'Sondra öffnet ab jetzt erst damit.' : 'Merkliste und „Lesen“ liegen jetzt verschlüsselt auf diesem Gerät.'}` })
+      setNote({ text: changing ? `${words.fresh} gilt ab jetzt.` : `${words.name} festgelegt. ${cover === 'all' ? 'Sondra öffnet ab jetzt erst damit.' : 'Was Sie gewählt haben, fragt ab jetzt danach.'}` })
     } catch {
       setNote({ text: `${words.name} liess sich nicht festlegen.`, failed: true })
     }
@@ -211,6 +214,18 @@ export function PinSettings({ open }: { open: boolean }) {
       await forgetFingerprint()
       setNote({ text: `${bio.name} öffnet Sondra nicht mehr — nur noch ${own.the}.` })
     }
+    fresh()
+    setBusy(false)
+  }
+
+  /** Another choice of parts: what changes sides is sealed or laid open now, pictures included — that can take a moment. */
+  const changeCover = async (change: () => Promise<boolean>) => {
+    setBusy(true)
+    setNote(null)
+    const slow = window.setTimeout(() => setNote({ text: 'Wird umgeschrieben …' }), 400)
+    const ok = await change().catch(() => false)
+    window.clearTimeout(slow)
+    setNote(ok ? null : { text: 'Das liess sich nicht ändern.', failed: true })
     fresh()
     setBusy(false)
   }
@@ -341,20 +356,36 @@ export function PinSettings({ open }: { open: boolean }) {
       </div>
     )
 
-  const coverPart = (value: VaultScope, pick: (value: VaultScope) => void) => (
+  const coverPart = (value: VaultScope, areas: readonly VaultArea[], pick: (value: VaultScope) => void, pickAreas: (areas: VaultArea[]) => void) => (
     <div className="flex flex-col gap-[8px]">
       <p className="m-0 text-small font-semibold text-ink">Was gesperrt ist</p>
       <Pills
         label="Was gesperrt ist"
         value={value}
-        options={[['tabs', 'Merkliste und Lesen'], ['all', 'Alles']]}
+        options={[['tabs', 'Einzelne Bereiche'], ['all', 'Alles']]}
         disabled={busy}
         onPick={(next) => (haptic(next === 'all' ? 'toggle-on' : 'toggle-off'), pick(next))}
         data-vault-scope=""
       />
       <p className="m-0 text-small text-prose">
-        {value === 'all' ? 'Sondra fragt beim Start, bevor irgendetwas zu sehen ist. Auch die Stellen im Player und der Download-Verlauf liegen dann verschlüsselt da.' : 'Sondra startet wie immer; Merkliste, Kalender und „Lesen“ fragen, wenn Sie sie öffnen.'}
+        {value === 'all' ? 'Sondra fragt beim Start, bevor irgendetwas zu sehen ist.' : 'Sondra startet wie immer; was hier an ist, fragt, wenn Sie es öffnen.'}
       </p>
+      {value === 'tabs' ? (
+        <div className="flex flex-col divide-y divide-line" data-vault-areas>
+          {VAULT_AREAS.map((area) => (
+            <div key={area} className="py-[8px]" data-vault-area={area}>
+              <Toggle
+                label={AREA_WORDS[area].label}
+                hint={AREA_WORDS[area].hint}
+                checked={areas.includes(area)}
+                disabled={busy}
+                onChange={(on) => pickAreas(VAULT_AREAS.filter((entry) => (entry === area ? on : areas.includes(entry))))}
+              />
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <p className="m-0 text-small text-prose">Eine einzelne Serie oder einen Ordner der Galerie sperren Sie dort über „Mehr“ — das fragt dann noch einmal extra.</p>
     </div>
   )
 
@@ -386,9 +417,9 @@ export function PinSettings({ open }: { open: boolean }) {
       ) : step === 'main' && !settings ? (
         <>
           <p className="m-0 text-small leading-[1.55] text-prose">
-            Mit Muster, PIN oder Passwort liegen Merkliste, „Lesen“ und Kalender verschlüsselt auf diesem Gerät und öffnen sich erst nach der Eingabe. Was Sie wählen, bleibt auf diesem Gerät — kein Server kennt es.{offered ? ` Danach lässt sich auch ${bio.name} einrichten.` : ''}
+            Mit Muster, PIN oder Passwort öffnet sich, was Sie hier wählen, erst nach der Eingabe; Merkliste, „Lesen“, Kalender und Galerie liegen dann auch verschlüsselt auf diesem Gerät. Dazu kommt der Tresor: ein Ordner für beliebige Dateien. Was Sie wählen, bleibt auf diesem Gerät — kein Server kennt es.{offered ? ` Danach lässt sich auch ${bio.name} einrichten.` : ''}
           </p>
-          {coverPart(cover, setCover)}
+          {coverPart(cover, parts, setCover, setParts)}
           <Toggle label={`Nach ${IDLE_MINUTES} Minuten im Hintergrund wieder sperren`} checked={idle} onChange={setIdle} hint="Sonst fragt Sondra nur nach einem Neustart." />
           <p className="m-0 text-small text-prose">
             Wer eine Kopie der Daten dieses Browsers hat, kann ein Muster (höchstens rund 390 000) oder einen kurzen PIN (sechs Ziffern: eine Million) mit Zeit durchprobieren. Ein langes Passwort schützt viel besser. Vergessen heisst: Was gesperrt ist, lässt sich auf diesem Gerät nur noch löschen. Was in Google Drive oder Anytype liegt, schützt deren eigene Anmeldung, nicht diese Sperre.
@@ -426,7 +457,7 @@ export function PinSettings({ open }: { open: boolean }) {
             setCurrent,
             (value) => void checkCurrent(value),
             settings?.length ?? null,
-            step === 'current-remove' ? 'Danach liegen die Daten wieder unverschlüsselt auf diesem Gerät.' : undefined,
+            step === 'current-remove' ? 'Danach liegen die Daten wieder unverschlüsselt auf diesem Gerät, und auch der Tresor ist ohne Eingabe offen.' : undefined,
           )}
           <Button variant="quiet" onClick={() => (reset(), setStep('main'))}>
             Abbrechen
@@ -435,10 +466,12 @@ export function PinSettings({ open }: { open: boolean }) {
       ) : settings ? (
         <>
           <p className="m-0 text-body font-semibold">Ein {own.name} ist festgelegt.</p>
-          {coverPart(settings.scope, (next) => {
-            setVaultScope(next)
-            fresh()
-          })}
+          {coverPart(
+            settings.scope,
+            settings.areas,
+            (next) => void changeCover(() => setVaultScope(next)),
+            (next) => void changeCover(() => setVaultAreas(next)),
+          )}
           {offered || settings.bio ? (
             <Toggle
               label={`${bio.with} entsperren`}
@@ -461,9 +494,26 @@ export function PinSettings({ open }: { open: boolean }) {
             }}
             hint="Sonst fragt Sondra nur nach einem Neustart."
           />
+          {flipOffered() ? (
+            <Toggle
+              label="Sperren, wenn das Handy umgedreht wird"
+              checked={settings.flip}
+              disabled={busy}
+              onChange={(on) => {
+                void (on ? requestFlip() : Promise.resolve(true)).then((ok) => {
+                  setVaultFlip(on && ok)
+                  if (!ok) setNote({ text: 'Ohne die Bewegungssensoren geht das nicht — der Browser hat sie nicht freigegeben.', failed: true })
+                  fresh()
+                })
+              }}
+              hint="Auf den Bildschirm gelegt, sperrt Sondra sofort und hält an, was läuft. Nur solange Sondra offen ist."
+            />
+          ) : null}
           {scopePills}
           <div className="flex flex-wrap gap-[8px]">
-            <Button onClick={lockNow}>Jetzt sperren</Button>
+            <Button onClick={() => void lockAtOnce()} title={LOCK_SHORTCUT}>
+              Jetzt sperren
+            </Button>
             <Button variant="quiet" onClick={() => (setNote(null), setMethod(settings.method), setStep('current-change'))}>
               {own.name} ändern
             </Button>
@@ -471,6 +521,9 @@ export function PinSettings({ open }: { open: boolean }) {
               {own.name} entfernen
             </Button>
           </div>
+          <p className="m-0 text-small text-prose">
+            Sofort sperren: das Schloss oben in der Kopfzeile oder <span className="value text-ink">{LOCK_SHORTCUT}</span>.
+          </p>
         </>
       ) : null}
       {note ? (

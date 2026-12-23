@@ -7,7 +7,8 @@
  * forget — never the password) and what may follow a finished download (shut
  * down or hibernate Windows, named, never a command) and notices on the
  * phone (ntfy, Telegram or Pushover: configure, test, send — never a secret
- * back) and what „Lesen“ keeps (places, stars, covers: files of the app's own) and Comick (its sign-in window and requests to its two hosts). Nothing else of Electron or Node reaches the page.
+ * back) and what „Lesen“ keeps (places, stars, covers: files of the app's own) and Comick (its sign-in window and requests to its two hosts)
+ * and going on with the window closed (the choice, and a count of what runs). Nothing else of Electron or Node reaches the page.
  */
 
 const { contextBridge, ipcRenderer } = require('electron')
@@ -53,6 +54,8 @@ contextBridge.exposeInMainWorld('sondraApp', {
     ipcRenderer.on('sondra:window-state', listener)
     return () => ipcRenderer.removeListener('sondra:window-state', listener)
   },
+  // Going on beside the clock with the window closed (1.3.10): the choice, and what is running.
+  background: (action, value) => ipcRenderer.invoke('sondra:background', action, value),
   // Whether the page locks itself after a while, and that it has drawn after coming back (1.3.9).
   privacy: (action, on) => ipcRenderer.send('sondra:privacy', action, on),
   onMediaAction: (callback) => {

@@ -6,7 +6,7 @@
  */
 import { useMemo, useState, type CSSProperties, type ReactElement } from 'react'
 import { haptic } from '../lib/haptics'
-import { lesenTitles } from '../lib/mangaSeries'
+import { lesenTitles, useSeriesPrefs } from '../lib/mangaSeries'
 import { seriesKey } from '../lib/manga'
 import { merkItems } from '../lib/merkliste'
 import {
@@ -26,7 +26,7 @@ import {
   type ScopeMode,
 } from '../lib/profiles'
 import { shapePath, type ShapeName } from '../lib/shapes'
-import { unlock, vaultSet } from '../lib/vault'
+import { unlock, vaultSet, privateHidden } from '../lib/vault'
 import { MenuItem, MoreMenu } from './MerkParts'
 import { openSettings } from './Settings'
 import { Button, Dialog, TextInput, Toggle } from './ui/primitives'
@@ -245,8 +245,11 @@ function Pills<T extends string>({ label, value, options, onChange }: { label: s
 /** Every series of a part, each with a box: what is ticked shows in the profile. Several at once, then „Übernehmen“. */
 function SeriesPicker({ profile, part, onClose }: { profile: Profile; part: ProfilePart; onClose: () => void }) {
   const all = useMemo(() => {
-    if (part === 'merk') return merkItems().map((item) => ({ id: item.id, title: item.title }))
-    return [...new Set(lesenTitles())].map((title) => ({ id: seriesKey(title), title }))
+    // A series locked by itself is not named here either; its choice stays as it was.
+    const shut = privateHidden()
+    const prefs = useSeriesPrefs.getState().map
+    if (part === 'merk') return merkItems().filter((item) => !(shut && item.locked)).map((item) => ({ id: item.id, title: item.title }))
+    return [...new Set(lesenTitles())].map((title) => ({ id: seriesKey(title), title })).filter((entry) => !(shut && prefs[entry.id]?.locked))
   }, [part])
   const [ticked, setTicked] = useState(() => new Set(all.filter((entry) => shows(profile[part], entry.id)).map((entry) => entry.id)))
   const [query, setQuery] = useState('')

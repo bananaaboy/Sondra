@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widgets follow the phone's dark mode, not the theme chosen in Sondra. -->
+<resources>
+    <color name="widgetPanel">#142019</color>
+    <color name="widgetInk">#A6ECB9</color>
+    <color name="widgetProse">#E4EDE6</color>
+</resources>

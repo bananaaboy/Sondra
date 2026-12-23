@@ -6,7 +6,7 @@
  * The website and the Windows app never show this: there the list of kept titles may arrive (it travels with
  * „Lesen“), but nothing can read from a source there.
  */
-import { shows, useActiveProfile, useCoversShown } from '../../../lib/profiles'
+import { useLesenShown, useCoversShown } from '../../../lib/profiles'
 import { useEffect, useMemo, useState } from 'react'
 import { currentStandPrefix, isFinished, readStands, seriesKey } from '../../../lib/manga'
 import { displayName, useSeriesPrefs } from '../../../lib/mangaSeries'
@@ -24,7 +24,7 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
       .catch(() => undefined)
   }, [])
   const prefsMap = useSeriesPrefs((state) => state.map)
-  const profile = useActiveProfile()
+  const lesenShows = useLesenShown()
   // Read once per render of the list: what was read to the end, by title.
   const readBy = useMemo(() => {
     const counts = new Map<string, number>()
@@ -42,7 +42,7 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
   }, [books, prefsMap])
   const needle = query.trim().toLowerCase()
   const shown = books
-    .filter((book) => !exclude.has(seriesKey(book.title)) && shows(profile.lesen, seriesKey(book.title)))
+    .filter((book) => !exclude.has(seriesKey(book.title)) && lesenShows(seriesKey(book.title)))
     .filter((book) => !needle || `${book.title} ${displayName(book.title, prefsMap[seriesKey(book.title)] ?? {})} ${book.sourceName}`.toLowerCase().includes(needle))
   if (shown.length === 0) return null
   return (

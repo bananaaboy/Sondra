@@ -15,13 +15,25 @@
  * 1.3.9: also in the place of a locked tab (`inline`, `VaultGate.tsx`), and for a pattern (`PatternPad`) or a face.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { bioName, fingerprintOffered, forgetAll, unlock, unlockWithFingerprint, vaultSettings, waitBeforeTry, type FingerprintProblem } from '../lib/vault'
+import { bioName, fingerprintOffered, forgetAll, unlock, unlockWithFingerprint, vaultSettings, waitBeforeTry, type FingerprintProblem, type VaultArea, type VaultSettings } from '../lib/vault'
 import { LOCK_WORDS } from '../lib/lockWords'
 import { haptic } from '../lib/haptics'
 import { PatternPad } from './PatternPad'
 import { BioIcon, PinPad, usePinDesk } from './PinPad'
 import { ART_STEPS, shapePath } from '../lib/shapes'
 import { Button } from './ui/primitives'
+
+/** What goes when the secret is forgotten, as a list in a sentence. */
+function forgottenParts(settings: VaultSettings | null): string {
+  const has = (area: VaultArea) => settings?.scope === 'all' || Boolean(settings?.areas.includes(area))
+  return [
+    ...(has('lists') ? ['Merkliste, „Lesen“ und Kalender'] : []),
+    ...(has('gallery') ? ['die Bilder der Galerie'] : ['einzeln gesperrte Ordner der Galerie']),
+    ...(has('player') ? ['die Stellen im Player'] : []),
+    ...(has('downloads') ? ['den Download-Verlauf'] : []),
+    'die Dateien im Tresor',
+  ].join(', ')
+}
 
 const problemText = (problem: FingerprintProblem, bio: string, then: string): string =>
   ({
@@ -34,12 +46,14 @@ const problemText = (problem: FingerprintProblem, bio: string, then: string): st
     cancelled: '',
   })[problem]
 
-export function LockScreen({ onOpen, inline = false, what, ask = true }: {
+export function LockScreen({ onOpen, inline = false, what, state, ask = true }: {
   onOpen?: () => void
   /** In the place of a tab or a part of the settings, not before the page. */
   inline?: boolean
   /** What is locked, as the beginning of a sentence („Die Merkliste“). */
   what?: string
+  /** What is true while it is locked (`vaultAreas.ts`). */
+  state?: string
   /** In the app: ask for the finger or face by itself as the lock comes up. */
   ask?: boolean
 }) {
@@ -145,7 +159,7 @@ export function LockScreen({ onOpen, inline = false, what, ask = true }: {
             <div className="flex flex-col gap-[10px]">
               <p className="m-0 font-wordmark text-[44px] leading-none">Sondra</p>
               <p className="m-0 max-w-[30ch] text-body text-prose">
-                {inline ? `${what ?? 'Dieser Teil'} ist gesperrt. ` : ''}Merkliste, „Lesen“ und Kalender liegen verschlüsselt auf diesem Gerät. Erst {words.the} öffnet sie.
+                {inline ? `${what ?? 'Dieser Teil'} ist gesperrt. ` : ''}{state ?? 'Was Sondra sich merkt, liegt verschlüsselt auf diesem Gerät.'} Erst {words.the} öffnet {inline ? 'alles Gesperrte' : 'Sondra'}.
               </p>
             </div>
           </div>
@@ -165,7 +179,7 @@ export function LockScreen({ onOpen, inline = false, what, ask = true }: {
         {forgetting ? (
           <div className="rise flex flex-col gap-[14px] text-left">
             <p className="m-0 text-body text-prose">
-              Ohne {words.it} lässt sich nichts davon öffnen — auch nicht von Sondra. Sie können nur löschen, was gesperrt ist: Merkliste, „Lesen“ und Kalender auf diesem Gerät{settings?.scope === 'all' ? ', dazu die Stellen im Player und den Download-Verlauf' : ''}. Was in Google Drive liegt, kommt nach der nächsten Anmeldung dort zurück.
+              Ohne {words.it} lässt sich nichts davon öffnen — auch nicht von Sondra. Sie können nur löschen, was gesperrt ist, auf diesem Gerät: {forgottenParts(settings)}. Der Tresor ist dann endgültig weg. Was in Google Drive liegt, kommt nach der nächsten Anmeldung dort zurück.
             </p>
             <div className="flex flex-wrap gap-[8px]">
               <Button

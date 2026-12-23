@@ -5,14 +5,15 @@
  * tile of the real shape, drawn at the device's own pixels (`CoverImage`).
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode, lazy, Suspense } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { merkSaveFailed, coverFromFile, type CoverFrame, type TileFormat } from '../lib/merkliste'
 
-const GalleryPicker = lazy(() => import('./GalleryPicker').then((module) => ({ default: module.GalleryPicker })))
+const GalleryPicker = later(() => import('./GalleryPicker').then((module) => module.GalleryPicker))
 import { ChoiceRow } from './editor/EditorShell'
 import { CoverImage, MIDDLE } from './CoverImage'
 import { Slider, TextInput } from './ui/primitives'
+import { later } from '../lib/later'
 
 /**
  * The two shapes an entry's tiles take, chosen per entry: a film poster —
@@ -198,7 +199,7 @@ export function CoverField({
             </div>
           ) : null}
           {picking ? (
-            <Suspense fallback={null}>
+            <>
               <GalleryPicker
                 open
                 onClose={() => setPicking(false)}
@@ -209,7 +210,7 @@ export function CoverField({
                   if (merkSaveFailed()) setProblem('Für dieses Bild ist auf dem Gerät kein Platz mehr. Eine Bildadresse braucht keinen.')
                 }}
               />
-            </Suspense>
+            </>
           ) : null}
           <input
             ref={fileRef}

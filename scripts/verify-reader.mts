@@ -259,7 +259,7 @@ const mihon = [
   'local/Alt/Band 1.cbr',
   'local/Alt/Buch.pdf',
   'local/Alt/Band 2.rar',
-  'local/Alt/Notizen.epub',
+  'local/Alt/Notizen.cb7',
   'local/Alt/Rest.7z',
   'losesVolume.cbz',
   '__MACOSX/downloads/MangaDex/Berserk/Chapter 1/._001.jpg',
@@ -277,7 +277,7 @@ check('Bibliothek: Mihons Sicherungen sind keine Bibliothek', lib.series.some((s
 check('Bibliothek: .nomedia und __MACOSX zählen nicht', lib.series.some((s) => s.dir.includes('MACOSX')), false)
 check('Bibliothek: eine lose Datei oben gehört dem Ordner, der gewählt wurde', byTitle['Mihon'].chapters.map((c) => c.title), ['losesVolume'])
 check('Bibliothek: .cbr, .rar und .pdf sind Kapitel, nach ihrem Format benannt', byTitle['Alt'].chapters.map((c) => `${c.title}:${c.type}`), ['Band 1:cbr', 'Band 2:cbr', 'Buch:pdf'])
-check('Bibliothek: was Sondra nicht liest (.epub, .7z), wird gezählt', lib.unsupported, 2)
+check('Bibliothek: was Sondra nicht liest (.cb7, .7z), wird gezählt', lib.unsupported, 2)
 check('Bibliothek: leer ist leer', buildLibrary([]), { series: [], unsupported: 0 })
 check('Bibliothek: nur Fremdes ist keine Serie', buildLibrary(['notiz.txt', 'a/b/c.mp4']).series.length, 0)
 {

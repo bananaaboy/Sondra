@@ -33,8 +33,10 @@ import {
 } from '../lib/devices'
 import { can } from '../lib/deviceIdentity'
 import { formatBytes } from '../lib/format'
+import { useVault } from '../lib/useVault'
 import { useSession } from '../state/store'
 import { Button, Progress } from './ui/primitives'
+import { useLinkRows, LinkAskRow, LinkRow } from './DeviceLink'
 
 /** A phone, a laptop, a browser window: what kind of device. */
 export function DeviceGlyph({ kind, className = 'h-[20px] w-[20px]' }: { kind: DeviceRecord['kind']; className?: string }) {
@@ -234,11 +236,32 @@ export function DeviceInbox() {
 
   const notes = useDevices((state) => state.notes)
   const shown = panel === 'devices' ? [] : transfers.filter((entry) => !entry.dismissed)
-  if (!shown.length && !notes.length) return null
+  const locked = useVault().closed.has('devices')
+  const { asks, rows } = useLinkRows()
+  if (!shown.length && !notes.length && !asks.length && !rows.length) return null
+  if (locked) return panel === 'devices' ? null : <LockedInbox asks={asks.length + notes.length + shown.filter((entry) => entry.state === 'asking').length} />
   // One stack at the bottom corner; the card for a note sits on top, since a
   // line someone sent is read in a glance and then gone.
   return (
     <div className="pointer-events-none fixed inset-x-[12px] bottom-[calc(84px+var(--edge-bottom))] z-50 flex max-h-[80dvh] flex-col gap-[10px] sm:bottom-[84px] sm:left-auto sm:right-[24px] sm:w-[400px]">
+      {asks.length || rows.length ? (
+        <div
+          role="region"
+          aria-label="Verbindung zu einem anderen Gerät"
+          className="dock pointer-events-auto flex max-h-[45dvh] flex-col gap-[12px] overflow-y-auto rounded-card bg-raised p-[14px] ring-1 ring-inset ring-line elevate-lift"
+        >
+          {asks.map((ask, index) => (
+            <div key={ask.id} className={index ? 'border-t border-line pt-[12px]' : ''}>
+              <LinkAskRow ask={ask} />
+            </div>
+          ))}
+          {rows.map((link, index) => (
+            <div key={link.id} className={index || asks.length ? 'border-t border-line pt-[12px]' : ''}>
+              <LinkRow link={link} />
+            </div>
+          ))}
+        </div>
+      ) : null}
       {notes.length ? (
         <div
           role="region"
@@ -266,6 +289,22 @@ export function DeviceInbox() {
           ))}
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/** Behind the lock (1.3.10): that something came, not from whom and not what. */
+function LockedInbox({ asks }: { asks: number }) {
+  const setPanel = useSession((state) => state.setPanel)
+  if (asks === 0) return null
+  return (
+    <div className="pointer-events-none fixed inset-x-[12px] bottom-[calc(84px+var(--edge-bottom))] z-50 sm:bottom-[84px] sm:left-auto sm:right-[24px] sm:w-[400px]" data-inbox-locked>
+      <div role="region" aria-label="Von einem anderen Gerät" className="dock pointer-events-auto flex items-center justify-between gap-[12px] rounded-card bg-raised p-[14px] ring-1 ring-inset ring-line elevate-lift">
+        <p className="m-0 text-small text-ink">Ein Gerät möchte etwas senden.</p>
+        <Button size="sm" onClick={() => setPanel('devices')}>
+          Entsperren …
+        </Button>
+      </div>
     </div>
   )
 }

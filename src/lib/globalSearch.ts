@@ -53,6 +53,7 @@ export type SettingsPartId =
   | 'geraete'
   | 'lesen'
   | 'abspielen'
+  | 'speicher'
   | 'ueber'
 
 export type MerkStatusLike = 'watching' | 'later' | 'paused' | 'done' | 'dropped'
@@ -305,6 +306,9 @@ export const SETTINGS_ENTRIES: readonly SettingsSearchEntry[] = [
       'schnee',
       'winter',
       'weihnachten',
+      'widget',
+      'widgets',
+      'startbildschirm',
       'vibration',
       'haptik',
       'haptics',
@@ -429,7 +433,7 @@ export const SETTINGS_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     part: 'abspielen',
     title: 'Abspielen und Herunterladen',
-    subtitle: 'Pausieren, Klang, Sitzung, Meldungen',
+    subtitle: 'Fenster schliessen, Pausieren, Klang, Sitzung, Meldungen',
     shape: 'cookie5',
     keywords: [
       'abspielen',
@@ -438,6 +442,11 @@ export const SETTINGS_ENTRIES: readonly SettingsSearchEntry[] = [
       'download',
       'pausieren',
       'minimieren',
+      'schliessen',
+      'hintergrund',
+      'taskleiste',
+      'infobereich',
+      'planen',
       'klang',
       'ton',
       'chime',
@@ -448,6 +457,13 @@ export const SETTINGS_ENTRIES: readonly SettingsSearchEntry[] = [
       'push',
       'einstellungen',
     ],
+  },
+  {
+    part: 'speicher',
+    title: 'Speicher',
+    subtitle: 'Was wie viel Platz braucht, und aufräumen',
+    shape: 'cookie4',
+    keywords: ['speicher', 'speicherplatz', 'platz', 'aufräumen', 'löschen', 'cache', 'leeren', 'grösse', 'modelle', 'voll', 'einstellungen'],
   },
   {
     part: 'ueber',
@@ -503,6 +519,15 @@ export const AREA_ACTIONS: readonly ToolAction[] = [
     hint: 'Screenshots und Bilder in Ordnern ansehen',
     kinds: [],
     keywords: ['galerie', 'gallery', 'bilder', 'fotos', 'screenshots', 'ordner', 'diashow'],
+  },
+  {
+    id: 'area-tresor',
+    panel: 'safe',
+    group: 'holen',
+    label: 'Tresor öffnen',
+    hint: 'Dateien, die verschlüsselt in Sondra liegen',
+    kinds: [],
+    keywords: ['tresor', 'verschlüsseln', 'verschlüsselt', 'geheim', 'privat', 'safe', 'sicher', 'ordner'],
   },
   {
     id: 'area-kalender',

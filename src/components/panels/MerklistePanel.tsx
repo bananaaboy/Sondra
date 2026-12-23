@@ -14,7 +14,7 @@
  */
 
 import { PAGE_GLYPHS, ShapeArt, ShapeMark, stateShape } from '../ShapeArt'
-import { MAIN, merkView, setShown, useActiveProfile, useCoversShown, useMerkView } from '../../lib/profiles'
+import { MAIN, merkView, setShown, useActiveProfile, useCoversShown, useMerkView, useLockedCount } from '../../lib/profiles'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import {
@@ -147,6 +147,9 @@ import {
   episodeKindOf,
   whenLabel,
 } from './merklisteShared'
+import { useVault } from '../../lib/useVault'
+import { PrivateLine, LockBulk, LockItem } from '../VaultGate'
+import { SequelOffer } from './SequelOffer'
 
 const AUDIO_FORMATS: { id: AudioOutputFormat; label: string }[] = [
   { id: 'original', label: 'Original' },
@@ -388,6 +391,7 @@ function PlayGlyph({ className = 'size-[12px]' }: { className?: string }) {
  */
 function FolderPill() {
   const scan = useFolder((state) => state.scan)
+  const folderShut = useVault().closed.has('folder')
   const scanning = useFolder((state) => state.scanning)
   const remembered = useFolder((state) => state.remembered)
   const source = useFolder((state) => state.source)
@@ -419,6 +423,8 @@ function FolderPill() {
   }
 
   const pill = 'press flex items-center gap-[6px] rounded-pill px-[10px] py-[5px] text-small text-prose hover:bg-panel-soft hover:text-ink'
+  // The folder page is locked: neither its name nor what lies in it stands here.
+  if (folderShut) return null
   return (
     <>
       <input ref={pickerRef} type="file" multiple hidden {...{ webkitdirectory: '' }} onChange={(event) => {
@@ -473,6 +479,7 @@ export function MerklistePanel() {
   const [removed, setRemoved] = useState<{ item: SavedLinkItem; index: number; hid?: string } | null>(null)
   const [removedMany, setRemovedMany] = useState<{ item: SavedLinkItem; index: number; hid?: string }[] | null>(null)
   const profile = useActiveProfile()
+  const lockedCount = useLockedCount('merk')
   const [anytypeOpen, setAnytypeOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -519,8 +526,10 @@ export function MerklistePanel() {
   const [openId, setOpenId] = useState<string | null>(() => openFromHistory(window.history.state))
   const scrollBack = useRef(0)
   useEffect(() => {
-    const onPop = (event: PopStateEvent) => {
-      const id = openFromHistory(event.state)
+    const onPop = () => {
+      // The entry that stands now, not the event's: an address `#merkliste/<id>` (`lib/openPart.ts`) opens its series
+      // while the same event is still being told.
+      const id = openFromHistory(window.history.state)
       setOpenId(id)
       if (!id) requestAnimationFrame(() => window.scrollTo({ top: scrollBack.current }))
     }
@@ -959,6 +968,7 @@ export function MerklistePanel() {
           ) : null}
         </div>
       ) : null}
+      <PrivateLine count={lockedCount} one="Eine Serie ist einzeln gesperrt." many="Serien sind einzeln gesperrt." />
 
       <div {...pick.capture} className="contents">
       {items.length === 0 ? (
@@ -1103,6 +1113,7 @@ export function MerklistePanel() {
             <Button size="sm" variant="quiet" disabled={pick.chosen.size === 0} onClick={() => changeChosen(() => ({ archive: { state: filterStatus === 'archive' ? 'out' : 'in', at: Date.now() } }))}>
               {filterStatus === 'archive' ? 'Aus dem Archiv holen' : 'Archivieren'}
             </Button>
+            <LockBulk disabled={pick.chosen.size === 0} onLock={(locked) => changeChosen(() => ({ locked: locked || undefined }))} />
             <ProfileBulk part="merk" hide ids={[...pick.chosen]} />
           </>
         }
@@ -2615,6 +2626,8 @@ function SeriesPage({
                 </div>
               ) : null}
 
+              {!news && kind !== 'list' && (caughtUp(seasons) || status === 'done') ? <SequelOffer item={item} /> : null}
+
               {item.upgrades && item.upgrades.length > 0 ? (
                 <div className="mt-[2px] flex flex-wrap items-center justify-between gap-[10px] rounded-card border border-line bg-panel-soft/60 px-[12px] py-[8px]">
                   <div className="flex items-center gap-[8px] text-small text-ink">
@@ -2672,6 +2685,7 @@ function SeriesPage({
                   ) : null}
                   <MenuItem onClick={() => setRecommending(true)}>Empfehlen</MenuItem>
                   <MenuItem onClick={() => updateMerkItem(item.id, { archive: { state: archived ? 'out' : 'in', at: Date.now() } })}>{archived ? 'Aus dem Archiv holen' : 'Archivieren'}</MenuItem>
+                  <LockItem locked={Boolean(item.locked)} onChange={(locked) => updateMerkItem(item.id, { locked: locked || undefined })} />
                 </MoreMenu>
               </div>
               {archived ? (

@@ -2,14 +2,15 @@
  * Where Sondra Wrapped opens: mounted once in the app, it loads the scenes only when asked (`openWrapped`).
  */
 
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { wrappedWindow } from '../../lib/wrapped'
 import { shapePath } from '../../lib/shapes'
 import { useVault } from '../../lib/useVault'
 import { Locked } from '../VaultGate'
 import { Dialog } from '../ui/primitives'
+import { later } from '../../lib/later'
 
-const Wrapped = lazy(() => import('./Wrapped'))
+const Wrapped = later(() => import('./Wrapped').then((code) => code.default))
 const OPEN_EVENT = 'sondra:wrapped'
 
 export function openWrapped(year: number): void {
@@ -35,9 +36,7 @@ export function WrappedHost() {
       </Dialog>
     )
   return (
-    <Suspense fallback={null}>
-      <Wrapped year={year} onClose={() => setYear(null)} />
-    </Suspense>
+    <Wrapped year={year} onClose={() => setYear(null)} />
   )
 }
 

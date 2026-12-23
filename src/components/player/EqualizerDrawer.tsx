@@ -87,7 +87,7 @@ export function EqualizerDrawer({
     <>
       {/* Mobile backdrop */}
       <div
-        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] sm:hidden"
+        className="fixed inset-0 z-40 bg-black/60 sm:hidden"
         onClick={onClose}
         aria-hidden="true"
       />

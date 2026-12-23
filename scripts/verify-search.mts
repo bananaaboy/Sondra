@@ -299,7 +299,7 @@ check(
 /* 5. Settings parts & keywords                                                */
 /* -------------------------------------------------------------------------- */
 
-check('All 8 SettingsDialog parts are indexed', SETTINGS_ENTRIES.length === 8)
+check('All 9 SettingsDialog parts are indexed', SETTINGS_ENTRIES.length === 9)
 
 const settingsChecks: [string, string][] = [
   ['Festtage', 'darstellung'],

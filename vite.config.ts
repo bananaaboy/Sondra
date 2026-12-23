@@ -49,8 +49,9 @@ function offlineList(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle).filter((name) => name.startsWith('assets/') && !name.endsWith('.map'))
-      // Also apart: what only reading a PDF needs (pdf.js and its worker, 1.7 MB).
-      const apart = (name: string) => name.endsWith('.wasm') || /^assets\/(pdf|pdf\.worker\.min)-[\w-]+\.m?js$/.test(name)
+      // Also apart: what only reading a PDF needs (pdf.js and its worker, 1.7 MB), reading text in pictures (the
+      // recognizer and its languages, 20 MB) and enlarging them (the model).
+      const apart = (name: string) => /\.(wasm|onnx|gz)$/.test(name) || /^assets\/(pdf|pdf\.worker\.min|worker\.min|tesseract-core[\w.-]*)-[\w-]+\.m?js$/.test(name)
       this.emitFile({
         type: 'asset',
         fileName: 'offline.json',
