@@ -362,7 +362,14 @@ async function toLibrary(page, timeout = 15_000) {
 
 async function saveKeepsHeader(page, label) {
   const main = page.locator('main')
-  const spots = async () => Promise.all(['Speichern', 'Mehr'].map(async (name) => main.getByRole('button', { name, exact: true }).first().boundingBox()))
+  // On the page, not in the window: a click that has to try again scrolls the page by itself.
+  const spots = async () => {
+    const down = await page.evaluate(() => window.scrollY)
+    return Promise.all(['Speichern', 'Mehr'].map(async (name) => {
+      const box = await main.getByRole('button', { name, exact: true }).first().boundingBox()
+      return box ? { ...box, y: box.y + down } : box
+    }))
+  }
   const before = await spots()
   await main.getByRole('button', { name: 'Speichern', exact: true }).first().click()
   await main.getByText(/Gespeichert um \d\d:\d\d/).first().waitFor({ timeout: 10_000 })
@@ -370,6 +377,7 @@ async function saveKeepsHeader(page, label) {
   const still = before.every((box, at) => box && after[at] && Math.abs(box.x - after[at].x) < 2 && Math.abs(box.y - after[at].y) < 2)
   check(`${label}: „Speichern“ verschiebt die Knöpfe der Kopfzeile nicht`, still, JSON.stringify({ before, after }))
   const line = await main.getByText(/Gespeichert um/).first().boundingBox()
+  if (line) line.y += await page.evaluate(() => window.scrollY)
   check(`${label}: „Gespeichert um …“ steht unter den Knöpfen`, line !== null && after[0] !== null && line.y >= after[0].y + after[0].height - 1, JSON.stringify({ line, button: after[0] }))
   check(`${label}: nach „Speichern“ läuft nichts über den Rand`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
 }
