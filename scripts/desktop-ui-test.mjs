@@ -494,7 +494,13 @@ try {
     // SONDRA_UI_OHNE_NETZ skips it where Chromium cannot reach Hugging Face.
     if (process.env.SONDRA_UI_OHNE_NETZ) return 'übersprungen (SONDRA_UI_OHNE_NETZ)'
     const speech = path.join(work, 'jfk.wav')
-    const sample = await fetch('https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/jfk.wav')
+    // Somebody else's server: a 504 of its own once stopped a release (23.12.2026), so it is asked up to four times.
+    let sample
+    for (let i = 0; i < 4; i += 1) {
+      if (i) await new Promise((resolve) => setTimeout(resolve, 15_000))
+      sample = await fetch('https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/jfk.wav').catch(() => ({ ok: false, status: 'keine Antwort' }))
+      if (sample.ok) break
+    }
     if (!sample.ok) throw new Error(`Sprachprobe nicht geladen: ${sample.status}`)
     fs.writeFileSync(speech, Buffer.from(await sample.arrayBuffer()))
     await openFile(speech)

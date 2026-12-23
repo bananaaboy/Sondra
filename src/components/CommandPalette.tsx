@@ -433,7 +433,7 @@ export function CommandPalette() {
           closePalette()
         }
       }}
-      className="m-auto w-[min(680px,calc(100vw-20px))] overflow-hidden rounded-card bg-canvas p-0 text-prose ring-1 ring-line backdrop:bg-ink/45"
+      className="m-auto w-[min(680px,calc(100vw-20px))] overflow-hidden rounded-card bg-canvas p-0 text-prose ring-1 ring-line backdrop:bg-veil"
     >
       {open ? (
         <div className="part-in flex max-h-[min(80dvh,640px)] flex-col">

@@ -1986,7 +1986,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   jeder Änderung, beim Weggehen, jede Minute und beim Zurückkommen; ein Gerät mit Comick meldet, was eine Runde brachte.
   **Schneller öffnen:** `React.lazy` + `Suspense` hielt jedes erste Öffnen 300 ms zurück — `later()` (`lib/later.tsx`) zeigt
   Code, der da ist, sofort; ein neues Panel nimmt `later`, nicht `lazy`. Die Einstellungen sind in Teile zerlegt
-  (`components/settings/`), und kein Fenster legt mehr eine Unschärfe über die ganze Seite. Schliessen, Weiterlaufen,
+  (`components/settings/`), und kein Fenster legt mehr eine Unschärfe über die ganze Seite (`bg-veil` dunkelt sie
+  in beiden Themen ab). Schliessen, Weiterlaufen,
   Zurückholen und Beenden liefen in der echten App (Electron 44 unter Linux mit Xvfb), nicht unter Windows. **Nicht
   gelaufen:** auf einem Telefon (Widgets, Umdrehen), Fernbedienung und
   „Gemeinsam schauen“ zwischen zwei echten Geräten, gegen echtes AniList und Comick.

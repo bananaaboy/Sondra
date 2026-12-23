@@ -48,6 +48,8 @@
   --color-panel-strong: #c8e1cf;
   --color-panel-cool: #e5eff3;
   --color-ink: #0b4a22;
+  /* Over the page behind a dialog: the ink darkens a light page, but in the dark theme the ink is bright. */
+  --color-veil: rgb(11 74 34 / 0.5);
   --color-ink-hover: #073517;
   --color-on-ink: #ffffff;
   --color-prose: #111a14;
@@ -155,6 +157,7 @@
        foreground fixed it — the button colour itself was the limit. The
        lighter #a6ecb9 gives Lc 85 there and Lc 83 as tile titles on mint. */
     --color-ink: #a6ecb9;
+    --color-veil: rgb(0 0 0 / 0.62);
     --color-ink-hover: #c3f4d0;
     --color-on-ink: #04100a;
     --color-prose: #e4ede6;
@@ -186,6 +189,7 @@
   --color-panel-strong: #203427;
   --color-panel-cool: #15242a;
   --color-ink: #a6ecb9;
+  --color-veil: rgb(0 0 0 / 0.62);
   --color-ink-hover: #c3f4d0;
   --color-on-ink: #04100a;
   --color-prose: #e4ede6;
@@ -223,6 +227,7 @@
   --color-panel-strong: #c8e1cf;
   --color-panel-cool: #e5eff3;
   --color-ink: #0b4a22;
+  --color-veil: rgb(11 74 34 / 0.5);
   --color-ink-hover: #073517;
   --color-on-ink: #ffffff;
   --color-prose: #111a14;

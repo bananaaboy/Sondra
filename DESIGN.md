@@ -449,7 +449,8 @@ in Wahrheit bei 90 Zeichen landete.
 
 **Die Dialog- und Lightbox-Regel (Moderne Weite, Rundung & Visuals statt Clutter).**
 Modale Dialoge und Lightboxes (`<dialog>`, Popovers) schweben als fokussierte
-Bühne über der abgedunkelten Seite (`backdrop:bg-ink/50`). Keine Unschärfe
+Bühne über der abgedunkelten Seite (`backdrop:bg-veil`: Tinte im hellen,
+Schwarz im dunklen Thema — dort ist die Tinte hell und machte die Seite grün). Keine Unschärfe
 dahinter (seit 1.3.10): sie rechnete bei jedem Bild die ganze Seite neu und
 liess Fenster zäh aufgehen.
 - **Eckenabrundungen (`rounded-[20px]`)**: Keine harten, scharfen Ecken mehr.

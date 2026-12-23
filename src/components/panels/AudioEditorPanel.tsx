@@ -1565,7 +1565,7 @@ export function AudioEditorPanel() {
         onClick={(e) => {
           if (e.target === silenceDialogRef.current) setSilenceModalOpen(false)
         }}
-        className="m-auto w-[min(520px,calc(100vw-32px))] rounded-[20px] shadow-2xl overflow-hidden bg-raised p-0 text-prose backdrop:bg-ink/50 ring-1 ring-rule/40"
+        className="m-auto w-[min(520px,calc(100vw-32px))] rounded-[20px] shadow-2xl overflow-hidden bg-raised p-0 text-prose backdrop:bg-veil ring-1 ring-rule/40"
       >
         <div className="flex flex-col gap-[16px] p-[20px]">
           <div className="flex items-start justify-between gap-[12px]">
