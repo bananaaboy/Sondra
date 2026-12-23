@@ -436,6 +436,12 @@ die Website ausliefert, ohne Bereitstellungsdateien, Service Worker und
   das MSIX-Paket (Artefakt „Sondra-Store-MSIX“); eine Setup-Adresse ohne
   Umleitung braucht es dafür nicht mehr.
 
+Die Bilder für den Store-Eintrag liegen unter `store/`: `grafiken/` (Poster
+1440 × 2160, Verpackung 2160 × 2160, Kacheln 300, 150 und 71 — gezeichnet in
+Canva), `screenshots/` (3840 × 2160, aus der App selbst, mit erfundenen Serien:
+`node scripts/store/store-shots.mjs <Pfad zur App>`) und `sondra-ad/grafiken/`
+mit denselben fünf Grafiken für Sondra AD.
+
 Mit geschlossenem Fenster kann Sondra weiterlaufen (Symbol neben der Uhr):
 Downloads, geplante Downloads („Später laden …“), Erinnerungen und die Suche
 nach neuen Folgen gehen weiter. Was Schliessen heisst, steht unter
