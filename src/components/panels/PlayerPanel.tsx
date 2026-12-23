@@ -19,7 +19,7 @@
  */
 
 import { merkView, useMerkView } from '../../lib/profiles'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 
 import { useIngestFiles } from '../../hooks/useIngest'
 import { getAudioContext, resumeAudioContext } from '../../lib/audio'
@@ -800,9 +800,9 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
     setLoopB(null)
   }, [currentId])
 
-  // What came out of the Tresor goes with it: locked, the list no longer holds it.
+  // What came out of the Tresor goes with it: locked, the list no longer holds it — before anything is painted again.
   const { privateHidden: safeShut } = useVault()
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!safeShut) return
     setItems((list) => (list.some(fromSafe) ? list.filter((item) => !fromSafe(item)) : list))
   }, [safeShut])
