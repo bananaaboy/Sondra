@@ -26,6 +26,7 @@ dist-ssr
 release/
 .store-assets/
 screenshots/
+!store/screenshots/
 desktop/node_modules/
 desktop/.stage/
 desktop/.build/
