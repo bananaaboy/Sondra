@@ -2,6 +2,19 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.11",
+      "date": "2026-12-24",
+      "items": [
+        "Herunterladen versteht Serien: Fügen Sie eine Adresse wie aniworld.to/anime/overgeared ein, und jede Staffel erscheint als eigene Zeile zum Aufklappen — dazu der Reiter „Filme“. Staffeln und Folgen lassen sich einzeln oder ganz laden, ohne dass vorab alle Anbieter abgefragt werden.",
+        "Veraltete Links in der Merkliste (s.to, /anime/stream/, alte Film-Adressen) werden beim nächsten Laden, Schauen oder Prüfen von selbst auf die gültige Adresse umgestellt.",
+        "Geladene Folgen einer Merklisten-Serie landen automatisch im Ordner „Serie/Staffel n“ oder „Filme“ — auf dem Desktop, per WebDAV, am Handy und in Google Drive unter Sondra/Serien.",
+        "Schneller laden: Dateien werden in mehreren Teilen gleichzeitig geholt, HLS-Streams mit sechs Verbindungen.",
+        "Merkliste füllt sich aus einem Link: Titel, Cover, Beschreibung, Genres, Staffeln samt Filmen und Status werden gleich übernommen. Neuer Knopf „Anpassungen zurücksetzen“ holt Cover und Angaben wieder vom Link, ohne den Fortschritt anzutasten.",
+        "Neue Stände „Laufend“, „Hiatus“ und „Angekündigt“. Pro Serie lässt sich festlegen, von wann bis wann Folgen erscheinen, wann die Pause beginnt und wann es weitergeht — mit Hinweis wie „Cour 2“. Alles erscheint von selbst im Kalender.",
+        "Kalender importieren: Release-Kalender von AniWorld, SerienStream, AniList, LiveChart oder eine .ics-Datei per Adresse einbinden und wählen, welche Serien, Sprachen und Angaben erscheinen. „Aktualisieren“ holt alles neu, und bei jedem Start von Sondra geschieht das ebenfalls. Die Quellen sind in Drive und in der Komplett-Sicherung enthalten."
+      ]
+    },
+    {
       "version": "1.3.10",
       "date": "2026-12-23",
       "items": [

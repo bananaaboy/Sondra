@@ -54,7 +54,18 @@ const MAX_TITLE = 120
 const MAX_NAME = 40
 /** What a link or file may unpack to: more is not a list, it is a bomb. */
 const MAX_PAYLOAD = 16 * 1024 * 1024
-const STATUSES: SavedLinkStatus[] = ['watching', 'later', 'paused', 'done', 'dropped']
+// Wire slots 0..4 are fixed for backward compatibility with existing v2 share links; slot 7 remains reserved/invalid.
+const STATUSES: SavedLinkStatus[] = ['watching', 'later', 'paused', 'done', 'dropped', 'ongoing', 'hiatus']
+const SHARE_STATUS_INDEX: Record<SavedLinkStatus, number> = {
+  watching: 0,
+  later: 1,
+  paused: 2,
+  done: 3,
+  dropped: 4,
+  ongoing: 5,
+  hiatus: 6,
+  upcoming: 1,
+}
 
 export function shareableList(
   items: SavedLinkItem[],
@@ -166,7 +177,7 @@ export function packList(list: SharedList): Uint8Array {
   const seen: number[] = []
   const thumbs: Uint8Array[] = []
   for (const item of items) {
-    const status = Math.max(0, STATUSES.indexOf(item.status ?? 'watching'))
+    const status = SHARE_STATUS_INDEX[item.status ?? 'watching'] ?? 0
     const season = progress ? (whole(item.season, 1000) ?? 1) : 1
     const episode = progress ? (whole(item.episode, 10_000) ?? 1) : 1
     const watched = progress ? (whole(item.seen, 100_000) ?? 0) : 0
@@ -498,7 +509,16 @@ export async function readShareFile(bytes: Uint8Array): Promise<SharedList | nul
 /* As text                                                                     */
 /* -------------------------------------------------------------------------- */
 
-const STATUS_WORD: Record<SavedLinkStatus, string> = { watching: 'Am Schauen', later: 'Später', paused: 'Pausiert', done: 'Fertig', dropped: 'Abgebrochen' }
+const STATUS_WORD: Record<SavedLinkStatus, string> = {
+  watching: 'Am Schauen',
+  ongoing: 'Laufend',
+  hiatus: 'Hiatus',
+  upcoming: 'Angekündigt',
+  later: 'Später',
+  paused: 'Pausiert',
+  done: 'Fertig',
+  dropped: 'Abgebrochen',
+}
 
 /** One line per series — „Frieren – S1E12 – 4/5“ — that anyone reads, with or without Sondra, then the links. */
 export function shareText(list: SharedList, links: string[] = []): string {

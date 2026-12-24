@@ -66,6 +66,12 @@ export function stateShape(state: string): ShapeName {
     case 'watching':
     case 'reading':
       return 'cookie9'
+    case 'ongoing':
+      return 'burst'
+    case 'hiatus':
+      return 'cookie5'
+    case 'upcoming':
+      return 'cookie7'
     case 'later':
       return 'squircle'
     case 'paused':

@@ -19,6 +19,7 @@ import { PinShareLine } from './components/PinShareLine'
 import { SharedListDialog } from './components/MerklisteShare'
 import { WhatsNewDialog, WhatsNewLine } from './components/WhatsNew'
 import { watchCalendarReminders } from './lib/calendarReminders'
+import { watchCalendarFeedsOnStart } from './lib/calendarFeeds'
 import { ANDROID_BRIDGE } from './lib/android'
 import { initDevices } from './lib/devices'
 import { watchLockNow } from './lib/lockNow'
@@ -62,6 +63,8 @@ export default function App() {
     }
   }, [])
   useEffect(() => watchCalendarReminders(), [])
+  // Imported release calendars refresh automatically on every start (1.3.11).
+  useEffect(() => watchCalendarFeedsOnStart(), [])
   // The one database of this device (Merkliste and „Lesen“ in `Sondra.sqlite`), kept in step from the start.
   useEffect(() => startSondraDb(), [])
   // The profiles of Merkliste and „Lesen“ (1.3.2), in step with Drive.

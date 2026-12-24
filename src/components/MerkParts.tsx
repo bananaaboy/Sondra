@@ -314,13 +314,28 @@ export function SortHead({
 /* The overview of both lists (1.2.10)                                         */
 /* -------------------------------------------------------------------------- */
 
-/** Where a series stands, as a small drawn sign: the same five for watching and reading. */
-export type ShelfStatus = 'watching' | 'reading' | 'later' | 'paused' | 'done' | 'dropped'
+/** Where a series stands, as a small drawn sign: for watching, releasing and reading. */
+export type ShelfStatus = 'watching' | 'ongoing' | 'hiatus' | 'upcoming' | 'reading' | 'later' | 'paused' | 'done' | 'dropped'
 
 export function StatusGlyph({ status, className = 'size-[16px]' }: { status: ShelfStatus; className?: string }) {
   const path =
     status === 'watching' ? (
       <path d="M5.5 3.8v8.4L12.2 8z" />
+    ) : status === 'ongoing' ? (
+      <>
+        <circle cx="8" cy="8" r="2.2" />
+        <path d="M4.2 5.2a5.2 5.2 0 000 5.6M11.8 5.2a5.2 5.2 0 010 5.6" />
+      </>
+    ) : status === 'hiatus' ? (
+      <>
+        <path d="M5 4v8M11 4v8" />
+        <path d="M3 13l10-10" />
+      </>
+    ) : status === 'upcoming' ? (
+      <>
+        <circle cx="8" cy="8" r="5" />
+        <path d="M8 5.2V8l2 1.4" />
+      </>
     ) : status === 'reading' ? (
       <>
         <path d="M2.5 3.5h4a1.5 1.5 0 011.5 1.5v8a1.5 1.5 0 00-1.5-1.5h-4z" />
@@ -354,9 +369,10 @@ export function StatusGlyph({ status, className = 'size-[16px]' }: { status: She
  * of a wide screen bare; they follow each other on one shelf, and this card says where one begins.
  */
 export function ShelfDivider({ label, count, status }: { label: string; count: number; status: ShelfStatus }) {
+  const activeInk = status === 'watching' || status === 'ongoing' || status === 'reading'
   return (
     <h3 className="m-0 flex min-h-[148px] flex-col justify-between self-stretch rounded-card bg-panel-soft p-[14px] text-ink ring-1 ring-inset ring-line">
-      <ShapeMark shape={stateShape(status)} tint={status === 'watching' || status === 'reading' ? 'bg-ink text-on-ink' : 'bg-panel-mid'} className={`size-[38px] ${status === 'watching' || status === 'reading' ? 'text-on-ink' : 'text-ink'}`}>
+      <ShapeMark shape={stateShape(status)} tint={activeInk ? 'bg-ink text-on-ink' : 'bg-panel-mid'} className={`size-[38px] ${activeInk ? 'text-on-ink' : 'text-ink'}`}>
         <StatusGlyph status={status} />
       </ShapeMark>
       <span className="flex flex-col gap-[2px]">

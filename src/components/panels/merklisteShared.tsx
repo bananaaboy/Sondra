@@ -97,6 +97,9 @@ export const AUDIO_QUALITY_OPTIONS: { value: AudioFilePref; label: string }[] = 
 
 export const STATUS_OPTIONS: { value: SavedLinkStatus; label: string; title?: string }[] = [
   { value: 'watching', label: 'Am Schauen' },
+  { value: 'ongoing', label: 'Laufend', title: 'Neue Folgen erscheinen aktuell' },
+  { value: 'hiatus', label: 'Hiatus', title: 'Serie macht gerade eine Veröffentlichungspause' },
+  { value: 'upcoming', label: 'Angekündigt', title: 'Startet demnächst' },
   { value: 'later', label: 'Später' },
   { value: 'paused', label: 'Pausiert', title: 'Angefangen, gerade nicht weiter' },
   { value: 'done', label: 'Fertig' },

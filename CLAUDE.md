@@ -1991,6 +1991,27 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Zurückholen und Beenden liefen in der echten App (Electron 44 unter Linux mit Xvfb), nicht unter Windows. **Nicht
   gelaufen:** auf einem Telefon (Widgets, Umdrehen), Fernbedienung und
   „Gemeinsam schauen“ zwischen zwei echten Geräten, gegen echtes AniList und Comick.
+- **1.3.11** (24.12.2026; Szenario „downloader-kalender“; `verify:extractors`, `verify:multipart`,
+  `verify:calendar-feeds`): **Serien im Herunterladen** (`api/extractors.js`, `api/resolve.js`,
+  `SeriesSeasonsView.tsx`, `DownloaderPanel.tsx`): Serien-Adressen wie `aniworld.to/anime/overgeared` zeigen alle
+  Staffeln plus den Reiter „Filme“ (`staffel-0`) als aufklappbare Zeilen; Episodenlisten laden erst beim Aufklappen
+  (`seasonOnly`), sodass vorab kein Hoster-Sturm entsteht. **Veraltete Merkliste-Links** (`s.to` → `serienstream.to`,
+  `/anime/stream/`, `/serie/stream/`, alte `/filme`) heilt `repairMerkItemUrl` beim Laden, Abspielen und Prüfen
+  automatisch. **Automatisches Einordnen** (`merkliste.ts`, `DownloaderPanel.tsx`, `googleDrive.ts`, `desktop/server.mjs`):
+  Folgen, die aus einer Merklisten-Serie gestartet werden, landen nach dem Laden direkt unter `<Serie>/<Staffel n|Filme>`
+  (Desktop, WebDAV, Android) bzw. `Sondra/Serien/<Serie>/<Staffel n|Filme>` (Drive). **Multipart-Download**
+  (`lib/multipart.ts`, `studio.ts`, `desktop/server.mjs`): Dateien per Range in vier parallelen Teilen, HLS mit sechs
+  Verbindungen, Desktop `/api/direct-save`. **Merkliste aus Link & Zurücksetzen** (`MerklistePanel.tsx`, `merkliste.ts`):
+  Einfügen einer Serien-Adresse übernimmt Titel, Cover, Beschreibung, Genres, Staffeln samt Filmen und Status;
+  „Anpassungen zurücksetzen“ (`resetMerkItemFromLink`) holt diese Angaben erneut vom Link, ohne gesehene Folgen anzutasten.
+  **Laufend / Hiatus / Angekündigt & Erscheinungsfenster** (`merkliste.ts`, `calendar.ts`, `CalendarPanel.tsx`):
+  neue Stände `ongoing`, `hiatus`, `upcoming` sowie `airing.{from,until,returnDate,returnNote}` synchronisieren
+  Start-, Pausen- und Rückkehr-Meilensteine automatisch in den Kalender (`merkShare` behält die bestehenden Wire-Slots).
+  **Release-Kalender importieren** (`lib/calendarFeeds.ts`, `api/extractors.js`, `CalendarPanel.tsx`, `driveShared.ts`,
+  `fullBackup.ts`): AniWorld (`/animekalender`), SerienStream (`/serienkalender`), AniList, LiveChart und `.ics`-Feeds
+  per Adresse einbinden, nach Serie, Sprache und angezeigten Feldern filtern, per „Aktualisieren“ oder automatisch bei
+  jedem Start von Sondra (`watchCalendarFeedsOnStart`) auffrischen; Quellen reisen über Drive und die Komplett-Sicherung
+  mit.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

@@ -836,10 +836,11 @@ export async function extractVidmoly(url, options = {}) {
     const embedMatch = parsed.pathname.match(/\/embed-([a-zA-Z0-9]+)\.html/) || parsed.pathname.match(/\/([a-zA-Z0-9]+)$/)
     const embedId = embedMatch ? embedMatch[1] : ''
     const targetUrl = embedId && !parsed.pathname.includes('/embed-') ? `${parsed.origin}/embed-${embedId}.html` : url
+    const referer = `${parsed.origin}/`
 
     const headers = {
       'User-Agent': DEFAULT_USER_AGENT,
-      Referer: 'https://vidmoly.to/',
+      Referer: referer,
       Cookie: embedId ? `cf_turnstile_demo_pass_${embedId}=1` : '',
       ...options.headers,
     }
@@ -847,13 +848,14 @@ export async function extractVidmoly(url, options = {}) {
     const res = await fetchHtml(targetUrl, { ...options, headers })
     if (!res.ok) return null
     const html = await res.text()
+    if (isVerificationGateHtml(html)) return null
 
     const unpacked = unpackPackedJs(html)
     const searchTarget = unpacked ? `${html}\n${unpacked}` : html
 
     const match =
       searchTarget.match(/sources\s*:\s*\[\s*\{\s*file\s*:\s*['"]([^'"]+)['"]/) ||
-      searchTarget.match(/file\s*:\s*['"](https?:\/\/[^'"]+\.m3u8[^'"]*)['"]/) ||
+      searchTarget.match(/file\s*:\s*['"](https?:\/\/[^'"]+\.(?:m3u8|mp4)[^'"]*)['"]/) ||
       searchTarget.match(/['"](https?:\/\/[^'"]+\.m3u8[^'"]*)['"]/)
     if (!match) return null
 
@@ -864,8 +866,8 @@ export async function extractVidmoly(url, options = {}) {
     return {
       title,
       url: streamUrl,
-      isHls: true,
-      referer: 'https://vidmoly.to/',
+      isHls: streamUrl.includes('.m3u8'),
+      referer,
       hoster: 'Vidmoly',
     }
   } catch {
@@ -886,16 +888,17 @@ export async function extractDoodstream(url, options = {}) {
     const res = await fetchHtml(normalizedUrl, options)
     if (!res.ok) return null
     const html = await res.text()
+    if (isVerificationGateHtml(html)) return null
 
     const passMatch = html.match(/\/pass_md5\/[^'"<>\s]+/)
     if (!passMatch) return null
 
-    const baseOrigin = new URL(normalizedUrl).origin
+    const baseOrigin = new URL(res.url || normalizedUrl).origin
     const passUrl = `${baseOrigin}${passMatch[0]}`
 
     const passRes = await fetchHtml(passUrl, {
       ...options,
-      headers: { Referer: normalizedUrl, 'User-Agent': DEFAULT_USER_AGENT },
+      headers: { Referer: res.url || normalizedUrl, 'User-Agent': DEFAULT_USER_AGENT },
     })
     if (!passRes.ok) return null
     const baseStream = (await passRes.text()).trim()
@@ -914,7 +917,7 @@ export async function extractDoodstream(url, options = {}) {
       title,
       url: finalUrl,
       isHls: false,
-      referer: normalizedUrl,
+      referer: res.url || normalizedUrl,
       hoster: 'Doodstream',
     }
   } catch {
@@ -932,6 +935,7 @@ export async function extractStreamtape(url, options = {}) {
     const res = await fetchHtml(normalizedUrl, options)
     if (!res.ok) return null
     const html = await res.text()
+    if (isVerificationGateHtml(html)) return null
 
     // Streamtape constructs URL in JavaScript by concatenating substrings
     const match =
@@ -949,8 +953,8 @@ export async function extractStreamtape(url, options = {}) {
         const strMatch = part.match(/['"]([^'"]*)['"]/)
         if (!strMatch) continue
         let val = strMatch[1]
-        // Sum up all .substring(n) offsets in this part
-        const subMatches = [...part.matchAll(/\.substring\((\d+)\)/g)]
+        // Sum up all .substring(n) / .substr(n) offsets in this part
+        const subMatches = [...part.matchAll(/\.substr(?:ing)?\((\d+)\)/g)]
         for (const sm of subMatches) {
           val = val.substring(Number(sm[1]))
         }
@@ -966,7 +970,7 @@ export async function extractStreamtape(url, options = {}) {
 
     if (!finalLink) {
       // Fallback: search get_video in page
-      const gvMatch = html.match(/(https?:\/\/[^'"]+streamtape\.com\/get_video\?[^'"]+)/)
+      const gvMatch = html.match(/(https?:\/\/[^'"]+(?:streamtape\.com|tapecontent\.net)\/get_video\?[^'"]+)/)
       if (gvMatch) {
         let link = gvMatch[1]
         if (!link.includes('stream=1')) link += (link.includes('?') ? '&' : '?') + 'stream=1'
@@ -997,13 +1001,14 @@ export async function extractStreamtape(url, options = {}) {
 
 export async function extractVidoza(url, options = {}) {
   try {
-    const targetUrl = url.replace(/\/([a-zA-Z0-9]+)(\.html)?$/, (m, id) => id.startsWith('embed-') ? m : `/embed-${id}.html`)
+    const targetUrl = url.replace(/\/([a-zA-Z0-9]+)(\.html)?$/, (m, id) => (id.startsWith('embed-') ? m : `/embed-${id}.html`))
     const res = await fetchHtml(targetUrl, options)
     if (!res.ok) return null
     const html = await res.text()
+    if (isVerificationGateHtml(html)) return null
 
     const srcMatch =
-      html.match(/<source\s+src=['"]([^'"]+)['"]\s+type=['"]video\/mp4['"]/i) ||
+      html.match(/<source\b[^>]*\bsrc=['"]([^'"]+)['"][^>]*>/i) ||
       html.match(/sourcesCode\s*:\s*\[\{\s*src\s*:\s*['"]([^'"]+)['"]/i) ||
       html.match(/file\s*:\s*['"](https?:\/\/[^'"]+\.(?:mp4|m3u8)[^'"]*)['"]/i) ||
       html.match(/file\s*:\s*['"]([^'"]+\.mp4[^'"]*)['"]/i)
@@ -1340,30 +1345,293 @@ async function resolveAniworldRedirect(redirectUrl, referer, options = {}) {
 }
 
 /**
+ * Known live mirrors for domains whose primary hostname can be DNS-blocked or
+ * discontinued (e.g. `s.to` -> `serienstream.to`). Only attempted when the
+ * primary request fails at the network level or returns a non-OK status.
+ */
+const ANIWORLD_MIRROR_FALLBACKS = {
+  's.to': 'serienstream.to',
+  'www.s.to': 'serienstream.to',
+  'serienstream.sx': 'serienstream.to',
+  'www.serienstream.sx': 'serienstream.to',
+  'aniworld.la': 'aniworld.to',
+  'www.aniworld.la': 'aniworld.to',
+}
+
+function mirrorFallbackUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl)
+    const replacement = ANIWORLD_MIRROR_FALLBACKS[parsed.hostname.toLowerCase()]
+    if (!replacement) return null
+    parsed.hostname = replacement
+    return parsed.href
+  } catch {
+    return null
+  }
+}
+
+async function fetchAniworldWithFallback(rawUrl, options = {}) {
+  let primaryError = null
+  let res = null
+  try {
+    res = await fetchHtml(rawUrl, options)
+    if (res.ok) return { res, effectiveUrl: res.url || rawUrl }
+  } catch (err) {
+    primaryError = err
+  }
+  const candidates = []
+  const altUrl = mirrorFallbackUrl(rawUrl)
+  if (altUrl) candidates.push(altUrl)
+  const strippedPrimary = rawUrl.replace(/\/(anime|serie)\/stream\//i, '/$1/')
+  if (strippedPrimary !== rawUrl) candidates.push(strippedPrimary)
+  if (altUrl) {
+    const strippedAlt = altUrl.replace(/\/(anime|serie)\/stream\//i, '/$1/')
+    if (strippedAlt !== altUrl) candidates.push(strippedAlt)
+  }
+  for (const candidate of candidates) {
+    try {
+      const altRes = await fetchHtml(candidate, options)
+      if (altRes.ok) {
+        return { res: altRes, effectiveUrl: altRes.url || candidate }
+      }
+      if (!res) res = altRes
+    } catch {
+      // Try next fallback candidate.
+    }
+  }
+  if (res) return { res, effectiveUrl: res.url || rawUrl }
+  throw primaryError || new Error('AniWorld/SerienStream nicht erreichbar')
+}
+
+const LANGUAGE_GENRE_SLUGS = new Set([
+  'ger',
+  'gersub',
+  'engsub',
+  'eng',
+  'sub',
+  'dub',
+  'deutsch',
+  'englisch',
+  'german',
+  'english',
+])
+
+/**
+ * Extracts all structured series metadata and season/movie tabs from an
+ * AniWorld or SerienStream HTML page.
+ */
+function extractAniworldRichMetadata(html, baseUrl, slugPattern) {
+  const seriesTitle = extractAniworldSeriesTitle(html)
+
+  // Cover image (prefer full desktop poster over data: placeholders)
+  const coverCandidates = [
+    html.match(/<div\b[^>]*class=['"][^'"]*series-hero__poster[^'"]*['"][^>]*>[\s\S]*?<img[^>]+data-src=['"]([^'"]+)['"]/i)?.[1],
+    html.match(/<div\b[^>]*class=['"][^'"]*seriesCoverBox[^'"]*['"][^>]*>[\s\S]*?<img[^>]+(?:data-src|src)=['"]([^'"]+)['"]/i)?.[1],
+    html.match(/<img[^>]+data-src=['"]([^'"]*\/media\/images\/channel\/[^'"]+)['"]/i)?.[1],
+    html.match(/<img[^>]+itemprop=['"]image['"][^>]+(?:data-src|src)=['"]([^'"]+)['"]/i)?.[1],
+    html.match(/<meta\b[^>]*property=['"]og:image['"][^>]*content=['"]([^'"]+)['"]/i)?.[1],
+  ].filter((u) => u && !/^data:/i.test(u.trim()))
+  let coverUrl = null
+  if (coverCandidates.length > 0) {
+    try {
+      coverUrl = new URL(decodeHtmlEntities(coverCandidates[0]), baseUrl).href
+    } catch {
+      coverUrl = null
+    }
+  }
+
+  // Description
+  const descMatch =
+    html.match(/data-full-description=['"]([^'"]+)['"]/i) ||
+    html.match(/<span\b[^>]*\bdata-desc-body\b[^>]*>([\s\S]*?)<\/span>/i) ||
+    html.match(/<span\b[^>]*class=['"][^'"]*description-text[^'"]*['"][^>]*>([\s\S]*?)<\/span>/i) ||
+    html.match(/<p\b[^>]*class=['"][^'"]*seri_des[^'"]*['"][^>]*>([\s\S]*?)<\/p>/i)
+  const description = descMatch ? stripTags(descMatch[1]) || null : null
+
+  // Genres (collect visible and hidden `data-genre-extra` items, skip language chips)
+  const genres = []
+  const seenGenres = new Set()
+  const pushGenre = (slug, rawLabel) => {
+    const cleanSlug = String(slug || '').toLowerCase().trim()
+    if (cleanSlug && LANGUAGE_GENRE_SLUGS.has(cleanSlug)) return
+    const label = stripTags(rawLabel || '').trim()
+    if (!label || label.length > 42 || /^[\d+%]+$/.test(label)) return
+    const key = label.toLowerCase()
+    if (seenGenres.has(key)) return
+    seenGenres.add(key)
+    genres.push(label)
+  }
+
+  const genreBlocks = [
+    ...html.matchAll(/<(?:div|span|ul)\b[^>]*(?:data-genre-list|class=['"][^'"]*(?:series-hero__genres|genres)[^'"]*['"])[^>]*>([\s\S]*?)<\/(?:div|ul)>/gi),
+  ]
+  for (const block of genreBlocks) {
+    for (const m of block[1].matchAll(/<a\b[^>]*href=['"][^'"]*\/genre\/([^/'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi)) {
+      pushGenre(m[1], m[2])
+    }
+  }
+  if (genres.length === 0) {
+    const metaGenreSpan = html.match(/<span\b[^>]*class=['"][^'"]*series-hero__meta-genres[^'"]*['"][^>]*>([\s\S]*?)<\/button>/i)
+    if (metaGenreSpan) {
+      for (const m of metaGenreSpan[1].matchAll(/<a\b[^>]*href=['"][^'"]*\/genre\/([^/'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi)) {
+        pushGenre(m[1], m[2])
+      }
+    }
+  }
+  if (genres.length === 0) {
+    // Fallback for SerienStream & legacy layouts: scan header region before episode list
+    const headCutoff = html.indexOf('<table')
+    const headSlice = headCutoff > 0 ? html.slice(0, Math.min(headCutoff, 45_000)) : html.slice(0, 35_000)
+    for (const m of headSlice.matchAll(/<a\b[^>]*href=['"][^'"]*\/genre\/([^/'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi)) {
+      pushGenre(m[1], m[2])
+    }
+  }
+
+  // Years & ongoing indicator
+  const headSection = html.slice(0, Math.min(html.length, 35_000))
+  const yearLinks = [...headSection.matchAll(/<a\b[^>]*href=['"]\/jahr\/(\d{4})['"][^>]*>\s*(\d{4})\s*<\/a>/gi)].map((m) =>
+    Number(m[1]),
+  )
+  let yearStart = yearLinks.length > 0 ? yearLinks[0] : null
+  let yearEnd = yearLinks.length > 1 ? yearLinks[1] : null
+  if (!yearStart) {
+    const startMatch = headSection.match(/itemprop=['"]startDate['"][^>]*>[\s\S]*?(\d{4})/i)
+    if (startMatch) yearStart = Number(startMatch[1])
+  }
+  if (!yearEnd) {
+    const endMatch = headSection.match(/itemprop=['"]endDate['"][^>]*>[\s\S]*?(\d{4}|Heute|\?)/i)
+    if (endMatch && /^\d{4}$/.test(endMatch[1])) yearEnd = Number(endMatch[1])
+  }
+  const hasOpenEnd =
+    /\/jahr\/\d{4}['"][^>]*>\s*\d{4}\s*<\/a>\s*[–-]\s*(?:Heute|\?|laufend|ongoing)/i.test(headSection) ||
+    /itemprop=['"]endDate['"][^>]*>[\s\S]*?(?:Heute|\?)/i.test(headSection)
+  const isOngoing = Boolean(hasOpenEnd || (yearStart !== null && yearEnd === null && !/\/jahr\/\d{4}['"][^>]*>\s*\d{4}\s*<\/a>\s*[–-]\s*<a/i.test(headSection)))
+
+  // Age rating, IMDb link, rating percent
+  const ageMatch = headSection.match(/\bFSK\s*(\d{1,2})\b/i)
+  const ageRating = ageMatch ? `FSK ${ageMatch[1]}` : null
+  const imdbMatch = headSection.match(/https?:\/\/(?:www\.)?imdb\.com\/title\/(tt\d+)\/?/i)
+  const imdbUrl = imdbMatch ? `https://www.imdb.com/title/${imdbMatch[1]}/` : null
+  const ratingMatch = headSection.match(/(\d{1,3})\s*%\s*(?:von\s*[\d.,]+\s*Bewertungen|\([\d.,]+\))/i)
+  const ratingPercent = ratingMatch ? Number(ratingMatch[1]) : null
+
+  // Available languages from hero language chips
+  const langKeys = []
+  const langSection = headSection.match(/class=['"][^'"]*series-hero__langs[^'"]*['"][\s\S]*?<\/div>/i)?.[0] || ''
+  if (langSection) {
+    if (/\/genre\/ger(?:['"/]|$)/i.test(langSection) || /Deutsche Synchronisation/i.test(langSection)) langKeys.push(1)
+    if (/\/genre\/gersub/i.test(langSection) || /Deutsche Untertitel/i.test(langSection)) langKeys.push(3)
+    if (/\/genre\/engsub/i.test(langSection) || /Englische Untertitel/i.test(langSection)) langKeys.push(2)
+  }
+  const availableLanguages = langKeys.length > 0 ? aniworldLanguageList(langKeys) : undefined
+
+  // Season & Filme tabs belonging strictly to this series
+  const origin = (() => {
+    try {
+      return new URL(baseUrl).origin
+    } catch {
+      return ''
+    }
+  })()
+  const tabMap = new Map()
+  const addTab = (num, href) => {
+    if (!Number.isFinite(num) || num < 0) return
+    if (tabMap.has(num)) return
+    let fullUrl = href
+    try {
+      fullUrl = new URL(href, baseUrl).href
+    } catch {}
+    tabMap.set(num, {
+      number: num,
+      label: num === 0 ? 'Filme' : `Staffel ${num}`,
+      isMovies: num === 0,
+      url: fullUrl,
+    })
+  }
+
+  const navMatch = html.match(/<nav\b[^>]*\bid=['"]season-nav['"][^>]*>([\s\S]*?)<\/nav>/i)
+  if (navMatch) {
+    for (const a of navMatch[1].matchAll(/<a\b[^>]*href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi)) {
+      const tag = a[0]
+      const href = a[1]
+      const pillAttr = tag.match(/data-season-pill=['"](\d+)['"]/i)?.[1]
+      const staffelMatch = href.match(/\/staffel-(\d+)(?:\/|$)/i)
+      const isFilme = /\/filme(?:\/|$)/i.test(href) || /filme/i.test(stripTags(a[2]))
+      const num =
+        pillAttr !== undefined
+          ? Number(pillAttr)
+          : isFilme
+            ? 0
+            : staffelMatch
+              ? Number(staffelMatch[1])
+              : NaN
+      if (Number.isFinite(num)) addTab(num, href)
+    }
+  }
+
+  if (slugPattern) {
+    const seasonRe = new RegExp(`href=['"](\\/(?:anime|serie)(?:\\/stream)?\\/${slugPattern}\\/(?:staffel-(\\d+)|filme))['"]`, 'gi')
+    for (const m of html.matchAll(seasonRe)) {
+      const href = m[1]
+      const num = m[2] !== undefined ? Number(m[2]) : 0
+      addTab(num, origin ? `${origin}${href}` : href)
+    }
+  }
+
+  // Sort regular seasons 1..N first, then Filme (0) at the end
+  const seasonTabs = [...tabMap.values()].sort((a, b) => {
+    if (a.number === 0 && b.number !== 0) return 1
+    if (b.number === 0 && a.number !== 0) return -1
+    return a.number - b.number
+  })
+
+  return {
+    seriesTitle,
+    coverUrl,
+    description,
+    genres,
+    yearStart,
+    yearEnd,
+    isOngoing,
+    ageRating,
+    imdbUrl,
+    ratingPercent,
+    availableLanguages,
+    seasonTabs,
+  }
+}
+
+/**
  * Parses an AniWorld or SerienStream (s.to) season or series page,
- * extracting all episode URLs and metadata in order.
+ * extracting all episode URLs, season/movie tabs, and rich metadata in order.
  */
 export async function extractAniworldSeason(url, options = {}) {
   try {
-    let res = await fetchHtml(url, options)
+    let { res, effectiveUrl } = await fetchAniworldWithFallback(url, options)
     // Legacy /filme URLs on the new AniWorld site moved to /staffel-0
-    if (!res.ok && /\/filme\/?$/i.test(url)) {
-      const parsedIn = new URL(url)
+    if (!res.ok && /\/filme\/?$/i.test(effectiveUrl)) {
+      const parsedIn = new URL(effectiveUrl)
       const parsedPath = parseAniworldPath(parsedIn.pathname)
       if (parsedPath) {
-        const retryRes = await fetchHtml(`${parsedIn.origin}${parsedPath.canonicalBasePath}/staffel-0`, options)
-        if (retryRes.ok) res = retryRes
+        const retry = await fetchAniworldWithFallback(`${parsedIn.origin}${parsedPath.canonicalBasePath}/staffel-0`, options)
+        if (retry.res.ok) {
+          res = retry.res
+          effectiveUrl = retry.effectiveUrl
+        }
       }
     }
     if (!res.ok) return null
     const html = await res.text()
 
-    const pageUrl = new URL(res.url || url)
+    const pageUrl = new URL(res.url || effectiveUrl || url)
     const baseOrigin = pageUrl.origin
     const pathInfo = parseAniworldPath(pageUrl.pathname)
+    const effectiveSeriesUrl = pathInfo ? `${baseOrigin}${pathInfo.basePath}` : pageUrl.href
     const isFilmPage = /\/filme(?:\/|$)/i.test(pageUrl.pathname) || /\/staffel-0(?:\/|$)/i.test(pageUrl.pathname)
 
-    const seriesTitle = extractAniworldSeriesTitle(html)
+    const slugPattern = pathInfo ? escapeRegex(pathInfo.slug) : ''
+    const rich = extractAniworldRichMetadata(html, effectiveSeriesUrl, slugPattern)
+    const seriesTitle = rich.seriesTitle
 
     const seasonMatch = pageUrl.pathname.match(/\/staffel-(\d+)/i)
     const seasonNum = isFilmPage ? 0 : seasonMatch ? Number(seasonMatch[1]) : 1
@@ -1447,7 +1715,59 @@ export async function extractAniworldSeason(url, options = {}) {
       }
     }
 
+    // If a series root page has no inline episodes (e.g. a movie-only entry),
+    // follow the first discovered season/Filme tab once.
+    if (episodes.length === 0 && !options._followedTab && rich.seasonTabs.length > 0) {
+      const firstTab = rich.seasonTabs[0]
+      if (firstTab?.url && firstTab.url !== pageUrl.href) {
+        return extractAniworldSeason(firstTab.url, { ...options, _followedTab: true })
+      }
+    }
+
     if (episodes.length === 0) return null
+
+    // Build complete seasons list (all regular seasons + Filme) with the
+    // currently loaded season already populated and others lazy-loadable.
+    const tabsSource =
+      rich.seasonTabs.length > 0
+        ? rich.seasonTabs
+        : [
+            {
+              number: seasonNum,
+              label: isFilmPage ? 'Filme' : `Staffel ${seasonNum}`,
+              isMovies: isFilmPage,
+              url: pageUrl.href,
+            },
+          ]
+    if (!tabsSource.some((t) => t.number === seasonNum)) {
+      tabsSource.push({
+        number: seasonNum,
+        label: isFilmPage ? 'Filme' : `Staffel ${seasonNum}`,
+        isMovies: isFilmPage,
+        url: pageUrl.href,
+      })
+      tabsSource.sort((a, b) => {
+        if (a.number === 0 && b.number !== 0) return 1
+        if (b.number === 0 && a.number !== 0) return -1
+        return a.number - b.number
+      })
+    }
+
+    const seasons = tabsSource.map((tab) =>
+      tab.number === seasonNum
+        ? {
+            ...tab,
+            loaded: true,
+            count: episodes.length,
+            items: episodes,
+          }
+        : {
+            ...tab,
+            loaded: false,
+            count: null,
+            items: [],
+          },
+    )
 
     return {
       isPlaylist: true,
@@ -1456,6 +1776,20 @@ export async function extractAniworldSeason(url, options = {}) {
       seasonNumber: seasonNum,
       count: episodes.length,
       items: episodes,
+      canonicalUrl: effectiveSeriesUrl,
+      pageUrl: pageUrl.href,
+      seasons,
+      ...(rich.coverUrl ? { coverUrl: rich.coverUrl } : {}),
+      ...(rich.description ? { description: rich.description } : {}),
+      ...(rich.genres.length > 0 ? { genres: rich.genres } : {}),
+      ...(rich.yearStart ? { yearStart: rich.yearStart } : {}),
+      ...(rich.yearEnd ? { yearEnd: rich.yearEnd } : {}),
+      ...(rich.isOngoing ? { isOngoing: true } : {}),
+      ...(rich.ageRating ? { ageRating: rich.ageRating } : {}),
+      ...(rich.imdbUrl ? { imdbUrl: rich.imdbUrl } : {}),
+      ...(rich.ratingPercent !== null ? { ratingPercent: rich.ratingPercent } : {}),
+      ...(rich.availableLanguages ? { availableLanguages: rich.availableLanguages } : {}),
+      ...(seasons.some((s) => s.number === 0) ? { hasMovies: true } : {}),
     }
   } catch {
     return null
@@ -1464,7 +1798,7 @@ export async function extractAniworldSeason(url, options = {}) {
 
 /**
  * Checks AniWorld/SerienStream series page to find the latest season
- * and episode released online.
+ * and episode released online, plus full series metadata when requested.
  */
 export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
   try {
@@ -1474,17 +1808,18 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
     if (!pathInfo) return null
     const baseUrl = `${parsed.origin}${pathInfo.basePath}`
 
-    const res = await fetchHtml(baseUrl, options)
+    const { res, effectiveUrl } = await fetchAniworldWithFallback(baseUrl, options)
     if (!res.ok) return null
     const html = await res.text()
 
-    // Follow any redirect (e.g. /anime/stream/<slug> -> /anime/<slug>) so
-    // subsequent season requests and link regexes use the live canonical path.
+    // Follow any redirect (e.g. /anime/stream/<slug> -> /anime/<slug> or s.to -> serienstream.to)
+    // so subsequent season requests and link regexes use the live canonical path.
     let effectiveBaseUrl = baseUrl
     let effectiveSlug = pathInfo.slug
-    if (res.url) {
+    const resolvedTarget = res.url || effectiveUrl
+    if (resolvedTarget) {
       try {
-        const finalParsed = new URL(res.url)
+        const finalParsed = new URL(resolvedTarget)
         const finalInfo = parseAniworldPath(finalParsed.pathname)
         if (finalInfo) {
           effectiveBaseUrl = `${finalParsed.origin}${finalInfo.basePath}`
@@ -1497,7 +1832,8 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
     const slugChoices = [...new Set([effectiveSlug, pathInfo.slug])].map(escapeRegex)
     const slugPattern = slugChoices.length > 1 ? `(?:${slugChoices.join('|')})` : slugChoices[0]
 
-    const seriesTitle = extractAniworldSeriesTitle(html)
+    const rich = extractAniworldRichMetadata(html, effectiveBaseUrl, slugPattern)
+    const seriesTitle = rich.seriesTitle
 
     // Seasons are the links to this series' own season pages. Any staffel
     // link or data-season-id counted too, and a sidebar with another series'
@@ -1505,9 +1841,10 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
     const seasonMatches = [
       ...html.matchAll(new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/staffel-(\\d+)`, 'gi')),
     ]
-    const seasonNums = seasonMatches
-      .map((m) => Number(m[1]))
-      .filter((n) => Number.isFinite(n) && n > 0)
+    const seasonNums = [
+      ...seasonMatches.map((m) => Number(m[1])),
+      ...rich.seasonTabs.map((t) => t.number),
+    ].filter((n) => Number.isFinite(n) && n > 0)
     const maxSeason = seasonNums.length > 0 ? Math.max(...seasonNums) : 1
 
     let seasonHtml = html
@@ -1529,31 +1866,12 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
       .filter((n) => Number.isFinite(n) && n > 0)
     const maxEpisode = epNums.length > 0 ? Math.max(...epNums) : 1
 
-    const coverCandidates = [
-      html.match(/<div\b[^>]*class=['"][^'"]*series-hero__poster[^'"]*['"][^>]*>[\s\S]*?<img[^>]+data-src=['"]([^'"]+)['"]/i)?.[1],
-      html.match(/<div\b[^>]*class=['"][^'"]*seriesCoverBox[^'"]*['"][^>]*>[\s\S]*?<img[^>]+(?:data-src|src)=['"]([^'"]+)['"]/i)?.[1],
-      html.match(/<img[^>]+data-src=['"]([^'"]*\/media\/images\/channel\/[^'"]+)['"]/i)?.[1],
-      html.match(/<img[^>]+itemprop=['"]image['"][^>]+(?:data-src|src)=['"]([^'"]+)['"]/i)?.[1],
-      html.match(/<meta\b[^>]*property=['"]og:image['"][^>]*content=['"]([^'"]+)['"]/i)?.[1],
-    ].filter((u) => u && !/^data:/i.test(u.trim()))
-    let coverUrl = null
-    if (coverCandidates.length > 0) {
-      try {
-        coverUrl = new URL(decodeHtmlEntities(coverCandidates[0]), effectiveBaseUrl).href
-      } catch {
-        coverUrl = null
-      }
-    }
-
-    const descMatch =
-      html.match(/data-full-description=['"]([^'"]+)['"]/i) ||
-      html.match(/<span\b[^>]*\bdata-desc-body\b[^>]*>([\s\S]*?)<\/span>/i) ||
-      html.match(/<span\b[^>]*class=['"][^'"]*description-text[^'"]*['"][^>]*>([\s\S]*?)<\/span>/i) ||
-      html.match(/<p\b[^>]*class=['"][^'"]*seri_des[^'"]*['"][^>]*>([\s\S]*?)<\/p>/i)
-    const description = descMatch ? stripTags(descMatch[1]) || null : null
-
-    const hasStaffel0 = new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/staffel-0(?:\\b|['"/])`, 'i').test(html)
-    const hasLegacyFilme = new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/filme(?:\\b|['"/])`, 'i').test(html)
+    const hasStaffel0 =
+      rich.seasonTabs.some((t) => t.number === 0 && /\/staffel-0(?:\/|$)/i.test(t.url)) ||
+      new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/staffel-0(?:\\b|['"/])`, 'i').test(html)
+    const hasLegacyFilme =
+      rich.seasonTabs.some((t) => t.number === 0 && /\/filme(?:\/|$)/i.test(t.url)) ||
+      new RegExp(`/(?:anime|serie)(?:/stream)?/${slugPattern}/filme(?:\\b|['"/])`, 'i').test(html)
     const hasMovies = hasStaffel0 || hasLegacyFilme
 
     let seasons = undefined
@@ -1613,10 +1931,19 @@ export async function checkAniworldOnlineUpdates(rawUrl, options = {}) {
 
     return {
       seriesTitle,
+      canonicalUrl: effectiveBaseUrl,
       maxSeason,
       maxEpisode,
-      ...(coverUrl ? { coverUrl } : {}),
-      ...(description ? { description } : {}),
+      ...(rich.coverUrl ? { coverUrl: rich.coverUrl } : {}),
+      ...(rich.description ? { description: rich.description } : {}),
+      ...(rich.genres.length > 0 ? { genres: rich.genres } : {}),
+      ...(rich.yearStart ? { yearStart: rich.yearStart } : {}),
+      ...(rich.yearEnd ? { yearEnd: rich.yearEnd } : {}),
+      ...(rich.isOngoing ? { isOngoing: true } : {}),
+      ...(rich.ageRating ? { ageRating: rich.ageRating } : {}),
+      ...(rich.imdbUrl ? { imdbUrl: rich.imdbUrl } : {}),
+      ...(rich.ratingPercent !== null ? { ratingPercent: rich.ratingPercent } : {}),
+      ...(rich.availableLanguages ? { availableLanguages: rich.availableLanguages } : {}),
       ...(hasMovies ? { hasMovies: true } : {}),
       ...(seasons ? { seasons } : {}),
       checkedAt: Date.now(),
@@ -1676,19 +2003,22 @@ export async function extractAniworld(url, options = {}) {
     return extractAniworldSeason(url, options)
   }
   try {
-    let res = await fetchHtml(url, options)
+    let { res, effectiveUrl } = await fetchAniworldWithFallback(url, options)
     // Legacy /filme/film-N URLs 404 on the new AniWorld site; movies moved to /staffel-0/episode-N
     if (!res.ok) {
-      const filmNumMatch = url.match(/\/filme\/film-(\d+)/i)
+      const filmNumMatch = effectiveUrl.match(/\/filme\/film-(\d+)/i)
       if (filmNumMatch) {
-        const parsedIn = new URL(url)
+        const parsedIn = new URL(effectiveUrl)
         const pathInfo = parseAniworldPath(parsedIn.pathname)
         if (pathInfo) {
-          const retryRes = await fetchHtml(
+          const retry = await fetchAniworldWithFallback(
             `${parsedIn.origin}${pathInfo.canonicalBasePath}/staffel-0/episode-${filmNumMatch[1]}`,
             options,
           )
-          if (retryRes.ok) res = retryRes
+          if (retry.res.ok) {
+            res = retry.res
+            effectiveUrl = retry.effectiveUrl
+          }
         }
       }
     }
@@ -1696,8 +2026,10 @@ export async function extractAniworld(url, options = {}) {
     const pageCookies = extractCookieHeader(res)
     const html = await res.text()
 
-    const pageUrl = new URL(res.url || url)
+    const pageUrl = new URL(res.url || effectiveUrl || url)
     const baseOrigin = pageUrl.origin
+    const pagePathInfo = parseAniworldPath(pageUrl.pathname)
+    const canonicalSeriesUrl = pagePathInfo ? `${baseOrigin}${pagePathInfo.basePath}` : undefined
 
     // 1. Extract titles & metadata
     const seriesTitle = extractAniworldSeriesTitle(html)
@@ -1736,10 +2068,17 @@ export async function extractAniworld(url, options = {}) {
     // Which versions the episode has, and nothing more: one page read, no hoster resolved.
     // The Merkliste asks this when it looks for a better version of an episode already loaded.
     if (options.languagesOnly) {
-      return { languagesOnly: true, availableLanguages: aniworldLanguageList(hosterEntries.map((e) => e.langKey)) }
+      return {
+        languagesOnly: true,
+        canonicalUrl: pageUrl.href,
+        canonicalSeriesUrl,
+        availableLanguages: aniworldLanguageList(hosterEntries.map((e) => e.langKey)),
+      }
     }
 
     // 3. Provider priority order: VOE > Filemoon > Vidmoly > Streamtape > Vidoza > Doodstream
+    //    Candidates are probed concurrently in batches of 4 while preserving this priority
+    //    so a blocked/gated hoster never stalls a fast working mirror like Vidmoly.
     const hosterPriority = ['voe', 'filemoon', 'vidmoly', 'streamtape', 'vidoza', 'doodstream', 'dood']
     const preferredLangKey = chooseAniworldLanguage(
       hosterEntries.map((e) => e.langKey),
@@ -1767,36 +2106,68 @@ export async function extractAniworld(url, options = {}) {
       ? { ...options, headers: { ...options.headers, Cookie: mergedCookie } }
       : options
 
-    // 4. Resolve the best available providers (collect up to 3 mirrors/languages)
+    // 4. Resolve candidates in parallel batches of 4 (collect up to 3 mirrors/languages)
     const resolvedStreams = []
     const seenCombos = new Set()
-    for (const entry of sortedEntries) {
-      const embedUrl = await resolveAniworldRedirect(entry.redirectUrl, pageUrl.href, redirectOptions)
-      if (!embedUrl) continue
+    const failedHosters = new Set()
+    const BATCH_SIZE = 4
 
-      const direct = await extractDirectHoster(embedUrl, options)
-      if (direct && direct.url) {
-        const providerName =
-          entry.hosterName.toLowerCase() === 'provider' && direct.hoster ? direct.hoster : entry.hosterName
-        const comboKey = `${providerName.toLowerCase()}-${entry.langKey}`
-        if (seenCombos.has(comboKey)) continue
-        seenCombos.add(comboKey)
-        resolvedStreams.push({
-          id: comboKey,
-          label: `${providerName} · ${entry.langLabel}`,
-          provider: providerName,
-          language: entry.langLabel,
-          langKey: entry.langKey,
-          url: direct.url,
-          isHls: direct.isHls,
-          referer: direct.referer,
-          ext: direct.isHls ? 'mp4' : direct.url.includes('.mp4') ? 'mp4' : 'm4a',
-        })
-        if (resolvedStreams.length >= 3) break
+    for (let i = 0; i < sortedEntries.length && resolvedStreams.length < 3; i += BATCH_SIZE) {
+      const batch = sortedEntries.slice(i, i + BATCH_SIZE)
+      const batchResults = await Promise.all(
+        batch.map(async (entry) => {
+          try {
+            const embedUrl = await resolveAniworldRedirect(entry.redirectUrl, pageUrl.href, redirectOptions)
+            if (!embedUrl) return { entry, direct: null }
+            const direct = await extractDirectHoster(embedUrl, options)
+            return { entry, direct }
+          } catch {
+            return { entry, direct: null }
+          }
+        }),
+      )
+
+      for (const { entry, direct } of batchResults) {
+        if (direct && direct.url) {
+          const providerName =
+            entry.hosterName.toLowerCase() === 'provider' && direct.hoster ? direct.hoster : entry.hosterName
+          const comboKey = `${providerName.toLowerCase()}-${entry.langKey}`
+          if (seenCombos.has(comboKey)) continue
+          seenCombos.add(comboKey)
+          resolvedStreams.push({
+            id: comboKey,
+            label: `${providerName} · ${entry.langLabel}`,
+            provider: providerName,
+            language: entry.langLabel,
+            langKey: entry.langKey,
+            url: direct.url,
+            isHls: direct.isHls,
+            referer: direct.referer,
+            ext: direct.isHls ? 'mp4' : direct.url.includes('.mp4') ? 'mp4' : 'm4a',
+          })
+          if (resolvedStreams.length >= 3) break
+        } else {
+          failedHosters.add(entry.hosterName)
+        }
       }
     }
 
-    if (resolvedStreams.length === 0) return null
+    const availableLanguages = aniworldLanguageList(hosterEntries.map((e) => e.langKey))
+
+    if (resolvedStreams.length === 0) {
+      if (options.reportBlocked) {
+        return {
+          blocked: true,
+          blockedHosters: [...failedHosters],
+          canonicalUrl: pageUrl.href,
+          canonicalSeriesUrl,
+          title: compoundTitle,
+          seriesTitle,
+          availableLanguages,
+        }
+      }
+      return null
+    }
 
     const primary = resolvedStreams[0]
     const langTag = primary.langKey === 3 ? 'Ger-Sub' : primary.langKey === 1 ? 'Ger-Dub' : primary.langKey === 2 ? 'Eng-Sub' : primary.language
@@ -1804,13 +2175,13 @@ export async function extractAniworld(url, options = {}) {
       ? `${compoundTitle} [${langTag}]`
       : compoundTitle
 
-    const availableLanguages = aniworldLanguageList(hosterEntries.map((e) => e.langKey))
-
     return {
       title: finalCompoundTitle,
       seriesTitle,
       season: seasonNum,
       episode: epNum,
+      canonicalUrl: pageUrl.href,
+      canonicalSeriesUrl,
       url: primary.url,
       isHls: primary.isHls,
       referer: primary.referer,
@@ -2702,6 +3073,836 @@ export async function extractMvflix(rawUrl, options = {}) {
     duration,
     streams,
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Universal Link Metadata Extractor (for Merkliste Auto-Fill & Reset)        */
+/* -------------------------------------------------------------------------- */
+
+function parseIso8601Minutes(raw) {
+  if (!raw || typeof raw !== 'string') return null
+  const m = raw.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i)
+  if (!m) return null
+  const hours = Number(m[1] || 0)
+  const mins = Number(m[2] || 0)
+  const secs = Number(m[3] || 0)
+  const total = Math.round(hours * 60 + mins + secs / 60)
+  return total > 0 && total <= 600 ? total : null
+}
+
+function cleanPageTitle(rawTitle) {
+  if (!rawTitle) return ''
+  return decodeHtmlEntities(rawTitle)
+    .replace(
+      /\s*(?:\||–|—|-)\s*(?:AniWorld|SerienStream|S\.to|Crunchyroll|Netflix|Disney\+|Prime Video|IMDb|The Movie Database|TMDB|AniList|MyAnimeList(?:\.net)?|Wikipedia|YouTube|LiveChart\.me|Stream.*|Online.*|Watch.*)$/i,
+      '',
+    )
+    .replace(/\s*\(TV Series\s*\d{4}[^)]*\)$/i, '')
+    .trim()
+}
+
+function extractMetaContent(html, attrName, attrValue) {
+  const re1 = new RegExp(
+    `<meta\\b[^>]*${attrName}=['"]${escapeRegex(attrValue)}['"][^>]*content=['"]([^'"]+)['"]`,
+    'i',
+  )
+  const re2 = new RegExp(
+    `<meta\\b[^>]*content=['"]([^'"]+)['"][^>]*${attrName}=['"]${escapeRegex(attrValue)}['"]`,
+    'i',
+  )
+  const m = html.match(re1) || html.match(re2)
+  return m?.[1] ? decodeHtmlEntities(m[1]) : null
+}
+
+/**
+ * Extracts as much structured metadata as possible from any link so the
+ * Merkliste can pre-fill title, cover, seasons, genres, notes, runtime, and
+ * canonical URL — and reset customized entries back to what lives behind the link.
+ */
+export async function extractGenericUrlMetadata(rawUrl, options = {}) {
+  try {
+    if (isAniworldUrl(rawUrl)) {
+      return await checkAniworldOnlineUpdates(rawUrl, { ...options, fullMetadata: true })
+    }
+
+    const parsed = new URL(rawUrl)
+
+    // 1. MovieFlix (TMDB-backed rich metadata)
+    if (isMvflixUrl(rawUrl)) {
+      const movieMatch = parsed.pathname.match(/(?:\/player)?\/movie\/(\d+)/i)
+      const tvMatch = parsed.pathname.match(/(?:\/player)?\/tv\/(\d+)/i)
+      const id = movieMatch?.[1] || tvMatch?.[1]
+      const type = tvMatch ? 'tv' : movieMatch ? 'movie' : null
+      if (id && type) {
+        const tmdbUrl = `https://mvflix.net/api/tmdb?endpoint=/${type}/${id}&language=de-DE`
+        const res = await boundedFetch(tmdbUrl, {
+          headers: { 'User-Agent': DEFAULT_USER_AGENT },
+          localAddress: options.localAddress,
+        })
+        if (res.ok) {
+          const data = await res.json()
+          const seriesTitle = data.name || data.title || data.original_name || data.original_title || null
+          const coverUrl = data.poster_path ? `https://image.tmdb.org/t/p/w500${data.poster_path}` : null
+          const description = typeof data.overview === 'string' && data.overview.trim() ? data.overview.trim() : null
+          const genres = Array.isArray(data.genres)
+            ? data.genres.map((g) => String(g?.name || '').trim()).filter(Boolean)
+            : []
+          const yearStart = Number((data.first_air_date || data.release_date || '').slice(0, 4)) || null
+          const yearEnd = Number((data.last_air_date || '').slice(0, 4)) || null
+          const isOngoing = data.status === 'Returning Series' || data.in_production === true
+          const runtimeArr = Array.isArray(data.episode_run_time) ? data.episode_run_time : []
+          const episodeDuration = Number(runtimeArr[0] || data.runtime || 0) || null
+          const rawSeasons = Array.isArray(data.seasons) ? data.seasons : []
+          const seasons = rawSeasons
+            .filter((s) => typeof s.season_number === 'number' && s.season_number >= 0)
+            .map((s) => ({
+              number: s.season_number,
+              episodes: typeof s.episode_count === 'number' && s.episode_count > 0 ? s.episode_count : null,
+            }))
+            .sort((a, b) => (a.number === 0 ? 1 : b.number === 0 ? -1 : a.number - b.number))
+          const regularSeasons = seasons.filter((s) => s.number > 0)
+          const maxSeason = regularSeasons.length > 0 ? Math.max(...regularSeasons.map((s) => s.number)) : 1
+          const lastRegular = regularSeasons.find((s) => s.number === maxSeason)
+          return {
+            ...(seriesTitle ? { seriesTitle } : {}),
+            canonicalUrl: rawUrl,
+            ...(coverUrl ? { coverUrl } : {}),
+            ...(description ? { description } : {}),
+            ...(genres.length > 0 ? { genres } : {}),
+            ...(yearStart ? { yearStart } : {}),
+            ...(yearEnd ? { yearEnd } : {}),
+            ...(isOngoing ? { isOngoing: true } : {}),
+            ...(episodeDuration ? { episodeDuration } : {}),
+            ...(typeof data.vote_average === 'number' && data.vote_average > 0
+              ? { ratingPercent: Math.round(data.vote_average * 10) }
+              : {}),
+            maxSeason,
+            maxEpisode: lastRegular?.episodes || 1,
+            ...(seasons.some((s) => s.number === 0) ? { hasMovies: true } : {}),
+            ...(seasons.length > 0 ? { seasons } : {}),
+            checkedAt: Date.now(),
+          }
+        }
+      }
+    }
+
+    // 2. AniList direct URL (anilist.co/anime/<id> or anilist.co/manga/<id>)
+    if (/(?:^|\.)anilist\.co$/i.test(parsed.hostname)) {
+      const m = parsed.pathname.match(/^\/(anime|manga)\/(\d+)/i)
+      if (m) {
+        const mediaId = Number(m[2])
+        const query = `query ($id: Int) {
+          Media(id: $id) {
+            id siteUrl status episodes chapters duration meanScore
+            startDate { year } endDate { year }
+            title { romaji english native }
+            coverImage { extraLarge large }
+            description(asHtml: false)
+            genres
+          }
+        }`
+        const res = await boundedFetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'User-Agent': DEFAULT_USER_AGENT,
+          },
+          body: JSON.stringify({ query, variables: { id: mediaId } }),
+          localAddress: options.localAddress,
+        })
+        if (res.ok) {
+          const payload = await res.json()
+          const media = payload?.data?.Media
+          if (media) {
+            const seriesTitle = media.title?.english || media.title?.romaji || media.title?.native || null
+            const coverUrl = media.coverImage?.extraLarge || media.coverImage?.large || null
+            const description = media.description ? stripTags(media.description) : null
+            const epCount = Number(media.episodes || media.chapters || 0) || null
+            const genres = Array.isArray(media.genres) ? media.genres.filter(Boolean) : []
+            return {
+              ...(seriesTitle ? { seriesTitle } : {}),
+              canonicalUrl: media.siteUrl || rawUrl,
+              ...(coverUrl ? { coverUrl } : {}),
+              ...(description ? { description } : {}),
+              ...(genres.length > 0 ? { genres } : {}),
+              ...(media.startDate?.year ? { yearStart: media.startDate.year } : {}),
+              ...(media.endDate?.year ? { yearEnd: media.endDate.year } : {}),
+              ...(media.status === 'RELEASING' ? { isOngoing: true } : {}),
+              ...(media.status === 'HIATUS' ? { isHiatus: true } : {}),
+              ...(media.status === 'NOT_YET_RELEASED' ? { isUpcoming: true } : {}),
+              ...(media.duration ? { episodeDuration: media.duration } : {}),
+              ...(typeof media.meanScore === 'number' ? { ratingPercent: media.meanScore } : {}),
+              maxSeason: 1,
+              maxEpisode: epCount || 1,
+              ...(epCount ? { seasons: [{ number: 1, episodes: epCount }] } : {}),
+              checkedAt: Date.now(),
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Generic HTML page (OpenGraph + JSON-LD + canonical link)
+    const res = await fetchHtml(rawUrl, options)
+    if (!res.ok) return null
+    const contentType = res.headers.get('content-type') || ''
+    if (contentType && !/html|xhtml|xml/i.test(contentType)) return null
+    const html = await res.text()
+    const finalUrl = res.url || rawUrl
+
+    // Canonical URL from <link rel="canonical"> if on a valid http(s) origin
+    let canonicalUrl = finalUrl
+    const canonMatch =
+      html.match(/<link\b[^>]*rel=['"]canonical['"][^>]*href=['"]([^'"]+)['"]/i) ||
+      html.match(/<link\b[^>]*href=['"]([^'"]+)['"][^>]*rel=['"]canonical['"]/i)
+    if (canonMatch?.[1]) {
+      try {
+        const resolvedCanon = new URL(decodeHtmlEntities(canonMatch[1]), finalUrl)
+        if (resolvedCanon.protocol === 'https:' || resolvedCanon.protocol === 'http:') {
+          canonicalUrl = resolvedCanon.href
+        }
+      } catch {}
+    }
+
+    // Parse any JSON-LD structured blocks
+    let ldTitle = null
+    let ldImage = null
+    let ldDescription = null
+    let ldGenres = []
+    let ldYear = null
+    let ldDuration = null
+    let ldSeasons = null
+    let ldEpisodes = null
+    let ldRating = null
+
+    for (const m of html.matchAll(/<script\b[^>]*type=['"]application\/ld\+json['"][^>]*>([\s\S]*?)<\/script>/gi)) {
+      try {
+        const parsedJson = JSON.parse(m[1].trim())
+        const nodes = Array.isArray(parsedJson)
+          ? parsedJson
+          : Array.isArray(parsedJson?.['@graph'])
+            ? parsedJson['@graph']
+            : [parsedJson]
+        for (const node of nodes) {
+          if (!node || typeof node !== 'object') continue
+          const t = String(node['@type'] || '')
+          const preferred = /TVSeries|TVSeason|Movie|VideoObject|CreativeWork|Book/i.test(t)
+          if (!ldTitle && typeof node.name === 'string' && (preferred || nodes.length === 1)) {
+            ldTitle = decodeHtmlEntities(node.name)
+          }
+          if (!ldDescription && typeof node.description === 'string') {
+            ldDescription = stripTags(node.description)
+          }
+          if (!ldImage && node.image) {
+            const img = Array.isArray(node.image)
+              ? typeof node.image[0] === 'string'
+                ? node.image[0]
+                : node.image[0]?.url
+              : typeof node.image === 'string'
+                ? node.image
+                : node.image?.url
+            if (img) {
+              try {
+                ldImage = new URL(img, finalUrl).href
+              } catch {}
+            }
+          }
+          if (ldGenres.length === 0 && node.genre) {
+            const rawG = Array.isArray(node.genre) ? node.genre : String(node.genre).split(',')
+            ldGenres = rawG.map((g) => decodeHtmlEntities(String(g).trim())).filter((g) => g && g.length <= 42)
+          }
+          if (!ldYear && (node.datePublished || node.startDate)) {
+            const y = Number(String(node.datePublished || node.startDate).slice(0, 4))
+            if (y >= 1900 && y <= 2100) ldYear = y
+          }
+          if (!ldDuration && typeof node.duration === 'string') {
+            ldDuration = parseIso8601Minutes(node.duration)
+          }
+          if (!ldSeasons && Number.isFinite(Number(node.numberOfSeasons)) && Number(node.numberOfSeasons) > 0) {
+            ldSeasons = Number(node.numberOfSeasons)
+          }
+          if (!ldEpisodes && Number.isFinite(Number(node.numberOfEpisodes)) && Number(node.numberOfEpisodes) > 0) {
+            ldEpisodes = Number(node.numberOfEpisodes)
+          }
+          if (ldRating === null && node.aggregateRating?.ratingValue) {
+            const val = Number(node.aggregateRating.ratingValue)
+            const best = Number(node.aggregateRating.bestRating || 10)
+            if (Number.isFinite(val) && Number.isFinite(best) && best > 0) {
+              ldRating = Math.round((val / best) * 100)
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed JSON-LD blocks
+      }
+    }
+
+    const ogTitle = extractMetaContent(html, 'property', 'og:title') || extractMetaContent(html, 'name', 'twitter:title')
+    const rawHtmlTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+    const seriesTitle = cleanPageTitle(ldTitle || ogTitle || (rawHtmlTitle ? stripTags(rawHtmlTitle) : '')) || null
+
+    const ogImage = extractMetaContent(html, 'property', 'og:image') || extractMetaContent(html, 'name', 'twitter:image')
+    let coverUrl = ldImage
+    if (!coverUrl && ogImage && !/^data:/i.test(ogImage)) {
+      try {
+        coverUrl = new URL(ogImage, finalUrl).href
+      } catch {}
+    }
+
+    const description =
+      ldDescription ||
+      extractMetaContent(html, 'property', 'og:description') ||
+      extractMetaContent(html, 'name', 'description') ||
+      null
+
+    let genres = ldGenres
+    if (genres.length === 0) {
+      const kw = extractMetaContent(html, 'name', 'keywords')
+      if (kw) {
+        genres = kw
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 2 && s.length <= 32)
+          .slice(0, 8)
+      }
+    }
+
+    let seasons = undefined
+    if (ldSeasons && ldSeasons > 0) {
+      const perSeason = ldEpisodes && ldSeasons === 1 ? ldEpisodes : null
+      seasons = Array.from({ length: Math.min(ldSeasons, 50) }, (_, idx) => ({
+        number: idx + 1,
+        episodes: perSeason,
+      }))
+    } else if (ldEpisodes && ldEpisodes > 0) {
+      seasons = [{ number: 1, episodes: ldEpisodes }]
+    }
+
+    if (!seriesTitle && !coverUrl && !description) return null
+
+    return {
+      ...(seriesTitle ? { seriesTitle } : {}),
+      canonicalUrl,
+      ...(coverUrl ? { coverUrl } : {}),
+      ...(description ? { description } : {}),
+      ...(genres.length > 0 ? { genres } : {}),
+      ...(ldYear ? { yearStart: ldYear } : {}),
+      ...(ldDuration ? { episodeDuration: ldDuration } : {}),
+      ...(ldRating !== null ? { ratingPercent: ldRating } : {}),
+      ...(ldSeasons ? { maxSeason: ldSeasons } : {}),
+      ...(ldEpisodes ? { maxEpisode: ldEpisodes } : {}),
+      ...(seasons ? { seasons } : {}),
+      checkedAt: Date.now(),
+    }
+  } catch {
+    return null
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Release Calendar Parsers & Universal Fetcher                               */
+/* -------------------------------------------------------------------------- */
+
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+function formatUtcYmd(date) {
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`
+}
+
+function formatUtcHm(date) {
+  return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`
+}
+
+function normalizeSeriesKey(title) {
+  return String(title || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function seriesRootFromEpisodeUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl)
+    const info = parseAniworldPath(u.pathname)
+    if (info) return `${u.origin}${info.canonicalBasePath}`
+    return rawUrl
+  } catch {
+    return rawUrl
+  }
+}
+
+function aniworldLangCodeFromEntry(item) {
+  const id = Number(item?.language_id ?? item?.track?.legacyLanguageId ?? 0)
+  if (id === 1) return { langCode: 'ger_dub', langLabel: 'Deutsch' }
+  if (id === 3) return { langCode: 'ger_sub', langLabel: 'Deutsch Sub' }
+  if (id === 2) return { langCode: 'eng_sub', langLabel: 'Englisch Sub' }
+  const trackKey = String(item?.track?.key || '').toLowerCase()
+  if (trackKey === 'de') return { langCode: 'ger_dub', langLabel: 'Deutsch' }
+  if (trackKey === 'ja+de' || trackKey === 'de+sub') return { langCode: 'ger_sub', langLabel: 'Deutsch Sub' }
+  if (trackKey === 'ja+en' || trackKey === 'en+sub') return { langCode: 'eng_sub', langLabel: 'Englisch Sub' }
+  const rawLabel = String(item?.language || item?.track?.label || '').trim()
+  const lower = rawLabel.toLowerCase()
+  if (/deutsch.*untertitel|ger[-_ ]?sub/i.test(lower)) return { langCode: 'ger_sub', langLabel: 'Deutsch Sub' }
+  if (/deutsch|german/i.test(lower)) return { langCode: 'ger_dub', langLabel: 'Deutsch' }
+  if (/englisch|english/i.test(lower)) return { langCode: 'eng_sub', langLabel: 'Englisch Sub' }
+  return { langCode: 'other', langLabel: rawLabel || '' }
+}
+
+/**
+ * Summarizes distinct series across calendar entries so the UI can offer a
+ * clean per-series picker with search and language badges.
+ */
+export function summarizeCalendarSeries(entries) {
+  const map = new Map()
+  for (const e of entries) {
+    const key = e.seriesKey || normalizeSeriesKey(e.title)
+    if (!key) continue
+    const existing = map.get(key)
+    if (existing) {
+      existing.count += 1
+      if (e.langCode && !existing.languages.includes(e.langCode)) existing.languages.push(e.langCode)
+      if (!existing.coverUrl && e.coverUrl) existing.coverUrl = e.coverUrl
+      if (!existing.seriesUrl && e.seriesUrl) existing.seriesUrl = e.seriesUrl
+    } else {
+      map.set(key, {
+        key,
+        title: e.title,
+        seriesUrl: e.seriesUrl || e.url || '',
+        coverUrl: e.coverUrl || '',
+        count: 1,
+        languages: e.langCode ? [e.langCode] : [],
+      })
+    }
+  }
+  return [...map.values()].sort((a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base' }))
+}
+
+/**
+ * Parses the structured JSON returned by `https://aniworld.to/api/calendar`
+ * and `https://serienstream.to/api/calendar`.
+ */
+export function parseAniworldCalendarJson(json, origin = 'https://aniworld.to', providerKey = 'aniworld') {
+  if (!json || typeof json !== 'object') return []
+  const entries = []
+  const seen = new Set()
+
+  for (const [dateKey, list] of Object.entries(json)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !Array.isArray(list)) continue
+    for (const item of list) {
+      const title = decodeHtmlEntities(String(item?.title || '')).trim()
+      if (!title) continue
+      const season = Number.isFinite(Number(item?.season)) ? Number(item.season) : null
+      const episode = Number.isFinite(Number(item?.episode)) ? Number(item.episode) : null
+      const { langCode, langLabel } = aniworldLangCodeFromEntry(item)
+      const rawTime = String(item?.time || '').trim()
+      const time = /^\d{2}:\d{2}$/.test(rawTime) && rawTime !== '00:00' ? rawTime : ''
+      let url = ''
+      if (item?.url) {
+        try {
+          url = new URL(item.url, origin).href
+        } catch {}
+      }
+      const seriesUrl = url ? seriesRootFromEpisodeUrl(url) : ''
+      let coverUrl = ''
+      if (item?.cover_url) {
+        try {
+          const resolvedCover = new URL(item.cover_url, origin)
+          if (!resolvedCover.searchParams.has('format')) resolvedCover.searchParams.set('format', 'jpg')
+          coverUrl = resolvedCover.href
+        } catch {}
+      }
+      const seriesKey = normalizeSeriesKey(title)
+      const id = `${providerKey}:${dateKey}:${seriesKey}:${season ?? 'x'}:${episode ?? 'x'}:${langCode}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      entries.push({
+        id,
+        date: dateKey,
+        time,
+        title,
+        seriesKey,
+        season,
+        episode,
+        langCode,
+        langLabel,
+        released: Boolean(item?.released),
+        url,
+        seriesUrl,
+        coverUrl,
+      })
+    }
+  }
+  return entries
+}
+
+/**
+ * Parses AniList GraphQL `airingSchedules` nodes into normalized release entries.
+ */
+export function parseAnilistScheduleJson(schedules) {
+  if (!Array.isArray(schedules)) return []
+  const entries = []
+  const seen = new Set()
+  for (const node of schedules) {
+    const airingAt = Number(node?.airingAt || 0)
+    const media = node?.media
+    if (!airingAt || !media) continue
+    const title = String(media.title?.english || media.title?.romaji || media.title?.native || '').trim()
+    if (!title) continue
+    const dt = new Date(airingAt * 1000)
+    const date = formatUtcYmd(dt)
+    const time = formatUtcHm(dt)
+    const episode = Number.isFinite(Number(node.episode)) ? Number(node.episode) : null
+    const seriesKey = normalizeSeriesKey(title)
+    const id = `anilist:${node.id || `${date}:${seriesKey}:${episode ?? 'x'}`}`
+    if (seen.has(id)) continue
+    seen.add(id)
+    entries.push({
+      id,
+      date,
+      time,
+      airingAt,
+      title,
+      seriesKey,
+      season: null,
+      episode,
+      langCode: 'eng_sub',
+      langLabel: 'Japanisch / Sub',
+      released: airingAt * 1000 <= Date.now(),
+      url: media.siteUrl || '',
+      seriesUrl: media.siteUrl || '',
+      coverUrl: media.coverImage?.large || media.coverImage?.medium || '',
+    })
+  }
+  return entries
+}
+
+/**
+ * Parses LiveChart.me schedule HTML (`https://www.livechart.me/schedule`) into
+ * normalized release entries.
+ */
+export function parseLiveChartHtml(html, baseOrigin = 'https://www.livechart.me') {
+  if (!html || typeof html !== 'string') return []
+  const entries = []
+  const seen = new Set()
+  const slotRe = /data-timestamp=['"](\d+)['"][^>]*>/gi
+  const slots = []
+  let m
+  while ((m = slotRe.exec(html)) !== null) {
+    slots.push({ ts: Number(m[1]), index: m.index })
+  }
+
+  for (let i = 0; i < slots.length; i++) {
+    const start = slots[i].index
+    const end = i + 1 < slots.length ? slots[i + 1].index : Math.min(html.length, start + 30_000)
+    const chunk = html.slice(start, end)
+    const ts = slots[i].ts
+    if (!Number.isFinite(ts) || ts <= 0) continue
+    const dt = new Date(ts * 1000)
+    const date = formatUtcYmd(dt)
+    const time = formatUtcHm(dt)
+
+    const blocks = chunk.split(/class=['"][^'"]*lc-timetable-anime-block\b/i).slice(1)
+    for (const block of blocks) {
+      const idAttr = block.match(/data-anime-item-id=['"](\d+)['"]/i)?.[1] || ''
+      const engTitle = block.match(/data-preferred-title-english=['"]([^'"]+)['"]/i)?.[1]
+      const romajiTitle =
+        block.match(/data-anime-item-romanized-native-title=['"]([^'"]+)['"]/i)?.[1] ||
+        block.match(/data-preferred-title-romanized-native=['"]([^'"]+)['"]/i)?.[1]
+      const title = decodeHtmlEntities(engTitle || romajiTitle || '').trim()
+      if (!title) continue
+      const epMatch = block.match(/\bEP\s*(\d+)\b/i)
+      const episode = epMatch ? Number(epMatch[1]) : null
+      const hrefMatch = block.match(/href=['"](\/anime\/\d+[^'"]*)['"]/i)
+      const url = hrefMatch ? new URL(hrefMatch[1], baseOrigin).href : idAttr ? `${baseOrigin}/anime/${idAttr}` : ''
+      const imgMatch = block.match(/<img\b[^>]*src=['"](https?:\/\/[^'"]+)['"]/i)
+      const coverUrl = imgMatch?.[1] || ''
+      const seriesKey = normalizeSeriesKey(title)
+      const id = `livechart:${ts}:${idAttr || seriesKey}:${episode ?? 'x'}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      entries.push({
+        id,
+        date,
+        time,
+        airingAt: ts,
+        title,
+        seriesKey,
+        season: null,
+        episode,
+        langCode: 'eng_sub',
+        langLabel: 'Broadcast / Sub',
+        released: ts * 1000 <= Date.now(),
+        url,
+        seriesUrl: url,
+        coverUrl,
+      })
+    }
+  }
+  return entries
+}
+
+/**
+ * Parses a standard iCalendar (`.ics` / RFC 5545) feed into normalized release entries.
+ */
+export function parseIcalFeed(text, sourceUrl = '') {
+  if (!text || !/BEGIN:VCALENDAR/i.test(text)) return []
+  // Unfold RFC 5545 folded lines (CRLF/LF followed by single space or tab)
+  const unfolded = text.replace(/\r?\n[ \t]/g, '')
+  const eventBlocks = unfolded.split(/BEGIN:VEVENT/i).slice(1)
+  const entries = []
+  const seen = new Set()
+
+  for (const rawBlock of eventBlocks) {
+    const endIdx = rawBlock.search(/END:VEVENT/i)
+    const block = endIdx >= 0 ? rawBlock.slice(0, endIdx) : rawBlock
+    const lines = block.split(/\r?\n/)
+    let summary = ''
+    let dtstart = ''
+    let url = ''
+    let uid = ''
+    for (const line of lines) {
+      const colon = line.indexOf(':')
+      if (colon <= 0) continue
+      const key = line.slice(0, colon).toUpperCase().split(';')[0]
+      const val = line.slice(colon + 1).trim()
+      if (key === 'SUMMARY') summary = val.replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\n/gi, ' ').trim()
+      else if (key === 'DTSTART') dtstart = val
+      else if (key === 'URL') url = val
+      else if (key === 'UID') uid = val
+    }
+    if (!summary || !dtstart) continue
+
+    let date = ''
+    let time = ''
+    let airingAt = undefined
+    const dtMatch = dtstart.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(?:\d{2})?(Z)?)?$/i)
+    if (!dtMatch) continue
+    date = `${dtMatch[1]}-${dtMatch[2]}-${dtMatch[3]}`
+    if (dtMatch[4] && dtMatch[5]) {
+      time = `${dtMatch[4]}:${dtMatch[5]}`
+      if (dtMatch[6]) {
+        const ms = Date.UTC(
+          Number(dtMatch[1]),
+          Number(dtMatch[2]) - 1,
+          Number(dtMatch[3]),
+          Number(dtMatch[4]),
+          Number(dtMatch[5]),
+        )
+        if (Number.isFinite(ms)) airingAt = Math.floor(ms / 1000)
+      }
+    }
+
+    let title = summary
+    let season = null
+    let episode = null
+    const seMatch = summary.match(/^(.*?)\s*[-–:|]?\s*S(\d{1,2})E(\d{1,3})\b/i)
+    if (seMatch) {
+      title = seMatch[1].replace(/[-–:|]+$/, '').trim() || summary
+      season = Number(seMatch[2])
+      episode = Number(seMatch[3])
+    } else {
+      const epOnly = summary.match(/^(.*?)\s*[-–:|]?\s*(?:Episode|Folge|Ep\.?)\s*(\d{1,4})\b/i)
+      if (epOnly) {
+        title = epOnly[1].replace(/[-–:|]+$/, '').trim() || summary
+        episode = Number(epOnly[2])
+      }
+    }
+
+    const seriesKey = normalizeSeriesKey(title)
+    const id = `ical:${uid || `${date}:${seriesKey}:${season ?? 'x'}:${episode ?? 'x'}`}`
+    if (seen.has(id)) continue
+    seen.add(id)
+    entries.push({
+      id,
+      date,
+      time,
+      ...(airingAt ? { airingAt } : {}),
+      title,
+      seriesKey,
+      season,
+      episode,
+      langCode: 'other',
+      langLabel: '',
+      released: false,
+      url: url || sourceUrl,
+      seriesUrl: '',
+      coverUrl: '',
+    })
+  }
+  return entries
+}
+
+/**
+ * Fetches and normalizes a release calendar from any supported provider URL:
+ * AniWorld, SerienStream (with s.to fallback), AniList, LiveChart, or `.ics` iCalendar feeds.
+ */
+export async function fetchReleaseCalendar(rawUrl, options = {}) {
+  const parsed = new URL(rawUrl)
+  const host = parsed.hostname.toLowerCase()
+
+  // 1. AniWorld & SerienStream (live JSON API at /api/calendar)
+  if (ANIWORLD_HOSTS.test(host)) {
+    const isSerienStream = /(?:^|\.)(?:s\.to|serienstream\.(?:to|sx))$/i.test(host)
+    const apiUrl = `${parsed.origin}/api/calendar`
+    const { res, effectiveUrl } = await fetchAniworldWithFallback(apiUrl, {
+      ...options,
+      headers: { Accept: 'application/json, */*', ...options.headers },
+    })
+    if (!res.ok) {
+      throw new Error(`Kalender-API antwortete mit HTTP ${res.status}`)
+    }
+    const effectiveOrigin = new URL(effectiveUrl).origin
+    const json = await res.json()
+    const provider = isSerienStream ? 'serienstream' : 'aniworld'
+    const providerLabel = isSerienStream ? 'SerienStream' : 'AniWorld'
+    const canonicalSourceUrl = isSerienStream
+      ? `${effectiveOrigin}/serienkalender`
+      : `${effectiveOrigin}/animekalender`
+    const entries = parseAniworldCalendarJson(json, effectiveOrigin, provider)
+    return {
+      provider,
+      providerLabel,
+      sourceUrl: canonicalSourceUrl,
+      fetchedAt: Date.now(),
+      entries,
+      series: summarizeCalendarSeries(entries),
+    }
+  }
+
+  // 2. AniList Airing Schedule (GraphQL)
+  if (/(?:^|\.)anilist\.co$/i.test(host)) {
+    const nowSec = Math.floor(Date.now() / 1000)
+    const fromSec = nowSec - 86400
+    const toSec = nowSec + 14 * 86400
+    const query = `query ($page: Int, $from: Int, $to: Int) {
+      Page(page: $page, perPage: 50) {
+        pageInfo { hasNextPage }
+        airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {
+          id airingAt episode
+          media {
+            id siteUrl isAdult
+            title { romaji english native }
+            coverImage { large }
+          }
+        }
+      }
+    }`
+    const allNodes = []
+    for (let page = 1; page <= 3; page++) {
+      const res = await boundedFetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': DEFAULT_USER_AGENT,
+        },
+        body: JSON.stringify({ query, variables: { page, from: fromSec, to: toSec } }),
+        localAddress: options.localAddress,
+      })
+      if (!res.ok) break
+      const payload = await res.json()
+      const pageData = payload?.data?.Page
+      const list = Array.isArray(pageData?.airingSchedules) ? pageData.airingSchedules : []
+      allNodes.push(...list.filter((n) => !n?.media?.isAdult))
+      if (!pageData?.pageInfo?.hasNextPage) break
+    }
+    const entries = parseAnilistScheduleJson(allNodes)
+    return {
+      provider: 'anilist',
+      providerLabel: 'AniList',
+      sourceUrl: 'https://anilist.co/airing',
+      fetchedAt: Date.now(),
+      entries,
+      series: summarizeCalendarSeries(entries),
+    }
+  }
+
+  // 3. LiveChart.me Schedule
+  if (/(?:^|\.)livechart\.me$/i.test(host)) {
+    const targetUrl = /\/(?:schedule|timetable)/i.test(parsed.pathname)
+      ? rawUrl
+      : 'https://www.livechart.me/schedule'
+    const res = await fetchHtml(targetUrl, options)
+    if (!res.ok) throw new Error(`LiveChart antwortete mit HTTP ${res.status}`)
+    const html = await res.text()
+    const entries = parseLiveChartHtml(html, 'https://www.livechart.me')
+    return {
+      provider: 'livechart',
+      providerLabel: 'LiveChart',
+      sourceUrl: 'https://www.livechart.me/schedule',
+      fetchedAt: Date.now(),
+      entries,
+      series: summarizeCalendarSeries(entries),
+    }
+  }
+
+  // 4. Generic `.ics` iCalendar feed or JSON calendar endpoint
+  const res = await fetchHtml(rawUrl, {
+    ...options,
+    headers: { Accept: 'text/calendar, application/json, text/plain, */*', ...options.headers },
+  })
+  if (!res.ok) throw new Error(`Kalender-Adresse antwortete mit HTTP ${res.status}`)
+  const text = await res.text()
+  const trimmed = text.trim()
+
+  if (/BEGIN:VCALENDAR/i.test(trimmed)) {
+    const entries = parseIcalFeed(trimmed, res.url || rawUrl)
+    return {
+      provider: 'ical',
+      providerLabel: parsed.hostname.replace(/^www\./, ''),
+      sourceUrl: res.url || rawUrl,
+      fetchedAt: Date.now(),
+      entries,
+      series: summarizeCalendarSeries(entries),
+    }
+  }
+
+  if (trimmed.startsWith('{')) {
+    try {
+      const json = JSON.parse(trimmed)
+      const entries = parseAniworldCalendarJson(json, parsed.origin, parsed.hostname.replace(/^www\./, ''))
+      if (entries.length > 0) {
+        return {
+          provider: 'json',
+          providerLabel: parsed.hostname.replace(/^www\./, ''),
+          sourceUrl: res.url || rawUrl,
+          fetchedAt: Date.now(),
+          entries,
+          series: summarizeCalendarSeries(entries),
+        }
+      }
+    } catch {}
+  }
+
+  // Check if an HTML page advertises an alternate `.ics` calendar link
+  const icsLink = trimmed.match(/<link\b[^>]*type=['"]text\/calendar['"][^>]*href=['"]([^'"]+)['"]/i)?.[1]
+  if (icsLink) {
+    const resolvedIcs = new URL(decodeHtmlEntities(icsLink), res.url || rawUrl).href
+    const icsRes = await fetchHtml(resolvedIcs, options)
+    if (icsRes.ok) {
+      const icsText = await icsRes.text()
+      const entries = parseIcalFeed(icsText, resolvedIcs)
+      if (entries.length > 0) {
+        return {
+          provider: 'ical',
+          providerLabel: parsed.hostname.replace(/^www\./, ''),
+          sourceUrl: resolvedIcs,
+          fetchedAt: Date.now(),
+          entries,
+          series: summarizeCalendarSeries(entries),
+        }
+      }
+    }
+  }
+
+  throw new Error(
+    'Unter dieser Adresse wurde kein bekannter Release-Kalender gefunden. Unterstützt werden AniWorld, SerienStream, AniList, LiveChart und .ics-Kalender-Feeds.',
+  )
 }
 
 

@@ -21,6 +21,14 @@
 import { create } from 'zustand'
 
 import type { Airing } from './merkliste'
+import {
+  applyCalendarFeeds,
+  mergeCalendarFeeds,
+  normalizeCalendarFeed,
+  readFeedsRemoved,
+  useCalendarFeeds,
+  type CalendarFeed,
+} from './calendarFeeds'
 import { onVaultOpen } from './vault'
 import { cleanGoal, laterGoal, putGoal, useWeekGoal, type WeekGoal } from './weekGoal'
 
@@ -48,12 +56,14 @@ export interface AiringSeries {
   status?: string
 }
 
-/** One line of a day: an event of the person's or a series that comes out. */
+export type ScheduleBadge = 'start' | 'hiatus' | 'return'
+
+/** One line of a day: an event of the person's, a series that comes out, or an imported release feed entry. */
 export interface DayItem {
-  /** Unique for the day: `event:<id>` or `series:<id>`. */
+  /** Unique for the day: `event:<id>`, `series:<id>`, or `feed:<feedId>:<entryId>`. */
   key: string
-  kind: 'event' | 'series'
-  /** The event's or the series' id. */
+  kind: 'event' | 'series' | 'feed'
+  /** The event's, series', or feed entry's id. */
   id: string
   title: string
   date: string
@@ -62,10 +72,25 @@ export interface DayItem {
   note?: string
   remind?: number
   repeat?: Repeat
+  /** Automatic schedule milestone badge (start, last episode before hiatus, return from hiatus). */
+  badge?: ScheduleBadge
+  /** Optional subtitle overriding default line (used for milestones & imported release entries). */
+  subLabel?: string
+  /** Imported calendar feed fields (only when `kind === 'feed'`). */
+  feedId?: string
+  feedLabel?: string
+  url?: string
+  seriesUrl?: string
+  coverUrl?: string
+  season?: number | null
+  episode?: number | null
+  langLabel?: string
+  showLink?: boolean
 }
 
 export const WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 export const WEEKDAYS_LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']
+export const WEEKDAY_NAMES = WEEKDAYS_LONG
 const MONTHS_LONG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 const MONTHS_SHORT = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sept.', 'Okt.', 'Nov.', 'Dez.']
 
@@ -168,9 +193,61 @@ export function occursOn(event: Pick<CalEvent, 'date' | 'repeat'>, ymd: string):
   return ymd === event.date
 }
 
-/** A series is in the Kalender while it is being watched and has a day. */
-const airsOn = (series: AiringSeries, ymd: string) =>
-  Boolean(series.airing) && (series.status ?? 'watching') === 'watching' && series.airing!.weekday === weekdayOf(ymd)
+const CALENDAR_SERIES_STATUSES = new Set(['watching', 'ongoing', 'hiatus', 'upcoming'])
+
+/**
+ * Determines whether a series has a weekly episode airing on `ymd`, respecting
+ * its active release window (`from`..`until` before hiatus) and `returnDate`
+ * when new episodes resume automatically after a break.
+ */
+export function airsOn(series: AiringSeries, ymd: string): boolean {
+  const airing = series.airing
+  if (!airing || typeof airing.weekday !== 'number') return false
+  const status = series.status ?? 'watching'
+  if (!CALENDAR_SERIES_STATUSES.has(status)) return false
+  if (airing.weekday !== weekdayOf(ymd)) return false
+
+  // Returning after hiatus resumes weekly releases from `returnDate` onward.
+  if (airing.returnDate && ymd >= airing.returnDate) return true
+
+  // Before the announced start date -> not airing yet.
+  if (airing.from && ymd < airing.from) return false
+
+  // After the pre-hiatus end date (and before returnDate, handled above) -> on hiatus!
+  if (airing.until && ymd > airing.until) return false
+
+  // Marked hiatus with no explicit pre-hiatus window covering `ymd`: pause weekly repeats until returnDate.
+  if (status === 'hiatus' && !airing.until) return false
+
+  // Marked upcoming with no explicit `from`: wait for `returnDate` (or show weekly if neither date set).
+  if (status === 'upcoming' && !airing.from && airing.returnDate) return false
+
+  return true
+}
+
+/** Automatic milestone marker (`from`, `until`, `returnDate`) for a series on `ymd`, if any. */
+function seriesMilestoneOn(series: AiringSeries, ymd: string): { badge: ScheduleBadge; subLabel: string } | null {
+  const airing = series.airing
+  if (!airing) return null
+  const status = series.status ?? 'watching'
+  if (!CALENDAR_SERIES_STATUSES.has(status)) return null
+  const noteSuffix = airing.returnNote ? ` · ${airing.returnNote}` : ''
+  if (airing.returnDate && ymd === airing.returnDate) {
+    return { badge: 'return', subLabel: `Geht weiter${noteSuffix}` }
+  }
+  if (airing.until && ymd === airing.until) {
+    return {
+      badge: 'hiatus',
+      subLabel: typeof airing.weekday === 'number' && airing.weekday === weekdayOf(ymd)
+        ? `Bis hier · danach Pause${noteSuffix}`
+        : `Pause (Hiatus)${noteSuffix}`,
+    }
+  }
+  if (airing.from && ymd === airing.from) {
+    return { badge: 'start', subLabel: 'Startet' }
+  }
+  return null
+}
 
 /** Everything on one day, the entries without a time first, then by the clock. */
 export function itemsOn(ymd: string, events: CalEvent[], series: AiringSeries[]): DayItem[] {
@@ -188,17 +265,22 @@ export function itemsOn(ymd: string, events: CalEvent[], series: AiringSeries[])
       ...(event.remind !== undefined ? { remind: event.remind } : {}),
       repeat: event.repeat,
     }))
-  const airing: DayItem[] = series
-    .filter((entry) => airsOn(entry, ymd))
-    .map((entry) => ({
+  const airing: DayItem[] = []
+  for (const entry of series) {
+    const weekly = airsOn(entry, ymd)
+    const milestone = seriesMilestoneOn(entry, ymd)
+    if (!weekly && !milestone) continue
+    airing.push({
       key: `series:${entry.id}`,
       kind: 'series' as const,
       id: entry.id,
       title: entry.title,
       date: ymd,
       ...(entry.airing?.time ? { time: entry.airing.time } : {}),
-      ...(entry.airing?.remind !== undefined ? { remind: entry.airing.remind } : {}),
-    }))
+      ...(weekly && entry.airing?.remind !== undefined ? { remind: entry.airing.remind } : {}),
+      ...(milestone ? { badge: milestone.badge, subLabel: milestone.subLabel } : {}),
+    })
+  }
   return [...own, ...airing].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title, 'de'))
 }
 
@@ -323,6 +405,10 @@ export interface CalendarFile {
   removed: Record<string, number>
   /** The goal of the week (1.3.10, `weekGoal.ts`); missing where none was ever set. */
   goal?: WeekGoal
+  /** Imported release calendar sources (1.3.11, `calendarFeeds.ts`); omitted when empty. */
+  feeds?: CalendarFeed[]
+  /** Deleted release calendar sources: id → when; omitted when empty. */
+  feedsRemoved?: Record<string, number>
 }
 
 function cleanRemoved(raw: unknown, now = Date.now()): Record<string, number> {
@@ -355,12 +441,18 @@ export function readCalendarFile(raw: unknown): CalendarFile | null {
   if (!raw || typeof raw !== 'object') return null
   const file = raw as Partial<CalendarFile>
   if (file.v !== 1 || file.kind !== 'sondra-kalender' || !Array.isArray(file.events)) return null
+  const feeds = Array.isArray(file.feeds)
+    ? file.feeds.map(normalizeCalendarFeed).filter((f): f is CalendarFeed => f !== null)
+    : []
+  const feedsRemoved = cleanRemoved(file.feedsRemoved)
   return {
     v: 1,
     kind: 'sondra-kalender',
     events: file.events.map(normalizeEvent).filter((entry): entry is CalEvent => entry !== null).slice(0, EVENTS_MAX),
     removed: cleanRemoved(file.removed),
     ...(cleanGoal(file.goal) ? { goal: cleanGoal(file.goal)! } : {}),
+    ...(feeds.length > 0 ? { feeds } : {}),
+    ...(Object.keys(feedsRemoved).length > 0 ? { feedsRemoved } : {}),
   }
 }
 
@@ -380,12 +472,34 @@ export function mergeCalendars(a: CalendarFile, b: CalendarFile): CalendarFile {
   // An entry changed after its deletion (on a device that had not heard of it) is back: its mark goes.
   for (const entry of events) delete removed[entry.id]
   const goal = laterGoal(a.goal, b.goal)
-  return { v: 1, kind: 'sondra-kalender', events, removed: cleanRemoved(removed), ...(goal ? { goal } : {}) }
+  const mergedFeeds = mergeCalendarFeeds(a.feeds ?? [], b.feeds ?? [], a.feedsRemoved ?? {}, b.feedsRemoved ?? {})
+  return {
+    v: 1,
+    kind: 'sondra-kalender',
+    events,
+    removed: cleanRemoved(removed),
+    ...(goal ? { goal } : {}),
+    ...(mergedFeeds.feeds.length > 0 ? { feeds: mergedFeeds.feeds } : {}),
+    ...(Object.keys(mergedFeeds.removed).length > 0 ? { feedsRemoved: mergedFeeds.removed } : {}),
+  }
 }
 
 /** This device's calendar, as the file would hold it. */
 export function localCalendar(): CalendarFile {
-  return mergeCalendars({ v: 1, kind: 'sondra-kalender', events: useCalendar.getState().events, removed: readRemoved(), goal: useWeekGoal.getState().goal ?? undefined }, { v: 1, kind: 'sondra-kalender', events: [], removed: {} })
+  const feeds = useCalendarFeeds.getState().feeds
+  const feedsRemoved = readFeedsRemoved()
+  return mergeCalendars(
+    {
+      v: 1,
+      kind: 'sondra-kalender',
+      events: useCalendar.getState().events,
+      removed: readRemoved(),
+      goal: useWeekGoal.getState().goal ?? undefined,
+      ...(feeds.length > 0 ? { feeds } : {}),
+      ...(Object.keys(feedsRemoved).length > 0 ? { feedsRemoved } : {}),
+    },
+    { v: 1, kind: 'sondra-kalender', events: [], removed: {} },
+  )
 }
 
 /** Puts a merged calendar in place (a Drive round). */
@@ -393,6 +507,9 @@ export function applyCalendar(file: CalendarFile): void {
   writeRemoved(file.removed)
   write(file.events)
   putGoal(file.goal)
+  if (file.feeds !== undefined || file.feedsRemoved !== undefined) {
+    applyCalendarFeeds(file.feeds ?? [], file.feedsRemoved ?? {})
+  }
 }
 
 /* -- Told reminders ------------------------------------------------------------- */

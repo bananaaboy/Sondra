@@ -776,6 +776,10 @@ interface Payload {
   data: () => Blob | Promise<Blob>
   mode: 'replace' | 'skip-same'
   mime?: string
+  /** Subfolder path below „Sondra“ when filing directly into a series season. */
+  path?: string[]
+  /** Private Sondra metadata notes (e.g. series/season/episode hint). */
+  appProperties?: Record<string, string>
   onDone?: (file: DriveFile) => void
 }
 
@@ -821,18 +825,23 @@ async function run(job: DriveJob): Promise<'go-on' | 'stop'> {
   const started = connection
   try {
     const data = await payload.data()
-    const result = await client.put(job.folder, job.name, data, {
+    const putOptions = {
       mode: payload.mode,
       mime: payload.mime,
-      onProgress: (loaded, total) => patchJob(job.id, { loaded, total }),
-    })
+      appProperties: payload.appProperties,
+      onProgress: (loaded: number, total: number) => patchJob(job.id, { loaded, total }),
+    }
+    const result = payload.path?.length
+      ? await client.putAt(payload.path, job.name, data, putOptions)
+      : await client.put(job.folder, job.name, data, putOptions)
     patchJob(job.id, { status: result.skipped ? 'skipped' : 'done', loaded: data.size, total: data.size, at: Date.now() })
     payloads.delete(job.id)
     payload.onDone?.(result.file)
+    const where = payload.path?.length ? `Sondra/${payload.path.join('/')}` : folderPath(job.folder)
     log(
       result.skipped
-        ? `${job.name} liegt schon in Google Drive (${folderPath(job.folder)})`
-        : `${job.name} in Google Drive gespeichert (${folderPath(job.folder)}${result.replaced ? ', neue Version' : ''})`,
+        ? `${job.name} liegt schon in Google Drive (${where})`
+        : `${job.name} in Google Drive gespeichert (${where}${result.replaced ? ', neue Version' : ''})`,
     )
     return 'go-on'
   } catch (error) {
@@ -978,32 +987,71 @@ export function saveFilesToDrive(files: { file: File; kind: AssetKind }[]): void
   go()
 }
 
-/** A finished download, into „Heruntergeladen“ — only with the switch on and Drive connected before. */
-export function offerDownloadToDrive(file: { name: string; bytes: Uint8Array; mime: string }): void {
+export interface DriveSeriesFilingHint {
+  seriesId: string
+  title: string
+  season: number
+  episode?: number | null
+}
+
+function filingPayloadFor(hint?: DriveSeriesFilingHint): Pick<Payload, 'path' | 'appProperties'> {
+  if (!hint || !hint.title.trim()) return {}
+  const path = seasonPath(hint.title, hint.season)
+  const appProperties =
+    hint.seriesId && typeof hint.episode === 'number' && hint.episode > 0
+      ? hintProperties({ series: hint.seriesId, season: hint.season, episode: hint.episode })
+      : undefined
+  return { path, ...(appProperties ? { appProperties } : {}) }
+}
+
+/** A finished download, into „Heruntergeladen“ (or straight into „Serien/<Serie>/<Staffel>“ when known) — only with the switch on and Drive connected before. */
+export function offerDownloadToDrive(file: {
+  name: string
+  bytes: Uint8Array
+  mime: string
+  seriesHint?: DriveSeriesFilingHint
+}): void {
   const current = state()
   if (!current.settings.autoDownloads || !driveLinked(current)) return
   enqueue(
     { kind: 'download', name: file.name, folder: 'downloads', total: file.bytes.byteLength },
-    { data: () => new Blob([file.bytes as Uint8Array<ArrayBuffer>], { type: file.mime }), mode: 'skip-same', mime: file.mime },
+    {
+      data: () => new Blob([file.bytes as Uint8Array<ArrayBuffer>], { type: file.mime }),
+      mode: 'skip-same',
+      mime: file.mime,
+      ...filingPayloadFor(file.seriesHint),
+    },
   )
 }
 
 /**
  * A result straight into Drive, without the session (Wunsch vom 23.10.2026:
  * „Sachen direkt auf die Drive speichern, ohne sie in die Sitzung zu
- * bringen“): a download into „Heruntergeladen“, anything else into the
- * folder of its kind. Not signed in yet, the click signs in. Returns the
- * job's id, so the button can show how far it is.
+ * bringen“): a download into „Heruntergeladen“ — or straight into
+ * „Serien/<Serie>/<Staffel>“ when a series hint is provided — anything else
+ * into the folder of its kind. Not signed in yet, the click signs in. Returns
+ * the job's id, so the button can show how far it is.
  */
 export function saveResultToDrive(
-  file: { name: string; bytes: Uint8Array | Blob; mime: string; folder: DriveFolder },
+  file: {
+    name: string
+    bytes: Uint8Array | Blob
+    mime: string
+    folder: DriveFolder
+    seriesHint?: DriveSeriesFilingHint
+  },
   { interactive = true }: { interactive?: boolean } = {},
 ): string {
   const blob =
     file.bytes instanceof Blob ? file.bytes : new Blob([file.bytes as Uint8Array<ArrayBuffer>], { type: file.mime })
   const id = enqueue(
     { kind: file.folder === 'downloads' ? 'download' : 'file', name: file.name, folder: file.folder, total: blob.size },
-    { data: () => blob, mode: 'skip-same', mime: file.mime || undefined },
+    {
+      data: () => blob,
+      mode: 'skip-same',
+      mime: file.mime || undefined,
+      ...filingPayloadFor(file.seriesHint),
+    },
   )
   if (canRun()) void pump()
   else go(interactive)

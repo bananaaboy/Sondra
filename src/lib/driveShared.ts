@@ -12,6 +12,7 @@
 import { create } from 'zustand'
 
 import { applyCalendar, localCalendar, mergeCalendars, readCalendarFile, useCalendar, type CalendarFile } from './calendar'
+import { useCalendarFeeds } from './calendarFeeds'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, useDrive } from './googleDrive'
 import { cleanPlaces, mergePlaces, onPlacesChanged, readPlaces, writePlaces, type Place } from './player'
 import { sharedRound, type SharedDoc, type SharedId, type SharedIo } from './sharedRound'
@@ -54,7 +55,12 @@ const calendarDoc: SharedDoc<CalendarFile> = {
   check: readCalendarFile,
   merge: mergeCalendars,
   apply: (file) => applied(() => applyCalendar(file)),
-  empty: (file) => file.events.length === 0 && Object.keys(file.removed).length === 0 && !file.goal,
+  empty: (file) =>
+    file.events.length === 0 &&
+    Object.keys(file.removed).length === 0 &&
+    !file.goal &&
+    !(file.feeds && file.feeds.length > 0) &&
+    !(file.feedsRemoved && Object.keys(file.feedsRemoved).length > 0),
 }
 
 const placesDoc: SharedDoc<PlacesFile> = {
@@ -156,6 +162,9 @@ export function watchShared(): void {
   })
   useCalendar.subscribe((state, before) => {
     if (state.events !== before.events) changed('kalender', 2500, false)
+  })
+  useCalendarFeeds.subscribe((state, before) => {
+    if (state.feeds !== before.feeds) changed('kalender', 2500, false)
   })
   useWeekGoal.subscribe(() => changed('kalender', 2500, false))
   onPlacesChanged(() => changed('weiter', 30_000, true))

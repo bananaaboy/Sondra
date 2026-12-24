@@ -98,6 +98,7 @@ export interface PutOptions {
    * a new version.
    */
   mode: 'replace' | 'skip-same'
+  appProperties?: Record<string, string>
   onProgress?: (loaded: number, total: number) => void
   signal?: AbortSignal
 }
@@ -543,11 +544,12 @@ export function createDriveClient({
       return { file: existing, skipped: true, replaced: false }
     }
     const mime = options.mime || data.type || 'application/octet-stream'
+    const extra = options.appProperties ? { appProperties: options.appProperties } : {}
     options.onProgress?.(0, data.size)
     const file =
       data.size <= SIMPLE_LIMIT
-        ? await simple(parentId, name, data, mime, existing, options.signal)
-        : await resumable(parentId, name, data, mime, existing, options)
+        ? await simple(parentId, name, data, mime, existing, options.signal, extra)
+        : await resumable(parentId, name, data, mime, existing, options, extra)
     options.onProgress?.(data.size, data.size)
     return { file, skipped: false, replaced: Boolean(existing) }
   }

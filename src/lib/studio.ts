@@ -47,10 +47,28 @@ import {
   type ServiceItem,
   type ServiceSettings,
 } from './service'
+import {
+  downloadMultipartRange,
+  MULTIPART_CHUNK_BYTES,
+  MULTIPART_CONCURRENCY,
+  planMultipartChunks,
+  StudioError,
+  type ByteRange,
+  type StreamProgress,
+} from './multipart'
 import { isHlsStream, withSound } from './streamSound'
 import { serviceConnection, setServiceConnection } from './serviceState'
 
-export { isHlsStream }
+export {
+  downloadMultipartRange,
+  isHlsStream,
+  MULTIPART_CHUNK_BYTES,
+  MULTIPART_CONCURRENCY,
+  planMultipartChunks,
+  StudioError,
+  type ByteRange,
+  type StreamProgress,
+}
 
 export interface StudioStream {
   id: string
@@ -103,6 +121,10 @@ export interface StudioResult {
   thumbnail: string | null
   streams: StudioStream[]
   isPlaylist?: false
+  /** Live canonical URL after redirects/mirror fallback (for outdated-link auto-repair). */
+  canonicalUrl?: string
+  /** Live canonical series root URL when resolving an episode page. */
+  canonicalSeriesUrl?: string
   availableLanguages?: { key: number; code: string; label: string }[]
   currentLanguage?: string
   /** AniWorld's key for the version that came: 1 German dub, 2 English sub, 3 German sub. */
@@ -116,28 +138,41 @@ export interface StudioPlaylistItem {
   seasonNumber?: number
 }
 
+export interface StudioSeasonTab {
+  /** 0 = Filme/Specials, 1..N = regular seasons. */
+  number: number
+  label: string
+  isMovies: boolean
+  url: string
+  loaded: boolean
+  count: number | null
+  items: StudioPlaylistItem[]
+}
+
 export interface StudioPlaylist {
   isPlaylist: true
   kind: 'playlist'
   title: string
   author: string | null
   items: StudioPlaylistItem[]
+  canonicalUrl?: string
+  pageUrl?: string
+  seasonNumber?: number
+  seasons?: StudioSeasonTab[]
+  coverUrl?: string
+  description?: string
+  genres?: string[]
+  yearStart?: number
+  yearEnd?: number
+  isOngoing?: boolean
+  ageRating?: string
+  imdbUrl?: string
+  ratingPercent?: number
+  availableLanguages?: { key: number; code: string; label: string }[]
+  hasMovies?: boolean
 }
 
 export type StudioResolveResult = StudioResult | StudioPlaylist
-
-export class StudioError extends Error {
-  code: string
-  constructor(code: string, message: string) {
-    super(message)
-    this.name = 'StudioError'
-    this.code = code
-  }
-}
-
-/** Four megabytes: big enough that the per-request overhead disappears, small
- *  enough that a chunk always finishes well inside the function's time limit. */
-const CHUNK = 4 * 1024 * 1024
 
 /**
  * Puts a `local-processing` job together and hands back the finished bytes.
@@ -431,30 +466,36 @@ export async function resolveViaService(
     )
   }
   if ((data as any).status === 'playlist' || data.isPlaylist) {
+    const raw = data as any
     return {
       isPlaylist: true,
       kind: 'playlist',
       title: data.title || 'Playlist',
       author: data.author || null,
-      items: (data as any).items || [],
+      items: raw.items || [],
+      ...(raw.canonicalUrl ? { canonicalUrl: raw.canonicalUrl } : {}),
+      ...(raw.pageUrl ? { pageUrl: raw.pageUrl } : {}),
+      ...(typeof raw.seasonNumber === 'number' ? { seasonNumber: raw.seasonNumber } : {}),
+      ...(Array.isArray(raw.seasons) && raw.seasons.length > 0 ? { seasons: raw.seasons } : {}),
+      ...(raw.coverUrl ? { coverUrl: raw.coverUrl } : {}),
+      ...(raw.description ? { description: raw.description } : {}),
+      ...(Array.isArray(raw.genres) && raw.genres.length > 0 ? { genres: raw.genres } : {}),
+      ...(raw.yearStart ? { yearStart: raw.yearStart } : {}),
+      ...(raw.yearEnd ? { yearEnd: raw.yearEnd } : {}),
+      ...(raw.isOngoing ? { isOngoing: true } : {}),
+      ...(raw.ageRating ? { ageRating: raw.ageRating } : {}),
+      ...(raw.imdbUrl ? { imdbUrl: raw.imdbUrl } : {}),
+      ...(typeof raw.ratingPercent === 'number' ? { ratingPercent: raw.ratingPercent } : {}),
+      ...(raw.availableLanguages ? { availableLanguages: raw.availableLanguages } : {}),
+      ...(raw.hasMovies ? { hasMovies: true } : {}),
     }
   }
   return Array.isArray(data.streams) ? withSound(data) : data
 }
 
-export interface StreamProgress {
-  /** Bytes fetched so far. */
-  loaded: number
-  /** Total, once it is known. */
-  total: number | null
-}
-
 /**
- * Fetches one stream through the proxy and hands back the bytes.
- *
- * The first request doubles as the question "how big is this": the
- * `Content-Range` header on a partial response carries the total, which is how
- * the progress bar gets a denominator even when the resolver could not say.
+ * Fetches one stream through the proxy (or direct URL) with multipart Range
+ * acceleration and hands back the bytes.
  */
 export async function downloadStream(
   stream: StudioStream,
@@ -473,7 +514,13 @@ export async function downloadStream(
   if (stream.sound && stream.picture) {
     void loadFfmpeg().catch(() => undefined)
     let before = 0
-    const report = (p: StreamProgress) => onProgress?.({ loaded: before + p.loaded, total: stream.bytes })
+    const report = (p: StreamProgress) =>
+      onProgress?.({
+        loaded: before + p.loaded,
+        total: stream.bytes,
+        bytesPerSecond: p.bytesPerSecond,
+        connections: p.connections,
+      })
     const picture = await downloadStream(stream.picture, { onProgress: report, signal })
     before = picture.byteLength
     const sound = await downloadStream(stream.sound, { onProgress: report, signal })
@@ -494,11 +541,23 @@ export async function downloadStream(
   if (stream.directUrl && isHlsStream(stream)) return downloadHls(stream.directUrl, onProgress, signal)
 
   if (stream.directUrl) {
+    // Try multipart Range acceleration for larger direct files; fall back to
+    // plain fetchMedia if CORS preflight disallows the Range header.
+    if (stream.bytes !== null && stream.bytes > MULTIPART_CHUNK_BYTES) {
+      try {
+        return await downloadMultipartRange(stream.directUrl, {
+          knownTotal: stream.bytes,
+          isProxy: false,
+          onProgress,
+          signal,
+        })
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err
+      }
+    }
     const media = await fetchMedia(
       stream.directUrl,
-      // The two halves of the app count progress with different words; this is
-      // the whole of the translation between them.
-      (p) => onProgress?.({ loaded: p.receivedBytes, total: p.totalBytes }),
+      (p) => onProgress?.({ loaded: p.receivedBytes, total: p.totalBytes, bytesPerSecond: p.bytesPerSecond }),
       signal,
     )
     return media.bytes
@@ -507,93 +566,19 @@ export async function downloadStream(
   const proxied = `/api/stream?t=${encodeURIComponent(stream.token)}`
   if (isHlsStream(stream)) return downloadHls(proxied, onProgress, signal)
 
-  const parts: Uint8Array[] = []
-  let loaded = 0
-  let total = stream.bytes
-
-  // The next request starts where the last one really ended. Stepping by a
-  // fixed four megabytes and stopping at the first short answer cut a file off
-  // without a word wherever a host hands out smaller ranges than asked for.
-  for (let offset = 0; total === null || offset < total; ) {
-    const end = offset + CHUNK - 1
-    let response: Response | null = null
-    let fetchAttempts = 0
-    while (fetchAttempts < 3) {
-      try {
-        response = await fetch(proxied, {
-          headers: { range: `bytes=${offset}-${end}` },
-          signal,
-        })
-        break
-      } catch (err) {
-        if (signal?.aborted) throw err
-        fetchAttempts++
-        if (fetchAttempts >= 3) throw err
-        await new Promise((r) => setTimeout(r, 800 * fetchAttempts))
-      }
-    }
-    if (!response) break
-
-    if (response.status === 403) {
-      throw new StudioError('expired', 'Der Link ist abgelaufen. Bitte die Adresse noch einmal suchen.')
-    }
-    if (response.status === 416 && total === null && offset > 0) break
-    if (!response.ok) {
-      const detail = (await response.json().catch(() => null)) as { message?: string } | null
-      throw new StudioError('upstream', detail?.message ?? `Der Dienst antwortete mit ${response.status}.`)
-    }
-
-    const buffer = new Uint8Array(await response.arrayBuffer())
-    const range = response.headers.get('content-range')?.match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/i)
-    if (range && total === null && range[3] !== '*') {
-      const declared = Number(range[3])
-      if (Number.isFinite(declared) && declared > 0) total = declared
-    }
-
-    // A server that ignored the Range header sent the whole thing in one go;
-    // whatever came before is the same bytes again.
-    if (response.status !== 206) {
-      parts.length = 0
-      parts.push(buffer)
-      loaded = buffer.byteLength
-      onProgress?.({ loaded, total: total ?? loaded })
-      break
-    }
-
-    parts.push(buffer)
-    loaded += buffer.byteLength
-    onProgress?.({ loaded, total })
-
-    if (buffer.byteLength === 0) break
-    offset = range ? Number(range[2]) + 1 : offset + buffer.byteLength
-    // Without a total, an answer shorter than asked for is the end.
-    if (total === null && buffer.byteLength < CHUNK) break
-  }
-
-  // An empty answer must not become an empty file in the session.
-  if (loaded < 1024) {
-    throw new StudioError(
-      'empty',
-      loaded === 0
-        ? 'Die Quelle hat mit „in Ordnung“ geantwortet und dann nichts geschickt. Meist hilft ein zweiter Versuch oder eine andere Qualität.'
-        : `Von der Quelle kamen nur ${loaded} Bytes — das ist keine abspielbare Datei.`,
-    )
-  }
-
-  const whole = new Uint8Array(loaded)
-  let at = 0
-  for (const part of parts) {
-    whole.set(part, at)
-    at += part.byteLength
-  }
-  return whole
+  return downloadMultipartRange(proxied, {
+    knownTotal: stream.bytes,
+    isProxy: true,
+    onProgress,
+    signal,
+  })
 }
 
 /**
  * An HLS stream through this site's service, as one MP4.
  *
  * The service hands the playlist back with every segment address signed for
- * it (`api/stream.js`); the segments come one request each, and FFmpeg copies
+ * it (`api/stream.js`); the segments come in parallel, and FFmpeg copies
  * them — and the sound, where the master keeps it apart — into an ordinary
  * MP4. Before this the playlist's text itself was saved, as „video.mp4".
  */
@@ -604,7 +589,15 @@ async function downloadHls(
 ): Promise<Uint8Array> {
   const absolute = new URL(address, globalThis.location?.href ?? 'http://localhost/').href
   void loadFfmpeg().catch(() => undefined)
-  const { video, audio } = await fetchHlsStream(absolute, (loaded) => onProgress?.({ loaded, total: null }), signal)
+  const startedAt = performance.now()
+  const { video, audio } = await fetchHlsStream(
+    absolute,
+    (loaded) => {
+      const elapsedSec = Math.max(0.2, (performance.now() - startedAt) / 1000)
+      onProgress?.({ loaded, total: null, bytesPerSecond: loaded / elapsedSec, connections: 6 })
+    },
+    signal,
+  )
 
   await loadFfmpeg()
   const input: Record<string, Uint8Array> = { 'video.ts': video }

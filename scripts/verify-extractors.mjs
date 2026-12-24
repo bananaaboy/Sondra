@@ -37,6 +37,12 @@ import {
   isAnimeKaizenUrl,
   isGoogleDriveUrl,
   parsePodcastFeed,
+  extractGenericUrlMetadata,
+  parseAniworldCalendarJson,
+  parseAnilistScheduleJson,
+  parseLiveChartHtml,
+  parseIcalFeed,
+  summarizeCalendarSeries,
 } from '../api/extractors.js'
 
 let failures = 0
@@ -721,6 +727,179 @@ check('Podcast: Episode 1 URL', parsedRss?.items?.[0]?.url, 'https://storage.exa
       meta?.seasons?.map((s) => `${s.number}:${s.episodes}`).join(','),
       '1:12,2:13,0:2',
     )
+  } finally {
+    globalThis.fetch = realFetch
+  }
+}
+
+// 1.3.11: Dead s.to mirror fallback → serienstream.to, rich season tabs + Filme + metadata, & canonicalUrl
+{
+  const html = `
+    <div class="series-hero">
+      <div class="series-hero__poster"><img data-src="/media/images/breaking-bad.jpg" alt="Breaking Bad"></div>
+      <h1 class="series-hero__title">Breaking Bad</h1>
+      <div class="series-hero__meta"><span>2008 – 2013</span><span>FSK 16</span></div>
+      <p class="series-desc"><span data-desc-body>Ein Chemielehrer kocht Kristalle.</span></p>
+      <a class="genre-pill" href="/genre/drama">Drama</a>
+      <a class="genre-pill" data-genre-extra href="/genre/crime">Crime</a>
+    </div>
+    <a href="/serie/breaking-bad/staffel-0" data-season-pill="0">Filme</a>
+    <a href="/serie/breaking-bad/staffel-1" data-season-pill="1">1</a>
+    <a href="/serie/breaking-bad/staffel-2" data-season-pill="2">2</a>
+    <table><tbody>
+      <tr class="episode-row" onclick="window.location='/serie/breaking-bad/staffel-1/episode-1'">
+        <th class="episode-number-cell">1</th>
+        <td class="episode-title-cell"><strong class="episode-title-ger">Der Einstieg</strong></td>
+      </tr>
+    </tbody></table>`
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.startsWith('https://s.to/')) throw new Error('getaddrinfo ENOTFOUND s.to')
+    if (u === 'https://serienstream.to/serie/breaking-bad') {
+      return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } })
+    }
+    return new Response('not found', { status: 404 })
+  }
+  try {
+    const res = await extractAniworldSeason('https://s.to/serie/stream/breaking-bad')
+    check('Mirror-Fallback s.to → serienstream.to: aufgelöst', Boolean(res), true)
+    check('Mirror-Fallback: canonicalUrl zeigt auf serienstream.to', res?.canonicalUrl, 'https://serienstream.to/serie/breaking-bad')
+    check('Mirror-Fallback: alle Staffeln + Filme-Tab enthalten', res?.seasons?.map((s) => `${s.number}:${s.isMovies ? 'F' : 'S'}`).join(','), '1:S,2:S,0:F')
+    check('Mirror-Fallback: Genres inkl. Extra erfasst', res?.genres?.join(','), 'Drama,Crime')
+    check('Mirror-Fallback: FSK erfasst', res?.ageRating, 'FSK 16')
+    check('Mirror-Fallback: Cover absolut auf serienstream.to', res?.coverUrl, 'https://serienstream.to/media/images/breaking-bad.jpg')
+  } finally {
+    globalThis.fetch = realFetch
+  }
+}
+
+// 1.3.11: Generic URL metadata (OpenGraph + JSON-LD + canonical)
+{
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    if (String(url) === 'https://example.org/show/arcane') {
+      return new Response(
+        `<!DOCTYPE html><html><head>
+          <link rel="canonical" href="https://example.org/shows/arcane" />
+          <meta property="og:title" content="Arcane" />
+          <meta property="og:image" content="https://cdn.example.org/arcane.jpg" />
+          <meta property="og:description" content="Zwei Schwestern in Piltover und Zhaun." />
+          <script type="application/ld+json">{"@type":"TVSeries","name":"Arcane","genre":["Animation","Action"],"numberOfSeasons":2,"numberOfEpisodes":18}</script>
+        </head><body></body></html>`,
+        { status: 200, headers: { 'Content-Type': 'text/html' } },
+      )
+    }
+    return new Response('404', { status: 404 })
+  }
+  try {
+    const meta = await extractGenericUrlMetadata('https://example.org/show/arcane')
+    check('Generic Metadata: Titel aus OG/JSON-LD', meta?.seriesTitle, 'Arcane')
+    check('Generic Metadata: Canonical URL', meta?.canonicalUrl, 'https://example.org/shows/arcane')
+    check('Generic Metadata: Cover', meta?.coverUrl, 'https://cdn.example.org/arcane.jpg')
+    check('Generic Metadata: Genres', meta?.genres?.join(','), 'Animation,Action')
+    check('Generic Metadata: Staffeln aus JSON-LD', meta?.seasons?.length, 2)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+}
+
+// 1.3.11: Release calendar parsers (AniWorld JSON, AniList JSON, LiveChart HTML, iCalendar .ics)
+{
+  const aniCal = parseAniworldCalendarJson(
+    {
+      '2026-12-24': [
+        {
+          title: 'Overgeared',
+          season: 1,
+          episode: 12,
+          time: '18:00',
+          url: '/anime/overgeared/staffel-1/episode-12',
+          cover_url: '/media/og.jpg',
+          language_id: 3,
+          released: false,
+        },
+        {
+          title: 'Overgeared',
+          season: 1,
+          episode: 12,
+          time: '19:30',
+          url: '/anime/overgeared/staffel-1/episode-12',
+          cover_url: '/media/og.jpg',
+          language_id: 1,
+          released: true,
+        },
+      ],
+    },
+    'https://aniworld.to',
+    'aniworld',
+  )
+  check('Kalender AniWorld: 2 Einträge geparst', aniCal.length, 2)
+  check('Kalender AniWorld: Sprache & URL korrekt', `${aniCal[0].langCode} ${aniCal[0].url}`, 'ger_sub https://aniworld.to/anime/overgeared/staffel-1/episode-12')
+  check('Kalender AniWorld: Serien-Zusammenfassung dedupliziert', summarizeCalendarSeries(aniCal).length, 1)
+
+  const alCal = parseAnilistScheduleJson([
+    {
+      id: 77,
+      airingAt: 1798135200,
+      episode: 5,
+      media: {
+        id: 500,
+        title: { romaji: 'Sousou no Frieren 2', english: 'Frieren Season 2' },
+        coverImage: { large: 'https://s4.anilist.co/frieren.jpg' },
+        siteUrl: 'https://anilist.co/anime/500',
+      },
+    },
+  ])
+  check('Kalender AniList: Eintrag geparst', alCal.length, 1)
+  check('Kalender AniList: Titel & Folge', `${alCal[0].title} E${alCal[0].episode}`, 'Frieren Season 2 E5')
+
+  const lcCal = parseLiveChartHtml(
+    `<div class="lc-timetable-timeslot" data-timestamp="1798135200">
+      <div class="lc-timetable-anime-block" data-anime-item-id="42" data-preferred-title-english="Solo Leveling S3">
+        <a href="/anime/42">Solo Leveling S3</a>
+        <span class="lc-tt-release-label">EP 4</span>
+      </div>
+    </div>`,
+    'https://www.livechart.me',
+  )
+  check('Kalender LiveChart: Eintrag geparst', lcCal.length, 1)
+  check('Kalender LiveChart: Titel & Episode', `${lcCal[0].title} E${lcCal[0].episode}`, 'Solo Leveling S3 E4')
+
+  const icsCal = parseIcalFeed(
+    [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:ev-1',
+      'DTSTART:20261224T183000Z',
+      'SUMMARY:Overgeared S01E12',
+      'URL:https://aniworld.to/anime/overgeared/staffel-1/episode-12',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n'),
+    'https://example.org/releases.ics',
+  )
+  check('Kalender .ics: Event geparst', icsCal.length, 1)
+  check('Kalender .ics: S01E12 aus SUMMARY erkannt', `${icsCal[0].season}:${icsCal[0].episode}`, '1:12')
+}
+
+// 1.3.11: Honest blocked-hoster reporting (`reportBlocked: true`) when every hoster hits a verification gate
+{
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u === 'https://aniworld.to/anime/gated-test/staffel-1/episode-1') {
+      return new Response(
+        `<h1 class="episode-title"><span class="episode-title__context">Gated Test · Staffel 1 · Episode 1</span><span class="episode-title__main">Pilot</span></h1>
+         <button class="hb-host-item" data-link-id="1" data-play-url="/r?t=only_gated" data-provider-name="VOE" data-language-label="Deutsch · Untertitel" data-language-id="3"></button>`,
+        { status: 200, headers: { 'Content-Type': 'text/html' } },
+      )
+    }
+    return new Response(`<form id="player-prepare-form"><div class="cf-turnstile"></div></form>`, { status: 200, headers: { 'Content-Type': 'text/html' } })
+  }
+  try {
+    const blocked = await extractAniworld('https://aniworld.to/anime/gated-test/staffel-1/episode-1', { reportBlocked: true })
+    check('AniWorld Gate: reportBlocked meldet ehrliche Schutzprüfung', blocked?.blocked, true)
   } finally {
     globalThis.fetch = realFetch
   }

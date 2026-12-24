@@ -243,7 +243,7 @@ check('SONDRA_SECRET in production enforced', prodSecretError, true)
     asked.length = 0
     const unreachable = await call(JSON.stringify({ url: 'https://aniworld.to/anime/stream/weg/staffel-1/episode-1', checkUpdates: true }))
     check('Online-Prüfung ohne Seite: unbekannt statt Fehler', `${unreachable.status} ${unreachable.json?.status}`, '200 unknown')
-    check('Online-Prüfung ohne Seite: keine Folge aufgelöst', asked.join(' '), 'https://aniworld.to/anime/stream/weg')
+    check('Online-Prüfung ohne Seite: keine Folge aufgelöst', asked.join(' '), 'https://aniworld.to/anime/stream/weg https://aniworld.to/anime/weg')
   } finally {
     globalThis.fetch = realFetch
   }

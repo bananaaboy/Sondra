@@ -630,23 +630,101 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
             response.on('close', () => {
               if (!response.writableFinished) controller.abort()
             })
-            const upRes = await fetch(directUrl, { signal: controller.signal })
+            const MULTIPART_CHUNK = 4 * 1024 * 1024
+            const MULTIPART_WORKERS = 4
+            const upRes = await fetch(directUrl, {
+              headers: { range: `bytes=0-${MULTIPART_CHUNK - 1}` },
+              signal: controller.signal,
+            })
             if (!upRes.ok || !upRes.body) {
               dropTemp()
               response.status(502).json({ ok: false, error: `status-${upRes.status}` })
             } else {
-              const fileOut = fs.createWriteStream(destPath)
               let written = 0
+              const rangeMatch =
+                upRes.status === 206
+                  ? upRes.headers.get('content-range')?.match(/bytes\s+(\d+)-(\d+)\/(\d+)/i)
+                  : null
+              const firstEnd = rangeMatch ? Number(rangeMatch[2]) : null
+              const totalBytes = rangeMatch ? Number(rangeMatch[3]) : null
+
               try {
-                for await (const chunk of upRes.body) {
-                  written += chunk.byteLength
-                  if (!fileOut.write(chunk)) {
-                    await new Promise((r) => fileOut.once('drain', r))
+                if (
+                  upRes.status === 206 &&
+                  firstEnd !== null &&
+                  totalBytes !== null &&
+                  Number.isSafeInteger(totalBytes) &&
+                  totalBytes > firstEnd + 1
+                ) {
+                  // Multipart parallel Range download writing straight to disk by offset.
+                  const fh = await fs.promises.open(destPath, 'w')
+                  try {
+                    const firstBuf = Buffer.from(await upRes.arrayBuffer())
+                    await fh.write(firstBuf, 0, firstBuf.byteLength, 0)
+                    written += firstBuf.byteLength
+
+                    const queue = []
+                    for (let start = firstEnd + 1; start < totalBytes; start += MULTIPART_CHUNK) {
+                      queue.push({ start, end: Math.min(totalBytes - 1, start + MULTIPART_CHUNK - 1) })
+                    }
+
+                    const worker = async () => {
+                      for (;;) {
+                        const job = queue.shift()
+                        if (!job) return
+                        let partBuf = null
+                        for (let attempt = 0; attempt < 3; attempt++) {
+                          const partRes = await fetch(directUrl, {
+                            headers: { range: `bytes=${job.start}-${job.end}` },
+                            signal: controller.signal,
+                          })
+                          if (partRes.ok) {
+                            const raw = Buffer.from(await partRes.arrayBuffer())
+                            if (partRes.status === 206) {
+                              const expected = job.end - job.start + 1
+                              partBuf = raw.byteLength > expected ? raw.subarray(0, expected) : raw
+                            } else {
+                              partBuf = raw.subarray(job.start, job.end + 1)
+                            }
+                            break
+                          }
+                          if (attempt >= 2 || partRes.status < 500) {
+                            throw new Error(`HTTP ${partRes.status} for bytes=${job.start}-${job.end}`)
+                          }
+                          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)))
+                        }
+                        if (!partBuf || partBuf.byteLength === 0) continue
+                        await fh.write(partBuf, 0, partBuf.byteLength, job.start)
+                        written += partBuf.byteLength
+                        const nextStart = job.start + partBuf.byteLength
+                        if (nextStart <= job.end) {
+                          queue.unshift({ start: nextStart, end: job.end })
+                        }
+                      }
+                    }
+
+                    const workers = Math.min(MULTIPART_WORKERS, queue.length)
+                    await Promise.all(Array.from({ length: workers }, () => worker()))
+                  } finally {
+                    await fh.close()
+                  }
+                } else {
+                  // Standard single-stream write (server returned 200 OK or total size fits in chunk 0).
+                  const fileOut = fs.createWriteStream(destPath)
+                  try {
+                    for await (const chunk of upRes.body) {
+                      written += chunk.byteLength
+                      if (!fileOut.write(chunk)) {
+                        await new Promise((r) => fileOut.once('drain', r))
+                      }
+                    }
+                    await new Promise((r, rej) => fileOut.end((err) => (err ? rej(err) : r())))
+                  } catch (err) {
+                    fileOut.destroy()
+                    throw err
                   }
                 }
-                await new Promise((r, rej) => fileOut.end((err) => (err ? rej(err) : r())))
               } catch (err) {
-                fileOut.destroy()
                 try {
                   fs.rmSync(destPath, { force: true })
                 } catch {}

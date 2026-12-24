@@ -13,6 +13,15 @@ import { setArchiveRules, useArchiveRules, type ArchivePart, type ArchiveRules }
 import { getDownloadChimeEnabled, setDownloadChimeEnabled } from './backgroundDownload'
 import { EVENTS_MAX, normalizeEvent, useCalendar, type CalEvent } from './calendar'
 import {
+  applyCalendarFeeds,
+  FEEDS_MAX,
+  mergeCalendarFeeds,
+  normalizeCalendarFeed,
+  readFeedsRemoved,
+  useCalendarFeeds,
+  type CalendarFeed,
+} from './calendarFeeds'
+import {
   FESTTAG_IDS,
   allFesttageOff,
   allFesttageSeasonal,
@@ -158,6 +167,7 @@ export interface FullBackupPayload {
   lesenExtras?: Record<string, { value: string; at: number }>
   profiles: ProfileFile
   calendar: CalEvent[]
+  calendarFeeds?: CalendarFeed[]
   wrapped: FullBackupWrapped
   settings: FullBackupSettings
   galleryMeta?: GalleryMetaFile
@@ -611,6 +621,18 @@ function parsePayload(raw: unknown): FullBackupPayload | null {
   }
   const calendar = [...calById.values()].slice(0, EVENTS_MAX)
 
+  // 4b. Imported release calendar feeds (optional, backward-compatible with older backups)
+  const feedById = new Map<string, CalendarFeed>()
+  if (Array.isArray(raw.calendarFeeds)) {
+    for (const entry of raw.calendarFeeds) {
+      const normalized = normalizeCalendarFeed(entry)
+      if (!normalized) continue
+      const prev = feedById.get(normalized.id)
+      if (!prev || normalized.updatedAt > prev.updatedAt) feedById.set(normalized.id, normalized)
+    }
+  }
+  const calendarFeeds = [...feedById.values()].slice(0, FEEDS_MAX)
+
   // 5. Wrapped journal
   const wrapped = cleanWrapped(raw.wrapped)
 
@@ -626,6 +648,7 @@ function parsePayload(raw: unknown): FullBackupPayload | null {
     ...(lesenExtras ? { lesenExtras } : {}),
     profiles,
     calendar,
+    ...(calendarFeeds.length > 0 ? { calendarFeeds } : {}),
     wrapped,
     settings,
     ...(galleryMeta ? { galleryMeta } : {}),
@@ -653,11 +676,15 @@ export function collectFullBackupPayload(): FullBackupPayload {
   // 3. Profiles via the profiles store
   const profiles = readProfileFile(useProfiles.getState().file)
 
-  // 4. Calendar events
+  // 4. Calendar events & imported release calendar feeds
   const calendar = useCalendar
     .getState()
     .events.map((event) => normalizeEvent(event))
     .filter((event): event is CalEvent => event !== null)
+  const calendarFeeds = useCalendarFeeds
+    .getState()
+    .feeds.map((feed) => normalizeCalendarFeed(feed))
+    .filter((feed): feed is CalendarFeed => feed !== null)
 
   // 5. Wrapped journal
   const journal = readJournal()
@@ -695,6 +722,7 @@ export function collectFullBackupPayload(): FullBackupPayload {
     ...(lesenExtras ? { lesenExtras } : {}),
     profiles,
     calendar,
+    ...(calendarFeeds.length > 0 ? { calendarFeeds } : {}),
     wrapped,
     settings,
     ...(galleryMeta ? { galleryMeta } : {}),
@@ -1073,6 +1101,18 @@ export function applyFullBackup(payload: FullBackupPayload): FullBackupApplyResu
       calSaved = false
     }
     useCalendar.setState({ events: mergedEvents, saveFailed: !calSaved })
+  }
+
+  // 4b. Imported release calendar feeds (merge by `id`, later `updatedAt` wins)
+  const incomingFeeds = (payload.calendarFeeds ?? [])
+    .map((feed) => normalizeCalendarFeed(feed))
+    .filter((feed): feed is CalendarFeed => feed !== null)
+  if (incomingFeeds.length > 0) {
+    const localFeeds = useCalendarFeeds.getState().feeds
+    const mergedFeeds = mergeCalendarFeeds(localFeeds, incomingFeeds, readFeedsRemoved(), {})
+    if (JSON.stringify(localFeeds) !== JSON.stringify(mergedFeeds.feeds)) {
+      applyCalendarFeeds(mergedFeeds.feeds, mergedFeeds.removed)
+    }
   }
 
   // 5. Wrapped journal (`note(acts)` deduplicates automatically by `id`)

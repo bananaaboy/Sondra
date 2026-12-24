@@ -48,10 +48,13 @@ import type {
   VideoFilePref,
 } from '../components/panels/DownloaderPanel'
 
-/** Where an entry stands: being watched, for later, paused, finished, given up. */
-export type SavedLinkStatus = 'watching' | 'later' | 'paused' | 'done' | 'dropped'
+/** Where an entry stands: being watched, currently airing, on hiatus, announced, for later, paused, finished, given up. */
+export type SavedLinkStatus = 'watching' | 'ongoing' | 'hiatus' | 'upcoming' | 'later' | 'paused' | 'done' | 'dropped'
 
-const STATUSES: SavedLinkStatus[] = ['watching', 'later', 'paused', 'done', 'dropped']
+const STATUSES: SavedLinkStatus[] = ['watching', 'ongoing', 'hiatus', 'upcoming', 'later', 'paused', 'done', 'dropped']
+
+/** Statuses that represent actively followed / airing series (shown in Kalender & „Weiter“). */
+export const ACTIVE_AIRING_STATUSES: SavedLinkStatus[] = ['watching', 'ongoing', 'hiatus', 'upcoming']
 
 /**
  * A point someone wants to reach in a series, kept with it: „bis Staffel 3,
@@ -67,16 +70,27 @@ export interface MerkGoal {
   count?: number
 }
 
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
+
 export function normalizeAiring(raw: unknown): Airing | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { weekday, time, remind } = raw as Partial<Airing>
-  if (typeof weekday !== 'number' || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) return undefined
+  const { weekday, time, remind, from, until, returnDate, returnNote } = raw as Partial<Airing>
+  const hasWeekday = typeof weekday === 'number' && Number.isInteger(weekday) && weekday >= 0 && weekday <= 6
+  const validFrom = typeof from === 'string' && YMD_RE.test(from.trim()) ? from.trim() : undefined
+  const validUntil = typeof until === 'string' && YMD_RE.test(until.trim()) ? until.trim() : undefined
+  const validReturn = typeof returnDate === 'string' && YMD_RE.test(returnDate.trim()) ? returnDate.trim() : undefined
+  const validNote = typeof returnNote === 'string' && returnNote.trim() ? returnNote.trim().slice(0, 80) : undefined
+  if (!hasWeekday && !validFrom && !validUntil && !validReturn) return undefined
   const clock = typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : undefined
   return {
-    weekday,
+    ...(hasWeekday ? { weekday } : {}),
     ...(clock ? { time: clock } : {}),
     // A reminder needs a time to be before.
     ...(clock && typeof remind === 'number' && Number.isInteger(remind) && remind >= 0 && remind <= 7 * 1440 ? { remind } : {}),
+    ...(validFrom ? { from: validFrom } : {}),
+    ...(validUntil ? { until: validUntil } : {}),
+    ...(validReturn ? { returnDate: validReturn } : {}),
+    ...(validNote && (validUntil || validReturn || validFrom) ? { returnNote: validNote } : {}),
   }
 }
 
@@ -209,11 +223,24 @@ export interface SavedLinkItem {
   upgradesIgnored?: string[]
 }
 
-/** A weekly broadcast slot: the weekday (0 = Monday … 6 = Sunday), the time if known, and a reminder (minutes before; 0 = at the time). */
+/**
+ * Broadcast schedule & release window for the Kalender:
+ * weekday (0 = Monday … 6 = Sunday), optional clock time and reminder,
+ * plus optional active window (`from`..`until` before hiatus) and `returnDate`
+ * when new episodes resume.
+ */
 export interface Airing {
-  weekday: number
+  weekday?: number
   time?: string
   remind?: number
+  /** First day episodes release (`YYYY-MM-DD`, inclusive). */
+  from?: string
+  /** Last day episodes release before a hiatus/break (`YYYY-MM-DD`, inclusive). */
+  until?: string
+  /** Day new episodes resume after a hiatus (`YYYY-MM-DD`). */
+  returnDate?: string
+  /** Optional short label for the hiatus or return (e.g. „Staffel 2“). */
+  returnNote?: string
 }
 
 export interface SeriesIntro {
@@ -1013,6 +1040,9 @@ export interface BatchLookupItem {
   title: string
   season: number
   episode: number | null
+  /** Originating Merkliste entry so finished downloads file themselves into its folder automatically. */
+  seriesId?: string
+  seriesTitle?: string
   language?: SavedLinkItem['language']
   mode?: SavedLinkItem['mode']
   audioFormat?: SavedLinkItem['audioFormat']
@@ -1410,6 +1440,7 @@ export async function checkOnlineUpdates(item: SavedLinkItem): Promise<OnlineAva
       maxSeason?: number
       maxEpisode?: number
       seriesTitle?: string
+      canonicalUrl?: string
     }
     if (data.status === 'updates' && typeof data.maxSeason === 'number' && typeof data.maxEpisode === 'number') {
       const hasNew = onlineNews(item, { maxSeason: data.maxSeason, maxEpisode: data.maxEpisode }) !== null
@@ -1419,10 +1450,19 @@ export async function checkOnlineUpdates(item: SavedLinkItem): Promise<OnlineAva
         checkedAt: Date.now(),
         hasNew,
       }
-      // Noted without counting as a change: a check is not something the
-      // person did, and a newer time here would let this device's older
-      // progress win over the copy in Anytype.
-      setMerkItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, onlineAvailable: info } : entry)))
+      const nextUrl = data.canonicalUrl ? upgradeStoredSeriesUrl(item.url, data.canonicalUrl) : null
+      // Noted without counting as a change (unless an outdated link was repaired).
+      setMerkItems((current) =>
+        current.map((entry) =>
+          entry.id === item.id
+            ? {
+                ...entry,
+                onlineAvailable: info,
+                ...(nextUrl && nextUrl !== entry.url ? { url: nextUrl, updatedAt: Date.now() } : {}),
+              }
+            : entry,
+        ),
+      )
       return info
     }
   } catch {
@@ -1476,6 +1516,7 @@ export async function checkLanguageUpgrades(item: SavedLinkItem, order: LangCode
   const found: LangUpgrade[] = []
   let asked = 0
   let unreachable = false
+  let repairedSeriesUrl: string | null = null
   for (const [index, candidate] of candidates.entries()) {
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, 2_000))
     try {
@@ -1484,11 +1525,18 @@ export async function checkLanguageUpgrades(item: SavedLinkItem, order: LangCode
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: buildUrlWithEpisode(item.url, candidate.season, candidate.episode), languagesOnly: true }),
       })
-      const data = response.ok ? ((await response.json()) as { status?: string; availableLanguages?: { code?: string }[] }) : null
+      const data = response.ok
+        ? ((await response.json()) as {
+            status?: string
+            availableLanguages?: { code?: string }[]
+            canonicalSeriesUrl?: string
+          })
+        : null
       if (!data || data.status !== 'languages' || !Array.isArray(data.availableLanguages)) {
         unreachable = true
         continue
       }
+      if (data.canonicalSeriesUrl) repairedSeriesUrl = data.canonicalSeriesUrl
       asked += 1
       const to = betterOf(candidate.have, data.availableLanguages.map((entry) => entry.code).filter(isLangCode), order)
       if (to && !ignored.has(`${episodeKey(candidate.season, candidate.episode)}:${to}`)) {
@@ -1500,13 +1548,19 @@ export async function checkLanguageUpgrades(item: SavedLinkItem, order: LangCode
   }
   if (asked > 0) {
     const askedKeys = new Set(candidates.map((entry) => episodeKey(entry.season, entry.episode)))
+    const nextUrl = repairedSeriesUrl ? upgradeStoredSeriesUrl(item.url, repairedSeriesUrl) : null
     setMerkItems((current) =>
       current.map((entry) => {
         if (entry.id !== item.id) return entry
         // What was not asked this time keeps its offer.
         const kept = (entry.upgrades ?? []).filter((offer) => !askedKeys.has(episodeKey(offer.season, offer.episode)))
         const upgrades = [...kept, ...found]
-        return { ...entry, upgrades: upgrades.length > 0 ? upgrades : undefined, upgradeCheckedAt: started }
+        return {
+          ...entry,
+          upgrades: upgrades.length > 0 ? upgrades : undefined,
+          upgradeCheckedAt: started,
+          ...(nextUrl && nextUrl !== entry.url ? { url: nextUrl, updatedAt: Date.now() } : {}),
+        }
       }),
     )
   }
@@ -2150,4 +2204,255 @@ export function calculateBingePlan(
     finishAt2PerDay: formatDate(Math.ceil(count / 2)),
     finishAt3PerDay: formatDate(Math.ceil(count / 3)),
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Outdated Link Repair, Universal Link Metadata & Reset Customizations       */
+/* -------------------------------------------------------------------------- */
+
+const PORTAL_HOST_ALIASES: Record<string, string> = {
+  's.to': 'serienstream.to',
+  'www.s.to': 'serienstream.to',
+  'serienstream.sx': 'serienstream.to',
+  'www.serienstream.sx': 'serienstream.to',
+  'www.serienstream.to': 'serienstream.to',
+  'aniworld.la': 'aniworld.to',
+  'www.aniworld.la': 'aniworld.to',
+  'www.aniworld.to': 'aniworld.to',
+}
+
+/**
+ * Normalizes a series or episode URL to a comparable canonical key:
+ * unifies old mirror domains (`s.to` -> `serienstream.to`, `aniworld.la` -> `aniworld.to`),
+ * strips legacy `/stream/` segments and trailing `/staffel-N/episode-M` or `/filme` suffixes.
+ */
+export function canonicalSeriesKey(rawUrl: string): string {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return ''
+  try {
+    const u = new URL(trimmed)
+    const host = PORTAL_HOST_ALIASES[u.hostname.toLowerCase()] ?? u.hostname.toLowerCase().replace(/^www\./, '')
+    let path = u.pathname.replace(/\/+$/, '')
+    const portalMatch = path.match(/^\/(anime|serie)(?:\/stream)?\/(?!stream(?:\/|$))([^/]+)/i)
+    if (portalMatch) {
+      path = `/${portalMatch[1].toLowerCase()}/${portalMatch[2].toLowerCase()}`
+      return `${host}${path}`
+    }
+    return `${host}${path.toLowerCase()}`
+  } catch {
+    return trimmed.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '')
+  }
+}
+
+/** Returns true when two URLs refer to the same series (even across outdated domains or `/stream/` paths). */
+export function urlsMatchSeries(a: string, b: string): boolean {
+  if (!a || !b) return false
+  const ka = canonicalSeriesKey(a)
+  const kb = canonicalSeriesKey(b)
+  return Boolean(ka && kb && ka === kb)
+}
+
+/**
+ * Upgrades an outdated stored Merkliste URL (`s.to`, `/anime/stream/...`, old slug)
+ * to the live canonical URL returned by the resolver, preserving the episode/season
+ * suffix if the stored URL was an episode link.
+ */
+export function upgradeStoredSeriesUrl(storedUrl: string, liveCanonicalUrl: string): string {
+  const cleanLive = liveCanonicalUrl.trim()
+  if (!cleanLive) return storedUrl
+  try {
+    const liveU = new URL(cleanLive)
+    const liveBaseMatch = liveU.pathname.match(/^\/(anime|serie)(?:\/stream)?\/(?!stream(?:\/|$))([^/]+)/i)
+    if (liveBaseMatch) {
+      const liveSeriesRoot = `${liveU.origin}/${liveBaseMatch[1].toLowerCase()}/${liveBaseMatch[2]}`
+      const storedU = new URL(storedUrl)
+      const epSuffix = storedU.pathname.match(/(\/(?:staffel-\d+(?:\/episode-\d+)?|filme(?:\/film-\d+)?))\/?$/i)?.[1]
+      if (epSuffix) {
+        // Normalize legacy `/filme/film-N` to `/staffel-0/episode-N` and `/filme` to `/staffel-0`
+        const upgradedSuffix = epSuffix
+          .replace(/^\/filme\/film-(\d+)$/i, '/staffel-0/episode-$1')
+          .replace(/^\/filme$/i, '/staffel-0')
+        return `${liveSeriesRoot}${upgradedSuffix}`
+      }
+      return liveSeriesRoot
+    }
+    return cleanLive
+  } catch {
+    return storedUrl
+  }
+}
+
+/**
+ * Finds the matching Merkliste item (by explicit id or URL match across old/new
+ * domains and `/stream/` paths) and silently upgrades its stored `url` to the
+ * live canonical URL when it changed. Returns `true` if an item was updated.
+ */
+export function syncMerkItemCanonicalUrl(targetIdOrUrl: string, liveCanonicalUrl: string): boolean {
+  if (!targetIdOrUrl || !liveCanonicalUrl) return false
+  let updated = false
+  const items = merkItems()
+  const matched = items.find(
+    (item) => item.id === targetIdOrUrl || (item.url && (urlsMatchSeries(item.url, targetIdOrUrl) || urlsMatchSeries(item.url, liveCanonicalUrl))),
+  )
+  if (!matched || !matched.url) return false
+  const upgraded = upgradeStoredSeriesUrl(matched.url, liveCanonicalUrl)
+  if (upgraded && upgraded !== matched.url) {
+    updateMerkItem(matched.id, () => ({ url: upgraded }))
+    updated = true
+  }
+  return updated
+}
+
+export interface LinkMetadata {
+  seriesTitle?: string
+  canonicalUrl?: string
+  coverUrl?: string
+  description?: string
+  genres?: string[]
+  yearStart?: number
+  yearEnd?: number
+  isOngoing?: boolean
+  isHiatus?: boolean
+  isUpcoming?: boolean
+  ageRating?: string
+  imdbUrl?: string
+  ratingPercent?: number
+  episodeDuration?: number
+  availableLanguages?: { key: number; code: string; label: string }[]
+  maxSeason?: number
+  maxEpisode?: number
+  hasMovies?: boolean
+  seasons?: { number: number; episodes: number | null }[]
+  checkedAt?: number
+}
+
+/**
+ * Fetches rich metadata behind ANY link via `/api/resolve` (`checkUpdates + fullMetadata`).
+ * Supports AniWorld, SerienStream (incl. `s.to` fallback), MovieFlix, AniList, and generic HTML/OpenGraph/JSON-LD pages.
+ */
+export async function fetchLinkMetadata(rawUrl: string, signal?: AbortSignal): Promise<LinkMetadata | null> {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+  try {
+    const res = await fetch('/api/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: trimmed, checkUpdates: true, fullMetadata: true }),
+      signal,
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as ({ status?: string } & LinkMetadata) | null
+    if (!data || data.status !== 'updates') return null
+    return {
+      ...(data.seriesTitle ? { seriesTitle: data.seriesTitle } : {}),
+      ...(data.canonicalUrl ? { canonicalUrl: data.canonicalUrl } : {}),
+      ...(data.coverUrl ? { coverUrl: data.coverUrl } : {}),
+      ...(data.description ? { description: data.description } : {}),
+      ...(Array.isArray(data.genres) && data.genres.length > 0 ? { genres: data.genres } : {}),
+      ...(typeof data.yearStart === 'number' ? { yearStart: data.yearStart } : {}),
+      ...(typeof data.yearEnd === 'number' ? { yearEnd: data.yearEnd } : {}),
+      ...(data.isOngoing ? { isOngoing: true } : {}),
+      ...(data.isHiatus ? { isHiatus: true } : {}),
+      ...(data.isUpcoming ? { isUpcoming: true } : {}),
+      ...(data.ageRating ? { ageRating: data.ageRating } : {}),
+      ...(data.imdbUrl ? { imdbUrl: data.imdbUrl } : {}),
+      ...(typeof data.ratingPercent === 'number' ? { ratingPercent: data.ratingPercent } : {}),
+      ...(typeof data.episodeDuration === 'number' && data.episodeDuration > 0 ? { episodeDuration: data.episodeDuration } : {}),
+      ...(Array.isArray(data.availableLanguages) ? { availableLanguages: data.availableLanguages } : {}),
+      ...(typeof data.maxSeason === 'number' ? { maxSeason: data.maxSeason } : {}),
+      ...(typeof data.maxEpisode === 'number' ? { maxEpisode: data.maxEpisode } : {}),
+      ...(data.hasMovies ? { hasMovies: true } : {}),
+      ...(Array.isArray(data.seasons) && data.seasons.length > 0 ? { seasons: data.seasons } : {}),
+      ...(typeof data.checkedAt === 'number' ? { checkedAt: data.checkedAt } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Pure helper: removes all user visual/text customizations on a Merkliste item
+ * (custom cover, cover crop/zoom, custom season/part covers & titles, custom tile
+ * format, custom title/tags/notes) and refills directly from the link's metadata
+ * while 100% preserving watch progress (`watched`, `season`, `episode`, `history`,
+ * `langs`, `airing`, `goal`, `rating`).
+ */
+export function resetItemFromMetadata(item: SavedLinkItem, meta: LinkMetadata | null): SavedLinkItem {
+  const existingByNumber = new Map(seasonsOf(item).map((s) => [s.number, s]))
+  const stripSeasonCustomizations = (s: MerkSeason, episodesOverride?: number | null): MerkSeason => ({
+    number: s.number,
+    episodes: episodesOverride !== undefined ? episodesOverride : s.episodes,
+    watched: [...s.watched],
+    // Strip custom title, cover, coverFrame, and custom part covers/titles while keeping progress
+  })
+
+  let nextSeasons: MerkSeason[]
+  if (meta?.seasons && meta.seasons.length > 0) {
+    const merged = new Map<number, MerkSeason>()
+    for (const remote of meta.seasons) {
+      const existing = existingByNumber.get(remote.number)
+      merged.set(remote.number, {
+        number: remote.number,
+        episodes: remote.episodes ?? existing?.episodes ?? null,
+        watched: existing ? [...existing.watched] : [],
+      })
+    }
+    // Keep any extra local season that already has watched episodes so progress is never lost
+    for (const existing of existingByNumber.values()) {
+      if (!merged.has(existing.number) && existing.watched.length > 0) {
+        merged.set(existing.number, stripSeasonCustomizations(existing))
+      }
+    }
+    nextSeasons = [...merged.values()].sort((a, b) => a.number - b.number)
+  } else {
+    nextSeasons = [...existingByNumber.values()]
+      .map((s) => stripSeasonCustomizations(s))
+      .sort((a, b) => a.number - b.number)
+  }
+
+  const nextUrl = meta?.canonicalUrl ? upgradeStoredSeriesUrl(item.url, meta.canonicalUrl) : item.url
+  const nextTitle = meta?.seriesTitle?.trim() || (nextUrl ? deriveLinkTitle(nextUrl) : item.title)
+  const nextCover = meta?.coverUrl || undefined
+  const nextTags = meta?.genres && meta.genres.length > 0 ? meta.genres.slice(0, 12) : undefined
+  const nextNotes = meta?.description?.trim() || undefined
+  const nextDuration =
+    typeof meta?.episodeDuration === 'number' && meta.episodeDuration > 0 ? meta.episodeDuration : undefined
+
+  const onlineAvailable: OnlineAvailableInfo | undefined =
+    typeof meta?.maxSeason === 'number' && typeof meta?.maxEpisode === 'number'
+      ? {
+          maxSeason: meta.maxSeason,
+          maxEpisode: meta.maxEpisode,
+          checkedAt: meta.checkedAt ?? Date.now(),
+          hasNew: onlineNews({ ...item, seasons: nextSeasons }, { maxSeason: meta.maxSeason, maxEpisode: meta.maxEpisode }) !== null,
+        }
+      : item.onlineAvailable
+
+  return {
+    ...item,
+    url: nextUrl,
+    title: nextTitle,
+    cover: nextCover,
+    coverFrame: undefined,
+    tileFormat: undefined,
+    tags: nextTags,
+    notes: nextNotes,
+    episodeDuration: nextDuration,
+    seasons: nextSeasons,
+    onlineAvailable,
+    updatedAt: Date.now(),
+  }
+}
+
+/**
+ * Fetches live metadata from the series' stored link and resets all manual
+ * customizations back to what's behind the link while preserving watch progress.
+ */
+export async function resetMerkItemFromLink(id: string): Promise<{ ok: boolean; item?: SavedLinkItem; fetched: boolean }> {
+  const current = merkItems().find((entry) => entry.id === id)
+  if (!current || !current.url.trim()) return { ok: false, fetched: false }
+  const meta = await fetchLinkMetadata(current.url)
+  const next = resetItemFromMetadata(current, meta)
+  setMerkItems((list) => list.map((entry) => (entry.id === id ? next : entry)))
+  return { ok: true, item: next, fetched: Boolean(meta) }
 }

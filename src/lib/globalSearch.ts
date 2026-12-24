@@ -56,7 +56,7 @@ export type SettingsPartId =
   | 'speicher'
   | 'ueber'
 
-export type MerkStatusLike = 'watching' | 'later' | 'paused' | 'done' | 'dropped'
+export type MerkStatusLike = 'watching' | 'ongoing' | 'hiatus' | 'upcoming' | 'later' | 'paused' | 'done' | 'dropped'
 export type LesenStatusLike = 'reading' | 'later' | 'paused' | 'done' | 'dropped'
 export type LesenKindLike = 'manga' | 'manhwa' | 'comic'
 
@@ -232,6 +232,9 @@ const FILE_KIND_SHAPE: Record<AssetKind, ShapeName> = {
 
 const MERK_STATUS_LABEL: Record<MerkStatusLike, string> = {
   watching: 'Am Schauen',
+  ongoing: 'Laufend',
+  hiatus: 'Hiatus',
+  upcoming: 'Angekündigt',
   later: 'Später',
   paused: 'Pausiert',
   done: 'Fertig',
@@ -257,6 +260,12 @@ function seriesStateShape(state: string): ShapeName {
     case 'watching':
     case 'reading':
       return 'cookie9'
+    case 'ongoing':
+      return 'burst'
+    case 'hiatus':
+      return 'cookie5'
+    case 'upcoming':
+      return 'cookie7'
     case 'later':
       return 'squircle'
     case 'paused':

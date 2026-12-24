@@ -11,7 +11,12 @@ export const statusOf = (item: SavedLinkItem): SavedLinkStatus => item.status ??
 
 /** What one is watching, the last touched first: „Weiter: …“ on the start page and in the Android widget. */
 export const watchingNow = (items: SavedLinkItem[]): SavedLinkItem[] =>
-  items.filter((item) => statusOf(item) === 'watching').sort((a, b) => (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt))
+  items
+    .filter((item) => {
+      const s = statusOf(item)
+      return s === 'watching' || s === 'ongoing'
+    })
+    .sort((a, b) => (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt))
 
 /**
  * What kind of numbering an address carries: seasons and episodes

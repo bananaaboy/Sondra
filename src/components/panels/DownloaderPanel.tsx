@@ -47,7 +47,7 @@ import {
   saveBytes,
 } from '../../lib/download'
 import { formatBytes, formatDuration } from '../../lib/format'
-import { offerDownloadToDrive, saveResultToDrive, useDrive } from '../../lib/googleDrive'
+import { offerDownloadToDrive, saveResultToDrive, useDrive, type DriveSeriesFilingHint } from '../../lib/googleDrive'
 import { episodeFolder, type FolderScheme } from '../../lib/storageLayout'
 import { putBytesToWebdav, refreshWebdav, useWebdav, WEBDAV_SUPPORTED, webdavAnswerProblem, webdavReady } from '../../lib/webdav'
 import { DownloadTargets, FolderSchemeField } from './DownloadTargets'
@@ -67,6 +67,8 @@ import {
   isHlsStream,
   resolveViaService,
   type StealthMode,
+  type StreamProgress,
+  type StudioPlaylist,
   type StudioResult,
   type StudioStream,
 } from '../../lib/studio'
@@ -84,7 +86,10 @@ import {
   DOWNLOADER_LOOKUP_EVENT,
   noteEpisodeLanguage,
   noteMerkAdded,
+  requestOpenSeries,
+  syncMerkItemCanonicalUrl,
   updateMerkItem,
+  urlsMatchSeries,
   setMerkItems,
   takePendingBatchLookup,
   takePendingLookup,
@@ -92,6 +97,7 @@ import {
 } from '../../lib/merkliste'
 import { AUDIO_QUALITY_OPTIONS, LANGUAGE_OPTIONS, VIDEO_QUALITY_OPTIONS, episodeKindOf } from './merklisteShared'
 import { EpisodePicker } from './EpisodePicker'
+import { SeriesSeasonsView, type SeasonQueueEpisode } from './SeriesSeasonsView'
 import { useVault } from '../../lib/useVault'
 import { Locked } from '../VaultGate'
 import { addPlan, planTaken, usePlans, whenText, type DownloadPlan, type PlannedItem } from '../../lib/downloadPlan'
@@ -633,6 +639,13 @@ function AppNotice({ where }: { where: 'Rechner' | 'Telefon' }) {
 
 /* -------------------------------------------------------------------------- */
 
+interface OriginSeriesRef {
+  id: string
+  title: string
+  season?: number
+  episode?: number | null
+}
+
 interface BatchItem {
   /** Stable for the life of the entry, whatever happens to the rows around it. */
   id: string
@@ -642,7 +655,7 @@ interface BatchItem {
   result?: StudioResult
   selectedStreamId?: string
   error?: string
-  progress?: { loaded: number; total: number | null } | null
+  progress?: StreamProgress | null
   taken?: { name: string; bytes: Uint8Array; mime: string }
   groupId?: string
   groupTitle?: string
@@ -650,6 +663,8 @@ interface BatchItem {
   sourceTitle?: string
   /** The plan (`lib/downloadPlan.ts`) that brought this entry; its run loads these and leaves the others alone. */
   plan?: string
+  /** Originating Merkliste series so finished episodes auto-file into its folder. */
+  originSeries?: OriginSeriesRef
 }
 
 interface NetworkAdapter {
@@ -1103,6 +1118,10 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
   const [looking, setLooking] = useState(false)
   const [result, setResult] = useState<StudioResult | null>(null)
+  /** Expandable series view (every season + Filme tab) when a series/season address was pasted. */
+  const [seriesView, setSeriesView] = useState<StudioPlaylist | null>(null)
+  /** Originating Merkliste series remembered when the user clicks „Folgen laden“ / „Folge n laden“. */
+  const activeOriginSeriesRef = useRef<OriginSeriesRef | null>(null)
   /** In the Android app: what yt-dlp on the phone found behind the address. */
   const [device, setDevice] = useState<{ url: string; info: YtdlpInfo } | null>(null)
   const [batchEntries, setBatchEntries] = useState<BatchItem[] | null>(null)
@@ -1117,7 +1136,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [downloadingStreamId, setDownloadingStreamId] = useState<string | null>(null)
-  const [progress, setProgress] = useState<{ loaded: number; total: number | null } | null>(null)
+  const [progress, setProgress] = useState<StreamProgress | null>(null)
   /** What the last „Laden“ put into the session, so it can still be saved. */
   const [taken, setTaken] = useState<{ name: string; bytes: Uint8Array; mime: string } | null>(null)
   const [clipboardUrl, setClipboardUrl] = useState<string | null>(null)
@@ -1323,6 +1342,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       const info = parseLinkEpisodeInfo(trimmed)
       return savedLinks.find((item) => {
         if (item.url.trim() === trimmed) return true
+        if (urlsMatchSeries(item.url, trimmed)) return true
         if (info.seriesSlug) {
           const itemInfo = parseLinkEpisodeInfo(item.url)
           if (itemInfo.seriesSlug && itemInfo.seriesSlug.toLowerCase() === info.seriesSlug.toLowerCase()) {
@@ -1351,21 +1371,24 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
   const saveOrUpdateLink = useCallback(
     (customUrl?: string, customTitle?: string) => {
-      const rawTarget = (customUrl ?? url).trim()
+      const rawTarget = (customUrl ?? seriesView?.canonicalUrl ?? url).trim()
       if (!rawTarget) return
       const normalizedUrl = /^https?:\/\//i.test(rawTarget) ? rawTarget : `https://${rawTarget}`
-      const isCurrentActive = !customUrl || customUrl.trim() === url.trim()
+      const isCurrentActive = !customUrl || customUrl.trim() === url.trim() || customUrl.trim() === (seriesView?.canonicalUrl ?? '').trim()
       const epInfo = parseLinkEpisodeInfo(normalizedUrl)
       const seasonToSave = isCurrentActive ? linkSeason : epInfo.season
       const episodeToSave = isCurrentActive ? linkEpisode : epInfo.episode
       const finalUrl = buildUrlWithEpisode(normalizedUrl, seasonToSave, episodeToSave)
+      const seriesMeta = isCurrentActive ? seriesView : null
       const derivedTitle =
         customTitle?.trim() ||
+        (seriesMeta?.author ? seriesMeta.author : null) ||
         (isCurrentActive && (result?.title || batchTitle) ? (result?.title || batchTitle)! : deriveLinkTitle(finalUrl))
 
       setSavedLinks((prev) => {
         const existing = prev.find((item) => {
           if (item.url.trim() === finalUrl || item.url.trim() === normalizedUrl) return true
+          if (urlsMatchSeries(item.url, normalizedUrl)) return true
           if (epInfo.seriesSlug) {
             const itemInfo = parseLinkEpisodeInfo(item.url)
             if (itemInfo.seriesSlug && itemInfo.seriesSlug.toLowerCase() === epInfo.seriesSlug.toLowerCase()) {
@@ -1382,6 +1405,9 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   ...item,
                   url: finalUrl,
                   title: customTitle?.trim() || item.title || derivedTitle,
+                  ...(seriesMeta?.coverUrl && !item.cover ? { cover: seriesMeta.coverUrl } : {}),
+                  ...(seriesMeta?.description && !item.notes ? { notes: seriesMeta.description } : {}),
+                  ...(seriesMeta?.genres?.length && !item.tags?.length ? { tags: seriesMeta.genres.slice(0, 12) } : {}),
                   language: filePrefsRef.current.aniworldLanguage,
                   season: seasonToSave,
                   episode: episodeToSave,
@@ -1398,10 +1424,23 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           return updated
         }
 
+        const richSeasons = seriesMeta?.seasons?.length
+          ? seriesMeta.seasons.map((s) => ({
+              number: s.number,
+              episodes: s.loaded ? s.items.length : s.count,
+              watched: [] as number[],
+            }))
+          : undefined
+
         const newItem: SavedLinkItem = {
           id: `saved-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          url: finalUrl,
+          url: seriesMeta?.canonicalUrl || finalUrl,
           title: derivedTitle,
+          status: seriesMeta?.isOngoing ? 'ongoing' : 'watching',
+          ...(seriesMeta?.coverUrl ? { cover: seriesMeta.coverUrl } : {}),
+          ...(seriesMeta?.description ? { notes: seriesMeta.description } : {}),
+          ...(seriesMeta?.genres?.length ? { tags: seriesMeta.genres.slice(0, 12) } : {}),
+          ...(richSeasons ? { seasons: richSeasons } : {}),
           language: filePrefsRef.current.aniworldLanguage,
           season: seasonToSave,
           episode: episodeToSave,
@@ -1418,7 +1457,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         return updated
       })
     },
-    [url, linkSeason, linkEpisode, result?.title, batchTitle, log],
+    [url, linkSeason, linkEpisode, result?.title, batchTitle, seriesView, log],
   )
 
   const triggerAutoTranscribe = useCallback(
@@ -1569,6 +1608,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     setLooking(true)
     setError(null)
     setResult(null)
+    setSeriesView(null)
     setDevice(null)
     setShowAllStreams(false)
     replaceBatch(null)
@@ -1606,6 +1646,23 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           languagePriority: getLanguageOrder(),
         })
         if (found.isPlaylist) {
+          if (found.canonicalUrl) {
+            const repaired = syncMerkItemCanonicalUrl(
+              activeOriginSeriesRef.current?.id || targets[0],
+              found.canonicalUrl,
+            )
+            if (repaired) log('holen', `Veralteter Merkliste-Link automatisch aktualisiert: ${found.canonicalUrl}`)
+          }
+          // Series/season page with expandable seasons & Filme tabs (AniWorld, SerienStream):
+          // show clean accordion instead of firing upfront hoster probes for every episode.
+          if (found.seasons && found.seasons.length > 0) {
+            setSeriesView(found)
+            log(
+              'holen',
+              `Serie erkannt: ${found.author || found.title} (${found.seasons.length} ${found.seasons.length === 1 ? 'Staffel' : 'Bereiche'})`,
+            )
+            return
+          }
           log('holen', `Staffel / Playlist erkannt: ${found.title} (${found.items.length} Titel)`)
           if (found.items.length === 0) {
             setError({ code: 'empty', message: `„${found.title || 'Die Liste'}“ enthält keine Titel, die sich laden liessen.` })
@@ -1634,6 +1691,14 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
             controller.signal,
           )
           return
+        }
+        const liveCanonical = found.canonicalSeriesUrl || found.canonicalUrl
+        if (liveCanonical) {
+          const repaired = syncMerkItemCanonicalUrl(
+            activeOriginSeriesRef.current?.id || targets[0],
+            liveCanonical,
+          )
+          if (repaired) log('holen', `Veralteter Merkliste-Link automatisch aktualisiert: ${liveCanonical}`)
         }
         if (!found.streams || found.streams.length === 0) {
           setError({
@@ -1688,6 +1753,87 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     )
   }
 
+  /** Queues selected episodes or a whole season from `SeriesSeasonsView` and starts downloading. */
+  const queueSeriesEpisodes = (episodes: SeasonQueueEpisode[], autoStart: boolean) => {
+    if (episodes.length === 0) return
+    const seriesName =
+      seriesView?.author ||
+      seriesView?.title.replace(/\s*-\s*(?:Staffel\s+\d+|Filme)$/i, '').trim() ||
+      'Serie'
+    const matched = matchingSavedLink(seriesView?.canonicalUrl || episodes[0].url)
+    const originBase = matched
+      ? { id: matched.id, title: matched.title }
+      : activeOriginSeriesRef.current
+        ? { id: activeOriginSeriesRef.current.id, title: activeOriginSeriesRef.current.title }
+        : { id: '', title: seriesName }
+
+    const gId = seriesView?.canonicalUrl || `series-${Date.now()}`
+    const items = episodes.map((ep) =>
+      newBatchItem({
+        url: ep.url,
+        titleHint: ep.title,
+        sourceTitle: ep.title,
+        status: 'pending',
+        groupId: gId,
+        groupTitle: seriesName,
+        originSeries: {
+          id: originBase.id,
+          title: originBase.title,
+          season: ep.seasonNumber,
+          episode: ep.episodeNumber ?? null,
+        },
+      }),
+    )
+
+    setResult(null)
+    setError(null)
+    setBatchTitle(seriesName)
+    replaceBatch(items)
+    batchAbortRef.current?.abort()
+    const controller = new AbortController()
+    batchAbortRef.current = controller
+    if (autoStart) {
+      void downloadAllBatch()
+    } else {
+      void resolveAll(
+        items.map((item) => item.id),
+        controller.signal,
+      )
+    }
+  }
+
+  /** Resolves one episode from `SeriesSeasonsView` and starts instant playback in the Player. */
+  const playSeriesEpisode = async (episode: SeasonQueueEpisode) => {
+    setError(null)
+    setLooking(true)
+    try {
+      const res = await resolveViaService(episode.url, undefined, {
+        language: filePrefsRef.current.aniworldLanguage,
+        languagePriority: getLanguageOrder(),
+      })
+      if (res.isPlaylist || !res.streams.length) {
+        setError({ code: 'no_streams', message: 'Für diese Folge konnte kein abspielbarer Stream aufgelöst werden.' })
+        return
+      }
+      if (res.canonicalSeriesUrl || res.canonicalUrl) {
+        syncMerkItemCanonicalUrl(episode.url, res.canonicalSeriesUrl || res.canonicalUrl!)
+      }
+      const best = defaultStream(res) ?? res.streams[0]
+      if (!best) return
+      setUrl(episode.url)
+      setLinkSeason(episode.seasonNumber)
+      setLinkEpisode(episode.episodeNumber ?? null)
+      streamNow(best, res, false)
+    } catch (cause) {
+      setError({
+        code: cause instanceof StudioError ? cause.code : 'unknown',
+        message: cause instanceof Error ? cause.message : String(cause),
+      })
+    } finally {
+      setLooking(false)
+    }
+  }
+
   const applyLinkSeasonEpisode = (nextSeason: number, nextEpisode: number | null, autoResolve = false) => {
     const cleanSeason = Math.max(0, Math.floor(Number.isFinite(nextSeason) ? nextSeason : 1))
     const cleanEpisode = nextEpisode !== null && Number.isFinite(nextEpisode) && nextEpisode >= 1 ? Math.floor(nextEpisode) : null
@@ -1710,6 +1856,12 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
   const openSavedLink = (item: SavedLinkItem, autoLookup = true) => {
     const targetUrl = buildUrlWithEpisode(item.url, item.season, item.episode)
+    activeOriginSeriesRef.current = {
+      id: item.id,
+      title: item.title,
+      season: item.season,
+      episode: item.episode,
+    }
     setUrl(targetUrl)
     setLinkSeason(item.season)
     setLinkEpisode(item.episode)
@@ -1735,6 +1887,14 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       const pendingBatch = takePendingBatchLookup()
       if (pendingBatch && pendingBatch.length > 0) {
         const first = pendingBatch[0]
+        if (first.seriesId || first.seriesTitle) {
+          activeOriginSeriesRef.current = {
+            id: first.seriesId ?? '',
+            title: first.seriesTitle ?? first.title,
+            season: first.season,
+            episode: first.episode,
+          }
+        }
         if (first.mode) {
           setFilterAudioOnly(first.mode === 'audio')
           filterAudioOnlyRef.current = first.mode === 'audio'
@@ -1758,9 +1918,21 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           url: b.url,
           titleHint: b.title,
           status: 'pending',
+          ...(b.seriesTitle ? { groupTitle: b.seriesTitle } : {}),
+          ...(b.seriesId || b.seriesTitle
+            ? {
+                originSeries: {
+                  id: b.seriesId ?? '',
+                  title: b.seriesTitle ?? b.title,
+                  season: b.season,
+                  episode: b.episode,
+                },
+              }
+            : {}),
         }))
         setUrl(pendingBatch.map((b) => b.url).join(', '))
         setResult(null)
+        setSeriesView(null)
         setError(null)
         replaceBatch(initial)
         setLooking(false)
@@ -1815,6 +1987,9 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           languagePriority: getLanguageOrder(),
         })
         if (res.isPlaylist) {
+          if (res.canonicalUrl) {
+            syncMerkItemCanonicalUrl(entry.originSeries?.id || entry.url, res.canonicalUrl)
+          }
           const gId = entry.groupId || entry.url
           const gTitle = res.title || entry.groupTitle || 'Playlist'
           if (!res.items?.length) {
@@ -1831,6 +2006,15 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
               status: 'pending',
               groupId: gId,
               groupTitle: gTitle,
+              ...(entry.originSeries
+                ? {
+                    originSeries: {
+                      ...entry.originSeries,
+                      ...(typeof item.seasonNumber === 'number' ? { season: item.seasonNumber } : {}),
+                      ...(typeof item.episodeNumber === 'number' ? { episode: item.episodeNumber } : {}),
+                    },
+                  }
+                : {}),
               ...(entry.plan ? { plan: entry.plan } : {}),
             }),
           )
@@ -1843,6 +2027,10 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
             signal,
           )
           return null
+        }
+        const liveCanonical = res.canonicalSeriesUrl || res.canonicalUrl
+        if (liveCanonical) {
+          syncMerkItemCanonicalUrl(entry.originSeries?.id || entry.url, liveCanonical)
         }
         // A feed names its episodes; the file behind each is often called
         // „default.mp3_…". Looked up as a plain file, the name in the list and
@@ -1999,15 +2187,38 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const currentDelivery = () => deliveryOf(filePrefsRef.current.deliveryMode, useDrive.getState().configured, webdavReady())
 
   /**
-   * The folders below the target for one download: series, then season, named
-   * in the chosen scheme — the same for a folder, a NAS and WebDAV. Nothing
-   * for a download that belongs to no series.
+   * Resolves both the folder path (Desktop/NAS/WebDAV/Android) and the Google
+   * Drive series filing hint (`Sondra/Serien/<Serie>/<Staffel n | Filme>` +
+   * `appProperties`) so episodes loaded from Merkliste or a series page are
+   * filed automatically without manual sorting.
    */
-  const folderFor = (title: string | null | undefined, sourceUrl: string, fallbackSeason?: number) => {
-    // `parseLinkEpisodeInfo` says „Staffel 1“ for any address; only one that names a season counts here —
-    // a playlist or a single video is not Staffel 1 of anything.
+  const filingFor = (
+    sourceUrl: string,
+    fallbackTitle?: string | null,
+    fallbackSeason?: number,
+    explicitOrigin?: OriginSeriesRef | null,
+  ): { folder: string; seriesHint?: DriveSeriesFilingHint } => {
     const info = parseLinkEpisodeInfo(sourceUrl)
-    return episodeFolder(title, info.isEpisodicUrl ? info.season : fallbackSeason, filePrefsRef.current.folderScheme ?? 'sondra')
+    const matched =
+      (explicitOrigin?.id ? savedLinks.find((item) => item.id === explicitOrigin.id) : undefined) ??
+      matchingSavedLink(sourceUrl)
+    const seriesTitle = matched?.title || explicitOrigin?.title || fallbackTitle || null
+    const season =
+      (info.isEpisodicUrl ? info.season : undefined) ??
+      explicitOrigin?.season ??
+      fallbackSeason
+    const episode = info.episode ?? explicitOrigin?.episode ?? null
+    const folder = episodeFolder(seriesTitle, season, filePrefsRef.current.folderScheme ?? 'sondra')
+    const seriesHint: DriveSeriesFilingHint | undefined =
+      seriesTitle && typeof season === 'number'
+        ? {
+            seriesId: matched?.id || explicitOrigin?.id || '',
+            title: seriesTitle,
+            season,
+            episode,
+          }
+        : undefined
+    return { folder, seriesHint }
   }
 
   interface DirectSaved {
@@ -2132,11 +2343,14 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       .join(' · ')
 
   /** The step on to Drive for a file the app's server has just written: fetched from there, sent from the page. */
-  const sendDirectToDrive = async (saved: DirectSaved, signal: AbortSignal) => {
+  const sendDirectToDrive = async (saved: DirectSaved, signal: AbortSignal, seriesHint?: DriveSeriesFilingHint) => {
     if (!toDrive(saved.delivery) || !saved.offeredUrl) return
     try {
       const blob = await (await fetch(saved.offeredUrl, { signal })).blob()
-      saveResultToDrive({ name: saved.name, bytes: blob, mime: saved.mime, folder: 'downloads' }, { interactive: false })
+      saveResultToDrive(
+        { name: saved.name, bytes: blob, mime: saved.mime, folder: 'downloads', seriesHint },
+        { interactive: false },
+      )
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
       log('holen', `${saved.name}: Weg zu Google Drive nicht möglich (${cause instanceof Error ? cause.message : String(cause)})`, 'error')
@@ -2154,9 +2368,15 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     folder: string,
     signal: AbortSignal,
     durationSeconds: StudioResult['durationSeconds'],
+    seriesHint?: DriveSeriesFilingHint,
   ): Promise<string | null> => {
     let problem: string | null = null
-    if (toDrive(delivery)) saveResultToDrive({ name: done.name, bytes: done.bytes, mime: done.mime, folder: 'downloads' }, { interactive: false })
+    if (toDrive(delivery)) {
+      saveResultToDrive(
+        { name: done.name, bytes: done.bytes, mime: done.mime, folder: 'downloads', seriesHint },
+        { interactive: false },
+      )
+    }
     if (toWebdav(delivery)) {
       try {
         await putBytesToWebdav({ name: done.name, bytes: done.bytes, mime: done.mime, folder, signal })
@@ -2188,7 +2408,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const streamNow = (stream: StudioStream, res: StudioResult, saveInBackground = false, batchId?: string) => {
     const streamUrl = stream.directUrl || (stream.token ? `/api/stream?t=${encodeURIComponent(stream.token)}` : '')
     if (!streamUrl) return
-    const matched = matchingSavedLink(url)
+    const targetAddr = batchId ? (entryById(batchId)?.url ?? url) : url
+    const matched = matchingSavedLink(targetAddr)
     sendStreamToPlayer({
       name: res.title || 'Direkt-Stream',
       directUrl: streamUrl,
@@ -2197,7 +2418,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       isHls: isHlsStream(stream),
       token: stream.token || undefined,
       hint: matched
-        ? { series: matched.id, season: parseLinkEpisodeInfo(batchId ? (entryById(batchId)?.url ?? url) : url)?.season ?? linkSeason, episode: parseLinkEpisodeInfo(batchId ? (entryById(batchId)?.url ?? url) : url)?.episode ?? linkEpisode ?? 1 }
+        ? { series: matched.id, season: parseLinkEpisodeInfo(targetAddr)?.season ?? linkSeason, episode: parseLinkEpisodeInfo(targetAddr)?.episode ?? linkEpisode ?? 1 }
         : undefined,
     })
     if (saveInBackground) {
@@ -2217,12 +2438,14 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     setTaken(null)
     setProgress({ loaded: 0, total: stream.bytes })
     try {
-      const matched = matchingSavedLink(url)
-      const folder = folderFor(matched?.title, url, linkSeason)
+      const { folder, seriesHint } = filingFor(url, null, linkSeason, activeOriginSeriesRef.current)
       const directDisk = await tryDirectSaveToDisk(stream, result, controller.signal, folder)
       if (directDisk) {
-        log('holen', `${directDisk.name} direkt gespeichert (0 MB RAM · ${formatBytes(directDisk.bytesWritten)}): ${whereDirect(directDisk)}`)
-        await sendDirectToDrive(directDisk, controller.signal)
+        log(
+          'holen',
+          `${directDisk.name} direkt gespeichert (0 MB RAM · ${formatBytes(directDisk.bytesWritten)}): ${whereDirect(directDisk)}${folder ? ` · automatisch eingeordnet in ${folder}` : ''}`,
+        )
+        await sendDirectToDrive(directDisk, controller.signal, seriesHint)
         recordDownload(url, result.title, result.author ?? '', directDisk.ext, directDisk.bytesWritten)
         noteLanguage(url, result)
         playCompletionChime()
@@ -2245,13 +2468,16 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       const done = await finishDownload(bytes, stream, result, controller.signal, (status) => setBusy(status))
       const delivery = currentDelivery()
       if (toWebdav(delivery)) setBusy('Sendet an WebDAV …')
-      const problem = await deliverBytes(done, delivery, folder, controller.signal, result.durationSeconds)
-      log('holen', `${done.name} geladen (${formatBytes(done.bytes.byteLength)})`)
+      const problem = await deliverBytes(done, delivery, folder, controller.signal, result.durationSeconds, seriesHint)
+      log(
+        'holen',
+        `${done.name} geladen (${formatBytes(done.bytes.byteLength)})${seriesHint ? ` · automatisch eingeordnet in ${seriesHint.title} (${seriesHint.season === 0 ? 'Filme' : `Staffel ${seriesHint.season}`})` : ''}`,
+      )
       if (problem) {
         log('holen', problem, 'error')
         setError({ code: 'webdav', message: `${problem} Die Datei liegt stattdessen in der Sitzung.` })
       }
-      if (!toDrive(delivery)) offerDownloadToDrive(done)
+      if (!toDrive(delivery)) offerDownloadToDrive({ ...done, seriesHint })
       setTaken({ name: done.name, bytes: done.bytes, mime: done.mime })
       recordDownload(url, result.title, result.author ?? '', done.ext, done.bytes.byteLength)
       noteLanguage(url, result)
@@ -2337,12 +2563,19 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     patchEntry(id, { status: 'downloading', error: undefined, progress: { loaded: 0, total: stream.bytes } })
 
     try {
-      const matched = matchingSavedLink(entry.url)
-      const folder = folderFor(matched?.title || entry.groupTitle, entry.url)
+      const { folder, seriesHint } = filingFor(
+        entry.url,
+        entry.groupTitle,
+        entry.originSeries?.season,
+        entry.originSeries ?? activeOriginSeriesRef.current,
+      )
       const directDisk = await tryDirectSaveToDisk(stream, res, signal, folder)
       if (directDisk) {
-        log('holen', `${directDisk.name} direkt gespeichert (0 MB RAM · ${formatBytes(directDisk.bytesWritten)}): ${whereDirect(directDisk)}`)
-        await sendDirectToDrive(directDisk, signal)
+        log(
+          'holen',
+          `${directDisk.name} direkt gespeichert (0 MB RAM · ${formatBytes(directDisk.bytesWritten)}): ${whereDirect(directDisk)}${folder ? ` · automatisch eingeordnet in ${folder}` : ''}`,
+        )
+        await sendDirectToDrive(directDisk, signal, seriesHint)
         patchEntry(id, { status: 'done', progress: null })
         recordDownload(entry.url, res.title, res.author ?? '', directDisk.ext, directDisk.bytesWritten)
         noteLanguage(entry.url, res)
@@ -2358,9 +2591,12 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       }
       const done = await finishDownload(bytes, stream, res, signal)
       const delivery = currentDelivery()
-      const problem = await deliverBytes(done, delivery, folder, signal, res.durationSeconds)
-      log('holen', `${done.name} geladen (${formatBytes(done.bytes.byteLength)})`)
-      if (!toDrive(delivery)) offerDownloadToDrive(done)
+      const problem = await deliverBytes(done, delivery, folder, signal, res.durationSeconds, seriesHint)
+      log(
+        'holen',
+        `${done.name} geladen (${formatBytes(done.bytes.byteLength)})${seriesHint ? ` · automatisch eingeordnet in ${seriesHint.title} (${seriesHint.season === 0 ? 'Filme' : `Staffel ${seriesHint.season}`})` : ''}`,
+      )
+      if (!toDrive(delivery)) offerDownloadToDrive({ ...done, seriesHint })
       if (autoTranscribeRef.current) {
         void triggerAutoTranscribe(done.name, done.bytes)
       }
@@ -2798,6 +3034,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                       setUrl(event.target.value)
                       setError(null)
                       setResult(null)
+                      setSeriesView(null)
+                      activeOriginSeriesRef.current = null
                       replaceBatch(null)
                       setProgress(null)
                     }}
@@ -3292,6 +3530,23 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       ) : null}
       {ANDROID_BRIDGE ? <DeviceJobs /> : null}
 
+      {seriesView ? (
+        <SeriesSeasonsView
+          playlist={seriesView}
+          language={filePrefs.aniworldLanguage}
+          savedItem={matchingSavedLink(seriesView.canonicalUrl || url)}
+          onQueueEpisodes={queueSeriesEpisodes}
+          onPlayEpisode={(ep) => void playSeriesEpisode(ep)}
+          onSaveToMerkliste={() => saveOrUpdateLink(seriesView.canonicalUrl || url, seriesView.author || undefined)}
+          onOpenMerkliste={() => {
+            const matched = matchingSavedLink(seriesView.canonicalUrl || url)
+            if (matched) requestOpenSeries(matched.id)
+            setPanel('merkliste')
+          }}
+          onClose={() => setSeriesView(null)}
+        />
+      ) : null}
+
       {result ? (
         <Card tone="keylime" className="rise">
           <div className="flex flex-col gap-[16px] sm:flex-row">
@@ -3529,7 +3784,17 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   busy !== null && busy !== result.streams.find((s) => s.id === downloadingStreamId)?.label
                     ? busy
                     : progress
-                      ? `${formatBytes(progress.loaded)}${progress.total ? ` von ${formatBytes(progress.total)}` : ''}`
+                      ? [
+                          `${formatBytes(progress.loaded)}${progress.total ? ` von ${formatBytes(progress.total)}` : ''}`,
+                          progress.bytesPerSecond && progress.bytesPerSecond > 1024
+                            ? `${formatBytes(Math.round(progress.bytesPerSecond))}/s`
+                            : null,
+                          progress.connections && progress.connections > 1
+                            ? `${progress.connections} Verbindungen`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
                       : 'Lädt …'
                 }
               />

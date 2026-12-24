@@ -56,9 +56,14 @@ import {
   allTags,
   checkLanguageUpgrades,
   checkOnlineUpdates,
+  fetchLinkMetadata,
   ignoreUpgrades,
+  normalizeAiring,
   onlineNews,
+  resetMerkItemFromLink,
+  syncMerkItemCanonicalUrl,
   takeOnlineNews,
+  type Airing,
   type OnlineNews,
   itemProgress,
   markRange,
@@ -103,6 +108,7 @@ import {
   type SavedLinkStatus,
   itemRemainingMinutes,
 } from '../../lib/merkliste'
+import { REMIND_OPTIONS, WEEKDAY_NAMES } from '../../lib/calendar'
 import { APP_BRIDGE, isDiscordRpcEnabled, setDiscordRpcEnabled, updateDiscordPresence } from '../../lib/desktop'
 import { newEpisodesAvailable, newEpisodesOn, setNewEpisodesOn } from '../../lib/newEpisodes'
 import { canPickFolder, pickFolder, type FolderEpisode } from '../../lib/folder'
@@ -282,6 +288,8 @@ function useStreamHere() {
       const res = await resolveViaService(targetUrl, undefined, {
         language: item.language,
       })
+      const liveCanonical = res.kind === 'playlist' ? res.canonicalUrl : (res.canonicalSeriesUrl || res.canonicalUrl)
+      if (liveCanonical) syncMerkItemCanonicalUrl(item.id, liveCanonical)
       if (res.kind === 'playlist') {
         setStreamError('Diese Adresse verweist auf eine Playlist statt auf eine einzelne Folge.')
         return
@@ -2683,11 +2691,47 @@ function SeriesPage({
                   {hasUrl && isAniworldUrl(item.url) && item.langs ? (
                     <MenuItem onClick={() => void handleCheckLanguages()}>{checkingUpdates ? 'Prüft …' : 'Nach besserer Sprache suchen'}</MenuItem>
                   ) : null}
+                  {hasUrl ? (
+                    <MenuItem
+                      onClick={async () => {
+                        setCheckingUpdates(true)
+                        setCheckNote(null)
+                        const res = await resetMerkItemFromLink(item.id)
+                        setCheckingUpdates(false)
+                        setCheckNote(
+                          res.fetched
+                            ? 'Anpassungen wurden entfernt und Daten direkt vom Link neu geladen (Fortschritt bleibt erhalten).'
+                            : 'Eigene Anpassungen wurden entfernt; der Link war gerade nicht erreichbar.',
+                        )
+                      }}
+                    >
+                      Anpassungen zurücksetzen
+                    </MenuItem>
+                  ) : null}
                   <MenuItem onClick={() => setRecommending(true)}>Empfehlen</MenuItem>
                   <MenuItem onClick={() => updateMerkItem(item.id, { archive: { state: archived ? 'out' : 'in', at: Date.now() } })}>{archived ? 'Aus dem Archiv holen' : 'Archivieren'}</MenuItem>
                   <LockItem locked={Boolean(item.locked)} onChange={(locked) => updateMerkItem(item.id, { locked: locked || undefined })} />
                 </MoreMenu>
               </div>
+              {item.airing ? (
+                <p className="m-0 flex flex-wrap items-center gap-x-[8px] gap-y-[2px] text-small text-prose" data-airing-summary>
+                  <span>
+                    Kalender:{' '}
+                    {[
+                      typeof item.airing.weekday === 'number'
+                        ? `${WEEKDAY_NAMES[item.airing.weekday]}${item.airing.time ? ` ${item.airing.time}` : ''}`
+                        : null,
+                      item.airing.from ? `ab ${item.airing.from.split('-').reverse().join('.')}` : null,
+                      item.airing.until ? `bis ${item.airing.until.split('-').reverse().join('.')} (danach Pause)` : null,
+                      item.airing.returnDate
+                        ? `weiter am ${item.airing.returnDate.split('-').reverse().join('.')}${item.airing.returnNote ? ` (${item.airing.returnNote})` : ''}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </p>
+              ) : null}
               {archived ? (
                 <p className="m-0 flex flex-wrap items-center gap-x-[10px] text-small text-prose" data-archived>
                   Im Archiv — {REASON_TEXT[archived]}.
@@ -3640,6 +3684,8 @@ function BatchDownloadModal({
       title: `${item.title} - S${season.number}E${ep}`,
       season: season.number,
       episode: ep,
+      seriesId: item.id,
+      seriesTitle: item.title,
       language: item.language,
       mode: item.mode,
       audioFormat: item.audioFormat,
@@ -3724,6 +3770,9 @@ function StatsDialog({ items, onClose }: { items: SavedLinkItem[]; onClose: () =
     const count = items.filter((item) => statusOf(item) === option.value).length
     const look = {
       watching: { tone: 'bg-ink', hex: '#0b4a22' },
+      ongoing: { tone: 'bg-ink/85', hex: '#146233' },
+      hiatus: { tone: 'bg-prose', hex: '#385143' },
+      upcoming: { tone: 'bg-muted', hex: '#5f7668' },
       later: { tone: 'bg-faint', hex: '#799081' },
       paused: { tone: 'bg-muted', hex: '#4e6355' },
       done: { tone: 'bg-rule', hex: '#a7bca9' },
@@ -4366,10 +4415,49 @@ function SeriesDialog({ item, onClose, onRemove }: { item: SavedLinkItem; onClos
   // Rebuilt from the stored tags, a comma vanished the moment it was typed,
   // and „Anime, Klassiker“ became the one tag „AnimeKlassiker“.
   const [tagText, setTagText] = useState(() => (item.tags ?? []).join(', '))
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [resetting, setResetting] = useState(false)
+  const [resetNotice, setResetNotice] = useState<string | null>(null)
   const seasons = seasonsOf(item)
   const hasFilms = seasons.some((season) => season.number === 0)
   const seasonCount = seasons.filter((season) => season.number > 0).length
   const kind = episodeKindOf(item.url)
+  const currentStatus = statusOf(item)
+  const showScheduleExpanded =
+    currentStatus === 'ongoing' || currentStatus === 'hiatus' || currentStatus === 'upcoming' || Boolean(item.airing)
+
+  const patchAiring = (patch: Partial<Airing> & { clearWeekday?: boolean }) => {
+    const base: Partial<Airing> = { ...(item.airing ?? {}) }
+    if (patch.clearWeekday) delete base.weekday
+    else if (patch.weekday !== undefined) base.weekday = patch.weekday
+    if ('time' in patch) base.time = patch.time
+    if ('remind' in patch) base.remind = patch.remind
+    if ('from' in patch) base.from = patch.from
+    if ('until' in patch) base.until = patch.until
+    if ('returnDate' in patch) base.returnDate = patch.returnDate
+    if ('returnNote' in patch) base.returnNote = patch.returnNote
+    const next = normalizeAiring(base)
+    update({ airing: next })
+  }
+
+  const handleResetFromLink = async () => {
+    if (!item.url.trim() || resetting) return
+    setResetting(true)
+    setResetNotice(null)
+    try {
+      const res = await resetMerkItemFromLink(item.id)
+      setConfirmReset(false)
+      if (res.item) setTagText((res.item.tags ?? []).join(', '))
+      setResetNotice(
+        res.fetched
+          ? 'Anpassungen wurden entfernt und Cover, Titel, Tags sowie Staffeln direkt vom Link geladen.'
+          : 'Eigene Anpassungen wurden entfernt; der Link war gerade nicht erreichbar.',
+      )
+    } finally {
+      setResetting(false)
+    }
+  }
+
   const host = (() => {
     try {
       return item.url.trim() ? new URL(/^https?:\/\//i.test(item.url.trim()) ? item.url.trim() : `https://${item.url.trim()}`).host : ''
@@ -4377,6 +4465,108 @@ function SeriesDialog({ item, onClose, onRemove }: { item: SavedLinkItem; onClos
       return ''
     }
   })()
+
+  const scheduleControls = (
+    <div className="flex flex-col gap-[12px] pt-[8px]">
+      <div className="grid grid-cols-1 gap-[10px] sm:grid-cols-3">
+        <Group label="Wochentag">
+          <Select
+            aria-label="Sendetag"
+            value={typeof item.airing?.weekday === 'number' ? String(item.airing.weekday) : ''}
+            onChange={(event) => {
+              const v = event.target.value
+              if (v === '') patchAiring({ clearWeekday: true })
+              else patchAiring({ weekday: Number(v) })
+            }}
+          >
+            <option value="">Kein fester Tag</option>
+            {WEEKDAY_NAMES.map((name, idx) => (
+              <option key={name} value={idx}>
+                {name}
+              </option>
+            ))}
+          </Select>
+        </Group>
+        <Group label="Uhrzeit">
+          <TextInput
+            type="time"
+            aria-label="Sendezeit"
+            value={item.airing?.time ?? ''}
+            onChange={(event) => patchAiring({ time: event.target.value || undefined })}
+          />
+        </Group>
+        <Group label="Erinnerung">
+          <Select
+            aria-label="Erinnerung"
+            disabled={!item.airing?.time}
+            value={item.airing?.remind === undefined ? '' : String(item.airing.remind)}
+            onChange={(event) =>
+              patchAiring({ remind: event.target.value === '' ? undefined : Number(event.target.value) })
+            }
+          >
+            {REMIND_OPTIONS.map((opt) => (
+              <option key={String(opt.value)} value={opt.value === null ? '' : String(opt.value)}>
+                {opt.label}
+              </option>
+            ))}
+          </Select>
+        </Group>
+      </div>
+
+      <div className="grid grid-cols-1 gap-[10px] sm:grid-cols-3">
+        <Group label="Startet ab">
+          <TextInput
+            type="date"
+            aria-label="Erscheint ab"
+            value={item.airing?.from ?? ''}
+            onChange={(event) => patchAiring({ from: event.target.value || undefined })}
+          />
+        </Group>
+        <Group label="Läuft bis (vor Pause)">
+          <TextInput
+            type="date"
+            aria-label="Läuft bis vor Pause"
+            value={item.airing?.until ?? ''}
+            onChange={(event) => patchAiring({ until: event.target.value || undefined })}
+          />
+        </Group>
+        <Group label="Geht weiter am">
+          <TextInput
+            type="date"
+            aria-label="Geht weiter am"
+            value={item.airing?.returnDate ?? ''}
+            onChange={(event) => patchAiring({ returnDate: event.target.value || undefined })}
+          />
+        </Group>
+      </div>
+
+      <div className="flex flex-wrap items-end justify-between gap-[10px]">
+        <Group label="Hinweis zur Pause / Rückkehr (optional)" className="min-w-[200px] flex-1">
+          <TextInput
+            value={item.airing?.returnNote ?? ''}
+            onChange={(event) => patchAiring({ returnNote: event.target.value || undefined })}
+            placeholder="z. B. Cour 2, Staffel 2, Winterpause"
+            className="font-sans"
+          />
+        </Group>
+        {item.airing ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => update({ airing: undefined })}
+          >
+            Plan entfernen
+          </Button>
+        ) : null}
+      </div>
+
+      <p className="m-0 text-micro text-muted">
+        Wird automatisch im Kalender gespeichert: aktive Folgen erscheinen im Zeitraum, während einer Pause ruhen sie und starten ab dem Rückkehr-Datum wieder.
+      </p>
+    </div>
+  )
+
   return (
     <Dialog open onClose={onClose} title={item.title || 'Ohne Namen'} size="lg">
       <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-[24px]">
@@ -4393,12 +4583,60 @@ function SeriesDialog({ item, onClose, onRemove }: { item: SavedLinkItem; onClos
 
           <div className="flex flex-col gap-[14px] border-t border-line pt-[16px]">
             <Group label="Stand">
-              <ChoiceRow value={statusOf(item)} options={STATUS_OPTIONS} onChange={(status) => update({ status })} />
+              <ChoiceRow value={currentStatus} options={STATUS_OPTIONS} onChange={(status) => update({ status })} />
             </Group>
 
             <Group label="Bewertung">
               <Rating value={item.rating ?? 0} onChange={(rating) => update({ rating })} />
             </Group>
+
+            {item.url.trim() ? (
+              <div className="flex flex-col gap-[8px] border-t border-line/50 pt-[12px]">
+                {!confirmReset ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="quiet"
+                    data-reset-from-link
+                    disabled={resetting}
+                    onClick={() => setConfirmReset(true)}
+                  >
+                    Anpassungen zurücksetzen
+                  </Button>
+                ) : (
+                  <div className="flex flex-col gap-[8px] rounded-nav bg-panel-soft p-[10px] ring-1 ring-inset ring-line">
+                    <p className="m-0 text-micro leading-[1.45] text-prose">
+                      Entfernt eigene Cover, Zuschnitte, Titel, Tags und Staffel-Anpassungen und übernimmt alles neu vom Link. Ihr Fortschritt bleibt erhalten.
+                    </p>
+                    <div className="flex flex-wrap gap-[6px]">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={resetting}
+                        data-confirm-reset-from-link
+                        onClick={() => void handleResetFromLink()}
+                      >
+                        {resetting ? 'Lädt vom Link …' : 'Jetzt zurücksetzen'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={resetting}
+                        onClick={() => setConfirmReset(false)}
+                      >
+                        Abbrechen
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {resetNotice ? (
+                  <p role="status" className="m-0 text-micro text-ink">
+                    {resetNotice}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="pt-[10px] border-t border-line/50">
               <button
@@ -4412,10 +4650,15 @@ function SeriesDialog({ item, onClose, onRemove }: { item: SavedLinkItem; onClos
           </div>
         </div>
 
-        {/* Rechte Spalte: Stammdaten, Notizen, Staffeln, Zeiten & Download */}
+        {/* Rechte Spalte: Stammdaten, Notizen, Staffeln, Zeiten, Erscheinungsplan & Download */}
         <div className="flex flex-col gap-[18px] min-w-0">
           <Group label="Name der Serie">
-            <TextInput value={item.title} onChange={(event) => update({ title: event.target.value })} className="font-sans" />
+            <TextInput
+              aria-label="Name der Serie"
+              value={item.title}
+              onChange={(event) => update({ title: event.target.value })}
+              className="font-sans"
+            />
           </Group>
 
           <Group label="Notiz">
@@ -4467,6 +4710,21 @@ function SeriesDialog({ item, onClose, onRemove }: { item: SavedLinkItem; onClos
               ) : null}
             </span>
           </div>
+
+          {/* Erscheinungsplan & Hiatus -> automatisch im Kalender */}
+          {showScheduleExpanded ? (
+            <div className="rounded-card border border-line bg-panel-soft/40 p-[14px]" data-schedule-section>
+              <div className="flex items-center justify-between gap-[8px]">
+                <span className="text-small font-semibold text-ink">Erscheinungsplan &amp; Kalender</span>
+                <span className="text-micro text-muted">Automatisch im Kalender</span>
+              </div>
+              {scheduleControls}
+            </div>
+          ) : (
+            <Reveal label="Erscheinungsplan & Kalender (Laufzeit, Pause, Rückkehr)" className="-mb-[4px]">
+              {scheduleControls}
+            </Reveal>
+          )}
 
           {/* Dauer & Ausnahmen Karte */}
           <div className="rounded-card border border-line bg-panel-soft/40 p-[14px]">
@@ -4599,6 +4857,8 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [coverFrame, setCoverFrame] = useState<CoverFrame | undefined>(undefined)
   const [format, setFormat] = useState<TileFormat>('poster')
   const [tags, setTags] = useState('')
+  const [notes, setNotes] = useState('')
+  const [episodeDuration, setEpisodeDuration] = useState<number | undefined>(undefined)
   const [fetchingMeta, setFetchingMeta] = useState(false)
   const [metaNote, setMetaNote] = useState<string | null>(null)
   const lastFetchedUrlRef = useRef<string>('')
@@ -4615,77 +4875,87 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   const fetchMetadataForInput = async (rawUrl: string, currentTitle: string) => {
     const cleanUrl = rawUrl.trim() ? (/^https?:\/\//i.test(rawUrl.trim()) ? rawUrl.trim() : `https://${rawUrl.trim()}`) : ''
-    const hasAniUrl = cleanUrl && isAniworldUrl(cleanUrl)
-    if (!hasAniUrl && !currentTitle.trim()) return
+    const hasHttpUrl = /^https?:\/\/[^/\s]+\.[^/\s]+/i.test(cleanUrl)
+    if (!hasHttpUrl && !currentTitle.trim()) return
 
     setFetchingMeta(true)
     setMetaNote(null)
     try {
-      let resolvedTitle = currentTitle.trim() || deriveLinkTitle(cleanUrl) || ''
+      let resolvedTitle = currentTitle.trim() || (hasHttpUrl ? deriveLinkTitle(cleanUrl) : '') || ''
       let resolvedCover: string | null = null
       let loadedSeasons = 0
       let loadedTotalEps = 0
+      let loadedFilms = 0
+      let loadedGenres = 0
+      let loadedDesc = false
 
-      if (hasAniUrl) {
-        const res = await fetch('/api/resolve', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ url: cleanUrl, checkUpdates: true, fullMetadata: true }),
-        })
-        if (res.ok) {
-          const data = (await res.json()) as {
-            ok?: boolean
-            seriesTitle?: string | null
-            coverUrl?: string | null
-            maxSeason?: number
-            maxEpisode?: number
-            hasMovies?: boolean
-            seasons?: { number: number; episodes: number }[]
+      if (hasHttpUrl) {
+        const meta = await fetchLinkMetadata(cleanUrl)
+        if (meta) {
+          if (meta.canonicalUrl && meta.canonicalUrl !== cleanUrl) {
+            setUrl(meta.canonicalUrl)
           }
-          if (data.ok) {
-            if (data.seriesTitle) {
-              resolvedTitle = data.seriesTitle
-              setTitle(data.seriesTitle)
-            }
-            if (data.coverUrl) {
-              resolvedCover = data.coverUrl
-            }
-            if (Array.isArray(data.seasons) && data.seasons.length > 0) {
-              const regularSeasons = data.seasons.filter((s) => s.number > 0).sort((a, b) => a.number - b.number)
-              const movieSeason = data.seasons.find((s) => s.number === 0)
-              if (regularSeasons.length > 0) {
-                const maxS = regularSeasons[regularSeasons.length - 1].number
-                setSeasonCount(maxS)
+          if (meta.seriesTitle) {
+            resolvedTitle = meta.seriesTitle
+            setTitle(meta.seriesTitle)
+          }
+          if (meta.coverUrl) {
+            resolvedCover = meta.coverUrl
+          }
+          if (meta.description) {
+            setNotes((prev) => prev.trim() || meta.description!)
+            loadedDesc = true
+          }
+          if (meta.genres && meta.genres.length > 0) {
+            setTags((prev) => prev.trim() || meta.genres!.slice(0, 12).join(', '))
+            loadedGenres = meta.genres.length
+          }
+          if (typeof meta.episodeDuration === 'number' && meta.episodeDuration > 0) {
+            setEpisodeDuration(meta.episodeDuration)
+          }
+          if (meta.isHiatus) setStatus('hiatus')
+          else if (meta.isUpcoming) setStatus('upcoming')
+          else if (meta.isOngoing) setStatus('ongoing')
+
+          if (Array.isArray(meta.seasons) && meta.seasons.length > 0) {
+            const regularSeasons = meta.seasons.filter((s) => s.number > 0).sort((a, b) => a.number - b.number)
+            const movieSeason = meta.seasons.find((s) => s.number === 0)
+            if (regularSeasons.length > 0) {
+              const maxS = regularSeasons[regularSeasons.length - 1].number
+              setSeasonCount(maxS)
+              const hasAnyCount = regularSeasons.some((s) => typeof s.episodes === 'number' && s.episodes > 0)
+              if (hasAnyCount) {
                 const nextCounts: (number | undefined)[] = Array.from({ length: maxS }, (_, idx) => {
                   const found = regularSeasons.find((s) => s.number === idx + 1)
                   return found?.episodes ?? 12
                 })
                 setTypedCounts(nextCounts)
                 setCountsUnknown(false)
-                loadedSeasons = maxS
-                loadedTotalEps = regularSeasons.reduce((acc, s) => acc + (s.episodes || 0), 0)
               }
-              if (movieSeason && movieSeason.episodes > 0) {
-                setFilms(movieSeason.episodes)
-              }
-            } else if (data.maxSeason && data.maxSeason > 0) {
-              setSeasonCount(data.maxSeason)
-              if (data.maxEpisode && data.maxEpisode > 0) setCountsUnknown(false)
-              if (data.maxEpisode && data.maxEpisode > 0) {
-                setTypedCounts((prev) => {
-                  const next = [...prev]
-                  next[data.maxSeason! - 1] = data.maxEpisode
-                  return next
-                })
-              }
-              loadedSeasons = data.maxSeason
-              loadedTotalEps = data.maxEpisode ?? 0
+              loadedSeasons = maxS
+              loadedTotalEps = regularSeasons.reduce((acc, s) => acc + (s.episodes || 0), 0)
             }
+            if (movieSeason && movieSeason.episodes && movieSeason.episodes > 0) {
+              setFilms(movieSeason.episodes)
+              loadedFilms = movieSeason.episodes
+            }
+          } else if (meta.maxSeason && meta.maxSeason > 0) {
+            setSeasonCount(meta.maxSeason)
+            if (meta.maxEpisode && meta.maxEpisode > 0) {
+              setCountsUnknown(false)
+              setTypedCounts((prev) => {
+                const next = [...prev]
+                next[meta.maxSeason! - 1] = meta.maxEpisode
+                return next
+              })
+            }
+            loadedSeasons = meta.maxSeason
+            loadedTotalEps = meta.maxEpisode ?? 0
           }
         }
       }
 
-      if (resolvedTitle) {
+      if (resolvedTitle && (!resolvedCover || !loadedSeasons)) {
         const aniMedia = await searchAniListMedia(resolvedTitle, 1).catch(() => null)
         if (aniMedia) {
           if (!resolvedCover && aniMedia.coverUrl) {
@@ -4698,7 +4968,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
             loadedSeasons = 1
             loadedTotalEps = aniMedia.episodes
           }
-          if (!currentTitle.trim() && (aniMedia.titleEnglish || aniMedia.titleRomaji)) {
+          if (!currentTitle.trim() && !resolvedTitle && (aniMedia.titleEnglish || aniMedia.titleRomaji)) {
             setTitle(aniMedia.titleEnglish || aniMedia.titleRomaji || resolvedTitle)
           }
         }
@@ -4708,10 +4978,18 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         setCover(resolvedCover)
       }
 
-      if (loadedSeasons > 0 || resolvedCover) {
-        setMetaNote(
-          `✓ Automatisch geladen: ${loadedSeasons > 0 ? `${loadedSeasons} ${loadedSeasons === 1 ? 'Staffel' : 'Staffeln'}${loadedTotalEps ? ` (${loadedTotalEps} Folgen)` : ''}` : 'Metadaten'}${resolvedCover ? ' + Cover' : ''}`,
-        )
+      const parts = [
+        loadedSeasons > 0
+          ? `${loadedSeasons} ${loadedSeasons === 1 ? 'Staffel' : 'Staffeln'}${loadedTotalEps ? ` (${loadedTotalEps} Folgen)` : ''}`
+          : null,
+        loadedFilms > 0 ? `${loadedFilms} ${loadedFilms === 1 ? 'Film' : 'Filme'}` : null,
+        resolvedCover ? 'Cover' : null,
+        loadedGenres > 0 ? `${loadedGenres} Genres` : null,
+        loadedDesc ? 'Beschreibung' : null,
+      ].filter(Boolean)
+
+      if (parts.length > 0) {
+        setMetaNote(`Übernommen: ${parts.join(', ')}`)
       }
     } catch {
       // Ignore silent auto-fetch errors
@@ -4723,7 +5001,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   useEffect(() => {
     if (!open) return
     const trimmed = url.trim()
-    if (!trimmed || !isAniworldUrl(trimmed)) return
+    if (!trimmed || !/^(?:https?:\/\/|www\.)[^/\s]+\.[^/\s]+/i.test(trimmed)) return
     if (lastFetchedUrlRef.current === trimmed) return
     const timer = window.setTimeout(() => {
       lastFetchedUrlRef.current = trimmed
@@ -4788,6 +5066,8 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     setCoverFrame(undefined)
     setFormat('poster')
     setTags('')
+    setNotes('')
+    setEpisodeDuration(undefined)
     setMetaNote(null)
     lastFetchedUrlRef.current = ''
   }
@@ -4817,6 +5097,8 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       ...(format === 'manga' ? { tileFormat: format } : {}),
       status,
       ...(cleanTags.length > 0 ? { tags: cleanTags } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
+      ...(episodeDuration ? { episodeDuration } : {}),
     })
     setMerkItems((current) => [item, ...current])
     noteMerkAdded([item.id])
@@ -4967,12 +5249,12 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
               })() : null}
               <div className="flex flex-wrap items-center justify-between gap-[8px]">
                 {fetchingMeta ? (
-                  <span className="text-micro text-muted">Lädt Cover, Staffeln & Folgenanzahl automatisch…</span>
+                  <span className="text-micro text-muted">Lädt Daten vom Link automatisch …</span>
                 ) : metaNote ? (
-                  <span className="text-micro font-medium text-accent-strong">{metaNote}</span>
+                  <span className="text-micro font-medium text-ink" data-add-meta-note>{metaNote}</span>
                 ) : (
                   <span className="text-micro text-muted">
-                    Bei AniWorld- & SerienStream-Links werden Cover, Staffeln & Folgen automatisch geladen.
+                    Titel, Cover, Staffeln, Genres &amp; Beschreibung werden direkt vom Link geladen.
                   </span>
                 )}
                 {(url.trim() || title.trim()) ? (
@@ -4982,7 +5264,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                     onClick={() => void fetchMetadataForInput(url, title)}
                     className="text-micro font-medium text-ink underline underline-offset-[3px] hover:text-accent-strong disabled:opacity-50"
                   >
-                    {fetchingMeta ? 'Lädt…' : 'Cover & Staffeln abrufen'}
+                    {fetchingMeta ? 'Lädt …' : 'Daten vom Link abrufen'}
                   </button>
                 ) : null}
               </div>
@@ -4995,6 +5277,16 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                 onChange={(event) => setTags(event.target.value)}
                 placeholder="Anime, Favorit, Manga …"
                 className="font-sans"
+              />
+            </Group>
+
+            <Group label="Notiz / Beschreibung">
+              <textarea
+                value={notes}
+                rows={2}
+                onChange={(event) => setNotes(event.target.value)}
+                placeholder="Wird beim Einfügen eines Links automatisch gefüllt …"
+                className={textAreaClass}
               />
             </Group>
 

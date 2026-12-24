@@ -501,11 +501,14 @@ export async function fetchHlsStream(
 /** Further tries for a segment whose connection dropped or whose host hiccuped. */
 const SEGMENT_RETRIES = 2
 
+/** Default parallel HLS segment connections for faster episode downloads. */
+export const HLS_CONCURRENCY = 6
+
 export async function fetchHlsSegments(
   playlist: HlsPlaylist,
   onProgress?: (done: number, total: number, bytes: number) => void,
   signal?: AbortSignal,
-  concurrency = 4,
+  concurrency = HLS_CONCURRENCY,
 ): Promise<Uint8Array> {
   if (playlist.encrypted) {
     throw new TransferError(

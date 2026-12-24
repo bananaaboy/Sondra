@@ -19,6 +19,8 @@ import {
   DEFAULT_USER_AGENT,
   checkAniworldOnlineUpdates,
   extractDirectMedia,
+  extractGenericUrlMetadata,
+  fetchReleaseCalendar,
   isAniworldUrl,
   isBilibiliUrl,
   isHosterUrl,
@@ -212,6 +214,42 @@ export default async function handler(request, response) {
   // their own signed, expiring addresses.
   response.setHeader('Cache-Control', 'no-store')
 
+  const targetStr = target.toString()
+  const localAddress = body.bindAddress || process.env.SONDRA_BIND_ADDRESS || undefined
+
+  // Release calendar import / refresh (AniWorld, SerienStream, AniList, LiveChart, .ics)
+  if (body.calendar || request.query?.calendar) {
+    try {
+      const feed = await fetchReleaseCalendar(targetStr, { localAddress })
+      response.status(200).json({ status: 'calendar', ...feed })
+    } catch (failure) {
+      response.status(422).json({
+        error: 'calendar',
+        message: String(failure?.message || 'Der Release-Kalender konnte unter dieser Adresse nicht geladen werden.'),
+      })
+    }
+    return
+  }
+
+  // Metadata / online update check for Merkliste (AniWorld, SerienStream, and any link when fullMetadata is requested)
+  const wantsUpdates = Boolean(body.checkUpdates || request.query?.checkUpdates)
+  const wantsFullMeta = Boolean(body.fullMetadata || request.query?.fullMetadata)
+  if (wantsUpdates && (isAniworldUrl(targetStr) || wantsFullMeta)) {
+    let updates = null
+    try {
+      updates = isAniworldUrl(targetStr)
+        ? await checkAniworldOnlineUpdates(targetStr, {
+            localAddress,
+            fullMetadata: wantsFullMeta,
+          })
+        : await extractGenericUrlMetadata(targetStr, { localAddress })
+    } catch {
+      // Answered below as unknown.
+    }
+    response.status(200).json(updates ? { status: 'updates', ...updates } : { status: 'unknown' })
+    return
+  }
+
   /**
    * The provider first, when the deployment has one.
    *
@@ -221,7 +259,7 @@ export default async function handler(request, response) {
    * deployment without one still works, just within narrower limits.
    */
   if (hasProvider()) {
-    const viaProvider = await resolveViaProvider(target.toString())
+    const viaProvider = await resolveViaProvider(targetStr)
     if (viaProvider && !viaProvider.error) {
       response.status(200).json({ ...viaProvider, source: 'provider' })
       return
@@ -259,25 +297,6 @@ export default async function handler(request, response) {
   /**
    * AniWorld, SerienStream (s.to) & Direkt-Hoster (VOE, Filemoon, Vidmoly, etc.)
    */
-  const targetStr = target.toString()
-
-  // The Merkliste asks how far a series is online, never for a stream: a
-  // check that fails says so and ends here. Falling through used to resolve
-  // the episode's hosters for nothing, on every series opened.
-  if ((body.checkUpdates || request.query?.checkUpdates) && isAniworldUrl(targetStr)) {
-    let updates = null
-    try {
-      updates = await checkAniworldOnlineUpdates(targetStr, {
-        localAddress: body.bindAddress || process.env.SONDRA_BIND_ADDRESS || undefined,
-        fullMetadata: Boolean(body.fullMetadata || request.query?.fullMetadata),
-      })
-    } catch {
-      // Answered below as unknown.
-    }
-    response.status(200).json(updates ? { status: 'updates', ...updates } : { status: 'unknown' })
-    return
-  }
-
   if (
     isAniworldUrl(targetStr) ||
     isHosterUrl(targetStr) ||
@@ -290,16 +309,38 @@ export default async function handler(request, response) {
   ) {
     try {
       const media = await extractDirectMedia(targetStr, {
-        localAddress: body.bindAddress || process.env.SONDRA_BIND_ADDRESS || undefined,
+        localAddress,
         language: body.language,
         // The person's order of languages: only the three known codes, at most once each.
         languagePriority: Array.isArray(body.languagePriority)
           ? [...new Set(body.languagePriority.filter((code) => ANIWORLD_LANGUAGE_CODES.includes(code)))]
           : undefined,
         languagesOnly: body.languagesOnly === true,
+        reportBlocked: true,
       })
       if (media && media.languagesOnly) {
-        response.status(200).json({ status: 'languages', availableLanguages: media.availableLanguages })
+        response.status(200).json({
+          status: 'languages',
+          availableLanguages: media.availableLanguages,
+          ...(media.canonicalUrl ? { canonicalUrl: media.canonicalUrl } : {}),
+          ...(media.canonicalSeriesUrl ? { canonicalSeriesUrl: media.canonicalSeriesUrl } : {}),
+        })
+        return
+      }
+      if (media && media.blocked) {
+        const list = Array.isArray(media.blockedHosters) && media.blockedHosters.length > 0
+          ? ` (${media.blockedHosters.join(', ')})`
+          : ''
+        response.status(422).json({
+          error: 'hoster-blocked',
+          ...(media.canonicalUrl ? { canonicalUrl: media.canonicalUrl } : {}),
+          ...(media.canonicalSeriesUrl ? { canonicalSeriesUrl: media.canonicalSeriesUrl } : {}),
+          availableLanguages: media.availableLanguages,
+          blockedHosters: media.blockedHosters,
+          message:
+            `Alle verfügbaren Hoster für diese Folge${list} blockieren derzeit Server-Anfragen oder verlangen eine Sicherheitsprüfung. ` +
+            'Versuchen Sie eine andere Sprachfassung oder nutzen Sie die Sondra Desktop-App auf Ihrem Gerät.',
+        })
         return
       }
       if (media && media.isPlaylist) {
@@ -309,6 +350,21 @@ export default async function handler(request, response) {
           title: media.title,
           author: media.seriesTitle,
           items: media.items,
+          ...(media.canonicalUrl ? { canonicalUrl: media.canonicalUrl } : {}),
+          ...(media.pageUrl ? { pageUrl: media.pageUrl } : {}),
+          ...(typeof media.seasonNumber === 'number' ? { seasonNumber: media.seasonNumber } : {}),
+          ...(Array.isArray(media.seasons) && media.seasons.length > 0 ? { seasons: media.seasons } : {}),
+          ...(media.coverUrl ? { coverUrl: media.coverUrl } : {}),
+          ...(media.description ? { description: media.description } : {}),
+          ...(Array.isArray(media.genres) && media.genres.length > 0 ? { genres: media.genres } : {}),
+          ...(media.yearStart ? { yearStart: media.yearStart } : {}),
+          ...(media.yearEnd ? { yearEnd: media.yearEnd } : {}),
+          ...(media.isOngoing ? { isOngoing: true } : {}),
+          ...(media.ageRating ? { ageRating: media.ageRating } : {}),
+          ...(media.imdbUrl ? { imdbUrl: media.imdbUrl } : {}),
+          ...(typeof media.ratingPercent === 'number' ? { ratingPercent: media.ratingPercent } : {}),
+          ...(media.availableLanguages ? { availableLanguages: media.availableLanguages } : {}),
+          ...(media.hasMovies ? { hasMovies: true } : {}),
         })
         return
       }
@@ -401,6 +457,8 @@ export default async function handler(request, response) {
           author: media.seriesTitle || target.hostname,
           durationSeconds: media.duration || null,
           thumbnail: media.thumbnail || null,
+          ...(media.canonicalUrl ? { canonicalUrl: media.canonicalUrl } : {}),
+          ...(media.canonicalSeriesUrl ? { canonicalSeriesUrl: media.canonicalSeriesUrl } : {}),
           availableLanguages: media.availableLanguages,
           currentLanguage: media.language,
           // AniWorld's own key (1 German dub, 2 English sub, 3 German sub), so the page can remember which version an episode came in.
