@@ -19,7 +19,8 @@ jobs:
   scenarios:
     # Not `ubuntu-latest`: Playwright installs its browser only on the systems it knows (24.04), and `latest` moved on.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 34 scenarios one after the other take 17 to 20 minutes; the limit is for a run that hangs, not for a slow one.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
