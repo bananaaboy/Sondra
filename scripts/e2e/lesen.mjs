@@ -370,6 +370,11 @@ async function saveKeepsHeader(page, label) {
       return box ? { ...box, y: box.y + down } : box
     }))
   }
+  // A view that is still gliding in moves its buttons by itself: measure once whatever holds the button has arrived.
+  await main.getByRole('button', { name: 'Speichern', exact: true }).first().evaluate(async (button) => {
+    const arriving = () => document.getAnimations().filter((one) => one.effect?.target?.contains?.(button) && one.effect.getTiming().iterations !== Infinity && one.playState === 'running')
+    for (let left = arriving(); left.length > 0; left = arriving()) await Promise.allSettled(left.map((one) => one.finished))
+  })
   const before = await spots()
   await main.getByRole('button', { name: 'Speichern', exact: true }).first().click()
   await main.getByText(/Gespeichert um \d\d:\d\d/).first().waitFor({ timeout: 10_000 })
