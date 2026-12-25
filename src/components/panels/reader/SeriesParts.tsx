@@ -57,7 +57,7 @@ import { CoverImage } from '../../CoverImage'
 import { ShapeMark, stateShape } from '../../ShapeArt'
 import { ChoiceRow } from '../../editor/EditorShell'
 import { Button, Select, TextInput } from '../../ui/primitives'
-import { ContinueCard, Figures, KachelFrame, MenuItem, MoreMenu, NamePoster, ProgressBar, Rating, SeriesStage, SortHead, Stars, MoreRows, useGrowingRows } from '../../MerkParts'
+import { CompactEntry, ContinueCard, HeadNote, KachelFrame, LineEntry, MenuItem, MoreMenu, MoreRows, PosterTile, ProgressBar, Rating, SeriesHead, SortHead, Stars, StepButton, useGrowingRows, type SeriesFace } from '../../MerkParts'
 import { Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
 import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
@@ -146,6 +146,58 @@ export function SeriesThumb({ root, series, className = 'w-[46px]' }: { root: Ma
 /** The tile's shape: manga volumes (5:7) unless the series is set to a poster. */
 const formatOf = (prefs: SeriesPrefs): TileFormat => prefs.format ?? 'manga'
 
+/** What the views of the library say of a series (`SeriesFace`), read once here: poster, compact, list and card take from it. */
+function useLesenFace(root: MangaRoot, series: Series, stands: Record<string, ReadStand>, onOpen: () => void, onMark?: (chapter: Chapter) => void) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
+  const [holder, cover] = useCover(root, series, prefs)
+  const [broken, setBroken] = useState<string | null>(null)
+  const poster = useCoversShown() && cover && cover !== broken ? cover : null
+  const next = nextChapter(series, stands)
+  const nextIndex = next ? series.chapters.indexOf(next) : 0
+  const stand = next ? stands[standKey(series.title, next.title)] : undefined
+  const unread = unreadCount(series, stands)
+  const total = series.chapters.length
+  const read = total - unread
+  const name = displayName(series.title, prefs)
+  const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
+  const midway = Boolean(stand && !isFinished(stand))
+  const where = unread === 0 ? 'Alles gelesen' : midway && stand ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
+  const face: SeriesFace = {
+    title: name,
+    holder,
+    poster: poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : null,
+    ratio: ratioOf(formatOf(prefs)),
+    rating: prefs.rating,
+    // Before the first chapter where one stands goes without saying; how much there is does not.
+    line:
+      read === 0 && !midway ? (
+        <>
+          <span>{`${total} ${partsOf(series, total)}`}</span>
+          {series.source ? (
+            <>
+              {' · '}
+              <span>{series.source}</span>
+            </>
+          ) : null}
+        </>
+      ) : (
+        where
+      ),
+    fraction: total ? read / total : 0,
+    count: `${read}/${total}`,
+    label: `${name}: ${where}, ${read} von ${total} gelesen`,
+    steps:
+      onMark && unread > 0 && next ? (
+        <StepButton onClick={() => onMark(next)} label={`${nextLabel} als gelesen markieren`}>
+          +1
+        </StepButton>
+      ) : undefined,
+    onOpen,
+  }
+  return { prefs, face, next, nextIndex, nextLabel, midway, stand, unread, read, total, name, where }
+}
+
+/** A series on the shelf („Als Poster“) or, `dense`, as an entry of „Kompakt“. */
 export function SeriesTile({
   root,
   series,
@@ -159,97 +211,10 @@ export function SeriesTile({
   stands: Record<string, ReadStand>
   onOpen: () => void
   onMark: (chapter: Chapter) => void
-  /** 1.3.4 „Kompakt“: the cover, the name, where one stands and the bar — no source line, no hover text. */
   dense?: boolean
 }) {
-  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
-  const [holder, cover] = useCover(root, series, prefs)
-  const [broken, setBroken] = useState<string | null>(null)
-  const poster = useCoversShown() && cover && cover !== broken ? cover : null
-  const next = nextChapter(series, stands)
-  const nextIndex = next ? series.chapters.indexOf(next) : 0
-  const stand = next ? stands[standKey(series.title, next.title)] : undefined
-  const unread = unreadCount(series, stands)
-  const read = series.chapters.length - unread
-  const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
-  const name = displayName(series.title, prefs)
-  const fraction = series.chapters.length ? read / series.chapters.length : 0
-  const done = unread === 0
-  const stateLine = done ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
-  return (
-    <div className={`group flex min-w-0 flex-col rounded-card text-left outline-none ${dense ? 'gap-[6px]' : 'gap-[10px]'}`}>
-      <button
-        ref={holder as React.RefObject<HTMLButtonElement>}
-        type="button"
-        onClick={onOpen}
-        aria-label={`${name}: ${stateLine}, ${read} von ${series.chapters.length} gelesen`}
-        className={`press relative block w-full overflow-hidden rounded-card text-left group-focus-within:ring-2 group-focus-within:ring-ink group-focus-within:ring-offset-2 group-focus-within:ring-offset-canvas ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
-        style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
-      >
-        {poster ? (
-          <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} />
-        ) : (
-          <span className="absolute inset-0 transition-opacity duration-[var(--dur-base)] group-hover:opacity-0 group-focus-visible:opacity-0">
-            <NamePoster title={name} />
-          </span>
-        )}
-        {prefs.rating ? (
-          <span className="absolute right-[8px] top-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/90 px-[6px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">
-            <span className="text-stage-accent">★</span>
-            <span>{prefs.rating}</span>
-          </span>
-        ) : null}
-        {unread > 0 && read > 0 ? (
-          <span className="value absolute left-[8px] top-[8px] z-10 rounded-pill bg-stage/85 px-[7px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">{unread}</span>
-        ) : null}
-        {dense ? null : <span
-          aria-hidden
-          className={`absolute inset-x-0 bottom-0 flex translate-y-[6px] flex-col gap-[4px] px-[12px] pb-[12px] pt-[52px] opacity-0 transition-[opacity,translate] duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 ${
-            poster ? 'bg-gradient-to-t from-stage/80 via-stage/45 to-transparent text-stage-ink' : 'text-ink'
-          }`}
-        >
-          <span className="text-subheading leading-none">{Math.round(fraction * 100)} %</span>
-          <span className="text-small font-semibold">
-            {read} von {series.chapters.length} gelesen · öffnen
-          </span>
-        </span>}
-      </button>
-
-      <div className="flex min-w-0 flex-col gap-[4px] px-[1px]">
-        <button
-          type="button"
-          onClick={onOpen}
-          tabIndex={-1}
-          className={`press truncate text-left font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline ${dense ? 'text-small' : 'text-body'}`}
-          title={name}
-        >
-          {name}
-        </button>
-        <div className={`flex min-h-[22px] items-center justify-between gap-[6px] text-prose ${dense ? 'text-micro' : 'text-small'}`}>
-          <span className="flex min-w-0 items-center gap-[6px] truncate">
-            {done ? <RowMark state="done" /> : null}
-            <span className="truncate">{stateLine}</span>
-          </span>
-          {!done && next ? (
-            <button
-              type="button"
-              onClick={() => onMark(next)}
-              aria-label={`${nextLabel} als gelesen markieren`}
-              title={`${nextLabel} als gelesen markieren`}
-              className="press shrink-0 rounded-pill bg-panel-soft px-[8px] py-[1px] text-micro font-medium text-ink ring-1 ring-inset ring-line hover:bg-ink hover:text-on-ink hover:ring-ink"
-            >
-              +1
-            </button>
-          ) : null}
-        </div>
-        <ProgressBar fraction={fraction} label={`${name}: gelesen`} />
-        {dense ? null : <div className="flex min-h-[1.25em] items-center justify-between gap-[4px] text-micro">
-          <span className="truncate font-mono text-muted">{series.source || '\u00A0'}</span>
-          {prefs.tags && prefs.tags.length > 0 ? <span className="truncate font-sans text-muted/70">#{prefs.tags[0]}</span> : null}
-        </div>}
-      </div>
-    </div>
-  )
+  const { face } = useLesenFace(root, series, stands, onOpen, onMark)
+  return dense ? <CompactEntry face={face} /> : <PosterTile face={face} />
 }
 
 /** A series as a tile of the „Kacheln“ view (1.3.5): the cover fills it, a plate at its foot carries the rest. */
@@ -347,41 +312,20 @@ export function ReadingCard({
   onRead: (index: number) => void
   onMark: (chapter: Chapter) => void
 }) {
-  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
-  const [holder, cover] = useCover(root, series, prefs)
-  const [broken, setBroken] = useState<string | null>(null)
-  const poster = useCoversShown() && cover && cover !== broken ? cover : null
-  const next = nextChapter(series, stands)
-  const nextIndex = next ? series.chapters.indexOf(next) : 0
-  const stand = next ? stands[standKey(series.title, next.title)] : undefined
-  const unread = unreadCount(series, stands)
-  const read = series.chapters.length - unread
-  const name = displayName(series.title, prefs)
-  const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
-  const midway = Boolean(stand && !isFinished(stand))
-  const where = unread === 0 ? 'Alles gelesen' : midway && stand ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
-  const stateLine = unread === 0 ? 'Alles gelesen' : midway && stand ? `${nextLabel}, Seite ${stand.page + 1} von ${stand.total}` : `Weiter mit ${nextLabel}`
+  const { face, next, nextIndex, nextLabel, midway, stand, unread, read, total, where } = useLesenFace(root, series, stands, onOpen)
   return (
     <ContinueCard
-      label={`${name}: ${where}, ${read} von ${series.chapters.length} gelesen`}
-      ratio={ratioOf(formatOf(prefs))}
-      poster={
-        <span ref={holder as React.RefObject<HTMLSpanElement>} className="absolute inset-0">
-          {poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : <NamePoster title={name} />}
-        </span>
-      }
-      title={name}
-      rating={prefs.rating}
-      line={
-        <>
-          {unread === 0 ? <RowMark state="done" /> : null}
-          <span>{stateLine}</span>
-        </>
-      }
-      fraction={series.chapters.length ? read / series.chapters.length : 0}
-      progress={`${read} von ${series.chapters.length} gelesen`}
+      face={{
+        ...face,
+        count: `${read} von ${total} gelesen`,
+        line: (
+          <>
+            {unread === 0 ? <RowMark state="done" /> : null}
+            <span>{midway && stand ? `${where} von ${stand.total}` : where}</span>
+          </>
+        ),
+      }}
       meta={unread > 0 ? `noch ${unread} ${partsOf(series, unread)}` : undefined}
-      onOpen={onOpen}
       actions={
         next ? (
           <>
@@ -398,12 +342,13 @@ export function ReadingCard({
   )
 }
 
-/** The same series as one line: a small poster, name, where it stands, a bar, the stars. */
+/** The same series as a line of „Als Liste“: name and place, how far across the width, and the next step. */
 export function SeriesRow({
   root,
   series,
   stands,
   onOpen,
+  onRead,
   onMark,
   chosen = false,
 }: {
@@ -411,59 +356,41 @@ export function SeriesRow({
   series: Series
   stands: Record<string, ReadStand>
   onOpen: () => void
+  onRead: (index: number) => void
   onMark: (chapter: Chapter) => void
   chosen?: boolean
 }) {
-  const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)]) ?? {}
-  const [holder, cover] = useCover(root, series, prefs)
-  const shownCovers = useCoversShown()
-  const next = nextChapter(series, stands)
-  const nextIndex = next ? series.chapters.indexOf(next) : 0
-  const stand = next ? stands[standKey(series.title, next.title)] : undefined
-  const unread = unreadCount(series, stands)
-  const read = series.chapters.length - unread
-  const name = displayName(series.title, prefs)
-  const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
-  const stateLine = unread === 0 ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
+  const { prefs, face, next, nextIndex, nextLabel, midway, unread, read, total, name, where } = useLesenFace(root, series, stands, onOpen)
   return (
-    <li data-pick={series.id} data-chosen={chosen ? '' : undefined} className={`cv-line flex max-w-none items-center gap-[14px] border-b border-line py-[10px] ${chosen ? 'rounded-nav bg-panel-soft ring-2 ring-inset ring-ink' : ''}`}>
-      <button
-        ref={holder as React.RefObject<HTMLButtonElement>}
-        type="button"
-        onClick={onOpen}
-        tabIndex={-1}
-        aria-hidden
-        className="relative block w-[44px] shrink-0 overflow-hidden rounded-nav bg-panel-mid"
-        style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
-      >
-        {cover && shownCovers ? <CoverImage src={cover} frame={prefs.coverFrame} /> : null}
-      </button>
-      <button type="button" onClick={onOpen} className="press flex min-w-0 flex-1 flex-col gap-[3px] text-left">
-        <span className="flex min-w-0 items-center gap-[8px]">
-          <span className="truncate text-body font-semibold text-ink">{name}</span>
-          <Stars value={prefs.rating} size="size-[12px]" />
-        </span>
-        <span className="truncate text-small text-prose">
-          {stateLine}
-          <span className="text-muted">
-            {' · '}
-            {read} von {series.chapters.length} gelesen
-          </span>
-        </span>
-        <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} />
-      </button>
-      {unread > 0 && next ? (
-        <button
-          type="button"
-          onClick={() => onMark(next)}
-          aria-label={`${name}: ${nextLabel} als gelesen markieren`}
-          title={`${nextLabel} als gelesen markieren`}
-          className="press shrink-0 rounded-pill bg-panel-soft px-[8px] py-[1px] text-micro font-medium text-ink ring-1 ring-inset ring-line hover:bg-ink hover:text-on-ink hover:ring-ink"
-        >
-          +1
-        </button>
-      ) : null}
-    </li>
+    <LineEntry
+      id={series.id}
+      chosen={chosen}
+      face={{
+        ...face,
+        line: (
+          <>
+            {unread === 0 ? <RowMark state="done" /> : null}
+            <span className="truncate">{where}</span>
+          </>
+        ),
+      }}
+      tags={prefs.tags?.length ? prefs.tags : series.source ? [series.source] : undefined}
+      bar={<ProgressBar fraction={face.fraction} label={`${name}: gelesen`} thick />}
+      counted={`${read} von ${total} gelesen`}
+      left={unread > 0 && read > 0 ? `noch ${unread} ${partsOf(series, unread)}` : null}
+      actions={
+        unread > 0 && next ? (
+          <>
+            <Button type="button" size="sm" className="max-md:hidden" onClick={() => onRead(nextIndex)} aria-label={`${name}: ${nextLabel} lesen`}>
+              {midway ? 'Weiterlesen' : 'Lesen'}
+            </Button>
+            <Button type="button" size="sm" variant="quiet" onClick={() => onMark(next)} aria-label={`${name}: ${nextLabel} als gelesen markieren`} title={`${nextLabel} als gelesen markieren`}>
+              +1
+            </Button>
+          </>
+        ) : undefined
+      }
+    />
   )
 }
 
@@ -750,114 +677,83 @@ export function SeriesPage({
   const archived = archivedBy({ status, activity: Math.max(lastRead, prefs.updatedAt ?? 0), mark: prefs.archive }, archiveRules)
 
   return (
-    <div className="flex flex-col gap-[28px]">
-      {archived ? (
-        <p className="m-0 flex flex-wrap items-center gap-x-[10px] text-small text-prose" data-archived>
-          Im Archiv — {REASON_TEXT[archived]}.
-          <button type="button" onClick={() => setSeriesPrefs(series.title, { archive: { state: 'out', at: Date.now() } })} className="press font-semibold text-ink underline underline-offset-[3px]">
-            Zurückholen
-          </button>
-        </p>
-      ) : null}
-      <SeriesStage backdrop={poster ? <CoverImage src={poster} frame={prefs.coverFrame} /> : null}>
-        <button type="button" onClick={onBack} className="press inline-flex items-center gap-[6px] rounded-nav text-small text-ink hover:underline">
-          <svg viewBox="0 0 16 16" aria-hidden className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M10 3.5L5.5 8l4.5 4.5" />
-          </svg>
-          Lesen
-        </button>
-        <div className="mt-[18px] grid grid-cols-[104px_minmax(0,1fr)] items-end gap-x-[16px] gap-y-[14px] sm:flex sm:flex-row sm:gap-[28px]">
-          <span
-            ref={holder}
-            className={`relative block w-[104px] shrink-0 overflow-hidden rounded-card sm:w-[176px] lg:w-[208px] ${poster ? 'bg-stage' : 'bg-panel-mid'}`}
-            style={{ aspectRatio: ratioOf(formatOf(prefs)) }}
-          >
-            {poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : <NamePoster title={name} large />}
-          </span>
-          {/* On a phone the column dissolves: the name sits beside the poster, everything else spans the width. */}
-          <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-[10px]">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-[14px] gap-y-[4px] self-end sm:self-auto">
-              <h2 className="display-md min-w-0 break-words sm:display-lg">{name}</h2>
-              <Stars value={prefs.rating} size="size-[16px]" />
-            </div>
-            <div className="col-span-2 flex max-w-[520px] flex-col gap-[6px] sm:col-auto">
-              <p className="text-body text-prose">
-                {unread === 0 ? 'Alles gelesen' : next ? `${chapterLabel(next, nextIndex).label}${stand && !isFinished(stand) ? `, Seite ${stand.page + 1}` : ''}` : ''}
-                <span className="text-muted">
-                  {' · '}
-                  {read} von {series.chapters.length} gelesen
-                </span>
-              </p>
-              <ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} thick />
-              <p className="text-small text-muted">
-                {[
-                  READ_STATUS_OPTIONS.find((option) => option.value === status)?.label,
-                  prefs.kind ? KIND_LABEL[prefs.kind] : null,
-                  series.source || null,
-                  trackLink ? `Comick: ${trackLink.title}` : null,
-                  last ? `zuletzt ${last}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            </div>
-            {prefs.notes ? <p className="col-span-2 max-w-[72ch] text-small leading-[1.55] text-prose sm:col-auto">{prefs.notes}</p> : null}
-            {prefs.tags && prefs.tags.length > 0 ? (
-              <div className="col-span-2 flex flex-wrap items-center gap-[8px] sm:col-auto">
-                {prefs.tags.map((tag) => (
-                  <span key={tag} className="font-sans text-micro font-medium text-muted">
-                    #{tag}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            <div className="col-span-2 mt-[4px] flex flex-wrap items-center gap-[8px] sm:col-auto">
-              {next ? (
-                <Button className="w-full sm:w-auto" onClick={() => onRead(nextIndex)}>
-                  {stand && !isFinished(stand) ? `Weiterlesen: ${chapterLabel(next, nextIndex).label}` : `Lesen: ${chapterLabel(next, nextIndex).label}`}
-                </Button>
-              ) : null}
-              {next ? (
-                <Button variant="quiet" onClick={() => mark([next], true)}>
-                  {chapterLabel(next, nextIndex).label} gelesen
-                </Button>
-              ) : null}
-              <Button variant="quiet" onClick={() => setEditing(true)}>
-                Bearbeiten
+    <div className="flex flex-col gap-[30px]">
+      <SeriesHead
+        back="Lesen"
+        onBack={onBack}
+        holder={holder}
+        poster={poster ? <CoverImage src={poster} frame={prefs.coverFrame} onError={() => setBroken(poster)} /> : null}
+        ratio={ratioOf(formatOf(prefs))}
+        shape={stateShape(status)}
+        title={name}
+        rating={prefs.rating}
+        facts={[
+          READ_STATUS_OPTIONS.find((option) => option.value === status)?.label,
+          prefs.kind ? KIND_LABEL[prefs.kind] : null,
+          `${series.chapters.length} ${partsOf(series, series.chapters.length)}`,
+          series.source,
+          trackLink ? `Comick: ${trackLink.title}` : null,
+          last ? `zuletzt ${last}` : null,
+        ]}
+        notes={prefs.notes}
+        tags={prefs.tags}
+        next={unread === 0 ? 'Alles gelesen' : next ? chapterLabel(next, nextIndex).label : ''}
+        share={series.chapters.length ? `${Math.round((read / series.chapters.length) * 100)} %` : null}
+        bar={<ProgressBar fraction={series.chapters.length ? read / series.chapters.length : 0} label={`${name}: gelesen`} thick />}
+        counted={`${read} von ${series.chapters.length} gelesen`}
+        left={stand && !isFinished(stand) ? `Seite ${stand.page + 1} von ${stand.total}` : unread > 0 && read > 0 ? `noch ${unread} ${partsOf(series, unread)}` : null}
+        primary={
+          next ? (
+            <Button onClick={() => onRead(nextIndex)}>
+              {stand && !isFinished(stand) ? `Weiterlesen: ${chapterLabel(next, nextIndex).label}` : `Lesen: ${chapterLabel(next, nextIndex).label}`}
+            </Button>
+          ) : undefined
+        }
+        actions={
+          <>
+            {next ? (
+              <Button size="sm" variant="quiet" className="flex-1 whitespace-nowrap" onClick={() => mark([next], true)}>
+                {chapterLabel(next, nextIndex).label} gelesen
               </Button>
-              {isBook(series) ? null : (
-                <Button variant="quiet" onClick={() => setTracking(true)}>
-                  Tracking
-                </Button>
-              )}
-              <MoreMenu align="left" size="md">
-                <MenuItem onClick={() => mark(series.chapters, true)}>Alle als gelesen markieren</MenuItem>
-                <MenuItem onClick={() => mark(series.chapters, false)}>Alle als ungelesen markieren</MenuItem>
-                {onMigrate ? <MenuItem onClick={onMigrate}>Migrieren …</MenuItem> : null}
-                <MenuItem onClick={() => setSeriesPrefs(series.title, { archive: { state: archived ? 'out' : 'in', at: Date.now() } })}>{archived ? 'Aus dem Archiv holen' : 'Archivieren'}</MenuItem>
-                <LockItem locked={Boolean(prefs.locked)} onChange={(locked) => setSeriesPrefs(series.title, { locked: locked || undefined })} />
-              </MoreMenu>
-            </div>
+            ) : null}
+            <Button size="sm" variant="quiet" className="flex-1" onClick={() => setEditing(true)}>
+              Bearbeiten
+            </Button>
+            {isBook(series) ? null : (
+              <Button size="sm" variant="quiet" className="flex-1" onClick={() => setTracking(true)}>
+                Tracking
+              </Button>
+            )}
+            <MoreMenu align="right">
+              <MenuItem onClick={() => mark(series.chapters, true)}>Alle als gelesen markieren</MenuItem>
+              <MenuItem onClick={() => mark(series.chapters, false)}>Alle als ungelesen markieren</MenuItem>
+              {onMigrate ? <MenuItem onClick={onMigrate}>Migrieren …</MenuItem> : null}
+              <MenuItem onClick={() => setSeriesPrefs(series.title, { archive: { state: archived ? 'out' : 'in', at: Date.now() } })}>{archived ? 'Aus dem Archiv holen' : 'Archivieren'}</MenuItem>
+              <LockItem locked={Boolean(prefs.locked)} onChange={(locked) => setSeriesPrefs(series.title, { locked: locked || undefined })} />
+            </MoreMenu>
+          </>
+        }
+      >
+        {archived ? (
+          <div data-archived>
+            <HeadNote
+              actions={
+                <button type="button" onClick={() => setSeriesPrefs(series.title, { archive: { state: 'out', at: Date.now() } })} className="press font-semibold text-ink underline underline-offset-[3px]">
+                  Zurückholen
+                </button>
+              }
+            >
+              Im Archiv — {REASON_TEXT[archived]}.
+            </HeadNote>
           </div>
-          {/* The series in figures, beside it on a wide screen. */}
-          <div className="hidden shrink-0 self-stretch border-l border-line pl-[28px] lg:flex lg:w-[240px] lg:flex-col lg:justify-end xl:w-[280px]">
-            <Figures
-              items={[
-                { value: `${read}/${series.chapters.length}`, label: `${partsOf(series, series.chapters.length)} gelesen` },
-                { value: String(unread), label: 'ungelesen' },
-                ...(stand && !isFinished(stand) ? [{ value: `${stand.page + 1}/${stand.total}`, label: isBook(series) ? 'Seite im Band' : 'Seite im Kapitel' }] : []),
-                ...(last ? [{ value: last, label: 'zuletzt gelesen' }] : []),
-              ]}
-            />
-          </div>
-        </div>
-      </SeriesStage>
+        ) : null}
+      </SeriesHead>
 
       {bookmarks.length > 0 ? (
         <section aria-label="Lesezeichen" data-series-bookmarks className="flex flex-col gap-[12px]">
-          <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
+          <h3 className="m-0 flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading font-semibold text-ink">
             Lesezeichen
-            <span className="value text-small text-muted">{bookmarks.length}</span>
+            <span className="value text-small font-normal text-prose">{bookmarks.length}</span>
           </h3>
           <ul className="m-0 flex max-w-none list-none flex-col p-0">
             {bookmarks.map((entry) => {
@@ -901,42 +797,47 @@ export function SeriesPage({
       ) : null}
 
       <section aria-label={partsOf(series, 2)} className="flex flex-col gap-[14px]">
-        <h3 className="flex items-baseline gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
+        <h3 className="m-0 flex items-baseline gap-[10px] text-subheading font-semibold text-ink">
           {partsOf(series, 2)}
-          <span className="value text-small text-muted">{series.chapters.length}</span>
+          <span className="value text-small font-normal text-prose">{series.chapters.length}</span>
         </h3>
-        {/* In columns on a wide screen, read down each one: a long list of chapters across the whole width was one thin line per row. */}
-        <ol className="m-0 max-w-none list-none gap-x-[32px] p-0 sm:columns-2 2xl:columns-3">
+        {/* A chapter is a number, a day and a tick: tiles side by side (1.3.12), as many as the width holds. In rows across
+            a third of a wide screen each one was a thin line with nothing in its middle. What is read steps back. */}
+        <ol className="m-0 grid max-w-none list-none grid-cols-[repeat(auto-fill,minmax(min(100%,264px),1fr))] gap-[6px] p-0">
           {series.chapters.map((chapter, index) => {
             const chapterStand = stands[standKey(series.title, chapter.title)]
             const finished = isFinished(chapterStand)
+            const midway = Boolean(chapterStand && !finished)
+            const here = index === nextIndex && unread > 0
             const { label, sub } = chapterLabel(chapter, index)
             return (
-              <li key={chapter.id} className="group/row flex max-w-none break-inside-avoid items-center gap-[4px] border-b border-line">
-                <button type="button" onClick={() => onRead(index)} className="press flex min-w-0 flex-1 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft">
-                  <span className={`size-[8px] shrink-0 rounded-pill ${finished ? 'bg-ink' : chapterStand ? 'ring-2 ring-inset ring-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
+              <li
+                key={chapter.id}
+                className={`cv-chapter group/row relative flex max-w-none items-center overflow-hidden rounded-nav ${here ? 'bg-panel-mid' : finished ? 'hover:bg-panel-soft' : 'bg-panel-soft hover:bg-panel-mid'}`}
+              >
+                <button type="button" onClick={() => onRead(index)} className="press flex min-w-0 flex-1 items-center gap-[10px] self-stretch py-[8px] pl-[12px] pr-[4px] text-left focus-visible:-outline-offset-2">
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className={`truncate text-small ${finished ? 'text-muted' : 'font-medium text-ink'}`}>{label}</span>
-                    {sub || dates[chapter.id] ? (
-                      <span className="truncate text-micro text-muted">
-                        {sub}
-                        {sub && dates[chapter.id] ? ' · ' : null}
-                        {dates[chapter.id] ? (
-                          <time dateTime={new Date(dates[chapter.id]).toISOString()} title={`Die Datei kam am ${chapterWhen(dates[chapter.id])} — nicht unbedingt der Tag, an dem das Kapitel erschien.`} data-chapter-date>
-                            {chapterAdded(dates[chapter.id])}
-                          </time>
-                        ) : null}
-                      </span>
-                    ) : null}
+                    <span className={`truncate text-small ${finished ? 'text-prose' : 'font-semibold text-ink'}`} title={sub ? `${label} · ${sub}` : undefined}>
+                      {label}
+                    </span>
+                    <span className="truncate text-micro text-prose">
+                      {sub}
+                      {sub && (dates[chapter.id] || finished || midway) ? ' · ' : null}
+                      {dates[chapter.id] && !finished && !midway ? (
+                        <time dateTime={new Date(dates[chapter.id]).toISOString()} title={`Die Datei kam am ${chapterWhen(dates[chapter.id])} — nicht unbedingt der Tag, an dem das Kapitel erschien.`} data-chapter-date>
+                          {chapterAdded(dates[chapter.id])}
+                        </time>
+                      ) : null}
+                      {finished ? 'gelesen' : midway && chapterStand ? `Seite ${chapterStand.page + 1} von ${chapterStand.total}` : null}
+                    </span>
                   </span>
-                  <span className="value shrink-0 text-micro text-muted">{finished ? 'gelesen' : chapterStand ? `Seite ${chapterStand.page + 1} von ${chapterStand.total}` : ''}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => mark(series.chapters.slice(0, index + 1), true)}
                   aria-label={`Alles bis ${label} als gelesen markieren`}
                   title="Alles bis hierher als gelesen markieren"
-                  className="press shrink-0 rounded-nav px-[8px] py-[6px] text-micro text-muted opacity-0 hover:bg-panel-soft hover:text-ink focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100"
+                  className="press shrink-0 rounded-nav px-[7px] py-[6px] text-micro text-prose opacity-0 hover:text-ink hover:underline focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100"
                 >
                   bis hier
                 </button>
@@ -945,10 +846,11 @@ export function SeriesPage({
                   onClick={() => mark([chapter], !finished)}
                   aria-label={finished ? `${label} als ungelesen markieren` : `${label} als gelesen markieren`}
                   title={finished ? 'Als ungelesen markieren' : 'Als gelesen markieren'}
-                  className="press shrink-0 rounded-nav px-[8px] py-[6px] text-small text-prose hover:bg-panel-soft hover:text-ink"
+                  className={`press mr-[8px] flex size-[28px] shrink-0 items-center justify-center rounded-pill ${finished ? 'text-ink hover:bg-panel-mid' : 'text-transparent ring-1 ring-inset ring-rule hover:bg-canvas hover:text-ink pointer-coarse:text-prose'}`}
                 >
-                  {finished ? '↺' : '✓'}
+                  <CheckIcon />
                 </button>
+                {midway && chapterStand ? <span aria-hidden className="absolute bottom-0 left-0 h-[3px] bg-ink" style={{ width: `${Math.round(((chapterStand.page + 1) / Math.max(1, chapterStand.total)) * 100)}%` }} /> : null}
               </li>
             )
           })}
@@ -964,6 +866,12 @@ export function SeriesPage({
     </div>
   )
 }
+
+const CheckIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden className="size-[13px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3.5 8.4l3 3 6-6.6" />
+  </svg>
+)
 
 const SHORT_DAY = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'short', year: '2-digit' })
 
@@ -996,12 +904,12 @@ export function LesenTable({
   const growing = useGrowingRows(rows.length)
   return (
     <div className="overflow-x-auto rounded-card bg-panel-soft" data-lesen-table>
-      <table className="w-full min-w-[520px] border-collapse text-small">
+      <table className="w-full border-collapse text-small sm:min-w-[520px]">
         <thead>
           <tr className="border-b border-line">
             {head('Titel', 'name')}
             {head('Stand', null, 'hidden sm:table-cell')}
-            {head('Weiter', null)}
+            {head('Weiter', null, 'hidden sm:table-cell')}
             {head('Gelesen', null)}
             {head('Ungelesen', 'unread', 'hidden md:table-cell')}
             {head('Bewertung', 'rating', 'hidden sm:table-cell')}
@@ -1041,7 +949,7 @@ function LesenTableRow({ root, series, stands, chosen, onOpen }: { root: MangaRo
       onClick={onOpen}
       className={`cursor-pointer border-b border-line last:border-b-0 hover:bg-panel-mid/60 ${chosen ? 'bg-panel-mid outline outline-2 -outline-offset-2 outline-ink' : ''}`}
     >
-      <td className="max-w-[320px] px-[10px] py-[7px]">
+      <td className="max-w-[210px] px-[10px] py-[7px] sm:max-w-[320px]">
         <span className="flex min-w-0 items-center gap-[10px]">
           <span ref={holder as React.RefObject<HTMLSpanElement>} aria-hidden className="relative block w-[26px] shrink-0 overflow-hidden rounded-[5px] bg-panel-mid" style={{ aspectRatio: ratioOf(formatOf(prefs)) }}>
             {cover && shownCovers ? <CoverImage src={cover} frame={prefs.coverFrame} /> : null}
@@ -1052,15 +960,17 @@ function LesenTableRow({ root, series, stands, chosen, onOpen }: { root: MangaRo
               event.stopPropagation()
               onOpen()
             }}
-            className="press truncate text-left font-semibold text-ink hover:underline"
+            className="press flex min-w-0 flex-col text-left"
             title={name}
           >
-            {name}
+            <span className="w-full truncate font-semibold text-ink hover:underline">{name}</span>
+            {/* On a phone there is no column for it: where one stands goes under the name. */}
+            <span className="w-full truncate text-micro text-prose sm:hidden">{stateLine}</span>
           </button>
         </span>
       </td>
       <td className="hidden px-[10px] py-[7px] text-prose sm:table-cell">{statusLabel}</td>
-      <td className="px-[10px] py-[7px] text-prose">
+      <td className="hidden px-[10px] py-[7px] text-prose sm:table-cell">
         <span className="flex items-center gap-[6px] whitespace-nowrap">
           {unread === 0 ? <RowMark state="done" /> : null}
           {stateLine}

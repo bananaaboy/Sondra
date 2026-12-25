@@ -1222,6 +1222,13 @@ table,
   overflow-clip-margin: 8px;
 }
 
+/* A chapter on a series' page: a series can have a thousand. */
+@utility cv-chapter {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 54px;
+  overflow-clip-margin: 6px;
+}
+
 /* --- Books („Lesen“, EPUB, 1.3.10) ---------------------------------------
    The book's own stylesheet is never applied: what of it carries meaning
    (italic, centred …) is set on the elements by `lib/bookPage.ts`. This is

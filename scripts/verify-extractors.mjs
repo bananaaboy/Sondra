@@ -391,6 +391,35 @@ const server = http.createServer((req, res) => {
     `)
   }
 
+  // Reasons for „nothing found“ (1.3.12). An older site: the film only under /filme/, everything else sent on to the series.
+  if (p === '/anime/alte-seite/filme/film-2') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    return res.end(`
+      <h1 itemprop="name"><span>Alte Seite</span></h1>
+      <ul><li class="episodeLink102" data-lang-key="1" data-link-target="/redirect/101"><a href="/redirect/101"><h4>VOE</h4></a></li></ul>
+    `)
+  }
+  if (p.startsWith('/anime/alte-seite/')) {
+    res.writeHead(302, { Location: '/anime/alte-seite' })
+    return res.end()
+  }
+  if (p === '/anime/alte-seite') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    return res.end('<h1 itemprop="name"><span>Alte Seite</span></h1><a href="/anime/solo-leveling/staffel-1/episode-1">Folge 1</a>')
+  }
+  if (p.startsWith('/anime/gesperrt/')) {
+    res.writeHead(403, { 'Content-Type': 'text/html' })
+    return res.end('<html><title>DDoS-Guard</title></html>')
+  }
+  if (p.startsWith('/anime/robotertest/')) {
+    res.writeHead(200, { 'Content-Type': 'text/html' })
+    return res.end('<html><title>DDoS-Guard</title><body><script src="/.well-known/ddos-guard/js"></script>Checking your browser</body></html>')
+  }
+  if (p === '/anime/leer/staffel-1/episode-3') {
+    res.writeHead(200, { 'Content-Type': 'text/html' })
+    return res.end('<h1 itemprop="name"><span>Leer</span></h1><p>Staffel 1 Episode 3</p><a href="/anime/solo-leveling/staffel-1/episode-1">Folge 1</a>')
+  }
+
   // Modern 2026 AniWorld Season Mock (episode-row onclick, empty German title fallback to English)
   if (p === '/anime/solo-leveling/staffel-2') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
@@ -670,6 +699,33 @@ check('Podcast: Episode 1 URL', parsedRss?.items?.[0]?.url, 'https://storage.exa
 
   const legacyFilmFallback = await extractAniworld(`${serverBase}/anime/stream/solo-leveling/filme/film-1`)
   check('AniWorld 2026: Altes /filme/film-1 fällt auf staffel-0/episode-1 zurück', legacyFilmFallback?.title, 'Solo Leveling - Film 1 - ReAwakening')
+
+  // Why nothing was found, one reason each — and never another episode instead.
+  const why = async (path) => {
+    const report = {}
+    const found = await extractAniworld(`${serverBase}${path}`, { report })
+    return found ? `gefunden: ${found.title}` : (report.reason ?? 'kein Grund')
+  }
+  const otherWay = await extractAniworld(`${serverBase}/anime/alte-seite/staffel-0/episode-2`)
+  check('Film: /staffel-0/episode-2 fällt auf /filme/film-2 zurück, auch nach einer Weiterleitung zur Serie', `${otherWay?.season} ${otherWay?.episode} ${Boolean(otherWay?.url)}`, '0 2 true')
+  check('Film, den es nirgends gibt: sagt das, statt Staffel 1 Folge 1 zu nehmen', await why('/anime/alte-seite/staffel-0/episode-9'), 'not-there')
+  check('Folge, die es nicht gibt (404)', await why('/anime/solo-leveling/staffel-1/episode-99'), 'not-there')
+  check('Seite weist die Anfrage ab (403)', await why('/anime/gesperrt/staffel-1/episode-1'), 'site-blocked')
+  check('Robotertest statt der Seite', await why('/anime/robotertest/staffel-1/episode-1'), 'site-blocked')
+  check('Seite ohne Stream', await why('/anime/leer/staffel-1/episode-3'), 'no-hosters')
+  {
+    const report = {}
+    await extractAniworld('http://127.0.0.1:1/anime/x/staffel-1/episode-1', { report })
+    check('Seite nicht zu erreichen', report.reason, 'unreachable')
+    const listReport = {}
+    await extractAniworldSeason(`${serverBase}/anime/gesperrt/staffel-1`, { report: listReport })
+    check('Folgenliste abgewiesen', listReport.reason, 'site-blocked')
+  }
+  const { missed } = await import('../api/resolve.js')
+  const texts = ['not-there', 'no-hosters', 'site-blocked', 'unreachable', 'site-error', undefined].map((reason) => missed('https://aniworld.to/anime/x/staffel-0/episode-1', { reason }))
+  check('Jeder Grund hat seinen eigenen Satz', new Set(texts.map((entry) => entry.message)).size, 6)
+  check('Kein Satz des Servers schickt in die Windows-App', texts.some((entry) => /Windows-App|Brücke/.test(entry.message)), false)
+  check('Ein Film heisst Film', /diesen Film/.test(texts[0].message), true)
 
   const modernSeason = await extractAniworldSeason(`${serverBase}/anime/solo-leveling/staffel-2`)
   check('AniWorld 2026 Staffel: Extraktion erfolgreich', Boolean(modernSeason), true)

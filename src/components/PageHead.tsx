@@ -43,7 +43,7 @@ export function PageHead({
           </p>
         ) : null}
         {facts && facts.length > 0 ? (
-          <p className="m-0 mt-[8px] flex flex-wrap gap-x-[16px] gap-y-[2px] text-small text-prose" data-page-facts>
+          <p className="m-0 mt-[8px] flex max-w-none flex-wrap gap-x-[16px] gap-y-[2px] text-small text-prose" data-page-facts>
             {facts.map((fact) => (
               <span key={fact.label}>
                 <span className="value font-semibold text-ink">{fact.value}</span> {fact.label}

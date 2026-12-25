@@ -65,8 +65,8 @@ function GateLine({ area }: { area: VaultArea }) {
   if (news) {
     const seen = () => (scopeNewsSeen(), setNews(false))
     return (
-      <p role="status" className="m-0 flex flex-wrap items-center gap-x-[14px] gap-y-[4px] text-small text-prose" data-vault-news>
-        <span className="min-w-0 flex-1 basis-[280px]">
+      <p role="status" className="m-0 flex max-w-none flex-wrap items-center gap-x-[14px] gap-y-[4px] text-small text-prose" data-vault-news>
+        <span className="min-w-0">
           <strong className="text-ink">Neu:</strong> Mit Merkliste, Kalender und „Lesen“ sind jetzt auch Galerie, Ordner und Geräte gesperrt.
         </span>
         <button type="button" className={link} onClick={() => (seen(), openSettings('pin'))}>
@@ -91,8 +91,8 @@ function GateLine({ area }: { area: VaultArea }) {
     setHint(false)
   }
   return (
-    <p className="m-0 flex flex-wrap items-center gap-x-[14px] gap-y-[4px] text-small text-prose" data-vault-hint>
-      <span className="min-w-0 flex-1 basis-[280px]">Merkliste, „Lesen“, Galerie und mehr lassen sich sperren — mit Muster, PIN oder Passwort.</span>
+    <p className="m-0 flex max-w-none flex-wrap items-center gap-x-[14px] gap-y-[4px] text-small text-prose" data-vault-hint>
+      <span className="min-w-0">Merkliste, „Lesen“, Galerie und mehr lassen sich sperren — mit Muster, PIN oder Passwort.</span>
       <button type="button" className={link} onClick={() => openSettings('pin')}>
         Sperre einrichten …
       </button>

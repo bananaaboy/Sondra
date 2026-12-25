@@ -2,6 +2,20 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.12",
+      "date": "2026-12-25",
+      "items": [
+        "Die Seite einer Serie ist neu, in der Merkliste und in „Lesen“: links das Cover, daneben Name, Angaben, Text und Schlagwörter, rechts auf einer eigenen Fläche, was als Nächstes kommt — die Folge oder das Kapitel, wie weit Sie sind (je Staffel ein Stück), und der Knopf zum Weiterschauen. Nichts steht mehr doppelt da.",
+        "Staffeln ohne eigenes Bild sind Karten mit einem Strich je Folge statt sechsmal dasselbe Cover. Kapitel stehen als kleine Kacheln nebeneinander: Gelesenes tritt zurück, ein angefangenes Kapitel zeigt, wie weit Sie sind.",
+        "Drei der fünf Ansichten sind neu gemacht: „Als Poster“ beginnt mit dem, was gerade läuft, auf breiten Karten, darunter die übrigen als Regale nebeneinander. „Kompakt“ ist ein Verzeichnis in Spalten, eine Zeile je Serie. „Als Liste“ zeigt die ganze Serie als Balken mit ihren Staffeln. Kacheln und Tabelle bleiben, die Tabelle passt jetzt auch aufs Handy.",
+        "Die Ansicht wechseln Sie direkt über der Liste statt hinter „Mehr“. Ordnung, „Nur offene Folgen“ und Schlagwörter stehen im neuen Menü „Filter“; was gewählt ist, steht als Pille darunter und geht mit einem Klick wieder weg.",
+        "„Kein aktiver Stream“ war eine Meldung für alles. Jetzt steht da, woran es liegt: Die Seite kennt die Folge nicht, sie führt keinen Stream, sie lässt die Anfrage nicht durch oder sie war nicht zu erreichen — und was hier hilft. In der Windows-App rät Sondra nicht mehr zur Windows-App.",
+        "Filme aus der Merkliste werden an beiden Adressen gesucht, an denen AniWorld sie führt. Gibt es einen Film oder eine Folge dort nicht, spielt nicht mehr still die erste Folge der Serie.",
+        "Beim direkten Abspielen gilt jetzt auch Ihre Reihenfolge der Sprachen.",
+        "„Bis wohin?“ beginnt nicht mehr bei einem Ziel, das schon erreicht ist."
+      ]
+    },
+    {
       "version": "1.3.11",
       "date": "2026-12-24",
       "items": [

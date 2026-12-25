@@ -4,6 +4,7 @@
  * poster that is only a name.
  */
 
+import { shapePath } from '../lib/shapes'
 import { ShapeMark, stateShape } from './ShapeArt'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -18,12 +19,18 @@ export function ProgressBar({ fraction, label, thick = false }: { fraction: numb
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
-      className={`block w-full overflow-hidden rounded-pill bg-panel-strong ${thick ? 'h-[6px]' : 'h-[4px]'}`}
+      className={`block w-full overflow-hidden rounded-pill bg-rule/80 ${thick ? 'h-[6px]' : 'h-[4px]'}`}
     >
       <span className="block h-full rounded-pill bg-ink transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-settle)]" style={{ width: `${Math.round((fraction ?? 0) * 100)}%` }} />
     </span>
   )
 }
+
+const Caret = () => (
+  <svg viewBox="0 0 16 16" aria-hidden className="size-[12px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 6l4 4 4-4" />
+  </svg>
+)
 
 /**
  * „Mehr“: what is not needed every day, in one place that opens from its
@@ -31,7 +38,22 @@ export function ProgressBar({ fraction, label, thick = false }: { fraction: numb
  * Closes on a click beside it and on Escape.
  */
 /** `label` (1.2.19): what the button says, when it is not „Mehr“ — a chapter's „✓ In Drive“ that opens its actions. */
-export function MoreMenu({ children, align = 'right', size = 'sm', label }: { children: ReactNode; align?: 'left' | 'right'; size?: 'sm' | 'md'; label?: ReactNode }) {
+/** `pill` (1.3.12): the button is one of the bar's pills, in ink while `active`. */
+export function MoreMenu({
+  children,
+  align = 'right',
+  size = 'sm',
+  label,
+  pill = false,
+  active = false,
+}: {
+  children: ReactNode
+  align?: 'left' | 'right'
+  size?: 'sm' | 'md'
+  label?: ReactNode
+  pill?: boolean
+  active?: boolean
+}) {
   const [open, setOpen] = useState(false)
   const [spot, setSpot] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
   const [host, setHost] = useState<HTMLElement | null>(null)
@@ -110,12 +132,17 @@ export function MoreMenu({ children, align = 'right', size = 'sm', label }: { ch
   }, [open, place])
   return (
     <span ref={box} className="relative">
-      <Button type="button" size={size} variant="quiet" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {label ?? 'Mehr'}
-        <svg viewBox="0 0 16 16" aria-hidden className="size-[12px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 6l4 4 4-4" />
-        </svg>
-      </Button>
+      {pill ? (
+        <button type="button" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((value) => !value)} className={`${pillClass(active)} min-h-[34px]`}>
+          {label ?? 'Mehr'}
+          <Caret />
+        </button>
+      ) : (
+        <Button type="button" size={size} variant="quiet" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          {label ?? 'Mehr'}
+          <Caret />
+        </Button>
+      )}
       {open
         ? createPortal(
             <div
@@ -143,16 +170,27 @@ export function MenuItem({ children, onClick, pressed }: { children: ReactNode; 
   return (
     <button type="button" data-closes={pressed === undefined ? '' : undefined} aria-pressed={pressed} onClick={onClick} className={`${MENU_ITEM} flex items-center justify-between gap-[10px]`}>
       {children}
-      {pressed === undefined ? null : <span className="value text-micro text-prose">{pressed ? 'an' : 'aus'}</span>}
+      {pressed === undefined ? null : <span aria-hidden className="value text-micro text-prose">{pressed ? 'an' : 'aus'}</span>}
     </button>
   )
 }
 
-/** A poster without a cover: the name itself, set on the tint. */
-export function NamePoster({ title, large = false }: { title: string; large?: boolean }) {
+/** A poster without a cover: the name itself, set on the tint, as large as the poster allows. */
+export function NamePoster({ title }: { title: string }) {
   return (
-    <span aria-hidden className={`absolute inset-0 flex items-center justify-center p-[12%] text-center font-semibold leading-[1.15] text-ink/45 ${large ? 'text-heading-sm' : 'text-subheading'}`}>
-      <span className="line-clamp-4 break-words">{title}</span>
+    <span aria-hidden className="absolute inset-0 flex items-center justify-center p-[10%] text-center font-semibold leading-[1.2] text-ink/70 [container-type:inline-size]">
+      <span className="line-clamp-5 text-[length:clamp(11px,12cqi,26px)] [overflow-wrap:anywhere] hyphens-auto">{title}</span>
+    </span>
+  )
+}
+
+/** The rating as a mark on a cover. */
+export function RatingBadge({ value }: { value?: number }) {
+  if (!value) return null
+  return (
+    <span className="pointer-events-none absolute right-[8px] top-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/90 px-[6px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">
+      <span className="text-stage-accent">★</span>
+      <span>{value}</span>
     </span>
   )
 }
@@ -259,7 +297,7 @@ function ViewIcon({ view }: { view: MerkView }) {
 
 export function ViewChoice({ value, onChange }: { value: MerkView; onChange: (view: MerkView) => void }) {
   return (
-    <span role="radiogroup" aria-label="Ansicht" data-view-choice className="inline-flex shrink-0 rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line">
+    <span role="radiogroup" aria-label="Ansicht" data-view-choice className="inline-flex shrink-0 rounded-nav bg-panel-soft p-[3px]">
       {MERK_VIEWS.map((option) => {
         const on = value === option
         return (
@@ -272,7 +310,7 @@ export function ViewChoice({ value, onChange }: { value: MerkView; onChange: (vi
             title={VIEW_LABELS[option]}
             data-view={option}
             onClick={() => onChange(option)}
-            className={`press grid h-[28px] w-[34px] place-items-center rounded-[7px] ${on ? 'bg-ink text-on-ink' : 'text-prose hover:bg-panel-soft hover:text-ink'}`}
+            className={`press grid h-[28px] w-[34px] place-items-center rounded-[7px] ${on ? 'bg-ink text-on-ink' : 'text-prose hover:bg-panel-mid hover:text-ink'}`}
           >
             <ViewIcon view={option} />
           </button>
@@ -363,59 +401,364 @@ export function StatusGlyph({ status, className = 'size-[16px]' }: { status: She
   )
 }
 
-/**
- * The first slot of a group on the shelf: a divider card, as in a record shop. The groups no longer
- * stand one under the other, each in a row of its own that ended after two posters and left the rest
- * of a wide screen bare; they follow each other on one shelf, and this card says where one begins.
- */
-export function ShelfDivider({ label, count, status }: { label: string; count: number; status: ShelfStatus }) {
-  const activeInk = status === 'watching' || status === 'ongoing' || status === 'reading'
+/* What follows was drawn anew in 1.3.12 („die Ansichten sind alle ausser zwei …“): Kacheln and Tabelle stayed, posters,
+   compact and list were rebuilt, and so was the head of a series' page. Both lists hand in what they know; how it looks
+   is decided once, here. */
+
+/** The head of a group: its shape, its name, how many — and one line under it that is as wide as what it heads. */
+export function ShelfHead({ label, count, status }: { label: string; count: number; status: ShelfStatus }) {
+  const going = status === 'watching' || status === 'ongoing' || status === 'reading'
   return (
-    <h3 className="m-0 flex min-h-[148px] flex-col justify-between self-stretch rounded-card bg-panel-soft p-[14px] text-ink ring-1 ring-inset ring-line">
-      <ShapeMark shape={stateShape(status)} tint={activeInk ? 'bg-ink text-on-ink' : 'bg-panel-mid'} className={`size-[38px] ${activeInk ? 'text-on-ink' : 'text-ink'}`}>
-        <StatusGlyph status={status} />
-      </ShapeMark>
-      <span className="flex flex-col gap-[2px]">
-        <span className="value text-heading-sm font-semibold leading-none">{count}</span>
-        <span className="text-body font-semibold">{label}</span>
-      </span>
+    <h3 className="m-0 flex min-w-0 items-center gap-[9px] border-b border-line pb-[9px] text-body font-semibold text-ink">
+      <ShapeMark shape={stateShape(status)} tint={going ? 'bg-ink' : 'bg-muted'} className="size-[13px]" />
+      <span className="truncate">{label}</span>
+      <span className="value text-small font-normal text-prose">{count}</span>
     </h3>
   )
 }
 
+export interface ShelfGroup {
+  value: ShelfStatus
+  label: string
+  count: number
+  children: ReactNode
+}
+
 /**
- * One series one is in the middle of: the poster, where it stands, how far, and the step forward
- * right there — the band at the top of both lists. Clicking anywhere else on the card opens the series.
+ * Posters, group after group. A group takes as many columns as it has posters, so two short ones („Pausiert“ with three,
+ * „Abgebrochen“ with two) stand side by side under their own heads instead of each leaving most of a wide row bare —
+ * and no card stands between the posters to say where a group begins.
+ */
+export function Shelves({ groups, min = 164, minPhone = 150, gap = 16 }: { groups: ShelfGroup[]; min?: number; minPhone?: number; gap?: number }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [columns, setColumns] = useState(0)
+  useLayoutEffect(() => {
+    const node = box.current
+    if (!node) return undefined
+    const measure = () => {
+      const width = node.clientWidth
+      const wanted = width < 600 ? minPhone : min
+      setColumns(Math.max(2, Math.floor((width + gap) / (wanted + gap))))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [min, minPhone, gap])
+  return (
+    <div ref={box} className="grid gap-y-[34px]" style={{ gridTemplateColumns: `repeat(${columns || 1}, minmax(0, 1fr))`, columnGap: gap }}>
+      {columns
+        ? groups.map((group) => {
+            const span = Math.min(columns, Math.max(1, group.count))
+            return (
+              <section key={group.value} aria-label={group.label} className="flex min-w-0 flex-col gap-[14px]" style={{ gridColumn: `span ${span}` }}>
+                <ShelfHead label={group.label} count={group.count} status={group.value} />
+                <div className="rise-list grid items-end gap-y-[24px]" style={{ gridTemplateColumns: `repeat(${span}, minmax(0, 1fr))`, columnGap: gap }}>
+                  {group.children}
+                </div>
+              </section>
+            )
+          })
+        : null}
+    </div>
+  )
+}
+
+/** „32/48“ until the pointer or the keyboard comes near; then the steps one can take from here. A finger always sees the steps. */
+function CountOrSteps({ count, steps, ground = 'bg-canvas' }: { count: string; steps?: ReactNode; ground?: string }) {
+  if (!steps) return <span className="value shrink-0 text-micro text-prose">{count}</span>
+  return (
+    <span className="relative flex shrink-0 items-center">
+      <span className="value text-micro text-prose group-focus-within:opacity-0 group-hover:opacity-0 pointer-coarse:hidden">{count}</span>
+      <span className={`absolute right-0 flex items-center gap-[4px] pl-[8px] opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:static pointer-coarse:pl-0 pointer-coarse:opacity-100 ${ground}`}>{steps}</span>
+    </span>
+  )
+}
+
+/** A step on a tile: „+1“, or the triangle that plays. */
+export function StepButton({ onClick, label, title = label, solid = false, children, ...rest }: { onClick: () => void; label: string; title?: string; solid?: boolean; children: ReactNode; tabIndex?: number }) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      onClick={(event) => {
+        event.stopPropagation()
+        onClick()
+      }}
+      aria-label={label}
+      title={title}
+      className={`press grid h-[24px] min-w-[32px] shrink-0 place-items-center rounded-pill px-[8px] text-micro font-semibold pointer-coarse:h-[30px] pointer-coarse:min-w-[38px] ${
+        solid ? 'bg-ink text-on-ink hover:bg-ink-hover' : 'bg-panel-mid text-ink hover:bg-ink hover:text-on-ink'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** What both lists hand in for one series; each view takes from it what it shows. */
+export interface SeriesFace {
+  title: string
+  /** The cover, or null — then the name stands in its place. */
+  poster: ReactNode | null
+  /** Seen by whoever makes the cover once it nears the screen („Lesen“). */
+  holder?: React.Ref<HTMLElement>
+  ratio: string
+  rating?: number
+  /** Where one stands, or — before the first and after the last episode — how much there is. */
+  line: ReactNode
+  fraction: number | null
+  /** „32/48“ */
+  count: string
+  /** What a screen reader hears of the tile. */
+  label: string
+  steps?: ReactNode
+  onOpen: () => void
+}
+
+/** A poster of the shelf: the picture, how far one is along its foot, and two short lines under it. */
+export function PosterTile({ face, focused = false, root, tabbable = true }: { face: SeriesFace; focused?: boolean; root?: React.HTMLAttributes<HTMLDivElement>; tabbable?: boolean }) {
+  const under = face.fraction !== null && face.fraction > 0 && face.fraction < 1
+  return (
+    <div {...root} className="group flex min-w-0 flex-col gap-[9px] rounded-card text-left outline-none">
+      <button
+        ref={face.holder as React.Ref<HTMLButtonElement>}
+        type="button"
+        tabIndex={tabbable ? undefined : -1}
+        onClick={face.onOpen}
+        aria-label={face.label}
+        // The keyboard's place is a ring round the poster, not round the whole column, and never after a click.
+        className={`press relative block w-full overflow-hidden rounded-card text-left ${face.poster ? 'bg-stage' : 'bg-panel-mid'} ${
+          focused ? 'ring-2 ring-ink ring-offset-2 ring-offset-canvas' : 'group-focus-visible:ring-2 group-focus-visible:ring-ink group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-canvas'
+        }`}
+        style={{ aspectRatio: face.ratio }}
+      >
+        {face.poster ?? <NamePoster title={face.title} />}
+        <RatingBadge value={face.rating} />
+        {under ? (
+          <span aria-hidden className="absolute inset-x-0 bottom-0 h-[5px] bg-stage/75">
+            <span className="block h-full bg-stage-accent" style={{ width: `${Math.max(3, Math.round((face.fraction ?? 0) * 100))}%` }} />
+          </span>
+        ) : null}
+      </button>
+      <div className="flex min-w-0 flex-col gap-[1px] px-[1px]">
+        <button type="button" tabIndex={-1} onClick={face.onOpen} title={face.title} className="press truncate text-left text-small font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline">
+          {face.title}
+        </button>
+        <span className="flex min-h-[24px] min-w-0 items-center justify-between gap-[8px] text-micro text-prose pointer-coarse:min-h-[30px]">
+          <span className="truncate">{face.line}</span>
+          <CountOrSteps count={face.count} steps={face.steps} />
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * „Kompakt“: as many series on one screen as go — a small cover, the name, where one stands, the count. The line under
+ * an entry is its progress: it fills as far as one is.
+ */
+export function CompactEntry({ face, focused = false, root, tabbable = true }: { face: SeriesFace; focused?: boolean; root?: React.HTMLAttributes<HTMLDivElement>; tabbable?: boolean }) {
+  return (
+    <div
+      {...root}
+      onClick={face.onOpen}
+      className={`group relative flex h-[58px] min-w-0 cursor-pointer items-center gap-[11px] rounded-t-[8px] pr-[4px] text-left outline-none hover:bg-panel-soft ${focused ? 'ring-2 ring-inset ring-ink' : 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink'}`}
+    >
+      <span ref={face.holder as React.Ref<HTMLSpanElement>} aria-hidden className={`relative block h-[46px] w-[32px] shrink-0 overflow-hidden rounded-[5px] ${face.poster ? 'bg-stage' : 'bg-panel-mid'}`}>
+        {face.poster ?? <span className="absolute inset-0 grid place-items-center text-small font-semibold text-ink/70">{face.title.trim().slice(0, 1)}</span>}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <button
+          type="button"
+          tabIndex={tabbable ? undefined : -1}
+          onClick={(event) => {
+            event.stopPropagation()
+            face.onOpen()
+          }}
+          aria-label={face.label}
+          title={face.title}
+          className="press truncate text-left text-small font-semibold leading-snug text-ink"
+        >
+          {face.title}
+        </button>
+        <span className="truncate text-micro text-prose">{face.line}</span>
+      </span>
+      <CountOrSteps count={face.count} steps={face.steps} ground="bg-panel-soft pointer-coarse:bg-transparent" />
+      <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-line">
+        <span className="block h-full bg-ink" style={{ width: `${Math.round((face.fraction ?? 0) * 100)}%` }} />
+      </span>
+    </div>
+  )
+}
+
+/** The entries of „Kompakt“ under their group's head, in as many columns as go. */
+export function CompactShelf({ group }: { group: ShelfGroup }) {
+  return (
+    <section aria-label={group.label} className="flex min-w-0 flex-col gap-[4px]">
+      <h3 className="m-0 flex items-center gap-[9px] text-body font-semibold text-ink">
+        <ShapeMark shape={stateShape(group.value)} tint={['watching', 'ongoing', 'reading'].includes(group.value) ? 'bg-ink' : 'bg-muted'} className="size-[13px]" />
+        {group.label}
+        <span className="value text-small font-normal text-prose">{group.count}</span>
+      </h3>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,290px),1fr))] gap-x-[22px]">{group.children}</div>
+    </section>
+  )
+}
+
+/* -- How far, drawn --------------------------------------------------------------------------------------------- */
+
+export interface SeriesSegment {
+  key: string | number
+  /** Under the segment: „2“, „Filme“. */
+  label: string
+  /** For the pointer: „Staffel 2: 9 von 24 gesehen“. */
+  name: string
+  weight: number
+  fraction: number
+  /** How long it is, is not known. */
+  open?: boolean
+  here?: boolean
+}
+
+/** The whole series as one line, a piece for each season, filled as far as it was seen; the season one is in bears its number in ink. */
+export function SegmentBar({ segments, label, thick = false, labels = true }: { segments: SeriesSegment[]; label: string; thick?: boolean; labels?: boolean }) {
+  const total = segments.reduce((sum, part) => sum + part.weight, 0) || 1
+  const share = segments.reduce((sum, part) => sum + part.weight * part.fraction, 0) / total
+  // A piece narrower than its own number says nothing under it.
+  const named = labels && segments.length > 1 && segments.length <= 14
+  // … and one that carries a word („Filme“) gets the room for it, so the word never runs out at the end.
+  const grow = (part: SeriesSegment) => ({ flexGrow: Math.max(part.weight, total / (named && part.label.length > 2 ? 9 : 40)), flexBasis: 0 })
+  return (
+    <span className="flex w-full flex-col gap-[4px]">
+      <span role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} className={`flex w-full gap-[3px] ${thick ? 'h-[10px]' : 'h-[7px]'}`}>
+        {segments.map((part) => (
+          <span
+            key={part.key}
+            title={part.name}
+            className={`h-full min-w-[8px] overflow-hidden rounded-[3px] ${part.open ? 'outline-1 -outline-offset-1 outline-dashed outline-rule' : 'bg-rule/80'}`}
+            style={grow(part)}
+          >
+            <span className="block h-full bg-ink" style={{ width: `${Math.round(part.fraction * 100)}%` }} />
+          </span>
+        ))}
+      </span>
+      {named ? (
+        <span aria-hidden className="flex w-full gap-[3px] text-micro leading-none">
+          {segments.map((part) => (
+            <span key={part.key} className={`min-w-[8px] ${part.here ? 'font-semibold text-ink' : 'text-prose'}`} style={grow(part)}>
+              {part.label}
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/** One tick for each episode, the seen ones in ink — a season one can read at a glance. Long ones are a plain bar. */
+export function TickBar({ total, seen, label }: { total: number; seen: readonly number[]; label: string }) {
+  if (total > 52 || total < 2) return <ProgressBar fraction={total ? seen.length / total : 0} label={label} thick />
+  const have = new Set(seen)
+  return (
+    <span role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((seen.length / total) * 100)} className="flex h-[8px] w-full gap-[2px]">
+      {Array.from({ length: total }, (_, index) => (
+        <span key={index} className={`h-full min-w-0 flex-1 rounded-[1.5px] ${have.has(index + 1) ? 'bg-ink' : 'bg-rule/80'}`} />
+      ))}
+    </span>
+  )
+}
+
+/**
+ * „Als Liste“: one series to a line, with room — the cover, the name and where one stands, the series as a line with its
+ * seasons, what is left, and the steps. The bar fills the width that used to lie bare between the name and its figures.
+ */
+export function LineEntry({
+  id,
+  chosen,
+  focused = false,
+  face,
+  tags,
+  note,
+  bar,
+  counted,
+  left,
+  actions,
+}: {
+  id: string
+  chosen: boolean
+  focused?: boolean
+  face: SeriesFace
+  tags?: string[]
+  note?: ReactNode
+  bar: ReactNode
+  counted: string
+  left?: string | null
+  actions?: ReactNode
+}) {
+  return (
+    <li
+      data-pick={id}
+      data-chosen={chosen ? '' : undefined}
+      onClick={face.onOpen}
+      className={`cv-line group grid max-w-none cursor-pointer grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-x-[14px] gap-y-[8px] border-b border-line py-[12px] md:grid-cols-[64px_minmax(180px,360px)_minmax(0,1fr)_auto] md:gap-x-[28px] ${
+        chosen ? 'rounded-nav bg-panel-soft ring-2 ring-inset ring-ink' : focused ? 'rounded-nav ring-2 ring-inset ring-ink' : 'hover:bg-panel-soft/70'
+      }`}
+    >
+      <span ref={face.holder as React.Ref<HTMLSpanElement>} aria-hidden className={`relative row-span-2 block w-full self-start overflow-hidden rounded-[8px] md:row-span-1 ${face.poster ? 'bg-stage' : 'bg-panel-mid'}`} style={{ aspectRatio: face.ratio }}>
+        {face.poster ?? <NamePoster title={face.title} />}
+      </span>
+      <span className="flex min-w-0 flex-col gap-[3px]">
+        <span className="flex min-w-0 items-center gap-[9px]">
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation()
+              face.onOpen()
+            }}
+            aria-label={face.label}
+            title={face.title}
+            className="press truncate text-left text-body font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline"
+          >
+            {face.title}
+          </button>
+          <Stars value={face.rating} size="size-[12px]" />
+        </span>
+        <span className="flex min-w-0 items-center gap-[7px] truncate text-small text-prose">{face.line}</span>
+        {tags && tags.length > 0 ? <span className="hidden truncate text-micro text-muted md:block">{tags.slice(0, 4).join(' · ')}</span> : null}
+        {note ? <span className="truncate text-small text-ink">{note}</span> : null}
+      </span>
+      <span className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-col gap-[7px] md:col-span-1 md:col-start-3 md:row-start-1">
+        {bar}
+        <span className="flex min-w-0 items-baseline justify-between gap-[12px] text-small text-prose">
+          <span className="value shrink-0 text-micro">{counted}</span>
+          {left ? <span className="truncate">{left}</span> : null}
+        </span>
+      </span>
+      <span className="col-start-3 row-start-1 flex min-w-[40px] items-center justify-end gap-[6px] md:col-start-4 md:min-w-[150px]" onClick={(event) => event.stopPropagation()}>
+        {actions}
+      </span>
+    </li>
+  )
+}
+
+/**
+ * One series one is in the middle of, wide enough for the next step: the cover, the name on up to two lines, the episode
+ * that comes next, how far, and the step itself. Clicking anywhere else opens the series.
  */
 export function ContinueCard({
-  poster,
-  ratio,
-  title,
-  rating,
-  line,
-  fraction,
-  progress,
+  face,
   meta,
-  actions,
   note,
-  label,
-  onOpen,
-  focused,
+  actions,
+  focused = false,
   onKeyDown,
   onFocus,
 }: {
-  poster: ReactNode
-  ratio: string
-  title: string
-  rating?: number
-  line: ReactNode
-  fraction: number | null
-  progress: string
+  face: SeriesFace
   meta?: ReactNode
-  actions?: ReactNode
   note?: ReactNode
-  label: string
-  onOpen: () => void
+  actions?: ReactNode
   focused?: boolean
   onKeyDown?: (event: React.KeyboardEvent<HTMLElement>) => void
   onFocus?: (event: React.FocusEvent<HTMLElement>) => void
@@ -424,86 +767,239 @@ export function ContinueCard({
     <div
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button, a, input, select')) return
-        onOpen()
+        face.onOpen()
       }}
-      className={`group grid cursor-pointer grid-cols-[76px_minmax(0,1fr)] gap-[16px] rounded-card bg-panel-soft p-[12px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:grid-cols-[96px_minmax(0,1fr)] ${
+      className={`group grid h-full cursor-pointer grid-cols-[88px_minmax(0,1fr)] gap-[16px] rounded-card bg-panel-soft p-[12px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:grid-cols-[108px_minmax(0,1fr)] sm:gap-[18px] ${
         focused ? 'ring-2 ring-ink' : ''
       }`}
     >
       {/* The poster is the card's own button: the keyboard's way in, and what a screen reader names. */}
       <button
         type="button"
-        onClick={onOpen}
-        aria-label={label}
+        onClick={face.onOpen}
+        aria-label={face.label}
         onFocus={onFocus}
         onKeyDown={onKeyDown}
         className="press relative block w-full self-start overflow-hidden rounded-card bg-panel-mid outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
-        style={{ aspectRatio: ratio }}
+        style={{ aspectRatio: face.ratio }}
       >
-        {poster}
+        <span ref={face.holder as React.Ref<HTMLSpanElement>} className="absolute inset-0">
+          {face.poster ?? <NamePoster title={face.title} />}
+        </span>
+        <RatingBadge value={face.rating} />
       </button>
-      <div className="flex min-w-0 flex-col gap-[8px] py-[2px]">
-        <div className="flex min-w-0 flex-col gap-[2px]">
-          <span className="flex min-w-0 items-center gap-[8px]">
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={onOpen}
-              title={title}
-              className="press truncate text-left text-subheading font-semibold leading-snug text-ink decoration-rule underline-offset-[3px] hover:underline"
-            >
-              {title}
-            </button>
-            <Stars value={rating} size="size-[12px]" />
+      <div className="flex min-w-0 flex-col py-[2px]">
+        <button type="button" tabIndex={-1} onClick={face.onOpen} title={face.title} className="press line-clamp-2 text-left text-body font-semibold leading-[1.25] text-ink decoration-rule underline-offset-[3px] hover:underline">
+          {face.title}
+        </button>
+        <span className="mt-[3px] flex min-w-0 flex-wrap items-center gap-x-[8px] text-small text-prose">{face.line}</span>
+        {note ? <span className="text-small text-ink">{note}</span> : null}
+        <span className="mt-auto flex flex-col gap-[6px] pt-[10px]">
+          <ProgressBar fraction={face.fraction} label={`${face.title}: Fortschritt`} thick />
+          <span className="flex min-w-0 items-baseline justify-between gap-[10px] text-micro text-prose">
+            <span className="value shrink-0">{face.count}</span>
+            {meta ? <span className="truncate">{meta}</span> : null}
           </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[2px] text-small text-prose">{line}</span>
-        </div>
-        <div className="flex flex-col gap-[5px]">
-          <ProgressBar fraction={fraction} label={`${title}: Fortschritt`} thick />
-          <span className="flex flex-wrap items-baseline justify-between gap-x-[10px] gap-y-[2px] text-micro text-prose">
-            <span className="value">{progress}</span>
-            {meta ? <span>{meta}</span> : null}
-          </span>
-        </div>
-        {note ? <div className="text-small text-ink">{note}</div> : null}
-        {actions ? <div className="mt-auto flex flex-wrap items-center gap-[6px] pt-[2px]">{actions}</div> : null}
+          {actions ? <span className="flex flex-wrap items-center gap-[6px] pt-[4px]">{actions}</span> : null}
+        </span>
       </div>
     </div>
   )
 }
 
-/** The figures of a list at a glance: a number, and under it what it counts (read in that order, „4 am Schauen“). */
-export function Figures({ items }: { items: { value: string; label: string }[] }) {
+/* -- The page of one series ------------------------------------------------------------------------------------- */
+
+/** A long text in four lines, the rest one click away; nothing to click when it fits. */
+function FoldedText({ children }: { children: string }) {
+  const box = useRef<HTMLParagraphElement>(null)
+  const [open, setOpen] = useState(false)
+  const [more, setMore] = useState(false)
+  useLayoutEffect(() => {
+    const node = box.current
+    if (!node || open) return undefined
+    const measure = () => setMore(node.scrollHeight > node.clientHeight + 2)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [children, open])
   return (
-    <div className="grid grid-cols-3 gap-x-[16px] gap-y-[14px] sm:flex sm:flex-wrap sm:gap-x-[36px]">
-      {items.map((item) => (
-        <div key={item.label} className="flex min-w-0 flex-col gap-[3px]">
-          <span className="value text-subheading font-semibold leading-none text-ink sm:text-heading-sm">{item.value}</span>
-          <span className="text-small leading-[1.3] text-prose">{item.label}</span>
-        </div>
-      ))}
+    <div className="flex max-w-[68ch] flex-col items-start gap-[2px]">
+      <p ref={box} className={`m-0 max-w-none whitespace-pre-line text-small leading-[1.6] text-prose ${open ? '' : 'line-clamp-4'}`}>
+        {children}
+      </p>
+      {more || open ? (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((was) => !was)} className="press rounded-nav text-small font-semibold text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
+          {open ? 'Text kürzen' : 'Ganzen Text zeigen'}
+        </button>
+      ) : null}
     </div>
   )
 }
 
-/**
- * The head of a series page: a band on the tint with the cover itself, blurred and faint, behind the
- * poster's side — the page takes its colour from the series without the words standing on a picture
- * (they stand where the picture has faded out, so their contrast is that of the tint).
- */
-export function SeriesStage({ backdrop, children }: { backdrop: ReactNode | null; children: ReactNode }) {
+/** The tags of a series: the first few, the rest behind their number. */
+function TagLine({ tags }: { tags: string[] }) {
+  const [all, setAll] = useState(false)
+  const shown = all || tags.length <= 6 ? tags : tags.slice(0, 5)
   return (
-    <section className="relative isolate overflow-hidden rounded-card bg-panel-soft">
-      {backdrop ? (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 left-0 -z-10 w-[min(70%,720px)] scale-110 opacity-45 blur-[36px] [mask-image:linear-gradient(to_right,black_25%,transparent_100%)]"
-        >
-          {backdrop}
-        </span>
+    <ul aria-label="Schlagwörter" className="m-0 flex list-none flex-wrap gap-[6px] p-0">
+      {shown.map((tag) => (
+        <li key={tag} className="max-w-none rounded-pill bg-panel-mid px-[10px] py-[3px] text-micro text-prose">
+          {tag}
+        </li>
+      ))}
+      {shown.length < tags.length ? (
+        <li className="max-w-none">
+          <button type="button" onClick={() => setAll(true)} aria-label={`${tags.length - shown.length} weitere Schlagwörter zeigen`} className="press rounded-pill px-[8px] py-[3px] text-micro font-semibold text-ink hover:bg-panel-mid">
+            +{tags.length - shown.length}
+          </button>
+        </li>
       ) : null}
-      <div className="p-[16px] sm:p-[24px] lg:p-[28px]">{children}</div>
+    </ul>
+  )
+}
+
+/**
+ * The head of a series' page (1.3.12). Three things, each in its place: the cover; what the series is — name, a line of
+ * facts, the text, the tags; and on a plate of its own what comes next — the episode, how far, and the buttons that go
+ * on from there. Everything is said once: the four figures at the right, which repeated the line beside the poster, are
+ * gone, and with them the empty column above them and the blurred cover that made a dark page muddy.
+ */
+export function SeriesHead({
+  back,
+  onBack,
+  poster,
+  holder,
+  ratio,
+  shape,
+  title,
+  rating,
+  facts,
+  notes,
+  tags,
+  next,
+  share,
+  bar,
+  counted,
+  left,
+  goal,
+  primary,
+  actions,
+  children,
+}: {
+  back: string
+  onBack: () => void
+  poster: ReactNode | null
+  holder?: React.Ref<HTMLElement>
+  ratio: string
+  /** The shape of the state the series is in; it stands large and still behind the cover. */
+  shape: Parameters<typeof ShapeMark>[0]['shape']
+  title: string
+  rating?: number
+  facts: (string | null | undefined | false)[]
+  notes?: string
+  tags?: string[]
+  /** What comes next: „Staffel 2, Folge 9“, „Alles gesehen“. */
+  next: ReactNode
+  /** „67 %“ */
+  share?: string | null
+  bar: ReactNode
+  counted: string
+  left?: string | null
+  goal?: ReactNode
+  primary?: ReactNode
+  actions?: ReactNode
+  /** What else there is to say: news, the folder, the calendar. */
+  children?: ReactNode
+}) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-[14px]" data-series-head>
+      <button type="button" onClick={onBack} className="press inline-flex items-center gap-[6px] self-start rounded-nav text-small text-ink hover:underline">
+        <svg viewBox="0 0 16 16" aria-hidden className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10 3.5L5.5 8l4.5 4.5" />
+        </svg>
+        {back}
+      </button>
+      <div className="relative isolate grid grid-cols-[96px_minmax(0,1fr)] gap-x-[16px] gap-y-[18px] overflow-hidden rounded-card bg-panel-soft p-[14px] sm:grid-cols-[168px_minmax(0,1fr)] sm:gap-x-[26px] sm:p-[20px] lg:grid-cols-[212px_minmax(0,1fr)_clamp(320px,33%,560px)] lg:grid-rows-[auto_1fr] lg:gap-x-[32px]">
+        <span aria-hidden className="absolute -left-[90px] -top-[70px] -z-10 size-[420px] bg-panel-mid/70 max-sm:hidden" style={{ clipPath: shapePath(shape) }} />
+        <span
+          ref={holder as React.Ref<HTMLSpanElement>}
+          className={`relative col-start-1 row-start-1 block w-full self-start overflow-hidden rounded-nav sm:row-span-2 sm:rounded-card ${poster ? 'bg-stage' : 'bg-panel-strong'}`}
+          style={{ aspectRatio: ratio }}
+        >
+          {poster ?? <NamePoster title={title} />}
+        </span>
+
+        <div className="col-start-2 row-start-1 flex min-w-0 flex-col gap-[6px] self-center sm:self-start sm:pt-[4px]">
+          <h2 className="display-md m-0 min-w-0 text-balance [overflow-wrap:anywhere] lg:display-lg">{title}</h2>
+          <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[4px] text-small text-prose">
+            <Stars value={rating} size="size-[15px]" />
+            <span>{facts.filter(Boolean).join(' · ')}</span>
+          </div>
+        </div>
+
+        {/* What comes next, on paper of its own: under the name on a phone, at the right on a wide screen. */}
+        <div className="col-span-2 row-start-2 flex min-w-0 flex-col gap-[12px] rounded-nav bg-canvas p-[16px] sm:row-start-3 lg:col-span-1 lg:col-start-3 lg:row-span-2 lg:row-start-1 lg:self-stretch lg:p-[18px] xl:p-[22px]" data-series-next>
+          <div className="flex items-baseline justify-between gap-[12px]">
+            <p className="m-0 min-w-0 max-w-none text-heading-sm font-semibold leading-[1.2] text-ink xl:text-heading">{next}</p>
+            {share ? <span className="value shrink-0 text-small text-prose xl:text-body">{share}</span> : null}
+          </div>
+          {bar}
+          <div className="flex flex-wrap items-baseline justify-between gap-x-[12px] gap-y-[2px] text-small text-prose">
+            <span>{counted}</span>
+            {left ? <span>{left}</span> : null}
+          </div>
+          {goal ? <p className="m-0 max-w-none text-small text-ink">{goal}</p> : null}
+          <div className="mt-auto flex flex-col gap-[10px] pt-[4px]">
+            {primary ? <div className="flex [&>button]:w-full">{primary}</div> : null}
+            {actions ? <div className="flex flex-wrap items-center gap-[8px]">{actions}</div> : null}
+          </div>
+        </div>
+
+        <div className="col-span-2 row-start-3 flex min-w-0 flex-col gap-[12px] sm:col-span-1 sm:col-start-2 sm:row-start-2 empty:hidden">
+          {notes ? <FoldedText>{notes}</FoldedText> : null}
+          {tags && tags.length > 0 ? <TagLine tags={tags} /> : null}
+          {children}
+        </div>
+      </div>
     </section>
+  )
+}
+
+/** One remark in the head of a series: a sign, a sentence on one line of its own, and what can be done about it. */
+export function HeadNote({ icon, children, actions, ...rest }: { icon?: ReactNode; children: ReactNode; actions?: ReactNode; role?: string }) {
+  return (
+    <div {...rest} className="flex min-w-0 max-w-[78ch] items-start gap-[9px] text-small leading-[1.5] text-prose">
+      {icon ? <span className="mt-[3px] shrink-0 text-ink">{icon}</span> : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-[14px] gap-y-[6px]">
+        <span className="min-w-0">{children}</span>
+        {actions}
+      </div>
+    </div>
+  )
+}
+
+/* -- The bar over a list ---------------------------------------------------------------------------------------- */
+
+/** A filter that is on, as a pill that takes itself away. */
+export function ActiveFilter({ label, onClear }: { label: string; onClear: () => void }) {
+  return (
+    <button type="button" onClick={onClear} aria-label={`Filter „${label}“ entfernen`} className="press flex items-center gap-[7px] rounded-pill bg-panel-mid px-[12px] py-[5px] text-small text-ink hover:bg-panel-strong">
+      {label}
+      <svg viewBox="0 0 16 16" aria-hidden className="size-[10px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <path d="M4 4l8 8M12 4l-8 8" />
+      </svg>
+    </button>
+  )
+}
+
+/** One part of the bar's menu: its name and what is chosen there. */
+export function MenuPart({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-col items-start gap-[7px] px-[10px] py-[8px]">
+      <span className="text-micro font-semibold text-prose">{label}</span>
+      {children}
+    </div>
   )
 }
 
@@ -532,13 +1028,12 @@ export function StatePills<T extends string>({ options, value, onChange }: { opt
   )
 }
 
-/** Tags as a quiet row of pills that switch themselves; no label, no „Alle“ — none chosen is all. */
+/** The tags, in the bar's menu: each a pill that switches itself; none chosen is all. A library read from the web knows dozens of them, and they stood in rows over the list. */
 export function TagPills({ tags, value, onChange }: { tags: string[]; value: string | null; onChange: (tag: string | null) => void }) {
-  if (tags.length === 0) return null
   return (
-    <div className="flex flex-wrap items-center gap-[6px]" aria-label="Schlagwörter" role="group">
+    <div className="flex flex-wrap items-center gap-[5px]">
       {tags.map((tag) => (
-        <button key={tag} type="button" aria-pressed={value === tag} onClick={() => onChange(value === tag ? null : tag)} className={`press rounded-pill px-[10px] py-[3px] text-micro transition-colors ${value === tag ? 'bg-ink font-semibold text-on-ink' : 'text-prose hover:bg-panel-soft hover:text-ink'}`}>
+        <button key={tag} type="button" aria-pressed={value === tag} onClick={() => onChange(value === tag ? null : tag)} className={`press rounded-pill px-[9px] py-[4px] text-micro ${value === tag ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'}`}>
           #{tag}
         </button>
       ))}
@@ -613,8 +1108,10 @@ export function KachelFrame({
   onOpen: () => void
   plate: ReactNode
 }) {
+  // „Am Lesen · 47 offen“: on a narrow tile the state alone, so it never runs under the stars.
+  const [state, more] = stateLabel.split(' · ')
   return (
-    <div className="group relative flex aspect-[4/5] min-w-0 flex-col overflow-hidden rounded-card bg-panel-mid focus-within:ring-2 focus-within:ring-ink focus-within:ring-offset-2 focus-within:ring-offset-canvas" data-kachel>
+    <div className="@container group relative flex aspect-[4/5] min-w-0 flex-col overflow-hidden rounded-card bg-panel-mid focus-within:ring-2 focus-within:ring-ink focus-within:ring-offset-2 focus-within:ring-offset-canvas" data-kachel>
       <button ref={holder} type="button" onClick={onOpen} aria-label={label} className="press absolute inset-0 block overflow-hidden text-left">
         {cover ?? (
           <span aria-hidden className="absolute inset-x-0 top-0 bottom-[38%] flex items-center justify-center p-[12%] text-center text-subheading font-semibold leading-[1.15] text-ink/45">
@@ -622,16 +1119,14 @@ export function KachelFrame({
           </span>
         )}
       </button>
-      <span className="pointer-events-none absolute left-[8px] top-[8px] z-10 flex max-w-[calc(100%-16px)] items-center gap-[5px] rounded-pill bg-canvas px-[8px] py-[3px] text-micro font-semibold text-ink">
+      <span className={`pointer-events-none absolute left-[8px] top-[8px] z-10 flex items-center gap-[5px] rounded-pill bg-canvas px-[8px] py-[3px] text-micro font-semibold text-ink ${rating ? 'max-w-[calc(100%-64px)]' : 'max-w-[calc(100%-16px)]'}`}>
         {stateMark}
-        <span className="truncate">{stateLabel}</span>
-      </span>
-      {rating ? (
-        <span className="pointer-events-none absolute right-[8px] top-[8px] z-10 flex items-center gap-[3px] rounded-pill bg-stage/90 px-[6px] py-[2px] text-micro font-semibold text-stage-ink ring-1 ring-inset ring-white/15">
-          <span className="text-stage-accent">★</span>
-          <span>{rating}</span>
+        <span className="truncate">
+          {state}
+          {more ? <span className="hidden @min-[200px]:inline"> · {more}</span> : null}
         </span>
-      ) : null}
+      </span>
+      <RatingBadge value={rating} />
       <div className="pointer-events-none relative z-10 mt-auto m-[8px] flex min-w-0 flex-col gap-[5px] rounded-nav bg-canvas px-[10px] pb-[9px] pt-[8px] transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:-translate-y-[3px]">
         {plate}
       </div>

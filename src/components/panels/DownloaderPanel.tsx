@@ -21,7 +21,7 @@ import { useMerkView } from '../../lib/profiles'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
-import { APP_BRIDGE, FETCH_LIGHT, IN_DESKTOP_APP } from '../../lib/desktop'
+import { APP_BRIDGE, FETCH_LIGHT, IN_ANDROID_APP, IN_DESKTOP_APP } from '../../lib/desktop'
 import { ANDROID_BRIDGE, type YtdlpInfo } from '../../lib/android'
 import { DeviceDownload, DeviceJobs, forDevice } from './DeviceDownload'
 import { sendStreamToPlayer } from '../../lib/player'
@@ -61,6 +61,7 @@ import { decodeWithBrowser } from '../../lib/audio'
 import { SPEECH_MODELS, toSpeechSamples, transcribe, toSrt } from '../../lib/transcribe'
 import { tagAudioFile } from '../../lib/tagger'
 import {
+  HELD_BACK,
   StudioError,
   downloadStream,
   filenameFor,
@@ -899,6 +900,48 @@ const SERVICES = [
 const SERVICES_NAMED = 4
 /** Versions shown before „weitere Fassungen": the best of each resolution fit. */
 const STREAMS_SHOWN = 6
+
+/**
+ * Why an address gave nothing, and what helps where one is. Until 1.3.12 every address without a stream was headed
+ * „YouTube-Download im Webbrowser blockiert“, an episode on AniWorld too.
+ */
+function ResolveFault({ error, url, onGetApp }: { error: { code: string; message: string }; url: string; onGetApp: () => void }) {
+  const youtube = /(?:^|\.)(?:youtube\.com|youtu\.be)$/i.test(hostOf(url)) || error.code.startsWith('youtube')
+  // The app and the bridge ask from the person's own connection; only where that can make a difference.
+  const elsewhere = !IN_DESKTOP_APP && error.code !== 'ytdlp' && (youtube || isPortalUrl(url) || HELD_BACK.has(error.code))
+  return (
+    <Notice tone="error" title={youtube && elsewhere ? 'YouTube lässt diese Webseite nicht durch' : 'Hat nicht geklappt'}>
+      <p className="leading-[1.5]">{error.message}</p>
+      {elsewhere ? (
+        <>
+          {youtube ? (
+            <p className="mt-[6px] text-small leading-[1.5] text-prose">
+              YouTube verlangt eine Anmeldung und lässt Abrufe von Webseiten und fremden Servern nicht durch. Von Ihrem eigenen Rechner aus geht es:
+            </p>
+          ) : null}
+          <div className="mt-[10px] flex flex-wrap gap-[8px]">
+            <Button size="sm" onClick={onGetApp}>
+              Windows-App herunterladen
+            </Button>
+            {IN_ANDROID_APP ? null : (
+              <Button size="sm" variant="quiet" onClick={() => window.dispatchEvent(new CustomEvent('sondra:open-setup-dialog'))}>
+                Brücke einrichten
+              </Button>
+            )}
+          </div>
+        </>
+      ) : null}
+    </Notice>
+  )
+}
+
+const hostOf = (address: string) => {
+  try {
+    return new URL(address.trim()).hostname
+  } catch {
+    return ''
+  }
+}
 
 export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const addAsset = useSession((state) => state.addAsset)
@@ -3476,48 +3519,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       </section>
 
       {error ? (
-        !IN_DESKTOP_APP &&
-        error.code !== 'ytdlp' &&
-        (isPortalUrl(url) ||
-          error.code === 'youtube.sabr' ||
-          error.code === 'no-extractor' ||
-          error.code === 'youtube.signin' ||
-          error.message.toLowerCase().includes('youtube') ||
-          error.message.toLowerCase().includes('anmeldung')) ? (
-          <Notice tone="error" title="YouTube-Download im Webbrowser blockiert">
-            <p className="leading-[1.5]">{error.message}</p>
-            <div className="mt-[10px]">
-              <p className="text-small font-semibold text-ink">Warum klappt der direkte Download hier nicht?</p>
-              <p className="mt-[2px] text-small leading-[1.5] text-prose">
-                YouTube verlangt eine Anmeldung und lässt Abrufe von Webseiten und externen Servern nicht durch.
-                Damit YouTube-Downloads funktionieren, wählen Sie einen der folgenden Wege:
-              </p>
-              <div className="mt-[10px] flex flex-wrap gap-[8px]">
-                <button
-                  type="button"
-                  onClick={openGetAppDialog}
-                  className="press inline-flex items-center gap-[6px] rounded-nav bg-ink px-[12px] py-[6px] text-small font-medium text-on-ink hover:opacity-90"
-                >
-                  Sondra Windows-App herunterladen (Empfohlen)
-                  <ArrowRight />
-                </button>
-                <Button
-                  size="sm"
-                  variant="quiet"
-                  onClick={() => {
-                    window.dispatchEvent(new CustomEvent('sondra:open-setup-dialog'))
-                  }}
-                >
-                  Lokale Brücke einrichten
-                </Button>
-              </div>
-            </div>
-          </Notice>
-        ) : (
-          <Notice tone="error" title="Hat nicht geklappt">
-            <p>{error.message}</p>
-          </Notice>
-        )
+        <ResolveFault error={error} url={url} onGetApp={openGetAppDialog} />
       ) : null}
 
       {device ? (

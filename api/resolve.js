@@ -182,6 +182,42 @@ export function finalUrlFrom(probed, fallback) {
   }
 }
 
+/**
+ * Why an address of a known site gave no stream, as a code and one sentence. Where else it may work is the page's to say
+ * (`placeAdvice` in src/lib/studio.ts): only it knows whether it runs in the Windows app, on a phone or in a browser —
+ * „Nutzen Sie die Sondra Windows-App“ stood in the Windows app.
+ */
+export function missed(address, report = {}) {
+  let host = 'Die Seite'
+  try {
+    host = new URL(address).hostname.replace(/^www\./, '')
+  } catch {}
+  const film = /\/(?:filme\/film|staffel-0\/episode)-\d+/i.test(address)
+  const one = film ? 'diesen Film' : 'diese Folge'
+  const listed = isAniworldUrl(address)
+  switch (report.reason ?? report.last) {
+    case 'not-there':
+      return {
+        error: 'not-there',
+        message: listed
+          ? `${host} kennt ${one} unter dieser Nummer nicht. Stimmen Staffel und Nummer noch mit der Seite überein?`
+          : `Bei ${host} gibt es unter dieser Adresse nichts mehr — die Datei wurde gelöscht oder verschoben.`,
+      }
+    case 'no-hosters':
+      return { error: 'no-hosters', message: `Die Seite für ${one} ist da, aber ${host} führt dort zurzeit keinen Stream.` }
+    case 'no-episodes':
+      return { error: 'no-episodes', message: `${host} führt unter dieser Adresse keine Folgen.` }
+    case 'site-blocked':
+      return { error: 'site-blocked', message: `${host} hat die Anfrage abgelehnt (Schutz gegen automatische Abrufe). Das Video selbst kann trotzdem da sein.` }
+    case 'unreachable':
+      return { error: 'unreachable', message: `${host} war nicht zu erreichen: keine Antwort, oder der Anschluss sperrt die Adresse.` }
+    case 'site-error':
+      return { error: 'site-error', message: `${host} antwortet gerade mit einem Fehler. Bitte später noch einmal versuchen.` }
+    default:
+      return { error: 'no-stream', message: `${host} gibt zu dieser Adresse keinen Stream heraus, den Sondra lesen kann.` }
+  }
+}
+
 export default async function handler(request, response) {
   if (request.method !== 'POST') {
     response.status(405).json({ error: 'method', message: 'Nur POST.' })
@@ -307,6 +343,8 @@ export default async function handler(request, response) {
     isAnimeKaizenUrl(targetStr) ||
     isGoogleDriveUrl(targetStr)
   ) {
+    // Filled in by the extractors when they find nothing: why (`noteMiss` in extractors.js).
+    const report = {}
     try {
       const media = await extractDirectMedia(targetStr, {
         localAddress,
@@ -317,6 +355,7 @@ export default async function handler(request, response) {
           : undefined,
         languagesOnly: body.languagesOnly === true,
         reportBlocked: true,
+        report,
       })
       if (media && media.languagesOnly) {
         response.status(200).json({
@@ -338,8 +377,7 @@ export default async function handler(request, response) {
           availableLanguages: media.availableLanguages,
           blockedHosters: media.blockedHosters,
           message:
-            `Alle verfügbaren Hoster für diese Folge${list} blockieren derzeit Server-Anfragen oder verlangen eine Sicherheitsprüfung. ` +
-            'Versuchen Sie eine andere Sprachfassung oder nutzen Sie die Sondra Desktop-App auf Ihrem Gerät.',
+            `Alle Hoster, die es für diese Folge gibt${list}, lassen die Anfrage gerade nicht durch oder verlangen eine Sicherheitsprüfung.`,
         })
         return
       }
@@ -468,15 +506,10 @@ export default async function handler(request, response) {
         return
       }
     } catch {
-      // If error occurs, fall through to fallback error response
+      // Said below, like every other reason.
     }
 
-    response.status(422).json({
-      error: 'no-extractor',
-      message:
-        'Für dieses Video konnte kein aktiver Stream aufgelöst werden (die Quelle ist möglicherweise nicht mehr verfügbar oder geschützt). ' +
-        'Nutzen Sie die Sondra Windows-App oder die lokale yt-dlp-Brücke auf Ihrem PC, um das Video dennoch zu laden.',
-    })
+    response.status(422).json(missed(targetStr, report))
     return
   }
 
@@ -556,13 +589,12 @@ export default async function handler(request, response) {
       }
 
       response.status(422).json({
-        error: 'no-extractor',
+        error: 'no-media',
         message:
-          'Unter dieser Adresse liegt keine Mediendatei, sondern eine Webseite. Ohne Anbieter kann ' +
-          'der eingebaute Dienst nur YouTube und direkte Datei-Adressen; für alles andere braucht ' +
-          'es einen Anbieter (SONDRA_PROVIDER_URL) oder yt-dlp auf dem eigenen Gerät. Bei einem ' +
-          'Freigabe-Link einer Cloud hilft oft die Adresse, die direkt die Datei liefert — meist ' +
-          'dieselbe mit „/download“ am Ende oder aus dem Herunterladen-Knopf der Cloud kopiert.',
+          'Unter dieser Adresse liegt keine Mediendatei, sondern eine Webseite, und für diese Seite hat ' +
+          'Sondra keinen eigenen Weg. Bei einem Freigabe-Link einer Cloud hilft oft die Adresse, die direkt ' +
+          'die Datei liefert — meist dieselbe mit „/download“ am Ende oder aus dem Herunterladen-Knopf der ' +
+          'Cloud kopiert.',
       })
       return
     }

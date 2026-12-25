@@ -119,10 +119,14 @@ export function WatchPlanner({ item, onSeason }: { item: SavedLinkItem; onSeason
   const opening = openingOf(item, player.opening)
   const measured = recentPace(item)
 
-  // Starts at the goal kept on the series, else at its end.
-  const fallback = item.goal ?? lastPoint(item) ?? seasonEnd(item) ?? standPoint(item)
+  // Starts at the goal kept on the series, else at its end. A goal that is reached is no question any more (1.3.12):
+  // the block opened with „Schon gesehen“ and nothing to plan.
+  const reached = item.goal && goalState(item, item.goal).reached ? item.goal : null
+  // Nor is the end of the series when only the films are left: then it starts at theirs.
+  const ahead = [lastPoint(item), seasonEnd(item)].find((end) => end && watchPlan(item, end).episodes > 0)
+  const fallback = (reached ? null : item.goal) ?? ahead ?? lastPoint(item) ?? standPoint(item)
   const [target, setTarget] = useState<PlanPoint>({ season: fallback.season, episode: fallback.episode })
-  const [by, setBy] = useState(item.goal?.by ?? '')
+  const [by, setBy] = useState(reached ? '' : (item.goal?.by ?? ''))
   const [prefs, setPrefs] = useState<Prefs>(() => {
     const saved = readPrefs()
     const pace = measured ? paceSetting(measured.perDay) : null
@@ -143,9 +147,8 @@ export function WatchPlanner({ item, onSeason }: { item: SavedLinkItem; onSeason
 
   // Another series opened in the same page: start over from its goal or end.
   useEffect(() => {
-    const point = item.goal ?? lastPoint(item) ?? seasonEnd(item) ?? standPoint(item)
-    setTarget({ season: point.season, episode: point.episode })
-    setBy(item.goal?.by ?? '')
+    setTarget({ season: fallback.season, episode: fallback.episode })
+    setBy(reached ? '' : (item.goal?.by ?? ''))
     setFromStart(false)
   }, [item.id])
 
@@ -182,10 +185,20 @@ export function WatchPlanner({ item, onSeason }: { item: SavedLinkItem; onSeason
   const dropGoal = () => updateMerkItem(item.id, { goal: undefined, updatedAt: Date.now() })
 
   return (
-    <section aria-labelledby={`${id}-h`} className="flex flex-col gap-[16px] rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line/70 sm:p-[20px]">
-      <h3 id={`${id}-h`} className="text-subheading text-ink">
+    <section aria-labelledby={`${id}-h`} className="flex flex-col gap-[16px] rounded-card bg-panel-soft p-[16px] sm:p-[20px]">
+      <h3 id={`${id}-h`} className="m-0 text-subheading font-semibold text-ink">
         Bis wohin?
       </h3>
+      {reached ? (
+        <p className="m-0 flex max-w-none flex-wrap items-baseline gap-x-[12px] gap-y-[2px] text-small text-prose">
+          <span>
+            Ziel erreicht: <strong className="font-semibold text-ink">{pointLabel(reached)}</strong>
+          </span>
+          <button type="button" onClick={dropGoal} className={`press rounded-nav ${linkClass}`}>
+            Entfernen
+          </button>
+        </p>
+      ) : null}
 
       {/* The point: a season and an episode in it, or one of the ends. */}
       <div className="flex flex-col gap-[8px]">

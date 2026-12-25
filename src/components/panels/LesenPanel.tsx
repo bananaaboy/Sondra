@@ -8,7 +8,7 @@
  * (`lib/manga.ts`). The reader itself is `reader/MangaReader.tsx`.
  */
 
-import { PAGE_GLYPHS, ShapeArt, ShapeMark, stateShape } from '../ShapeArt'
+import { PAGE_GLYPHS, ShapeArt } from '../ShapeArt'
 import { useActiveProfile, useLesenShown, useLockedCount } from '../../lib/profiles'
 import { PinDialog } from '../PinDialog'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -20,7 +20,7 @@ import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, sc
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
-import { MenuItem, MoreMenu, PageHead, ShelfDivider, StatePills, TagPills, ViewChoice, pillClass } from '../MerkParts'
+import { ActiveFilter, CompactShelf, MenuItem, MenuPart, MoreMenu, PageHead, ShelfHead, Shelves, StatePills, TagPills, ViewChoice } from '../MerkParts'
 import { archivedBy, useArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
 import { comickConnected, pushComickMeta, reloadComickLinks, syncComickLibrary, useComick, watchComickDatabase } from '../../lib/comick'
@@ -801,6 +801,12 @@ function LesenLibrary({
     markChapters(series, [chapter], true)
     setStands(readStands())
   }
+  const tile = (series: Series, dense: boolean) =>
+    root ? (
+      <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
+        <SeriesTile root={root} series={series} stands={stands} dense={dense} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+      </Pickable>
+    ) : null
   const choosing = !root && !busy && !starting
   /** Sondra's own Drive sign-in (`drive.file`): enough for „Sondra/Lesen“. */
   // Sondra's own Drive (the sign-in of the header) can be offered wherever Drive is set up; the click signs in.
@@ -957,18 +963,6 @@ function LesenLibrary({
                     <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
                     <MenuItem onClick={() => setDialog('archive')}>Archiv …</MenuItem>
                   </div>
-                  {all.length > 1 ? (
-                    <div className="mt-[4px] flex flex-col items-start gap-[8px] border-t border-line px-[10px] pb-[6px] pt-[10px]">
-                      <span className="text-micro font-semibold text-prose">Ansicht</span>
-                      <ViewChoice value={view.layout} onChange={(layout) => changeView({ layout })} />
-                      <Select value={view.sort} onChange={(event) => changeView({ sort: event.target.value as LibrarySort })} aria-label="Bibliothek ordnen" className="w-full! font-sans text-small">
-                        <option value="recent">Zuletzt gelesen</option>
-                        <option value="name">Name</option>
-                        <option value="unread">Meiste ungelesen</option>
-                        <option value="rating">Beste Bewertung</option>
-                      </Select>
-                    </div>
-                  ) : null}
                 </MoreMenu>
               </>
               }
@@ -1081,7 +1075,7 @@ function LesenLibrary({
                       { value: 'archive', label: 'Archiv', count: counts.archive, quiet: true },
                     ]}
                   />
-                  <div className="flex w-full flex-wrap items-center gap-[8px] sm:w-auto">
+                  <div className="flex w-full flex-wrap items-center gap-[8px] lg:w-auto">
                     {all.length > 5 ? (
                       <TextInput
                         type="search"
@@ -1089,15 +1083,38 @@ function LesenLibrary({
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder="Suchen"
                         aria-label="In der Bibliothek suchen"
-                        className="min-w-0 flex-1 font-sans sm:w-[200px] sm:flex-none"
+                        className="min-w-0 flex-1 basis-[180px] font-sans sm:w-[200px] sm:flex-none"
                       />
                     ) : null}
-                    <button type="button" aria-pressed={view.onlyUnread} onClick={() => changeView({ onlyUnread: !view.onlyUnread })} title="Nur Serien mit noch ungelesenen Kapiteln anzeigen" className={pillClass(view.onlyUnread)}>
-                      <span>Nur Ungelesenes</span>
-                    </button>
+                    {all.length > 1 ? (
+                      <MoreMenu pill label="Filter" active={view.onlyUnread || view.tag !== null}>
+                        <MenuPart label="Ordnen nach">
+                          <Select value={view.sort} onChange={(event) => changeView({ sort: event.target.value as LibrarySort })} aria-label="Bibliothek ordnen" className="w-full! font-sans text-small">
+                            <option value="recent">Zuletzt gelesen</option>
+                            <option value="name">Name</option>
+                            <option value="unread">Meiste ungelesen</option>
+                            <option value="rating">Beste Bewertung</option>
+                          </Select>
+                        </MenuPart>
+                        <MenuItem pressed={view.onlyUnread} onClick={() => changeView({ onlyUnread: !view.onlyUnread })}>
+                          Nur Ungelesenes
+                        </MenuItem>
+                        {tags.length > 0 ? (
+                          <MenuPart label="Schlagwörter">
+                            <TagPills tags={tags} value={view.tag} onChange={(tag) => changeView({ tag })} />
+                          </MenuPart>
+                        ) : null}
+                      </MoreMenu>
+                    ) : null}
+                    {all.length > 1 ? <ViewChoice value={view.layout} onChange={(layout) => changeView({ layout })} /> : null}
                   </div>
                 </div>
-                <TagPills tags={tags} value={view.tag} onChange={(tag) => changeView({ tag })} />
+                {view.onlyUnread || view.tag ? (
+                  <div className="flex flex-wrap items-center gap-[6px]">
+                    {view.onlyUnread ? <ActiveFilter label="Nur Ungelesenes" onClear={() => changeView({ onlyUnread: false })} /> : null}
+                    {view.tag ? <ActiveFilter label={`#${view.tag}`} onClear={() => changeView({ tag: null })} /> : null}
+                  </div>
+                ) : null}
                 {view.filter === 'archive' ? (
                   <p className="m-0 flex flex-wrap items-center gap-x-[10px] text-small text-prose" data-archive-note>
                     Was hier steht, ist aus der Bibliothek genommen, nicht gelöscht.
@@ -1124,47 +1141,42 @@ function LesenLibrary({
                     ))}
                   </div>
                 ) : view.layout === 'kompakt' ? (
-                  <div data-lesen-compact className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] items-end gap-x-[10px] gap-y-[18px] sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))] sm:gap-x-[12px]">
+                  <div data-lesen-compact className="flex flex-col gap-[26px]">
                     {groups.map((group) => (
-                      <section key={group.value} aria-label={group.label} className="contents">
-                        <ShelfDivider label={group.label} count={group.entries.length} status={group.value} />
-                        {group.entries.map((series) => (
-                          <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
-                            <SeriesTile dense root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
-                          </Pickable>
-                        ))}
-                      </section>
+                      <CompactShelf key={group.value} group={{ value: group.value, label: group.label, count: group.entries.length, children: group.entries.map((series) => tile(series, true)) }} />
                     ))}
                   </div>
                 ) : view.layout === 'liste' ? (
-                  groups.map((group) => (
-                    <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
-                      <h3 className="flex items-center gap-[10px] border-b border-line pb-[10px] text-subheading text-ink">
-                        <ShapeMark shape={stateShape(group.value)} tint={(["reading", "watching"] as string[]).includes(group.value) ? "bg-ink" : "bg-panel-mid"} />
-                        {group.label}
-                        <span className="value text-small text-muted">{group.entries.length}</span>
-                      </h3>
-                      <ul className="rise-list m-0 flex max-w-none list-none flex-col p-0">
-                        {group.entries.map((series) => (
-                          <SeriesRow key={series.id} root={root} series={series} stands={stands} chosen={pick.chosen.has(series.id)} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
-                        ))}
-                      </ul>
-                    </section>
-                  ))
+                  <div data-lesen-list className="flex flex-col gap-[30px]">
+                    {groups.map((group) => (
+                      <section key={group.value} aria-label={group.label} className="flex flex-col">
+                        <ShelfHead label={group.label} count={group.entries.length} status={group.value} />
+                        <ul className="rise-list m-0 flex max-w-none list-none flex-col p-0">
+                          {group.entries.map((series) => (
+                            <SeriesRow
+                              key={series.id}
+                              root={root}
+                              series={series}
+                              stands={stands}
+                              chosen={pick.chosen.has(series.id)}
+                              onOpen={() => setOpenId(series.id)}
+                              onRead={(start) => setReading({ series, start })}
+                              onMark={(chapter) => markNext(series, chapter)}
+                            />
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
+                  </div>
                 ) : (
-                  <>
-                    {/* What one is in the middle of comes first, with „Weiterlesen“ on the card; the rest
-                        stand on one shelf, group after group — as in the Merkliste. */}
+                  <div data-lesen-poster className="flex flex-col gap-[34px]">
+                    {/* What one is in the middle of comes first, with „Weiterlesen“ on the card; the rest are posters, group after group — as in the Merkliste. */}
                     {groups
                       .filter((group) => group.value === 'reading')
                       .map((group) => (
                         <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
-                          <h3 className="flex items-center gap-[10px] text-subheading text-ink">
-                            <ShapeMark shape={stateShape(group.value)} tint={(["reading", "watching"] as string[]).includes(group.value) ? "bg-ink" : "bg-panel-mid"} />
-                            {group.label}
-                            <span className="value text-small text-muted">{group.entries.length}</span>
-                          </h3>
-                          <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-[12px]">
+                          <ShelfHead label={group.label} count={group.entries.length} status={group.value} />
+                          <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(min(100%,370px),1fr))] gap-[14px]">
                             {group.entries.map((series) => (
                               <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
                                 <ReadingCard
@@ -1180,26 +1192,12 @@ function LesenLibrary({
                           </div>
                         </section>
                       ))}
-                    {groups.some((group) => group.value !== 'reading') ? (
-                      <div className="flex flex-col gap-[14px]">
-                        {groups.some((group) => group.value === 'reading') ? <h3 className="m-0 border-t border-line pt-[20px] text-subheading text-ink">Weitere Serien</h3> : null}
-                        <div className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] items-end gap-x-[14px] gap-y-[24px] sm:grid-cols-[repeat(auto-fill,minmax(156px,1fr))] sm:gap-x-[18px]">
-                          {groups
-                            .filter((group) => group.value !== 'reading')
-                            .map((group) => (
-                              <section key={group.value} aria-label={group.label} className="rise-list contents">
-                                <ShelfDivider label={group.label} count={group.entries.length} status={group.value} />
-                                {group.entries.map((series) => (
-                                  <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
-                                    <SeriesTile root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
-                                  </Pickable>
-                                ))}
-                              </section>
-                            ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </>
+                    <Shelves
+                      groups={groups
+                        .filter((group) => group.value !== 'reading')
+                        .map((group) => ({ value: group.value, label: group.label, count: group.entries.length, children: group.entries.map((series) => tile(series, false)) }))}
+                    />
+                  </div>
                 )
               )}
               </div>

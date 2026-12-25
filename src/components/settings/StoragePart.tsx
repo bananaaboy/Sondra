@@ -22,7 +22,7 @@ interface Words {
 
 const WORDS: Record<StoreId, Words> = {
   kapitel: { title: 'Kapitel aus „Quellen“', line: 'Geladene Kapitel auf dem Handy', shape: 'burst', tint: 'bg-ink', go: 'reader', clear: { label: 'Entfernen, was in Drive liegt', ask: 'Diese Kapitel bleiben in Drive und lassen sich von dort lesen.' } },
-  galerie: { title: 'Galerie', line: 'Bilder und ihre Vorschauen', shape: 'clover', tint: 'bg-accent-strong', go: 'gallery', clear: { label: 'Geholte Kopien entfernen', ask: 'Nur Bilder, die auch in Drive liegen. Sie bleiben in der Galerie und kommen beim Ansehen wieder.' } },
+  galerie: { title: 'Galerie', line: 'Bilder und ihre Vorschauen', shape: 'clover', tint: 'bg-muted', go: 'gallery', clear: { label: 'Geholte Kopien entfernen', ask: 'Nur Bilder, die auch in Drive liegen. Sie bleiben in der Galerie und kommen beim Ansehen wieder.' } },
   tresor: { title: 'Tresor', line: 'Verschlüsselte Dateien', shape: 'gem', tint: 'bg-prose', go: 'safe' },
   sitzung: { title: 'Letzte Sitzung', line: 'Die Dateien, die Sondra zum Wiederherstellen behält', shape: 'squircle', tint: 'bg-faint', clear: { label: 'Löschen', ask: 'Beim nächsten Start gibt es dann nichts wiederherzustellen. Was gerade offen ist, bleibt offen.' } },
   modelle: { title: 'Sprach- und Bildmodelle', line: 'Zum Erkennen und Vergrössern, einmal geladen', shape: 'cookie7', tint: 'bg-rule', clear: { label: 'Löschen', ask: 'Beim nächsten Gebrauch werden sie neu geladen.' } },

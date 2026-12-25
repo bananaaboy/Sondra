@@ -477,6 +477,22 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
   })
 }
 
+/**
+ * Why nothing was found. Every extractor answers `null`, whatever the reason; whoever wants to say it hands in
+ * `options.report`, an object the reason is written into (1.3.12: „kein aktiver Stream“ was the one sentence for a page
+ * that is not there, one that lets no server through and one nobody could reach).
+ *
+ * `site-blocked` the site refuses the request · `not-there` no page under this address · `no-hosters` the page is there
+ * and lists no stream · `unreachable` no answer at all · `site-error` the site answered with a fault of its own.
+ */
+function noteMiss(options, reason) {
+  if (options?.report && !options.report.reason) options.report.reason = reason
+}
+
+/** The reason in an answer that is not OK. */
+const missOfStatus = (status) =>
+  status === 404 || status === 410 ? 'not-there' : status === 401 || status === 403 || status === 429 || status === 451 || status === 503 ? 'site-blocked' : 'site-error'
+
 async function fetchHtml(url, options = {}) {
   const headers = {
     'User-Agent': DEFAULT_USER_AGENT,
@@ -484,14 +500,21 @@ async function fetchHtml(url, options = {}) {
     'Accept-Language': 'de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7',
     ...options.headers,
   }
-  const res = await boundedFetch(url, {
-    method: options.method || 'GET',
-    headers,
-    redirect: options.redirect || 'follow',
-    signal: options.signal,
-    body: options.body,
-    localAddress: options.localAddress,
-  })
+  let res
+  try {
+    res = await boundedFetch(url, {
+      method: options.method || 'GET',
+      headers,
+      redirect: options.redirect || 'follow',
+      signal: options.signal,
+      body: options.body,
+      localAddress: options.localAddress,
+    })
+  } catch (failure) {
+    if (options.report) options.report.last = 'unreachable'
+    throw failure
+  }
+  if (options.report) options.report.last = res.ok ? null : missOfStatus(res.status)
   return res
 }
 
@@ -1388,6 +1411,11 @@ async function fetchAniworldWithFallback(rawUrl, options = {}) {
     const strippedAlt = altUrl.replace(/\/(anime|serie)\/stream\//i, '/$1/')
     if (strippedAlt !== altUrl) candidates.push(strippedAlt)
   }
+  // … and the other way round: a site that still wants „/stream/“.
+  if (strippedPrimary === rawUrl) {
+    const legacy = rawUrl.replace(/^(https?:\/\/[^/]+)\/(anime|serie)\//i, '$1/$2/stream/')
+    if (legacy !== rawUrl && res && missOfStatus(res.status) === 'not-there') candidates.push(legacy)
+  }
   for (const candidate of candidates) {
     try {
       const altRes = await fetchHtml(candidate, options)
@@ -1620,7 +1648,10 @@ export async function extractAniworldSeason(url, options = {}) {
         }
       }
     }
-    if (!res.ok) return null
+    if (!res.ok) {
+      noteMiss(options, missOfStatus(res.status))
+      return null
+    }
     const html = await res.text()
 
     const pageUrl = new URL(res.url || effectiveUrl || url)
@@ -1724,7 +1755,10 @@ export async function extractAniworldSeason(url, options = {}) {
       }
     }
 
-    if (episodes.length === 0) return null
+    if (episodes.length === 0) {
+      noteMiss(options, isVerificationGateHtml(html) && !/episode|staffel|film/i.test(stripTags(html)) ? 'site-blocked' : 'no-episodes')
+      return null
+    }
 
     // Build complete seasons list (all regular seasons + Filme) with the
     // currently loaded season already populated and others lazy-loadable.
@@ -1792,6 +1826,7 @@ export async function extractAniworldSeason(url, options = {}) {
       ...(seasons.some((s) => s.number === 0) ? { hasMovies: true } : {}),
     }
   } catch {
+    noteMiss(options, options.report?.last ?? 'site-error')
     return null
   }
 }
@@ -2004,25 +2039,30 @@ export async function extractAniworld(url, options = {}) {
   }
   try {
     let { res, effectiveUrl } = await fetchAniworldWithFallback(url, options)
-    // Legacy /filme/film-N URLs 404 on the new AniWorld site; movies moved to /staffel-0/episode-N
-    if (!res.ok) {
-      const filmNumMatch = effectiveUrl.match(/\/filme\/film-(\d+)/i)
-      if (filmNumMatch) {
-        const parsedIn = new URL(effectiveUrl)
-        const pathInfo = parseAniworldPath(parsedIn.pathname)
-        if (pathInfo) {
-          const retry = await fetchAniworldWithFallback(
-            `${parsedIn.origin}${pathInfo.canonicalBasePath}/staffel-0/episode-${filmNumMatch[1]}`,
-            options,
-          )
-          if (retry.res.ok) {
-            res = retry.res
-            effectiveUrl = retry.effectiveUrl
-          }
+    // Asked for one episode or film, the answer has to be the page of one; a site that does not know it answers 404 or
+    // sends on to the series.
+    const oneOf = /\/(?:episode|film)-\d+/i
+    const asked = oneOf.test(new URL(url).pathname)
+    const landed = () => res.ok && (!asked || oneOf.test(new URL(res.url || effectiveUrl).pathname))
+    // A film has two addresses: `/filme/film-N` on the old site, `/staffel-0/episode-N` on the new one. Whichever the
+    // Merkliste holds, the other one is asked when it is not there (until 1.3.12 only the old one led to the new).
+    if (!landed()) {
+      const film = url.match(/\/(?:filme\/film|staffel-0\/episode)-(\d+)/i)
+      const pathInfo = parseAniworldPath(new URL(url).pathname)
+      if (film && pathInfo) {
+        const other = /\/filme\/film-/i.test(url) ? `staffel-0/episode-${film[1]}` : `filme/film-${film[1]}`
+        const retry = await fetchAniworldWithFallback(`${new URL(effectiveUrl).origin}${pathInfo.canonicalBasePath}/${other}`, options)
+        if (retry.res.ok && oneOf.test(new URL(retry.res.url || retry.effectiveUrl).pathname)) {
+          res = retry.res
+          effectiveUrl = retry.effectiveUrl
         }
       }
     }
-    if (!res.ok) return null
+    if (!landed()) {
+      // Never the first episode the other page links to: that played episode 1 of season 1 for a film nobody has.
+      noteMiss(options, res.ok ? 'not-there' : missOfStatus(res.status))
+      return null
+    }
     const pageCookies = extractCookieHeader(res)
     const html = await res.text()
 
@@ -2050,18 +2090,24 @@ export async function extractAniworld(url, options = {}) {
     const hosterEntries = extractAniworldHosters(html, baseOrigin)
 
     if (hosterEntries.length === 0) {
+      // A check for robots instead of the page: the site let nobody in, the episode may well be there.
+      if (isVerificationGateHtml(html) && !/episode|staffel|film/i.test(stripTags(html))) {
+        noteMiss(options, 'site-blocked')
+        return null
+      }
       // If it's a season or series page with episode links, return episode discovery
       const episodeLinkMatches = [
         ...html.matchAll(
           /(?:href=|window\.location(?:\.href)?\s*=\s*)['"](\/(?:anime|serie)(?:\/stream)?\/[^/'"\s]+\/(?:staffel-\d+\/episode-\d+|filme\/film-\d+))['"]/gi,
         ),
       ]
-      if (episodeLinkMatches.length > 0) {
+      if (!asked && episodeLinkMatches.length > 0) {
         const firstEp = `${baseOrigin}${episodeLinkMatches[0][1]}`
         if (firstEp !== pageUrl.href) {
           return extractAniworld(firstEp, options)
         }
       }
+      noteMiss(options, 'no-hosters')
       return null
     }
 
@@ -2193,6 +2239,7 @@ export async function extractAniworld(url, options = {}) {
       allEntries: hosterEntries,
     }
   } catch {
+    noteMiss(options, options.report?.last ?? 'site-error')
     return null
   }
 }

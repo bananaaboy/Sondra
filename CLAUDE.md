@@ -2012,6 +2012,25 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   per Adresse einbinden, nach Serie, Sprache und angezeigten Feldern filtern, per „Aktualisieren“ oder automatisch bei
   jedem Start von Sondra (`watchCalendarFeedsOnStart`) auffrischen; Quellen reisen über Drive und die Komplett-Sicherung
   mit.
+- **1.3.12** (25.12.2026; Szenarien „merkliste“, „lesen“, „serien“, „quellen“; `verify:extractors`; Wunsch: „es ist
+  ass, und die Ansichten bei Lesen und Merkliste sind alle ausser 2 scheisse“): **Serienseite und Ansichten neu**
+  (`MerkParts.tsx`: `SeriesHead`, `HeadNote`, `SeriesFace`, `Shelves`, `CompactShelf`, `LineEntry`, `SegmentBar`,
+  `TickBar`; Aufbau und Gründe in DESIGN.md, „Fünf Ansichten“ und „Die Serienseite“). Kacheln und Tabelle blieben;
+  Poster, Kompakt und Liste sind neu, in Merkliste und „Lesen“ aus denselben Teilen: die Merkliste füllt `SeriesFace` in
+  `useMerkFace`, „Lesen“ in `useLesenFace` — eine neue Ansicht liest nur dort. **Die Ansichten und „Filter“ stehen in der
+  Leiste über der Liste**, nicht mehr in „Mehr“; Szenarien wählen sie als `radio` („Als Liste“ …) direkt. Ein erreichtes
+  Ziel steht nur noch in „Bis wohin?“, das dann beim nächsten sinnvollen Ende beginnt. **Warum nichts geladen wird,
+  hat einen Grund** (Meldung des Nutzers: „Für dieses Video konnte kein aktiver Stream aufgelöst werden … Nutzen Sie
+  die Sondra Windows-App“): die Extraktoren geben weiter `null` und schreiben den Grund in `options.report`
+  (`noteMiss` in `api/extractors.js`: `not-there`, `no-hosters`, `no-episodes`, `site-blocked`, `unreachable`,
+  `site-error`), `missed` in `api/resolve.js` macht daraus Code und Satz, und **wohin man ausweichen kann, sagt nur die
+  Seite** (`placeAdvice` in `lib/studio.ts`): der Server weiss nicht, ob er in der Windows-App läuft. Was ein verbundener
+  Dienst (yt-dlp) sagte, steht dabei, statt verschluckt zu werden. **Filme haben zwei Adressen** (`/filme/film-N`,
+  `/staffel-0/episode-N`), und beide werden in beide Richtungen versucht, auch wenn die Seite statt 404 zur Serie
+  weiterleitet; wer nach einer Folge fragt und auf der Serie landet, bekommt `not-there` und nie mehr die erste Folge,
+  die dort verlinkt ist. Direkt abspielen und das Vorausladen im Player nehmen die Reihenfolge der Sprachen mit
+  (`languagePriority`). **Nicht gelaufen:** gegen das echte AniWorld und echte Hoster (von hier nicht erreichbar, nur
+  Nachbauten); welcher der Gründe hinter der gemeldeten Meldung stand, ist deshalb nicht bekannt.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

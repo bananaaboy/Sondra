@@ -402,7 +402,8 @@ async function saveKeepsHeader(page, label) {
   const poster = await page.locator('main span[style*="aspect-ratio"]').first().boundingBox()
   const name = await page.locator('main h2').first().boundingBox()
   check('Handy: auf der Serienseite steht das Titelbild neben dem Namen', poster !== null && name !== null && name.x >= poster.x + poster.width - 2 && name.y + name.height > poster.y, JSON.stringify({ poster, name }))
-  check('Handy: „Lesen: Kapitel 1“ geht über die ganze Breite', ((await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).boundingBox())?.width ?? 0) > 320)
+  // As wide as the plate it stands on: 390 less the page's margin, the head's and the plate's.
+  check('Handy: „Lesen: Kapitel 1“ geht über die ganze Breite der Platte', ((await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).boundingBox())?.width ?? 0) > 290)
   await page.screenshot({ path: `${OUT}lesen-handy-serie.png` })
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()
@@ -1094,7 +1095,7 @@ async function saveKeepsHeader(page, label) {
   check('… und wieder zurück', JSON.stringify(await rowsRead()) === JSON.stringify([false, false, false]))
   await page.getByRole('button', { name: 'Alles bis Kapitel 2 als gelesen markieren' }).click()
   check('„bis hier“: alles bis zu diesem Kapitel', JSON.stringify(await rowsRead()) === JSON.stringify([true, true, false]))
-  check('Wie weit es ist, steht oben („2 von 3 gelesen“)', /2 von 3 gelesen/.test((await page.locator('main p').filter({ hasText: 'von 3 gelesen' }).first().textContent()) ?? ''))
+  check('Wie weit es ist, steht oben („2 von 3 gelesen“)', /2 von 3 gelesen/.test((await page.locator('[data-series-next]').textContent()) ?? ''))
   const fromMore = async (name) => {
     await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
     await page.getByRole('button', { name, exact: true }).click()
@@ -1139,12 +1140,18 @@ async function saveKeepsHeader(page, label) {
   await page.getByRole('radio', { name: /^Später/ }).click()
   check('Filter „Später“ zeigt die anderen beiden', (await page.locator('main div.group > button.rounded-card').count()) === 2 && (await tile('Berserk (meins)').count()) === 0)
   await page.getByRole('radio', { name: /^Alle/ }).click()
-  await page.getByRole('button', { name: '#Dunkel' }).click()
+  // The filters are a menu of the bar (1.3.12); what is on stands under it as a pill that takes itself away.
+  const filter = async (name) => {
+    await page.locator('main').getByRole('button', { name: 'Filter', exact: true }).click()
+    await page.getByRole('button', { name, exact: true }).click()
+    await page.keyboard.press('Escape')
+  }
+  await filter('#Dunkel')
   check('Filter nach Schlagwort', (await page.locator('main div.group > button.rounded-card').count()) === 1)
-  await page.getByRole('button', { name: '#Dunkel' }).click()
-  await page.getByRole('button', { name: 'Nur Ungelesenes' }).click()
+  await page.getByRole('button', { name: 'Filter „#Dunkel“ entfernen' }).click()
+  await filter('Nur Ungelesenes')
   check('„Nur Ungelesenes“ lässt die gelesene Serie weg', (await page.locator('main div.group > button.rounded-card').count()) === 2)
-  await page.getByRole('button', { name: 'Nur Ungelesenes' }).click()
+  await page.getByRole('button', { name: 'Filter „Nur Ungelesenes“ entfernen' }).click()
 
   // Many at once (4.12.2026): Ctrl and Shift take series, the dock changes them together.
   const shelf = page.locator('main [data-pick]')
@@ -1157,7 +1164,7 @@ async function saveKeepsHeader(page, label) {
   check('Mehrfach: alle drei stehen unter „Pausiert“', (await page.locator('main section[aria-label="Pausiert"] [data-pick]').count()) === 3)
   await dock.getByLabel('Schlagwort zu den ausgewählten hinzufügen').fill('Stapel')
   await dock.getByLabel('Schlagwort zu den ausgewählten hinzufügen').press('Enter')
-  check('Mehrfach: das Schlagwort steht an allen drei (und als Filter)', (await page.getByRole('button', { name: '#Stapel' }).count()) === 1 && Object.values(await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}'))).filter((prefs) => (prefs.tags ?? []).includes('Stapel')).length === 3)
+  check('Mehrfach: das Schlagwort steht an allen drei', Object.values(await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:serien') ?? '{}'))).filter((prefs) => (prefs.tags ?? []).includes('Stapel')).length === 3)
   await dock.getByLabel('Schlagwort von den ausgewählten entfernen').selectOption('Stapel')
   await dock.getByLabel('Stand der ausgewählten setzen').selectOption('-')
   check('Mehrfach: „Sondra raten lassen“ gibt jeder Serie ihren eigenen Stand zurück', (await page.locator('main section[aria-label="Fertig"] [data-pick]').count()) === 1 && (await page.locator('main section[aria-label="Pausiert"]').count()) === 0)
@@ -1165,31 +1172,23 @@ async function saveKeepsHeader(page, label) {
   await dock.waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined)
   check('Mehrfach: Escape beendet das Auswählen', (await dock.count()) === 0)
 
-  // Poster or list, and the order, behind „Mehr“.
+  // The views stand in the bar over the library (1.3.12; behind „Mehr“ before).
   const fromMenu = async (name) => {
     await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
     await page.getByRole('button', { name, exact: true }).click()
   }
-  await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('radio', { name: 'Als Liste' }).click()
-  await page.keyboard.press('Escape')
   check('Ansicht „Als Liste“: eine Zeile je Serie, kein Poster-Raster', (await page.locator('main ul li').count()) === 3 && (await page.locator('main div.group > button.rounded-card').count()) === 0)
   await page.screenshot({ path: `${OUT}lesen-liste.png` })
   // 1.3.5: Kacheln.
-  await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('radio', { name: 'Als Kacheln' }).click()
-  await page.keyboard.press('Escape')
   await page.locator('main [data-lesen-tiles]').waitFor({ timeout: 5000 }).catch(() => undefined)
   check('Ansicht „Als Kacheln“: alle drei Serien als Kachel', (await page.locator('main [data-lesen-tiles] [data-kachel]').count()) === 3)
   await page.screenshot({ path: `${OUT}lesen-kacheln.png` })
   // 1.3.4: Kompakt and Tabelle.
-  await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('radio', { name: 'Kompakt' }).click()
-  await page.keyboard.press('Escape')
-  check('Ansicht „Kompakt“: alle drei Serien klein auf einem Regal', (await page.locator('main [data-lesen-compact] .group').count()) === 3)
-  await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
+  check('Ansicht „Kompakt“: alle drei Serien, je eine Zeile', (await page.locator('main [data-lesen-compact] .group').count()) === 3)
   await page.getByRole('radio', { name: 'Als Tabelle' }).click()
-  await page.keyboard.press('Escape')
   const ltable = page.locator('main [data-lesen-table]')
   await ltable.waitFor({ timeout: 5000 })
   check('Ansicht „Als Tabelle“: eine Zeile je Serie mit Spalten', (await ltable.locator('tbody tr').count()) === 3 && (await ltable.locator('thead th').count()) === 7)
@@ -1197,9 +1196,7 @@ async function saveKeepsHeader(page, label) {
   const lnames = await ltable.locator('tbody tr').evaluateAll((rows) => rows.map((row) => row.querySelector('td button')?.textContent?.trim()))
   check('Tabelle: „Titel“ ordnet nach Namen', JSON.stringify(lnames) === JSON.stringify([...lnames].sort((a, b) => a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' }))), lnames.join(', '))
   await page.screenshot({ path: `${OUT}lesen-tabelle.png` })
-  await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('radio', { name: 'Als Poster' }).click()
-  await page.keyboard.press('Escape')
 
   // „+1“ on a tile reads the next chapter, as in the Merkliste.
   await tile('Solo Leveling').getByRole('button', { name: 'Kapitel 1 als gelesen markieren' }).click()

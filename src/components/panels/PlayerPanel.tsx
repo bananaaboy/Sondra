@@ -18,6 +18,7 @@
  * same way, while the film keeps playing.
  */
 
+import { getLanguageOrder } from '../../lib/languages'
 import { merkView, useMerkView } from '../../lib/profiles'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 
@@ -2134,6 +2135,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
       try {
         const res = await resolveViaService(nextUrl, controller.signal, {
           language: series.item.language,
+          languagePriority: getLanguageOrder(),
         })
         if (controller.signal.aborted || res.isPlaylist || !res.streams?.length) return
         const best =

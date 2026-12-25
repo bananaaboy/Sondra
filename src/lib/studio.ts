@@ -34,6 +34,7 @@
  * instant.
  */
 
+import { IN_ANDROID_APP, IN_DESKTOP_APP } from './desktop'
 import { fetchHlsStream, fetchMedia } from './download'
 import { loadFfmpeg, runFfmpeg } from './ffmpegClient'
 import { sanitizeFilename, withExtension } from './format'
@@ -43,6 +44,7 @@ import {
   localJobArgs,
   localJobExtension,
   resolveMedia,
+  ServiceError,
   type LocalJob,
   type ServiceItem,
   type ServiceSettings,
@@ -359,12 +361,29 @@ function storedServiceChoices(): Partial<ServiceSettings> {
   }
 }
 
+/** Reasons that depend on who asks: another connection, or yt-dlp, may still get the video. */
+export const HELD_BACK = new Set(['site-blocked', 'hoster-blocked', 'no-stream', 'no-media'])
+
+/**
+ * Where it may still work, said by where one is (1.3.12). The server gives the reason alone; it cannot know that the page
+ * already runs in the Windows app, where „Nutzen Sie die Sondra Windows-App“ helped nobody.
+ */
+export function placeAdvice(code: string): string {
+  if (!HELD_BACK.has(code)) return ''
+  if (code === 'no-media') return IN_DESKTOP_APP || IN_ANDROID_APP ? '' : ' Die Windows-App und die Brücke auf diesem Rechner nutzen dafür yt-dlp, das viele weitere Seiten kennt.'
+  if (IN_DESKTOP_APP) return code === 'hoster-blocked' ? ' Versuchen Sie eine andere Sprachfassung oder es später noch einmal.' : ' Versuchen Sie es später noch einmal.'
+  if (IN_ANDROID_APP) return ' Die Windows-App fragt von Ihrem eigenen Anschluss aus — dort geht es eher.'
+  return ' Die Windows-App und die Brücke auf diesem Rechner fragen von Ihrem eigenen Anschluss aus — dort geht es eher.'
+}
+
 export async function resolveViaService(
   url: string,
   signal?: AbortSignal,
   extra?: { language?: string; languagePriority?: string[] },
 ): Promise<StudioResolveResult> {
   let connected = serviceConnection()
+  // What the connected service said, for when this site's own way has no answer either.
+  let serviceSaid: string | null = null
   if (
     connected.enabled &&
     !connected.endpoint &&
@@ -431,7 +450,8 @@ export async function resolveViaService(
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
       // A service that cannot answer is not the end of the road: this site's
-      // own endpoint may still know the address.
+      // own endpoint may still know the address. If not, its reason is the better one.
+      if (cause instanceof ServiceError && cause.message) serviceSaid = cause.message
     }
   }
 
@@ -460,10 +480,10 @@ export async function resolveViaService(
     | (StudioResolveResult & { error?: string; message?: string; status?: string })
     | null
   if (!response.ok || !data) {
-    throw new StudioError(
-      data?.error ?? String(response.status),
-      data?.message ?? `Der Dienst antwortete mit ${response.status}.`,
-    )
+    const code = data?.error ?? String(response.status)
+    const said = data?.message ?? `Der Dienst antwortete mit ${response.status}.`
+    if (serviceSaid && (code === 'no-media' || code === 'no-stream')) throw new StudioError(code, `${said} Der verbundene Dienst meldet: ${serviceSaid}`)
+    throw new StudioError(code, `${said}${placeAdvice(code)}`)
   }
   if ((data as any).status === 'playlist' || data.isPlaylist) {
     const raw = data as any

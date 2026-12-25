@@ -631,9 +631,12 @@ Block (`panel-soft`, `rounded-card`) wie der Kopf von „Was ist neu“ — link
 Bild aus drei Formen (`ShapeArt onTint`: auf der Tönung liegt es auf `canvas`),
 Titel, eine Zeile, darunter die Zahlen als **eine** Zeile (`data-page-facts`),
 rechts die wenigen Knöpfe. Darunter **eine** Leiste: Stand als Pillen mit Zahl
-(eine leere nur, solange sie gewählt ist; „Archiv“ still am Ende), die Suche, die
-Filter-Pillen; Schlagwörter in einer zweiten, nur wenn es welche gibt. Kein
-Block mit Kennzahlen mehr zwischen Kopf und Liste.
+(eine leere nur, solange sie gewählt ist; „Archiv“ still am Ende), rechts die Suche,
+**„Filter“** (`MoreMenu pill`: Ordnung, „Nur offene Folgen“ bzw. „Nur Ungelesenes“,
+Schlagwörter) und **die Ansichten** (`ViewChoice`) — seit 1.3.12 sichtbar statt hinter
+„Mehr“, und nur bei mehr als einem Eintrag. Was gefiltert ist, steht als Pille
+darunter und nimmt sich mit einem Klick weg (`ActiveFilter`); ohne Filter steht dort
+nichts. Kein Block mit Kennzahlen mehr zwischen Kopf und Liste.
 
 **Jede Seite hat diesen Kopf** (17.12.2026, 1.3.7: „auf allen restlichen Seiten das
 neue Design übertragen“; `components/PageHead.tsx`): Kalender, Galerie, Abspielen,
@@ -941,33 +944,48 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
     gesehen“, „Nicht angefangen“) und ein Balken; Poster stehen auf einer
     Linie an ihrem Fuss, auch wenn Film- und Manga-Format sich mischen.
     Ohne Cover trägt das Poster den Namen. Suche erst ab sechs Einträgen.
-  - **Neu aufgebaut am 2.12.2026** („komplettes Redesign von Merkliste und
-    Lesen … schön und sinnvoll für deren Nutzen“; gilt für beide, die Teile
-    in `components/MerkParts.tsx`). **Oben die Zahlen, nicht ein Kasten:**
-    der Kopf ist Überschrift, ein Satz, Suche, „Serie hinzufügen“, „Mehr“ und
-    eine Reihe Kennzahlen (`Figures`: am Schauen, Folgen gesehen, Sehzeit,
-    noch offen, Serien — die Zahl gross in Courier, das Wort darunter; auf
-    dem Handy drei Spalten). **Was gerade läuft, ist ein Band** („Am
-    Schauen“ / „Am Lesen“, `ContinueCard`): breite Karten auf `panel-soft`
-    mit Poster, Name, „Weiter mit Folge 13“, dickem Balken und den zwei
-    Handlungen des Alltags („Abspielen“ bzw. „Weiterlesen“, „+1 gesehen“) —
-    so viele nebeneinander, wie die Breite trägt. **Alles andere ist ein
-    Regal:** „Weitere Serien“ als ein einziges Raster, jeder Stand beginnt
-    mit einer Trennkarte (`ShelfDivider`: Symbol, Zahl, Name — „3 Später“)
-    in der Höhe der Poster, statt einer Zeile je Stand, die bei drei
-    Einträgen zwei Drittel der Breite leer liess. **Die Serienseite ist
-    eine Bühne** (`SeriesStage`): `panel-soft`, links das Cover gross,
-    dahinter dasselbe Cover stark weichgezeichnet und nach rechts
-    ausgeblendet; Name in `display-lg`, Stand, dicker Balken, Handlungen;
-    ab `lg` rechts eine Spalte Kennzahlen. Darunter in der Merkliste
-    Staffeln und „Bis wohin?“ nebeneinander, in „Lesen“ die Kapitel in zwei
-    oder drei Spalten.
+  - **Fünf Ansichten, jede für einen Zweck** (25.12.2026, 1.3.12, für
+    Merkliste und „Lesen“; Teile in `components/MerkParts.tsx`; Befund:
+    „alle ausser zwei“ taugen nichts). Was eine Ansicht von einer Serie
+    sagt, steht in **einem** Satz Angaben (`SeriesFace`: Name, Bild, Stand,
+    Anteil, Zähler, nächster Schritt); die Ansichten zeichnen ihn nur
+    verschieden. **Als Poster:** zuerst das Band „Am Schauen“ / „Am Lesen“ —
+    breite Karten (`ContinueCard`, ab 370 px, vier nebeneinander auf einem
+    breiten Monitor) mit Poster, Name, Folge, Balken und dem nächsten Schritt;
+    „+1“ ist dort still, gefüllt ist nur, was abspielt oder weiterliest.
+    Darunter die übrigen Stände als Regale (`Shelves`): jede Gruppe nimmt so
+    viele Spalten, wie sie Poster hat, kurze Gruppen stehen nebeneinander.
+    Die Trennkarten in Posterhöhe und „Weitere Serien“ sind weg. **Kompakt**
+    ist ein Verzeichnis (`CompactShelf`, `CompactEntry`): eine Zeile je Serie
+    in so vielen Spalten, wie die Breite trägt; die Linie unter der Zeile ist
+    der Fortschritt. **Als Liste** (`LineEntry`): eine Zeile mit Raum — Name
+    und Stand in einer Spalte bis 360 px, daneben die ganze Serie als Balken
+    mit einem Stück je Staffel (`SegmentBar`), so lang wie sie Folgen hat.
+    **Kacheln und Tabelle** waren die beiden guten und blieben; die Tabelle
+    zeigt auf dem Handy zwei Spalten und den Stand unter dem Namen.
+  - **Die Serienseite: drei Dinge, jedes an seinem Platz** (1.3.12,
+    `SeriesHead`; vorher „ass“: dieselben Zahlen dreimal, eine leere Spalte
+    über den Kennzahlen, sechsmal dasselbe Cover). Links das Cover, dahinter
+    gross und still die Form des Standes; in der Mitte Name, **eine** Zeile
+    Angaben, der Text (vier Zeilen, der Rest auf Klick), Schlagwörter und was
+    es zu melden gibt (`HeadNote`: Neues, bessere Sprachfassung, Kalender,
+    Ordner, Archiv — ein Zeichen, ein Satz); rechts auf `canvas` die Platte
+    „was als Nächstes kommt“ (`data-series-next`): Folge, Prozent, Balken je
+    Staffel, „202 von 210 gesehen · noch 8“, ein gefüllter Knopf über die
+    ganze Breite, darunter die stillen. Auf dem Handy steht sie gleich unter
+    dem Namen. Kein weichgezeichnetes Cover mehr dahinter.
+  - **Staffeln** ohne eigenes Bild sind Karten (`SeasonCard`): die Nummer in
+    ihrer Form, der Stand, ein Strich je Folge (`TickBar`, bis 52, darüber ein
+    Balken). Hat eine Staffel oder ein Teil ein eigenes Cover, bleiben alle
+    Poster. **Kapitel** in „Lesen“ sind Kacheln ab 264 px nebeneinander:
+    Ungelesenes getönt, Gelesenes ohne Fläche, das angefangene mit einer Linie
+    am Fuss, der Haken rechts.
+  - **Ungesehenes in einem Balken** ist `rule/80`, nicht `panel-strong`: auf
+    `panel-soft` mass der alte Grund im dunklen Thema Lc 0 — man sah, was
+    gesehen ist, aber nicht, wie viel fehlt.
   - **Ein Klick öffnet die Serie** als eigene Seite: „‹ Merkliste“ zurück,
-    das Poster gross, Name mit Sternen, „Staffel 3, Folge 5 · 78 von 100
-    gesehen“, Balken, Quelle und zuletzt, die Notiz, dann „Folge 5
-    laden“, „Folge 5 gesehen“, „Bearbeiten“. Darunter „Staffeln“ mit
-    „Staffel hinzufügen“ und die Staffeln als Poster mit Name, Balken und
-    Zähler; die aktuelle trägt den Ring. Die offene Serie hat einen
+    darunter der Kopf (oben) und „Staffeln“ mit „Staffel hinzufügen“; daneben
+    ab `xl` „Bis wohin?“. Die offene Serie hat einen
     eigenen Eintrag im Verlauf (`history.state.merkliste`): Zurück im
     Browser, an der Maus oder per Wischen führt zur Übersicht, nicht aus
     dem Tab, und Neuladen bleibt in der Serie.
