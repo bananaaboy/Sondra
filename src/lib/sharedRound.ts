@@ -30,6 +30,8 @@ export interface SharedDoc<T> {
 export interface SharedIo {
   /** The file's text; null when there is none. */
   read(path: string[], file: string): Promise<string | null>
+  /** The file just read holds the right thing in the wrong way — readable though it should be sealed, or the reverse. */
+  liesWrong?(): Promise<boolean>
   write(path: string[], file: string, text: string): Promise<void>
 }
 
@@ -67,7 +69,7 @@ export async function sharedRound<T>(doc: SharedDoc<T>, io: SharedIo): Promise<R
   const mergedKey = JSON.stringify(merged)
   const received = mergedKey !== canonical(doc, local)
   if (received) doc.apply(merged)
-  const write = remote === null ? !doc.empty(merged) : mergedKey !== canonical(doc, remote)
+  const write = remote === null ? !doc.empty(merged) : mergedKey !== canonical(doc, remote) || ((await io.liesWrong?.()) ?? false)
   if (write) await io.write(doc.path, doc.file, mergedKey)
   return { received, wrote: write }
 }

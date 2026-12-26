@@ -64,8 +64,10 @@ jobs:
             suffix: '-arm64'
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: npm
@@ -166,6 +168,15 @@ jobs:
             if ($seen.error) { throw "Start ${run} fehlgeschlagen: $($seen.error)" }
             if (-not $seen.isolated) { throw "Start ${run}: Seite nicht isoliert, FFmpeg liefe nur einfädig." }
             if ($seen.tools -lt 10) { throw "Start ${run}: nur $($seen.tools) Werkzeuge sichtbar." }
+            # Windows itself keeps the key everything here is sealed with, and nothing lies readable.
+            if ($seen.key -ne 'windows') { throw "Start ${run}: Der Schluessel liegt bei '$($seen.key)', erwartet 'windows'." }
+            if ($seen.plain) { throw "Start ${run}: lesbar abgelegt: $($seen.plain)" }
+          }
+          # Nobody starts Sondra's own .exe as something else (desktop/package.json, electronFuses).
+          $fuses = node desktop/node_modules/@electron/fuses/dist/bin.js read --app $app | Out-String
+          Write-Host $fuses
+          foreach ($off in 'RunAsNode is Disabled', 'EnableNodeOptionsEnvironmentVariable is Disabled', 'EnableNodeCliInspectArguments is Disabled', 'OnlyLoadAppFromAsar is Enabled', 'EnableEmbeddedAsarIntegrityValidation is Enabled') {
+            if ($fuses -notlike "*$off*") { throw "Sondra.exe: '$off' fehlt." }
           }
           Write-Host 'Installiert, gestartet, Sondra im eigenen Fenster geladen.'
 
@@ -197,6 +208,9 @@ jobs:
             if ($seen.error) { throw "Portabel, Start ${run} fehlgeschlagen: $($seen.error)" }
             if (-not $seen.isolated) { throw "Portabel, Start ${run}: Seite nicht isoliert." }
             if ($seen.tools -lt 10) { throw "Portabel, Start ${run}: nur $($seen.tools) Werkzeuge sichtbar." }
+            # It moves from computer to computer, so its key travels with its data.
+            if ($seen.key -ne 'browser') { throw "Portabel, Start ${run}: Der Schluessel liegt bei '$($seen.key)', erwartet 'browser'." }
+            if ($seen.plain) { throw "Portabel, Start ${run}: lesbar abgelegt: $($seen.plain)" }
             $expected = Join-Path $stick 'Sondra-Daten'
             if ($seen.userData -ne $expected) { throw "Portabel: Daten in $($seen.userData), erwartet $expected." }
             if ($seen.url -notlike '*:47198/*') { throw "Portabel: Seite auf $($seen.url), erwartet Port 47198." }
@@ -289,7 +303,7 @@ jobs:
           Remove-AppxPackage -Package $installed.PackageFullName
           Write-Host 'Store-Paket gebaut, installiert, gestartet.'
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: Sondra-Store-MSIX${{ matrix.suffix }}
           path: release/Sondra-Store-*.appx
@@ -300,14 +314,14 @@ jobs:
         shell: pwsh
         run: Get-Content (Join-Path $env:APPDATA 'Sondra\sondra.log') -ErrorAction SilentlyContinue
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: always()
         with:
           name: Bildschirmfotos${{ matrix.suffix }}
           path: ui-shots
           retention-days: 14
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: Sondra-Setup${{ matrix.suffix }}
           path: |
@@ -322,7 +336,11 @@ jobs:
   android:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release
     uses: ./.github/workflows/android.yml
-    secrets: inherit
+    # The signing key and nothing else.
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    # The most any job in there may ask for; only „attach“ does, and that one does not run here.
     permissions:
       contents: write
 
@@ -337,16 +355,18 @@ jobs:
       # Write only here; nothing else pushes.
       contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: Sondra-Setup
           path: release
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: Sondra-Setup-arm64
           path: release-arm64
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: Sondra-Android
           path: release-android

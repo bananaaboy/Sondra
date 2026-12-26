@@ -159,7 +159,8 @@ type ImportPhase =
 /** Export and restore all portable Sondra data in one `.sondra` file, with optional encryption and preview. */
 function FullBackupSection({ open, onThemeChange }: { open: boolean; onThemeChange: (choice: ThemeChoice) => void }) {
   const pickerRef = useRef<HTMLInputElement>(null)
-  const [encrypt, setEncrypt] = useState(false)
+  // On from the start (1.3.13): the file leaves the device, and there nothing else keeps it closed.
+  const [encrypt, setEncrypt] = useState(true)
   const [exportPassword, setExportPassword] = useState('')
   const [showExportPassword, setShowExportPassword] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -316,7 +317,7 @@ function FullBackupSection({ open, onThemeChange }: { open: boolean; onThemeChan
       </p>
 
       <Toggle
-        label="Mit Passwort oder PIN verschlüsseln"
+        label="Mit Passwort verschlüsseln"
         checked={encrypt}
         onChange={(next) => {
           setEncrypt(next)
@@ -326,7 +327,7 @@ function FullBackupSection({ open, onThemeChange }: { open: boolean; onThemeChan
             setShowExportPassword(false)
           }
         }}
-        hint="Schützt die Datei direkt auf diesem Gerät. Ohne Passwort bleibt sie als kompaktes JSON lesbar."
+        hint="Empfohlen: ohne Passwort kann jeder die Datei lesen, der sie bekommt. Ein vergessenes Passwort lässt sich nicht zurückholen."
       />
 
       {encrypt ? (
@@ -337,7 +338,7 @@ function FullBackupSection({ open, onThemeChange }: { open: boolean; onThemeChan
               value={exportPassword}
               onChange={(event) => setExportPassword(event.target.value)}
               placeholder={`Mindestens ${MIN_BACKUP_PASSWORD_LENGTH} Zeichen`}
-              aria-label="Passwort oder PIN für die Sicherung"
+              aria-label="Passwort für die Sicherung"
               autoComplete="new-password"
               data-backup-export-password
               className="min-w-[180px] flex-1"

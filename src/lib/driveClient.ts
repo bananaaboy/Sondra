@@ -89,6 +89,13 @@ export interface DriveFile {
   md5Checksum?: string
 }
 
+/** Something to upload that is made as it goes, part by part (`handoverSeal.ts`); a part asked for twice is the same. */
+export interface PartedData {
+  size: number
+  type: string
+  part(start: number, end: number): Promise<Blob>
+}
+
 export interface PutOptions {
   mime?: string
   /**
@@ -325,7 +332,7 @@ export function createDriveClient({
   async function resumable(
     parentId: string,
     name: string,
-    data: Blob,
+    data: Blob | PartedData,
     mime: string,
     existing: DriveFile | null,
     options: Pick<PutOptions, 'onProgress' | 'signal'>,
@@ -354,12 +361,13 @@ export function createDriveClient({
     let tries = 0
     for (;;) {
       const end = Math.min(offset + chunk, size)
+      const part = data instanceof Blob ? data.slice(offset, end) : await data.part(offset, end)
       let response: Response | null = null
       try {
         response = await send(session, {
           method: 'PUT',
           headers: { 'Content-Range': `bytes ${offset}-${end - 1}/${size}` },
-          body: data.slice(offset, end),
+          body: part,
           signal: options.signal,
         })
       } catch (error) {
@@ -787,7 +795,7 @@ export function createDriveClient({
     async create(
       path: string[],
       name: string,
-      data: Blob,
+      data: Blob | PartedData,
       options: { mime?: string; appProperties?: Record<string, string>; onProgress?: (loaded: number, total: number) => void; signal?: AbortSignal } = {},
     ): Promise<DriveFile> {
       const mime = options.mime || data.type || 'application/octet-stream'
@@ -796,7 +804,7 @@ export function createDriveClient({
         const parentId = path.length ? await folderAt(path) : await folder('root')
         options.onProgress?.(0, data.size)
         return data.size <= SIMPLE_LIMIT
-          ? await simple(parentId, name, data, mime, null, options.signal, extra)
+          ? await simple(parentId, name, data instanceof Blob ? data : await data.part(0, data.size), mime, null, options.signal, extra)
           : await resumable(parentId, name, data, mime, null, options, extra)
       }
       let file: DriveFile

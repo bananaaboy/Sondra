@@ -17,9 +17,16 @@
  * Decoded audio is not stored — it is several times the size of the file and
  * is decoded again on demand. Only the bytes as they arrived, and what the
  * session needs to show them.
+ *
+ * Sealed since 1.3.13 — the files, their names and where they came from — with
+ * this device's key (`vaultFiles.ts`), whatever the lock covers: a session goes
+ * on being kept while the lock is closed. What a version before kept readable
+ * is sealed once (`onReseal`).
  */
 
 import type { Asset, AssetKind } from '../state/store'
+import { deviceKeyKind, onReseal } from './vault'
+import { openJson, openLong, sealJson, sealLong } from './vaultFiles'
 
 const DB_NAME = 'sondra-sitzung'
 const VERSION = 1
@@ -38,7 +45,10 @@ interface StoredAsset {
   createdAt: number
   order: number
   bytes: Blob
+  /** Name, kind of file and origin while they lie sealed; `bytes` then holds sealed pieces. */
+  about?: Uint8Array<ArrayBuffer>
 }
+type About = Pick<StoredAsset, 'name' | 'mime' | 'origin'>
 
 interface StoredSession {
   id: string
@@ -107,6 +117,12 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
   })
 }
 
+const seals = () => deviceKeyKind() !== null
+/** What stands beside the file in its record, sealed or as it is. */
+async function described(about: About): Promise<Pick<StoredAsset, 'name' | 'mime' | 'origin' | 'about'>> {
+  return seals() ? { name: '', mime: '', origin: 'file', about: await sealJson(about, 'device') } : about
+}
+
 async function allSessions(db: IDBDatabase): Promise<StoredSession[]> {
   const transaction = db.transaction('sessions', 'readonly')
   const sessions = await result(transaction.objectStore('sessions').getAll() as IDBRequest<StoredSession[]>)
@@ -147,16 +163,17 @@ export async function loadSession(id: string): Promise<{ assets: Asset[]; active
   const session = await result(transaction.objectStore('sessions').get(id) as IDBRequest<StoredSession | undefined>)
   const assets: Asset[] = []
   for (const entry of stored.sort((a, b) => a.order - b.order)) {
+    const about: About = entry.about ? await openJson<About>(entry.about, 'device') : entry
     assets.push({
       id: entry.id,
-      name: entry.name,
-      bytes: new Uint8Array(await entry.bytes.arrayBuffer()),
-      mime: entry.mime,
+      name: about.name,
+      bytes: entry.about ? await openLong(entry.bytes, entry.sizeBytes, 'device') : new Uint8Array(await entry.bytes.arrayBuffer()),
+      mime: about.mime,
       sizeBytes: entry.sizeBytes,
       kind: entry.kind,
       audio: null,
       durationSeconds: entry.durationSeconds,
-      origin: entry.origin,
+      origin: about.origin,
       createdAt: entry.createdAt,
     })
   }
@@ -193,55 +210,67 @@ export async function setKeepSession(keep: boolean): Promise<void> {
  */
 const written = new Map<string, { bytes: Uint8Array; name: string; order: number }>()
 
+/** One save after another: sealing takes its time, and two at once would write over each other. */
+let saving: Promise<void> = Promise.resolve()
+
 /**
  * Brings this session's stored copy in line with `assets`: new or changed
  * files are written, removed ones deleted. Decoding a file (which only fills
  * in `audio`) writes nothing.
  */
-export async function saveSession(assets: readonly Asset[], activeAssetId: string | null): Promise<void> {
-  const db = await open()
-  const transaction = db.transaction(['assets', 'sessions'], 'readwrite')
-  const store = transaction.objectStore('assets')
-  const present = new Set(assets.map((asset) => asset.id))
+export function saveSession(assets: readonly Asset[], activeAssetId: string | null): Promise<void> {
+  const job = saving.then(() => save(assets, activeAssetId))
+  saving = job.catch(() => undefined)
+  return job
+}
 
-  for (const [id] of written) {
-    if (!present.has(id)) {
-      store.delete(`${SESSION_ID}:${id}`)
-      written.delete(id)
-    }
-  }
-  assets.forEach((asset, order) => {
+async function save(assets: readonly Asset[], activeAssetId: string | null): Promise<void> {
+  const db = await open()
+  const present = new Set(assets.map((asset) => asset.id))
+  // Sealed before the transaction begins: one that waits for anything else ends by itself.
+  const records: StoredAsset[] = []
+  const renamed: { key: string; about: Awaited<ReturnType<typeof described>>; order: number }[] = []
+  const now = new Map(written)
+  for (const [order, asset] of assets.entries()) {
     const before = written.get(asset.id)
+    if (before?.bytes === asset.bytes && before.name === asset.name && before.order === order) continue
+    const about = await described({ name: asset.name, mime: asset.mime, origin: asset.origin })
+    const key = `${SESSION_ID}:${asset.id}`
+    now.set(asset.id, { bytes: asset.bytes, name: asset.name, order })
     if (before?.bytes === asset.bytes) {
-      if (before.name === asset.name && before.order === order) return
-      const key = `${SESSION_ID}:${asset.id}`
-      const read = store.get(key)
-      read.onsuccess = () => {
-        const stored = read.result as StoredAsset | undefined
-        if (stored) store.put({ ...stored, name: asset.name, order })
-      }
-      written.set(asset.id, { bytes: asset.bytes, name: asset.name, order })
-      return
+      renamed.push({ key, about, order })
+      continue
     }
-    const record: StoredAsset = {
-      key: `${SESSION_ID}:${asset.id}`,
+    records.push({
+      key,
       session: SESSION_ID,
       id: asset.id,
-      name: asset.name,
-      mime: asset.mime,
       kind: asset.kind,
-      sizeBytes: asset.sizeBytes,
+      sizeBytes: asset.bytes.byteLength,
       durationSeconds: asset.durationSeconds,
-      origin: asset.origin,
       createdAt: asset.createdAt,
       order,
-      bytes: new Blob([asset.bytes.buffer instanceof ArrayBuffer ? (asset.bytes as Uint8Array<ArrayBuffer>) : asset.bytes.slice()], {
-        type: asset.mime,
-      }),
+      ...about,
+      bytes: about.about
+        ? await sealLong(asset.bytes, 'device')
+        : new Blob([asset.bytes.buffer instanceof ArrayBuffer ? (asset.bytes as Uint8Array<ArrayBuffer>) : asset.bytes.slice()], { type: asset.mime }),
+    })
+  }
+  const transaction = db.transaction(['assets', 'sessions'], 'readwrite')
+  const store = transaction.objectStore('assets')
+  for (const [id] of written) {
+    if (present.has(id)) continue
+    store.delete(`${SESSION_ID}:${id}`)
+    now.delete(id)
+  }
+  for (const record of records) store.put(record)
+  for (const { key, about, order } of renamed) {
+    const read = store.get(key)
+    read.onsuccess = () => {
+      const stored = read.result as StoredAsset | undefined
+      if (stored) store.put({ ...stored, ...about, order })
     }
-    store.put(record)
-    written.set(asset.id, { bytes: asset.bytes, name: asset.name, order })
-  })
+  }
   const session: StoredSession = {
     id: SESSION_ID,
     updatedAt: Date.now(),
@@ -251,14 +280,32 @@ export async function saveSession(assets: readonly Asset[], activeAssetId: strin
   }
   if (assets.length === 0) transaction.objectStore('sessions').delete(SESSION_ID)
   else transaction.objectStore('sessions').put(session)
-  try {
-    await done(transaction)
-  } catch (failure) {
-    // Nothing of this batch is on disk; try every file again next time.
-    written.clear()
-    throw failure
-  }
+  await done(transaction)
+  // Only now is it on the disk; after a failure every file is tried again next time.
+  written.clear()
+  for (const [id, entry] of now) written.set(id, entry)
 }
+
+// What a version before 1.3.13 kept readable, sealed file by file.
+onReseal(async () => {
+  if (!seals() || typeof indexedDB === 'undefined') return
+  const db = await open()
+  const keys = await result(db.transaction('assets', 'readonly').objectStore('assets').getAllKeys())
+  for (const key of keys) {
+    const stored = await result(db.transaction('assets', 'readonly').objectStore('assets').get(key) as IDBRequest<StoredAsset | undefined>)
+    if (!stored || stored.about) continue
+    const bytes = new Uint8Array(await stored.bytes.arrayBuffer())
+    const next: StoredAsset = { ...stored, ...(await described(stored)), sizeBytes: bytes.byteLength, bytes: await sealLong(bytes, 'device') }
+    const transaction = db.transaction('assets', 'readwrite')
+    const store = transaction.objectStore('assets')
+    // Thrown away meanwhile: it stays away.
+    const there = store.getKey(key)
+    there.onsuccess = () => {
+      if (there.result !== undefined) store.put(next)
+    }
+    await done(transaction)
+  }
+}, 'files')
 
 /** Asks the browser not to evict what is kept here when space runs low. */
 export function askToPersist(): void {

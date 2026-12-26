@@ -344,13 +344,14 @@ function DriveProjects({ onOpened }: { onOpened: () => void }) {
   )
 }
 
-const MERK_SYNC_PROBLEM: Record<'unreadable', string> = {
+const MERK_SYNC_PROBLEM: Record<'unreadable' | 'sealed', string> = {
+  sealed: 'Ihre Listen in Drive sind mit der Sperre Ihres Kontos verschlüsselt. Übernehmen Sie die Sperre auf diesem Gerät, unter Einstellungen → Sperre.',
   unreadable: 'In Drive liegt unter diesem Namen eine Datei, die Sondra nicht als Merkliste lesen kann. Sie wird nicht überschrieben.',
 }
 
 /** What a round with Drive said, in words. */
 export function merkSyncProblemText(problem: NonNullable<MerkSync['problem']>): string {
-  return problem.code === 'unreadable' ? MERK_SYNC_PROBLEM.unreadable : DRIVE_PROBLEM[problem.code]
+  return problem.code === 'unreadable' || problem.code === 'sealed' ? MERK_SYNC_PROBLEM[problem.code] : DRIVE_PROBLEM[problem.code]
 }
 
 /** Where the Merkliste stands with Drive: the last round, one running, or what stopped it. */

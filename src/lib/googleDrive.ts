@@ -56,7 +56,8 @@ import { lesenFromTables, lesenKey, lesenToTables, mergeLesen, readLesenFile, ty
 import { useLesenSync } from './lesenSyncState'
 import { buildProjectFile, loadProjectBytes } from './project'
 import { useSession, type Asset, type AssetKind } from '../state/store'
-import { onVaultOpen, vaultWritable } from './vault'
+import { DriveSealed, fromDrive, isDriveSealed, liesWrong, toDrive } from './driveSeal'
+import { accountKey, onVaultOpen, vaultOpen, vaultSettings, vaultWritable } from './vault'
 
 export { DriveError, folderPath, type DriveErrorCode, type DriveFile, type DriveFolder }
 
@@ -205,7 +206,7 @@ export interface DriveState {
   merkSync: MerkSync
 }
 
-export type MerkSyncProblem = DriveErrorCode | 'unreadable'
+export type MerkSyncProblem = DriveErrorCode | 'unreadable' | 'sealed'
 
 export interface MerkSync {
   running: boolean
@@ -671,7 +672,8 @@ export async function disconnectDrive(): Promise<void> {
     if (webToken) {
       // Withdrawn at Google as well; the answer cannot be read across origins,
       // and does not need to be.
-      void fetch(`${REVOKE_URL}?${new URLSearchParams({ token: webToken.token })}`, { method: 'POST', mode: 'no-cors' }).catch(() => {})
+      // In the body: an address ends up in logs.
+      void fetch(REVOKE_URL, { method: 'POST', mode: 'no-cors', body: new URLSearchParams({ token: webToken.token }) }).catch(() => {})
     }
     // The lasting sign-in: the function withdraws it and drops the cookie.
     if (lastingClient !== null) void tokenApi({ action: 'signout' }).catch(() => {})
@@ -1072,7 +1074,7 @@ let lastRound = 0
 /** Coming back to the window starts a round only after this long. */
 const FOCUS_GAP = 15_000
 /** The shared file as last read or written: while Drive's checksum is the same, it is not fetched again. */
-let lastFile: { id: string; md5: string; bytes: Uint8Array } | null = null
+let lastFile: { id: string; md5: string; bytes: Uint8Array; by: string | null } | null = null
 
 const setSync = (patch: Partial<MerkSync>) => set((current) => ({ merkSync: { ...current.merkSync, ...patch } }))
 
@@ -1118,9 +1120,15 @@ async function sharedRound(quiet: boolean): Promise<void> {
       if (file) isLegacy = true
     }
     let bytes: Uint8Array | null = null
+    let sealedBy: string | null = null
     if (file) {
-      bytes = lastFile && lastFile.id === file.id && lastFile.md5 === file.md5Checksum ? lastFile.bytes : await client.read(file.id)
-      lastFile = file.md5Checksum ? { id: file.id, md5: file.md5Checksum, bytes } : null
+      if (lastFile && lastFile.id === file.id && lastFile.md5 === file.md5Checksum) ({ bytes, by: sealedBy } = lastFile)
+      else {
+        const opened = await fromDrive(await client.read(file.id))
+        bytes = opened.plain
+        sealedBy = opened.by
+        lastFile = file.md5Checksum ? { id: file.id, md5: file.md5Checksum, bytes, by: sealedBy } : null
+      }
     }
     const remote = bytes ? readSharedFile(bytes) : null
     if (file && !remote) {
@@ -1173,16 +1181,26 @@ async function sharedRound(quiet: boolean): Promise<void> {
       // While a device on 1.2.7 still uses its own file, it is kept in step too: that device reads only it, and when it
       // writes the shared file back without „Lesen“, everything — removals included — is still there for the next round.
       // A file that does not exist is never made.
-      if (legacy && lesenKey(step.file) !== lesenKey(legacy.file)) {
+      if (legacy && (await accountKey())) {
+        // Sealed for the account: a readable copy beside it would give everything away. It is merged, then it goes.
+        await client.trash(legacy.id)
+      } else if (legacy && lesenKey(step.file) !== lesenKey(legacy.file)) {
         await client.put('lesen', LEGACY_LESEN_FILE, new Blob([JSON.stringify({ ...step.file, savedAt: Date.now() })], { type: 'application/json' }), { mode: 'replace', mime: 'application/json' })
       }
     }
 
-    if (!remote || isLegacy || merkDirty || lesenDirty) {
+    if (!remote || isLegacy || merkDirty || lesenDirty || (await liesWrong(sealedBy))) {
       if (lesen && lesenDirty) lesen.savedAt = Date.now()
       const sqliteBytes = sharedSqliteBytes(list, removed, lesen ? lesenToTables(lesen) : null)
-      const put = await client.put('merkliste', MERKLISTE_FILE, new Blob([sqliteBytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.sqlite3' }), { mode: 'replace', mime: 'application/vnd.sqlite3' })
-      lastFile = put.file.md5Checksum ? { id: put.file.id, md5: put.file.md5Checksum, bytes: sqliteBytes } : null
+      const lying = await toDrive(sqliteBytes)
+      const by = isDriveSealed(lying) ? ((await accountKey())?.id ?? null) : null
+      const put = await client.put('merkliste', MERKLISTE_FILE, new Blob([lying], { type: 'application/vnd.sqlite3' }), { mode: 'replace', mime: 'application/vnd.sqlite3' })
+      lastFile = put.file.md5Checksum ? { id: put.file.id, md5: put.file.md5Checksum, bytes: sqliteBytes, by } : null
+      if (by && !sealedBy) {
+        // Sealed for the first time: the list an old version left as JSON goes too.
+        const old = await client.find('merkliste', LEGACY_MERKLISTE_FILE)
+        if (old) await client.trash(old.id)
+      }
       if (started !== connection) return
       log(
         `${[merkOn ? `Merkliste (${list.length} Einträge${received ? `, ${received} von dort` : ''})` : null, lesenOn ? `Lesen${lesenReceived ? ` (${lesenReceived} von dort)` : ''}` : null]
@@ -1201,6 +1219,11 @@ async function sharedRound(quiet: boolean): Promise<void> {
     if (lesenOn) useLesenSync.setState({ running: false, at, received: lesenReceived, problem: null })
   } catch (error) {
     if (started !== connection) return
+    if (error instanceof DriveSealed) {
+      if (merkOn) setSync({ running: false, problem: { code: 'sealed' } })
+      if (lesenOn) useLesenSync.setState({ running: false, problem: error.message })
+      return
+    }
     const code = error instanceof DriveError ? error.code : 'failed'
     const detail = error instanceof DriveError ? error.detail : String((error as Error)?.message ?? error)
     if (merkOn) setSync({ running: false, problem: { code, detail } })
@@ -1220,7 +1243,7 @@ export function syncMerklisteWithDrive({ quiet = false }: { quiet?: boolean } = 
   const current = state()
   if ((!current.settings.merkliste && !current.settings.lesen) || !driveLinked(current)) return Promise.resolve()
   // Locked: this device's halves were not read; the round comes with the PIN (`initDrive`).
-  if (!vaultWritable()) return Promise.resolve()
+  if (!vaultWritable() || (vaultSettings()?.shared && !vaultOpen())) return Promise.resolve()
   if (round) {
     roundAgain = true
     return round
@@ -1282,12 +1305,12 @@ const LEGACY_LESEN_FILE = 'Sondra-Lesen.json'
 /** Whether Drive can be used right now without a click to sign in. */
 export const lesenDriveReady = (): boolean => state().settings.lesen && driveLinked() && canRun()
 
-async function readLegacyLesen(): Promise<{ file: LesenFile } | null> {
+async function readLegacyLesen(): Promise<{ id: string; file: LesenFile } | null> {
   const found = await client.find('lesen', LEGACY_LESEN_FILE)
   if (!found) return null
   const file = readLesenFile(new TextDecoder().decode(await client.read(found.id)))
   // Not one of ours: left alone, never written over.
-  return file ? { file } : null
+  return file ? { id: found.id, file } : null
 }
 
 /** A round of the shared file now, for „Lesen“ (its watcher and its buttons). */

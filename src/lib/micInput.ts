@@ -11,6 +11,7 @@
  * floats — no compression in between, nothing leaves the tab.
  */
 
+import tapUrl from '@/worklets/sondra-tap.js?url'
 import { getAudioContext, pinOutput, resumeAudioContext } from './audio'
 
 export interface DeviceLists {
@@ -63,24 +64,12 @@ export function describeMicError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-const TAP_SOURCE = `
-class SondraTap extends AudioWorkletProcessor {
-  process(inputs) {
-    const channel = inputs[0] && inputs[0][0]
-    if (channel) this.port.postMessage(channel.slice(0))
-    return true
-  }
-}
-registerProcessor('sondra-tap', SondraTap)
-`
-
 const tapReady = new WeakMap<BaseAudioContext, Promise<void>>()
 
 function loadTap(context: AudioContext): Promise<void> {
   let ready = tapReady.get(context)
   if (!ready) {
-    const url = URL.createObjectURL(new Blob([TAP_SOURCE], { type: 'text/javascript' }))
-    ready = context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
+    ready = context.audioWorklet.addModule(tapUrl)
     tapReady.set(context, ready)
   }
   return ready

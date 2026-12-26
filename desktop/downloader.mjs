@@ -33,7 +33,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
+
+import { harmlessType } from '../api/_gate.js'
 import { extractDirectMedia, isAniworldUrl, isBilibiliUrl, isHosterUrl, isSpotifyUrl, isMvflixUrl, is9AnimeUrl, isAnimeKaizenUrl, isGoogleDriveUrl, boundedFetch, DEFAULT_USER_AGENT, detectPrimaryIpv4, isVirtualAdapterName } from '../api/extractors.js'
+import { createJsonFile, createSealer } from './files.mjs'
+import { namesThisServer } from './origin.mjs'
+import { findProgram } from './programs.mjs'
 
 export function getNetworkAdapters() {
   const nets = os.networkInterfaces()
@@ -146,6 +151,7 @@ function pickWhole(formats, maxHeight) {
 /** yt-dlp's plain-text complaints, as the codes the page can explain. */
 function errorCode(stderr) {
   const text = stderr.toLowerCase()
+  if (/certificate[_ ]verify[_ ]failed|unable to get local issuer|self[- ]signed certificate/.test(text)) return 'error.api.ytdlp.certificate'
   // The browser sign-in could not be read: Chrome and Edge lock their cookie
   // store while open and encrypt it against other programs.
   if (text.includes('cookie') && /could not copy|failed to decrypt|dpapi|could not find|permission denied|unable to open|locked|no such file/.test(text)) {
@@ -193,19 +199,13 @@ function errorCode(stderr) {
 /** For the checks in `scripts/verify-sound.mts`. */
 export const __pick = { isVideoOnly, isAudioOnly, isWhole, pickVideo, pickAudio, pickWhole }
 
-export async function startDownloader({ port = 9000, dataDir, origin, log = () => {}, ask, fetchesTool = true }) {
-  const settingsFile = path.join(dataDir, 'herunterladen.json')
-  const readSettings = () => {
-    try {
-      return JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
-    } catch {
-      return {}
-    }
-  }
+export async function startDownloader({ port = 9000, dataDir, origin, log = () => {}, ask, fetchesTool = true, settings = null }) {
+  // The app hands in its sealed settings (`files.mjs`), shared with the page's server; a check starts without.
+  const file = settings ?? createJsonFile(path.join(dataDir, 'herunterladen.json'), createSealer())
+  const readSettings = () => file.read()
   const writeSettings = (patch) => {
     try {
-      fs.mkdirSync(dataDir, { recursive: true })
-      fs.writeFileSync(settingsFile, JSON.stringify({ ...readSettings(), ...patch }, null, 2))
+      file.patch(patch)
     } catch (failure) {
       log(`Einstellungen nicht gespeichert: ${failure?.message ?? failure}`)
     }
@@ -229,9 +229,17 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
     const chosen = getBindAddress(explicitAddr)
     return chosen ? ['--source-address', chosen, '--force-ipv4'] : ['--force-ipv4']
   }
+  /**
+   * yt-dlp checks every site's certificate (until 1.3.12 it was told not to, and anyone on the way could have put
+   * themselves in between). It brings its own list of authorities; where a school or a company looks into HTTPS with a
+   * certificate Windows has been told to trust, that list knows nothing of it — then, and only then, it goes by the
+   * system's list. Never without a check.
+   */
+  let systemAuthorities = false
+  const CERTIFICATE = /certificate[_ ]verify[_ ]failed|unable to get local issuer|self[- ]signed certificate/i
   const commonYtdlpArgs = (explicitAddr = null) => [
     ...sourceArgs(explicitAddr),
-    '--no-check-certificates',
+    ...(systemAuthorities ? ['--compat-options', 'no-certifi'] : []),
     '--user-agent', DEFAULT_USER_AGENT,
     '--socket-timeout', '20',
     '--retries', '3',
@@ -252,7 +260,8 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
         path.join(local, 'Microsoft', 'WindowsApps', 'yt-dlp.exe'),
       )
     }
-    return [...list.filter((file) => fs.existsSync(file)), 'yt-dlp']
+    const installed = findProgram('yt-dlp')
+    return [...list.filter((file) => fs.existsSync(file)), ...(installed ? [installed] : [])]
   }
 
   /** Runs a program and collects what it says. `missing` means it is not there. */
@@ -260,7 +269,7 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
     return new Promise((resolve) => {
       let child
       try {
-        child = spawn(bin, args, { windowsHide: true })
+        child = spawn(bin, args, { windowsHide: true, cwd: dataDir })
       } catch (failure) {
         return resolve({ code: -1, stdout: '', stderr: String(failure?.message ?? failure), missing: true })
       }
@@ -446,7 +455,12 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
 
   async function probe(bin, target, referer = null, explicitBindAddr = null) {
     const extra = referer ? ['--referer', referer] : []
-    return run(bin, ['-J', '--no-warnings', '--no-playlist', ...commonYtdlpArgs(explicitBindAddr), ...extra, ...cookieArgs(), '--', target])
+    const ask = () => run(bin, ['-J', '--no-warnings', '--no-playlist', ...commonYtdlpArgs(explicitBindAddr), ...extra, ...cookieArgs(), '--', target])
+    const answer = await ask()
+    if (answer.code === 0 || systemAuthorities || !CERTIFICATE.test(answer.stderr)) return answer
+    systemAuthorities = true
+    log('yt-dlp: Zertifikat mit der eigenen Liste nicht prüfbar, neuer Versuch mit der Liste des Systems')
+    return ask()
   }
 
   function directMediaResponse(directMedia, bindAddr) {
@@ -756,7 +770,9 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
         localAddress: bindAddr,
       }).then(async (up) => {
         if (!up.ok && up.status !== 206) return send(res, 502, { status: 'error', error: { code: 'error.api.fetch.fail' } }, cors)
+        // The other server's word for its bytes, as far as it cannot run (api/_gate.js); a playlist is read below.
         const contentType = up.headers.get('content-type') || job.mime || 'application/octet-stream'
+        const passedOn = harmlessType(contentType) === 'application/octet-stream' ? harmlessType(job.mime) : harmlessType(contentType)
         const maybePlaylist =
           Boolean(job.isHls) ||
           /mpegurl/i.test(contentType) ||
@@ -781,7 +797,7 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
             return
           }
           res.writeHead(up.status === 206 ? 206 : 200, {
-            'content-type': contentType,
+            'content-type': passedOn,
             'content-length': String(buffer.byteLength),
             'cache-control': 'no-store',
             'content-disposition': disposition,
@@ -792,7 +808,7 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
         }
 
         const headers = {
-          'content-type': contentType,
+          'content-type': passedOn,
           'cache-control': 'no-store',
           'content-disposition': disposition,
           'accept-ranges': 'bytes',
@@ -861,7 +877,7 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
           '--',
           job.url,
         ],
-        { windowsHide: true },
+        { windowsHide: true, cwd: dataDir },
       )
       let sent = 0
       let started = false
@@ -902,13 +918,17 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
   }
 
   const server = http.createServer(async (req, res) => {
-    // Only Sondra. A request without an Origin is not from a web page.
+    // Only Sondra, and only under this service's own name. A request without an Origin may still come from a web page
+    // (a picture, a link): the browser says from where in `Sec-Fetch-Site`.
+    res.setHeader('x-content-type-options', 'nosniff')
+    res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'; sandbox")
     const from = req.headers.origin
-    if (from && from !== origin && !SITE_ORIGINS.includes(from)) {
+    const bySite = !from && ['cross-site', 'same-site'].includes(String(req.headers['sec-fetch-site'] ?? '')) && !(req.method === 'GET' && (req.url ?? '').startsWith('/tunnel?'))
+    if (!namesThisServer(req, server.address()?.port ?? port) || bySite || (from && from !== origin && !SITE_ORIGINS.includes(from))) {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
       return res.end('Dieser Dienst gehört zu Sondra und antwortet nur Sondra.')
     }
-    const cors = { 'access-control-allow-origin': from || origin || '*', vary: 'Origin' }
+    const cors = { ...(from || origin ? { 'access-control-allow-origin': from || origin } : {}), vary: 'Origin' }
     const url = new URL(req.url ?? '/', `http://localhost:${port}`)
 
     if (req.method === 'OPTIONS') {
@@ -958,7 +978,7 @@ export async function startDownloader({ port = 9000, dataDir, origin, log = () =
       try {
         body = raw ? JSON.parse(raw) : {}
       } catch {}
-      const chosen = body.bindAddress || 'default'
+      const chosen = getNetworkAdapters().some((entry) => entry.address === body.bindAddress) ? body.bindAddress : 'default'
       writeSettings({ bindAddress: chosen })
       log(`Netzwerkadapter gesetzt: ${chosen}`)
       return send(res, 200, { ok: true, selected: chosen }, cors)

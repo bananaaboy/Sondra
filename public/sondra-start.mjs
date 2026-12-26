@@ -50,6 +50,9 @@ const service = spawn(process.execPath, ['src/cobalt'], {
     ...process.env,
     API_URL: `http://localhost:${SERVICE_PORT}/`,
     API_PORT: String(SERVICE_PORT),
+    // Only the page served below may ask; without this cobalt answers every website open in the browser.
+    CORS_WILDCARD: '0',
+    CORS_URL: `http://localhost:${PAGE_PORT}`,
   },
 })
 
@@ -70,6 +73,12 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 http
   .createServer(async (req, res) => {
+    // Under its own name and from its own page only.
+    const own = [`localhost:${PAGE_PORT}`, `127.0.0.1:${PAGE_PORT}`]
+    if (!own.includes(String(req.headers.host ?? '')) || (req.headers.origin && !own.some((host) => req.headers.origin === `http://${host}`))) {
+      res.writeHead(403)
+      return res.end()
+    }
     try {
       const upstream = await fetch(SITE + req.url, {
         method: req.method,

@@ -7,13 +7,7 @@
     <meta name="description" content="Unter welcher Lizenz Sondra steht und welche Bausteine anderer Projekte darin stecken." />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./fonts.css" />
-    <script>
-      /* The theme the app remembers, before the first paint. */
-      try {
-        var choice = localStorage.getItem('sondra:theme')
-        if (choice === 'light' || choice === 'dark') document.documentElement.setAttribute('data-theme', choice)
-      } catch (e) {}
-    </script>
+    <script src="./start.js"></script>
     <style>
       /* The app's own tokens (src/styles/theme.css), for a page that stands
          outside the app bundle so it has a fixed address. */
@@ -142,7 +136,7 @@ SOFTWARE.</pre>
             <tr><td>wavesurfer.js</td><td>Wellenformen</td><td>BSD-3-Clause</td></tr>
             <tr><td>Tone.js</td><td>Wiedergabe im Sampler</td><td>MIT</td></tr>
             <tr><td>scrcpy-server (Genymobile, Romain Vimont), unverändert, wird beim Spiegeln aufs Handy gelegt</td><td>Handy spiegeln</td><td>Apache-2.0 · <a href="./lizenzen/scrcpy-Apache-2.0.txt">Text</a></td></tr>
-            <tr><td>Tango ADB (@yume-chan/adb, adb-daemon-webusb, adb-scrcpy, scrcpy, scrcpy-decoder-webcodecs, adb-credential-web u. a.)</td><td>USB-Verbindung zum Handy, Bild und Steuerung</td><td>MIT · <a href="./lizenzen/tango-MIT.txt">Text</a></td></tr>
+            <tr><td>Tango ADB (@yume-chan/adb, adb-daemon-webusb, adb-scrcpy, scrcpy, scrcpy-decoder-webcodecs u. a.)</td><td>USB-Verbindung zum Handy, Bild und Steuerung</td><td>MIT · <a href="./lizenzen/tango-MIT.txt">Text</a></td></tr>
             <tr><td>node-unrar-js (Jianrong Yu) mit dem unRAR-Quelltext von Alexander L. Roshal, nach WebAssembly übersetzt; liest .cbr-/.rar-Dateien</td><td>Lesen</td><td>MIT · <a href="./lizenzen/node-unrar-js-MIT.txt">Text</a> · unRAR: <a href="./lizenzen/unrar-Lizenz.txt">Text</a></td></tr>
             <tr><td>pdf.js (pdfjs-dist, Mozilla und Mitwirkende); liest .pdf-Dateien</td><td>Lesen</td><td>Apache-2.0 · <a href="./lizenzen/pdfjs-Apache-2.0.txt">Text</a></td></tr>
             <tr><td>Mihon (Teile der Erweiterungs-Schnittstelle, des Ladens und der Ablage, angepasst)</td><td>Quellen in der Android-App</td><td>Apache-2.0 · <a href="./lizenzen/mihon-Apache-2.0.txt">Text</a></td></tr>

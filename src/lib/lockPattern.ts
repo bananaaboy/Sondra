@@ -3,7 +3,7 @@
  * vault derives the key from that row like from a PIN (`vault.ts`).
  */
 
-/** Fewer dots than this are not a pattern: with three there are only 320. */
+/** Fewer dots than this are not a pattern: with three there are only 320. A new one needs more (`LEAST` in `vault.ts`). */
 export const PATTERN_MIN = 4
 
 const at = (dot: number) => ({ x: (dot - 1) % 3, y: Math.floor((dot - 1) / 3) })

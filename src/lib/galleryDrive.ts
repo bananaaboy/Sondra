@@ -15,6 +15,7 @@
  * Now the round renews quietly (`ready()`), and says when Drive needs a click.
  */
 
+import { DriveSealed, fromDrive, liesWrong, toDrive } from './driveSeal'
 import { create } from 'zustand'
 import { IMAGE_EXT } from './manga'
 import {
@@ -212,11 +213,15 @@ async function syncMetaFromTree(files: TreeFile[], removed: ReadonlySet<string>,
   const metaFiles = files.filter((file) => file.name === GALLERY_META_FILE && !file.path.includes('/') && !removed.has(file.id))
   let remoteMerged = emptyGalleryMeta()
   const decoder = new TextDecoder()
+  let sealedBy: string | null = null
   for (const file of metaFiles) {
     try {
-      const bytes = await readDriveFile(file.id)
-      remoteMerged = mergeGalleryMeta(remoteMerged, parseGalleryMeta(decoder.decode(bytes)))
-    } catch {
+      const { plain, by } = await fromDrive(await readDriveFile(file.id))
+      sealedBy = by
+      remoteMerged = mergeGalleryMeta(remoteMerged, parseGalleryMeta(decoder.decode(plain)))
+    } catch (error) {
+      // Sealed with the account's lock, which this device does not have: nothing readable may be written over it.
+      if (error instanceof DriveSealed) return false
       /* ignore unreadable or missing metadata copies so picture sync never fails */
     }
   }
@@ -229,11 +234,11 @@ async function syncMetaFromTree(files: TreeFile[], removed: ReadonlySet<string>,
   const remoteOut = driveSyncableMeta(merged)
   const needsUpload =
     (metaFiles.length === 0 && Object.keys(remoteOut.items).length > 0) ||
-    (metaFiles.length > 0 && (!sameGalleryMeta(remoteIn, remoteOut) || metaFiles.length > 1))
+    (metaFiles.length > 0 && (!sameGalleryMeta(remoteIn, remoteOut) || metaFiles.length > 1 || (await liesWrong(sealedBy))))
 
   if (needsUpload) {
     try {
-      const blob = new Blob([JSON.stringify(remoteOut)], { type: 'application/json' })
+      const blob = new Blob([await toDrive(new TextEncoder().encode(JSON.stringify(remoteOut)))], { type: 'application/json' })
       const put = await putIntoSondra(PICTURES_IN_DRIVE, GALLERY_META_FILE, blob, 'application/json', 'replace')
       if (!truncated && metaFiles.length > 1) {
         const extras = metaFiles.map((file) => file.id).filter((id) => id !== put.id)

@@ -7,6 +7,8 @@
  * Run with: node scripts/verify-extractors.mjs
  */
 
+// The stand-ins for media hosts run on this machine; everywhere else such an address is refused (api/_net.js).
+process.env.SONDRA_TEST_LOCAL = '1'
 import http from 'node:http'
 import crypto from 'node:crypto'
 import {

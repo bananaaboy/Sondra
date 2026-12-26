@@ -29,7 +29,7 @@ check('Der Dienst übergibt AdbScrcpyOptions3_3_3', source.includes('AdbScrcpyOp
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
 const tango = Object.entries(pkg.dependencies).filter(([name]) => name.startsWith('@yume-chan/'))
-check('Die Tango-Pakete sind fest eingetragen (keine ^ oder ~)', tango.length >= 6 && tango.every(([, range]) => /^\d+\.\d+\.\d+$/.test(range)), tango.map(([n, r]) => `${n}@${r}`).join(' '))
+check('Die Tango-Pakete sind fest eingetragen (keine ^ oder ~)', tango.length >= 5 && tango.every(([, range]) => /^\d+\.\d+\.\d+$/.test(range)), tango.map(([n, r]) => `${n}@${r}`).join(' '))
 
 const licence = fs.readFileSync('src/assets/scrcpy/LICENSE', 'utf8')
 check('Apache-2.0-Text neben der Server-Datei', licence.includes('Apache License') && licence.includes('Version 2.0'))

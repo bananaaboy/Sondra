@@ -3,7 +3,9 @@
 // it in a line under the header, takes it with the PIN typed once, and from then on: a PIN changed on the first opens
 // the second after its next look at Drive, and a PIN taken away on the first goes on the second too.
 // And „Geräte“ in „Einstellungen“ names this device's PIN state.
-import { BASE, OUT, check, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
+// With the lock for all devices the lists in Drive are sealed as well (1.3.13, `src/lib/driveSeal.ts`): readable before,
+// noise while it holds, readable again once it is taken away — and a device without the lock never writes over them.
+import { BASE, OUT, check, create as createInDrive, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
 
 const browser = await launch()
 const errors = []
@@ -14,7 +16,7 @@ async function device(title) {
   await context.addInitScript((title) => {
     if (localStorage.getItem('e2e:prepared')) return
     localStorage.setItem('e2e:prepared', '1')
-    localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com', merkliste: false, lesen: false }))
+    localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com', merkliste: true, lesen: true }))
     localStorage.setItem('sondra:drive:token', JSON.stringify({ token: 'tok', expiresAt: Date.now() + 3600_000 }))
     localStorage.setItem('sondra:saved_links', JSON.stringify([{ id: `m-${title}`, title, url: '', updatedAt: Date.now() }]))
   }, title)
@@ -33,6 +35,15 @@ const record = () => {
   const file = [...driveFiles.values()].find((entry) => entry.name === 'Sondra-Sperre.json')
   return file ? JSON.parse(Buffer.from(file.bytes ?? file.data ?? []).toString('utf8') || 'null') : null
 }
+/** What of Sondra's lists lies in Drive, as anybody with the account sees it. */
+const lists = () => [...driveFiles.values()].filter((file) => file.bytes && !file.trashed && /^\.?sondra-(merkliste|lesen|kalender|weiter|tagebuch|profile|galerie)/i.test(file.name))
+const inDrive = (text) => lists().filter((file) => file.bytes.includes(text)).map((file) => file.name)
+const sealed = () => lists().filter((file) => file.bytes.subarray(0, 12).toString('latin1') === 'SondraDrive1').map((file) => file.name)
+const until = async (test, ms = 20_000) => {
+  const end = Date.now() + ms
+  while (!test() && Date.now() < end) await new Promise((go) => setTimeout(go, 200))
+  return test()
+}
 const openPin = async (who) => {
   await who.page.locator('header [data-settings-button]').click()
   await who.sheet.waitFor()
@@ -48,19 +59,24 @@ const unlockWith = async (who, digits) => {
 /* -- Laptop: a PIN, then „Auf allen Geräten“ ------------------------------------------------------------------------ */
 const laptop = await device('Titel Laptop')
 await laptop.page.locator('[role="tabpanel"]').getByText('Titel Laptop').first().waitFor({ timeout: 15_000 })
+check('Ohne Sperre für alle Geräte liegt die Merkliste in Drive wie bisher', await until(() => inDrive('Titel Laptop').length === 1), String(lists().map((file) => file.name)))
+// Beside it, what an old version left there as JSON.
+createInDrive({ name: 'Sondra-Merkliste.json', mimeType: 'application/json', parents: lists()[0].parents }, Buffer.from(JSON.stringify([{ id: 'alt', title: 'Titel Laptop', updatedAt: 1 }])))
 await openPin(laptop)
 const allLaptop = laptop.sheet.getByRole('radio', { name: 'Auf allen Geräten' })
 await laptop.sheet.getByRole('button', { name: 'PIN festlegen' }).click()
-await pad(laptop.sheet, '2468')
+await pad(laptop.sheet, '246813')
 await laptop.sheet.getByRole('button', { name: 'Weiter' }).click()
-await pad(laptop.sheet, '2468')
+await pad(laptop.sheet, '246813')
 await laptop.sheet.getByText('PIN festgelegt').waitFor({ timeout: 20_000 })
 check('Ohne Wahl gilt der PIN nur auf diesem Gerät', (await laptop.sheet.getByRole('radio', { name: 'Nur auf diesem Gerät' }).getAttribute('aria-checked')) === 'true')
 await allLaptop.click()
 await laptop.sheet.getByText('gilt jetzt auf allen Ihren Geräten').waitFor({ timeout: 15_000 })
 let shared = record()
-check('„Auf allen Geräten“: der eingewickelte Schlüssel liegt in Drive, der PIN nicht', shared?.mode === 'pin' && typeof shared.lock?.wrapped === 'string' && !JSON.stringify(shared).includes('2468'), JSON.stringify(shared)?.slice(0, 160))
+check('„Auf allen Geräten“: der eingewickelte Schlüssel liegt in Drive, der PIN nicht', shared?.mode === 'pin' && typeof shared.lock?.wrapped === 'string' && !JSON.stringify(shared).includes('246813'), JSON.stringify(shared)?.slice(0, 160))
 check('… und der Satz dazu steht auf panel-cool', (await laptop.sheet.locator('[data-pin-scope] .bg-panel-cool').count()) === 1)
+check('… und die Listen in Drive sind sofort verschlüsselt', await until(() => sealed().includes('Sondra-Merkliste.sqlite') && inDrive('Titel Laptop').length === 0), `verschlüsselt: ${sealed()} · lesbar: ${inDrive('Titel Laptop')}`)
+check('… auch was eine alte Fassung lesbar danebenlegte, liegt dort nicht mehr', !lists().some((file) => file.name === 'Sondra-Merkliste.json'))
 await laptop.page.screenshot({ path: `${OUT}pin-ueberall.png` })
 await laptop.page.keyboard.press('Escape')
 
@@ -69,36 +85,41 @@ const phone = await device('Titel Handy')
 await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().waitFor({ timeout: 15_000 })
 const line = phone.page.locator('[data-pin-share-line]')
 await line.waitFor({ timeout: 20_000 }).catch(() => undefined)
+const before = lists().find((file) => file.name === 'Sondra-Merkliste.sqlite').bytes
+await phone.page.waitForTimeout(1500)
+check('Ohne die Sperre des Kontos liest das zweite Gerät die Listen nicht und schreibt nicht darüber', lists().find((file) => file.name === 'Sondra-Merkliste.sqlite').bytes.equals(before) && inDrive('Titel Handy').length === 0)
 check('Das zweite Gerät bekommt den PIN des Kontos angeboten', (await line.count()) === 1)
 await line.getByRole('button', { name: 'Übernehmen …' }).click()
 await phone.sheet.locator('[data-pin-offer]').waitFor({ timeout: 10_000 }).catch(() => undefined)
 check('„Übernehmen …“ öffnet die Einstellungen bei „Sperre“', (await phone.sheet.locator('[data-settings-part="pin"]').count()) === 1 && (await phone.sheet.locator('[data-pin-offer]').count()) === 1)
 await phone.sheet.getByRole('button', { name: 'PIN übernehmen' }).click()
-await pad(phone.sheet, '1111')
+await pad(phone.sheet, '111111')
 await phone.sheet.getByText('nicht der PIN des Kontos').waitFor({ timeout: 15_000 })
 check('Ein falscher PIN übernimmt nichts', !(await phone.page.evaluate(() => localStorage.getItem('sondra:sperre'))))
-await pad(phone.sheet, '2468')
+await pad(phone.sheet, '246813')
 await phone.sheet.getByText('gilt jetzt auch auf diesem Gerät').waitFor({ timeout: 20_000 })
 // Read as it lies: property access goes past the shim on `Storage.prototype`.
 const raw = await phone.page.evaluate(() => [localStorage['sondra:saved_links'], localStorage.getItem('sondra:sperre')])
 check('Übernommen: die Merkliste des Handys liegt jetzt versiegelt, der PIN gilt als „überall“', !String(raw[0]).includes('Titel Handy') && JSON.parse(raw[1]).shared?.at > 0, String(raw[0]).slice(0, 40))
+await phone.page.waitForFunction(() => (localStorage.getItem('sondra:saved_links') ?? '').includes('Titel Laptop'), null, { timeout: 20_000 }).catch(() => undefined)
+check('… und seither gleichen sich beide ab, in Drive bleibt alles verschlüsselt', (await phone.page.evaluate(() => localStorage.getItem('sondra:saved_links').includes('Titel Laptop'))) && inDrive('Titel').length === 0 && sealed().includes('Sondra-Merkliste.sqlite'), `lesbar: ${inDrive('Titel')}`)
 await phone.sheet.locator('[data-settings-nav="geraete"]').click()
 await phone.sheet.locator('[data-device-self]').waitFor({ timeout: 10_000 }).catch(() => undefined)
 check('„Geräte“ nennt den PIN dieses Geräts', (await phone.sheet.locator('[data-device-self]').getByText('PIN des Kontos').count()) === 1)
 await phone.page.keyboard.press('Escape')
 await phone.page.reload()
-await unlockWith(phone, '2468')
+await unlockWith(phone, '246813')
 await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
 check('Nach dem Neuladen öffnet der PIN des Kontos das Handy — mit seiner eigenen Merkliste', await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().isVisible())
 
 /* -- The PIN changed on the laptop reaches the phone --------------------------------------------------------------- */
 await openPin(laptop)
 await laptop.sheet.getByRole('button', { name: 'PIN ändern' }).click()
-await pad(laptop.sheet, '2468')
+await pad(laptop.sheet, '246813')
 await laptop.sheet.getByRole('button', { name: 'Weiter' }).waitFor({ timeout: 15_000 }).catch(() => undefined)
-await pad(laptop.sheet, '1357')
+await pad(laptop.sheet, '135790')
 await laptop.sheet.getByRole('button', { name: 'Weiter' }).click()
-await pad(laptop.sheet, '1357')
+await pad(laptop.sheet, '135790')
 await laptop.sheet.getByText('Neuer PIN gilt ab jetzt.').waitFor({ timeout: 20_000 })
 await laptop.page.waitForTimeout(1500)
 await laptop.page.keyboard.press('Escape')
@@ -109,17 +130,18 @@ await openPin(phone)
 await phone.page.waitForFunction((at) => JSON.parse(localStorage.getItem('sondra:sperre') ?? '{}').shared?.at === at, shared.at, { timeout: 15_000 }).catch(() => undefined)
 await phone.page.keyboard.press('Escape')
 await phone.page.reload()
-await unlockWith(phone, '1357')
+await unlockWith(phone, '135790')
 await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
 check('… und öffnet das Handy nach seinem nächsten Blick in Drive', await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().isVisible())
 
 /* -- Taken away on the laptop: gone on the phone too ---------------------------------------------------------------- */
 await openPin(laptop)
 await laptop.sheet.getByRole('button', { name: 'PIN entfernen' }).click()
-await pad(laptop.sheet, '1357')
+await pad(laptop.sheet, '135790')
 await laptop.sheet.getByText('PIN entfernt').waitFor({ timeout: 20_000 })
 await laptop.page.waitForTimeout(1500)
 check('PIN entfernt: Drive sagt es allen', record()?.mode === 'removed')
+check('… und die Listen liegen wieder wie zuvor in Drive, mit den Serien beider Geräte', await until(() => sealed().length === 0 && inDrive('Titel Laptop').length === 1 && inDrive('Titel Handy').length === 1), `verschlüsselt: ${sealed()}`)
 await openPin(phone)
 await phone.page.waitForFunction(() => !localStorage.getItem('sondra:sperre'), null, { timeout: 15_000 }).catch(() => undefined)
 await phone.page.keyboard.press('Escape')
@@ -127,8 +149,28 @@ await phone.page.reload()
 await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
 check('… und das Handy öffnet ohne PIN, die Merkliste wieder lesbar', (await phone.page.locator('[data-sperre]').count()) === 0 && (await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().isVisible()))
 
-await laptop.context.close()
+/* -- The account's PIN is lost ------------------------------------------------------------------------------------- */
 await phone.context.close()
+await laptop.page.keyboard.press('Escape')
+await openPin(laptop)
+await laptop.sheet.getByRole('button', { name: 'PIN festlegen' }).click()
+await pad(laptop.sheet, '864209')
+await laptop.sheet.getByRole('button', { name: 'Weiter' }).click()
+await pad(laptop.sheet, '864209')
+await laptop.sheet.getByText('PIN festgelegt').waitFor({ timeout: 20_000 })
+await allLaptop.click()
+await until(() => sealed().includes('Sondra-Merkliste.sqlite'))
+await laptop.context.close()
+const fresh = await device('Titel Neu')
+await fresh.page.locator('[data-pin-share-line]').getByRole('button', { name: 'Übernehmen …' }).click({ timeout: 20_000 })
+const offer = fresh.sheet.locator('[data-pin-offer]')
+await offer.getByRole('button', { name: 'PIN vergessen?' }).click()
+await fresh.page.screenshot({ path: `${OUT}pin-vergessen-konto.png` })
+check('PIN des Kontos vergessen: Sondra sagt zuerst, was das heisst', (await offer.getByText('in den Papierkorb von Drive').count()) === 1 && sealed().includes('Sondra-Merkliste.sqlite'))
+await offer.getByRole('button', { name: 'In Drive neu beginnen' }).click()
+check('… dann beginnen die Listen in Drive neu, mit dem, was dieses Gerät hat', await until(() => sealed().length === 0 && inDrive('Titel Neu').length === 1), `verschlüsselt: ${sealed()} · da: ${lists().map((file) => file.name)}`)
+check('… die alten liegen im Papierkorb, und die Sperre gilt nicht mehr für das Konto', [...driveFiles.values()].some((file) => file.trashed && file.name === 'Sondra-Merkliste.sqlite') && record()?.mode === 'local')
+await fresh.context.close()
 check('Keine Fehler in der Seite', errors.length === 0, errors.join(' | '))
 await browser.close()
 finish()

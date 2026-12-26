@@ -18,6 +18,8 @@
  * Run with:  npm run verify:resolve
  */
 
+// The stand-ins for media hosts run on this machine; everywhere else such an address is refused (api/_net.js).
+process.env.SONDRA_TEST_LOCAL = '1'
 import http from 'node:http'
 
 import resolveHandler, { filenameFrom, finalUrlFrom, looksLikeMedia, nameFrom, probe, sizeFrom } from '../api/resolve.js'

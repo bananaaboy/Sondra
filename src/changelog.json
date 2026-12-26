@@ -2,6 +2,23 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.13",
+      "date": "2026-12-26",
+      "items": [
+        "Alles, was Sondra auf Ihrem Gerät behält, liegt jetzt verschlüsselt, auch ohne Sperre: Merkliste, „Lesen“, Kalender, Galerie, letzte Sitzung, Anmeldungen und Einstellungen. In der Windows-App verwahrt Windows den Schlüssel, in der Android-App der Schlüsselspeicher des Handys, sonst Ihr Browser. Gefragt werden Sie nach nichts.",
+        "Nach dem Update müssen Sie nichts tun. Was frühere Versionen lesbar abgelegt haben, verschlüsselt Sondra beim ersten Start; was nicht hätte aufbewahrt werden sollen, wird gelöscht. Ihre Daten und Ihre Sperre bleiben, wie sie sind.",
+        "Gilt Ihre Sperre auf allen Geräten, sind auch Ihre Listen in Google Drive verschlüsselt: Merkliste, Lesestände, Kalender, Profile. Geräte mit einer älteren Version gleichen dann erst nach dem Update wieder ab.",
+        "Nachrichten zwischen Ihren Geräten und Dateien, die über Drive von einem zum anderen gehen, kann nur noch das empfangende Gerät öffnen.",
+        "Neue Sperren sind länger: PIN und Muster ab 6, Passwort ab 8 Zeichen. Eine kürzere öffnet weiter, Sondra weist aber darauf hin. Die Komplett-Sicherung wird von Anfang an mit einem Passwort verschlüsselt, ab 10 Zeichen.",
+        "Einstellungen → Speicher sagt, wer den Schlüssel verwahrt und was lesbar bleibt.",
+        "Sicherheit der Website: Sie lädt nur noch eigene Skripte, lässt sich nicht mehr in fremde Seiten einbetten und reicht nur noch Bild und Ton durch.",
+        "Sicherheit der Windows-App: Sie antwortet nur noch ihrer eigenen Seite, prüft bei jeder Verbindung das Zertifikat und läuft mit dem neuesten Electron 44. WebDAV und ntfy verlangen https, ausser im eigenen Netz.",
+        "Sicherheit der Android-App: Sie lässt sich nicht mehr in eine Gerätesicherung kopieren und lädt nichts mehr unverschlüsselt.",
+        "Wer die Brücke für den eigenen Rechner (sondra-ytdlp.mjs) nutzt, lädt sie bitte neu herunter: Die neue Fassung antwortet nur noch Sondra. Eine alte meldet Sondra im Herunterladen.",
+        "„Gemeinsam schauen“: Drückten beide im selben Moment, liefen die Filme danach auseinander. Jetzt finden sie wieder zusammen."
+      ]
+    },
+    {
       "version": "1.3.12",
       "date": "2026-12-25",
       "items": [

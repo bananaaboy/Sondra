@@ -94,6 +94,9 @@ und KI-Sprachverbesserung direkt auf der Aufnahme.
   Kennung = Hash des eigenen Schlüssels, Einträge und Nachrichten signiert:
   kein Gerät kann ein anderes überschreiben oder nachahmen (ausdrücklich so
   gewünscht). Das andere Gerät fragt vor dem Annehmen.
+- **Verschlüsselt ablegen (v1.3.13):** alles, was Sondra auf dem Gerät behält, liegt
+  unter dem Schlüssel des Geräts, ohne dass jemand gefragt wird. Grenze: Wer das
+  ganze Browserprofil kopiert, nimmt den Schlüssel mit; dagegen hilft die Sperre.
 - **Sperre (v1.3.10):** je Bereich wählbar, verschlüsselt auf dem Gerät; was nur
   ausgeblendet wird (Ordner, Sitzung, einzelne Serien), sagt die Seite. Ein
   Widget oder eine Meldung nennt bei gesetzter Sperre keinen Titel.

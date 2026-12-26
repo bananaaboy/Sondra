@@ -4,8 +4,9 @@
  * not already hold exactly that. A file there that is not one of profiles is never overwritten. Apart from
  * `profiles.ts` so that module (used by the Merkliste everywhere) does not pull Drive in.
  */
+import { fromDrive, liesWrong, toDrive } from './driveSeal'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, useDrive } from './googleDrive'
-import { onVaultOpen, vaultWritable } from './vault'
+import { onVaultOpen, vaultOpen, vaultSettings, vaultWritable } from './vault'
 import { PROFILE_FILE as FILE, PROFILE_PATH as PATH, applyProfileFile, mergeProfileFiles, onProfilesChanged, readProfileFile, useProfiles, type ProfileFile } from './profiles'
 
 const keyOf = (file: ProfileFile) => JSON.stringify(file)
@@ -16,9 +17,12 @@ async function round(): Promise<void> {
     const { files } = await readDriveTree({ under: PATH, make: false, limit: 20 })
     const found = files.find((entry) => entry.path === FILE)
     let remote: ProfileFile | null = null
+    let sealedBy: string | null = null
     if (found) {
+      const { plain, by } = await fromDrive(await readDriveFile(found.id))
+      sealedBy = by
       try {
-        remote = readProfileFile(JSON.parse(new TextDecoder().decode(await readDriveFile(found.id))))
+        remote = readProfileFile(JSON.parse(new TextDecoder().decode(plain)))
       } catch {
         // Something else stands there under this name: it is never overwritten.
         useProfiles.setState({ problem: 'In Drive liegt unter „Sondra/Profile“ eine Datei, die Sondra nicht lesen kann.' })
@@ -29,8 +33,8 @@ async function round(): Promise<void> {
     const merged = remote ? mergeProfileFiles(local, remote) : local
     if (keyOf(merged) !== keyOf(local)) applyProfileFile(merged)
     const onlyMain = merged.profiles.length === 1 && !Object.keys(merged.removed).length
-    if ((!remote && !onlyMain) || (remote && keyOf(merged) !== keyOf(remote))) {
-      await putIntoSondra(PATH, FILE, new Blob([JSON.stringify(merged)], { type: 'application/json' }), 'application/json', 'replace')
+    if ((!remote && !onlyMain) || (remote && (keyOf(merged) !== keyOf(remote) || (await liesWrong(sealedBy))))) {
+      await putIntoSondra(PATH, FILE, new Blob([await toDrive(new TextEncoder().encode(JSON.stringify(merged)))], { type: 'application/json' }), 'application/json', 'replace')
     }
     useProfiles.setState({ syncedAt: Date.now(), problem: null })
   } catch (error) {
@@ -41,7 +45,7 @@ async function round(): Promise<void> {
 let running: Promise<void> | null = null
 let again = false
 export function syncProfiles(): Promise<void> {
-  if (!vaultWritable()) return Promise.resolve()
+  if (!vaultWritable() || (vaultSettings()?.shared && !vaultOpen())) return Promise.resolve()
   if (running) {
     again = true
     return running

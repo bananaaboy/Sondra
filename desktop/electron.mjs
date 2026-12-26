@@ -33,6 +33,9 @@ import { createDurable } from './durable.mjs'
 import { createGoogleDrive, DRIVE_READ_SCOPE } from './googleDrive.mjs'
 import { discordRpc } from './discord.mjs'
 import { startDownloader } from './downloader.mjs'
+import { createJsonFile, createSealer } from './files.mjs'
+import { sameOrigin } from './origin.mjs'
+import { systemProgram } from './programs.mjs'
 import { offerFile, startServer } from './server.mjs'
 import { setupUpdates } from './updater.mjs'
 
@@ -100,6 +103,37 @@ if (!primary) app.exit(0)
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns')
 
 let window = null
+/** Where Sondra's own page lives once the server is up; everything that asks for something is compared with it. */
+let pageOrigin = null
+
+/** The system's own store, as the parts below want it. */
+const vault = {
+  encrypt: (text) => safeStorage.encryptString(text),
+  decrypt: (data) => safeStorage.decryptString(data),
+  canEncrypt: () => safeStorage.isEncryptionAvailable(),
+}
+const sealer = createSealer(vault)
+
+/** What the downloads remember (folder, network adapter, browser for the sign-in), one file for all who ask. */
+let downloadSettingsFile = null
+const downloadSettings = () => (downloadSettingsFile ??= createJsonFile(path.join(app.getPath('userData'), 'herunterladen.json'), sealer, log))
+
+/**
+ * A door for the page: only its main frame, only on Sondra's own address. Whatever else might ever be shown in this
+ * app — a frame, a second window, a page a link led to — gets no answer.
+ */
+const page = {
+  handle(channel, answer) {
+    ipcMain.handle(channel, (event, ...args) => {
+      const frame = event.senderFrame
+      if (!frame || event.sender !== window?.webContents || frame !== event.sender.mainFrame || !sameOrigin(frame.url, pageOrigin)) {
+        log(`Abgewiesen: ${channel} kam nicht von der eigenen Seite`)
+        throw new Error('nicht erlaubt')
+      }
+      return answer(event, ...args)
+    })
+  },
+}
 
 /**
  * Sondra's own log, `sondra.log` in the app's data folder
@@ -111,16 +145,33 @@ function logFile() {
 }
 
 function log(message) {
+  // The log is what people send along when something fails: addresses say what somebody watches and loads, so they stay out.
+  const told = String(message).replace(/https?:\/\/(?!127\.0\.0\.1|localhost|github\.com\/(?:yt-dlp|bananaaboy)\/)[^\s"'“”„)]+/gi, '[Adresse]')
   try {
-    fs.appendFileSync(logFile(), `${new Date().toISOString()}  +${Math.round(performance.now())} ms  ${message}\n`)
+    fs.appendFileSync(logFile(), `${new Date().toISOString()}  +${Math.round(performance.now())} ms  ${told}\n`)
   } catch {
     // Logging must never be the reason the app fails.
   }
 }
 
+/** Whether something is being done for the first time in this data folder; the note stays. */
+function firstTime(name) {
+  const marker = path.join(app.getPath('userData'), name)
+  if (fs.existsSync(marker)) return false
+  try {
+    fs.mkdirSync(path.dirname(marker), { recursive: true })
+    fs.writeFileSync(marker, '')
+  } catch {
+    // Then it is done again next time.
+  }
+  return true
+}
+
 /** Keep the log to one session's worth once it grows past a megabyte. */
 function trimLog() {
   try {
+    // Until 1.3.12 names of opened files and addresses of videos were written down.
+    if (firstTime('protokoll-geleert-1.3.13')) fs.rmSync(logFile(), { force: true })
     if (fs.statSync(logFile()).size > 1_000_000) fs.writeFileSync(logFile(), '')
   } catch {
     // No log yet.
@@ -171,6 +222,16 @@ function filesIn(argv, cwd = process.cwd()) {
 /** Opened before the page could take them; handed over when it asks. */
 let waitingFiles = filesIn(process.argv)
 
+// „Öffnen mit Sondra“ starts the app in the folder of the file, and Windows looks for programs there before anywhere
+// else. Sondra asks for its helpers by their full path (`programs.mjs`); this keeps their helpers from it as well.
+process.env.NoDefaultCurrentDirectoryInExePath = '1'
+try {
+  fs.mkdirSync(app.getPath('userData'), { recursive: true })
+  process.chdir(app.getPath('userData'))
+} catch {
+  // Then the search by full path alone has to do.
+}
+
 function describeFiles(files) {
   return files.map((file) => {
     let size = null
@@ -186,7 +247,7 @@ function describeFiles(files) {
 /** The screen or window the page picked for its next getDisplayMedia. */
 let capturePick = null
 
-ipcMain.handle('sondra:capture-sources', async () => {
+page.handle('sondra:capture-sources', async () => {
   const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } })
   return sources
     // Sondra's own window would record itself recording.
@@ -199,7 +260,7 @@ ipcMain.handle('sondra:capture-sources', async () => {
     }))
 })
 
-ipcMain.handle('sondra:capture-pick', (_event, id, audio) => {
+page.handle('sondra:capture-pick', (_event, id, audio) => {
   capturePick = typeof id === 'string' ? { id, audio: Boolean(audio) } : null
   return true
 })
@@ -209,12 +270,10 @@ ipcMain.handle('sondra:capture-pick', (_event, id, audio) => {
  * the page asks for one action at a time and never sees the key.
  */
 let anytype = null
-ipcMain.handle('sondra:anytype', (_event, action, ...args) => {
+page.handle('sondra:anytype', (_event, action, ...args) => {
   anytype ??= createAnytype({
     dataDir: app.getPath('userData'),
-    encrypt: (text) => safeStorage.encryptString(text),
-    decrypt: (data) => safeStorage.decryptString(data),
-    canEncrypt: () => safeStorage.isEncryptionAvailable(),
+    ...vault,
     log,
   })
   return anytype.handle(String(action), args)
@@ -225,7 +284,7 @@ ipcMain.handle('sondra:anytype', (_event, action, ...args) => {
  * `hibernate`, never a command; the countdown is the page's.
  */
 const power = createPower({ log })
-ipcMain.handle('sondra:power', (_event, action) => power.handle(String(action)))
+page.handle('sondra:power', (_event, action) => power.handle(String(action)))
 
 /**
  * Notices on the phone (desktop/push.mjs): ntfy, Telegram or Pushover as the
@@ -233,12 +292,10 @@ ipcMain.handle('sondra:power', (_event, action) => power.handle(String(action)))
  * tests and sends, and never reads one back.
  */
 let push = null
-ipcMain.handle('sondra:push', (_event, action, ...args) => {
+page.handle('sondra:push', (_event, action, ...args) => {
   push ??= createPush({
     dataDir: app.getPath('userData'),
-    encrypt: (text) => safeStorage.encryptString(text),
-    decrypt: (data) => safeStorage.decryptString(data),
-    canEncrypt: () => safeStorage.isEncryptionAvailable(),
+    ...vault,
     log,
   })
   return push.handle(String(action), args)
@@ -253,14 +310,12 @@ let webdav = null
 const webdavLink = () => {
   webdav ??= createWebdav({
     dataDir: app.getPath('userData'),
-    encrypt: (text) => safeStorage.encryptString(text),
-    decrypt: (data) => safeStorage.decryptString(data),
-    canEncrypt: () => safeStorage.isEncryptionAvailable(),
+    ...vault,
     log,
   })
   return webdav
 }
-ipcMain.handle('sondra:webdav', (_event, action, ...args) => webdavLink().handle(String(action), args))
+page.handle('sondra:webdav', (_event, action, ...args) => webdavLink().handle(String(action), args))
 
 /**
  * Google Drive (desktop/googleDrive.mjs): the sign-in runs in the system's
@@ -280,12 +335,27 @@ const GOOGLE_READ_BUILT = {
 }
 let googleDrive = null
 let comickLink = null
+/**
+ * The page's own key (src/lib/deviceKey.ts), wrapped by the system and opened again. The page keeps what comes back;
+ * it opens only in this Windows account on this computer. Not for the portable app: its folder travels.
+ */
+page.handle('sondra:device-key', (_event, action, value) => {
+  if (PORTABLE_DATA || typeof value !== 'string' || value.length > 4096 || !vault.canEncrypt()) return { ok: false }
+  try {
+    if (action === 'wrap') return { ok: true, value: vault.encrypt(value).toString('base64') }
+    if (action === 'unwrap') return { ok: true, value: vault.decrypt(Buffer.from(value, 'base64')) }
+  } catch (failure) {
+    log(`Geräteschlüssel: ${action === 'wrap' ? 'nicht abgelegt' : 'nicht zu öffnen'} (${failure?.message ?? failure})`)
+  }
+  return { ok: false }
+})
+
 let durable = null
-ipcMain.handle('sondra:durable', (_event, action, ...args) => {
+page.handle('sondra:durable', (_event, action, ...args) => {
   durable ??= createDurable({ dataDir: app.getPath('userData'), log })
   return durable.handle(String(action), args)
 })
-ipcMain.handle('sondra:comick', (_event, action, ...args) => {
+page.handle('sondra:comick', (_event, action, ...args) => {
   comickLink ??= createComick({ getWindow: () => window, openExternal: (url) => shell.openExternal(url), log })
   return comickLink.handle(String(action), args)
 })
@@ -296,12 +366,10 @@ const focusWindow = () => {
   window.show()
   window.focus()
 }
-ipcMain.handle('sondra:drive-read', (_event, action, ...args) => {
+page.handle('sondra:drive-read', (_event, action, ...args) => {
   googleDriveRead ??= createGoogleDrive({
     dataDir: app.getPath('userData'),
-    encrypt: (text) => safeStorage.encryptString(text),
-    decrypt: (data) => safeStorage.decryptString(data),
-    canEncrypt: () => safeStorage.isEncryptionAvailable(),
+    ...vault,
     openExternal: (url) => shell.openExternal(url),
     clientId: process.env.SONDRA_GOOGLE_READ_CLIENT_ID || GOOGLE_READ_BUILT.clientId || '',
     clientSecret: process.env.SONDRA_GOOGLE_READ_CLIENT_SECRET || GOOGLE_READ_BUILT.clientSecret || '',
@@ -312,12 +380,10 @@ ipcMain.handle('sondra:drive-read', (_event, action, ...args) => {
   })
   return googleDriveRead.handle(String(action), args)
 })
-ipcMain.handle('sondra:drive', (_event, action, ...args) => {
+page.handle('sondra:drive', (_event, action, ...args) => {
   googleDrive ??= createGoogleDrive({
     dataDir: app.getPath('userData'),
-    encrypt: (text) => safeStorage.encryptString(text),
-    decrypt: (data) => safeStorage.decryptString(data),
-    canEncrypt: () => safeStorage.isEncryptionAvailable(),
+    ...vault,
     openExternal: (url) => shell.openExternal(url),
     clientId: process.env.SONDRA_GOOGLE_CLIENT_ID || GOOGLE_BUILT.clientId || '',
     clientSecret: process.env.SONDRA_GOOGLE_CLIENT_SECRET || GOOGLE_BUILT.clientSecret || '',
@@ -332,29 +398,29 @@ ipcMain.handle('sondra:drive', (_event, action, ...args) => {
   return googleDrive.handle(String(action), args)
 })
 
-ipcMain.handle('sondra:take-files', () => {
+page.handle('sondra:take-files', () => {
   const files = waitingFiles
   waitingFiles = []
-  if (files.length > 0) log(`Geöffnet mit Sondra: ${files.map((file) => path.basename(file)).join(', ')}`)
+  if (files.length > 0) log(`Geöffnet mit Sondra: ${files.length} ${files.length === 1 ? 'Datei' : 'Dateien'}`)
   return describeFiles(files)
 })
 
-ipcMain.handle('sondra:discord-presence', (_event, activity) => {
+page.handle('sondra:discord-presence', (_event, activity) => {
   discordRpc.setActivity(activity)
   return true
 })
 
-ipcMain.handle('sondra:discord-enabled', (_event, enabled) => {
+page.handle('sondra:discord-enabled', (_event, enabled) => {
   discordRpc.setEnabled(enabled)
   return true
 })
 
 // A click on a notice (a new episode) brings the window forward.
-ipcMain.handle('sondra:focus', () => background.open())
+page.handle('sondra:focus', () => background.open())
 
-ipcMain.handle('sondra:background', (_event, action, value) => background.handle(action, value))
+page.handle('sondra:background', (_event, action, value) => background.handle(action, value))
 
-ipcMain.handle('sondra:always-on-top', (_event, flag) => {
+page.handle('sondra:always-on-top', (_event, flag) => {
   if (window) {
     window.setAlwaysOnTop(Boolean(flag), 'floating')
     return window.isAlwaysOnTop()
@@ -362,11 +428,11 @@ ipcMain.handle('sondra:always-on-top', (_event, flag) => {
   return false
 })
 
-ipcMain.handle('sondra:is-always-on-top', () => {
+page.handle('sondra:is-always-on-top', () => {
   return window ? window.isAlwaysOnTop() : false
 })
 
-ipcMain.handle('sondra:notify', (_event, title, body) => notify(title, body))
+page.handle('sondra:notify', (_event, title, body) => notify(title, body))
 function notify(title, body) {
   try {
     if (!Notification.isSupported()) return false
@@ -382,17 +448,9 @@ function notify(title, body) {
   }
 }
 
-ipcMain.handle('sondra:get-download-dir', () => {
-  try {
-    const settingsFile = path.join(app.getPath('userData'), 'herunterladen.json')
-    const raw = fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : {}
-    return raw.downloadDir || path.join(app.getPath('downloads'), 'Sondra')
-  } catch {
-    return path.join(app.getPath('downloads'), 'Sondra')
-  }
-})
+page.handle('sondra:get-download-dir', () => downloadSettings().read().downloadDir || path.join(app.getPath('downloads'), 'Sondra'))
 
-ipcMain.handle('sondra:pick-download-dir', async () => {
+page.handle('sondra:pick-download-dir', async () => {
   try {
     const res = window
       ? await dialog.showOpenDialog(window, {
@@ -405,10 +463,7 @@ ipcMain.handle('sondra:pick-download-dir', async () => {
         })
     if (res.canceled || !res.filePaths?.[0]) return null
     const chosen = res.filePaths[0]
-    const settingsFile = path.join(app.getPath('userData'), 'herunterladen.json')
-    const existing = fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : {}
-    fs.mkdirSync(app.getPath('userData'), { recursive: true })
-    fs.writeFileSync(settingsFile, JSON.stringify({ ...existing, downloadDir: chosen }, null, 2))
+    downloadSettings().patch({ downloadDir: chosen })
     return chosen
   } catch {
     return null
@@ -420,16 +475,13 @@ ipcMain.handle('sondra:pick-download-dir', async () => {
  * the picker does not list. It must be absolute and writable (made if it is
  * not there), or nothing is saved and the page is told why.
  */
-ipcMain.handle('sondra:set-download-dir', (_event, wanted) => {
+page.handle('sondra:set-download-dir', (_event, wanted) => {
   try {
     const dir = String(wanted ?? '').trim()
     if (!dir || !path.isAbsolute(dir)) return { ok: false, reason: 'not-absolute' }
     fs.mkdirSync(dir, { recursive: true })
     fs.accessSync(dir, fs.constants.W_OK)
-    const settingsFile = path.join(app.getPath('userData'), 'herunterladen.json')
-    const existing = fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : {}
-    fs.mkdirSync(app.getPath('userData'), { recursive: true })
-    fs.writeFileSync(settingsFile, JSON.stringify({ ...existing, downloadDir: dir }, null, 2))
+    downloadSettings().patch({ downloadDir: dir })
     return { ok: true, dir }
   } catch (failure) {
     return { ok: false, reason: 'unwritable', detail: String(failure?.message ?? failure) }
@@ -437,7 +489,7 @@ ipcMain.handle('sondra:set-download-dir', (_event, wanted) => {
 })
 
 let downloadPowerSaveId = null
-ipcMain.handle('sondra:power-save-blocker', (_event, active) => {
+page.handle('sondra:power-save-blocker', (_event, active) => {
   try {
     if (active) {
       if (downloadPowerSaveId === null || !powerSaveBlocker.isStarted(downloadPowerSaveId)) {
@@ -455,7 +507,7 @@ ipcMain.handle('sondra:power-save-blocker', (_event, active) => {
   }
 })
 
-ipcMain.handle('sondra:set-progress-bar', (_event, progress) => {
+page.handle('sondra:set-progress-bar', (_event, progress) => {
   try {
     if (window && !window.isDestroyed()) {
       window.setProgressBar(typeof progress === 'number' && progress >= 0 ? progress : -1)
@@ -470,7 +522,7 @@ ipcMain.handle('sondra:set-progress-bar', (_event, progress) => {
 app.on('second-instance', (_event, argv, workingDirectory) => {
   const files = filesIn(argv, workingDirectory)
   if (files.length > 0 && window) {
-    log(`Geöffnet mit Sondra (Fenster offen): ${files.map((file) => path.basename(file)).join(', ')}`)
+    log(`Geöffnet mit Sondra (Fenster offen): ${files.length} ${files.length === 1 ? 'Datei' : 'Dateien'}`)
     window.webContents.send('sondra:files', describeFiles(files))
   } else if (files.length > 0) {
     waitingFiles.push(...files)
@@ -528,15 +580,21 @@ function keepInside(contents, origin) {
     if (frameName === 'sondra-handy' && (url === '' || url === 'about:blank')) {
       return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, minWidth: 220, minHeight: 360, title: 'Handy' } }
     }
-    if (/^https?:/i.test(url) && !url.startsWith(origin)) void shell.openExternal(url)
+    if (/^https?:/i.test(url) && !sameOrigin(url, origin)) void shell.openExternal(url)
     return { action: 'deny' }
   })
   contents.on('will-navigate', (event, url) => {
-    if (url.startsWith(origin)) return
+    // As origins, not by how they begin: „http://127.0.0.1:47199@boese.example/“ begins the same.
+    if (sameOrigin(url, origin)) return
     event.preventDefault()
     if (/^https?:/i.test(url)) void shell.openExternal(url)
   })
+  // The phone's own window follows the same rule.
+  contents.on('did-create-window', (child) => keepInside(child.webContents, origin))
 }
+
+// Nothing is ever embedded with rights of its own.
+app.on('web-contents-created', (_event, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()))
 
 /**
  * The downloader service's two questions, as native dialogs: a web page can
@@ -624,7 +682,7 @@ const siteRoot = () => process.env.SONDRA_APP_DIR ?? path.join(process.resources
 
 /** Sondra beside the clock once its window is closed (1.3.10). */
 const background = createBackground({
-  file: path.join(app.getPath('userData'), 'hintergrund.json'),
+  file: createJsonFile(path.join(app.getPath('userData'), 'hintergrund.json'), sealer, (message) => log(message)),
   window: () => window,
   icon: () => {
     const size = Math.round(16 * screen.getPrimaryDisplay().scaleFactor)
@@ -716,7 +774,7 @@ async function open() {
   // control is there either way and says so.
   setupUpdates({
     log,
-    ipcMain,
+    ipcMain: page,
     window: () => window,
     version: app.getVersion(),
     enabled: app.isPackaged && process.platform === 'win32' && !IN_STORE && !SMOKE && !ANSWER && process.env.SONDRA_UPDATES !== 'off',
@@ -755,8 +813,9 @@ async function open() {
   }
 
   const root = siteRoot()
-  const { url } = await startServer({ root, port: PORT, dataDir: app.getPath('userData'), webdav: webdavLink(), onError: (message) => log(`Server: ${message}`) })
+  const { url } = await startServer({ root, port: PORT, dataDir: app.getPath('userData'), webdav: webdavLink(), settings: downloadSettings(), onError: (message) => log(`Server: ${message}`) })
   const origin = url.replace(/\/$/, '')
+  pageOrigin = origin
   log(`Server auf ${url}`)
 
   // The service the downloader talks to — started here, so nobody has to run
@@ -764,7 +823,7 @@ async function open() {
   // the page looks for the service again whenever it was not there yet.
   if (process.env.SONDRA_DOWNLOADER !== 'off') {
     await within(
-      startDownloader({ dataDir: app.getPath('userData'), origin, log: (message) => log(message), ask: questions, fetchesTool: !IN_STORE }).then(
+      startDownloader({ dataDir: app.getPath('userData'), origin, log: (message) => log(message), ask: questions, fetchesTool: !IN_STORE, settings: downloadSettings() }).then(
         (service) => log(service ? `Dienst zum Herunterladen auf ${service.url}` : 'Port 9000 belegt: die Seite nutzt den Dienst, der dort läuft.'),
       ),
       1500,
@@ -774,8 +833,11 @@ async function open() {
   // Permissions (microphone, clipboard, notifications) only for Sondra's own
   // page, never for anything it might end up framing.
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback, details) => {
-    callback(Boolean(details.requestingUrl?.startsWith(origin)))
+    callback(sameOrigin(details.requestingUrl, origin))
   })
+  session.defaultSession.setPermissionCheckHandler((_contents, _permission, requestingOrigin, details) =>
+    sameOrigin(requestingOrigin || details.securityOrigin || details.requestingUrl, origin),
+  )
 
   // Screen recording. A browser shows its own picker for getDisplayMedia;
   // Electron has none, so the page lists the screens and windows through the
@@ -786,11 +848,11 @@ async function open() {
     const pick = capturePick
     capturePick = null
     try {
-      if (!pick || !request.securityOrigin?.startsWith(origin)) throw new Error('keine Quelle gewählt')
+      if (!pick || !sameOrigin(request.securityOrigin, origin)) throw new Error('keine Quelle gewählt')
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })
       const source = sources.find((entry) => entry.id === pick.id)
       if (!source) throw new Error('Quelle nicht mehr da')
-      log(`Bildschirmaufnahme: ${source.name}${pick.audio ? ' · mit Ton des Rechners' : ''}`)
+      log(`Bildschirmaufnahme: ${source.id.startsWith('screen:') ? 'ein Bildschirm' : 'ein Fenster'}${pick.audio ? ' · mit Ton des Rechners' : ''}`)
       // Loopback is the whole system's sound; Windows has no per-window audio.
       callback(pick.audio && request.audioRequested ? { video: source, audio: 'loopback' } : { video: source })
     } catch (failure) {
@@ -816,13 +878,13 @@ async function open() {
   // one phone: nothing is picked on the page's behalf, and only for Sondra's
   // own page.
   const mirrorSession = window.webContents.session
-  mirrorSession.setDevicePermissionHandler((details) => details.deviceType === 'usb' && Boolean(details.origin?.startsWith(origin)))
+  mirrorSession.setDevicePermissionHandler((details) => details.deviceType === 'usb' && sameOrigin(details.origin, origin))
   mirrorSession.on('select-usb-device', (event, details, callback) => {
     event.preventDefault()
     const devices = details.deviceList ?? []
     void (async () => {
       try {
-        if (details.frame && !details.frame.url.startsWith(origin)) return callback()
+        if (details.frame && !sameOrigin(details.frame.url, origin)) return callback()
         if (devices.length === 0) {
           await dialog.showMessageBox(window, {
             type: 'info',
@@ -877,7 +939,9 @@ async function open() {
       await new Promise((resolve) => setTimeout(resolve, 4000))
       const seen = await contents.executeJavaScript(
         `({ isolated: crossOriginIsolated, heading: document.querySelector('h1,h2')?.textContent ?? null,
-            tools: document.querySelectorAll('section button').length })`,
+            tools: document.querySelectorAll('section button').length,
+            key: JSON.parse(localStorage['sondra:geraeteschluessel'] ?? 'null')?.kind ?? null,
+            plain: Object.keys(localStorage).filter((name) => name.startsWith('sondra:') && !/^§[GS]/.test(localStorage[name]) && !['sondra:theme', 'sondra:geraeteschluessel'].includes(name)).join(' ') })`,
       )
       fs.writeFileSync(SMOKE, JSON.stringify({ url, ...seen, userData: app.getPath('userData') }))
       app.exit(0)
@@ -933,7 +997,7 @@ function registerSondraProjectIcon() {
     ['HKCU\\Software\\Classes\\Sondra.Liste\\shell\\open\\command', '/ve', '/d', `"${exe}" "%1"`, '/f'],
   ]
   for (const args of entries) {
-    execFile('reg.exe', ['add', ...args], { windowsHide: true }, () => {})
+    execFile(systemProgram('reg.exe'), ['add', ...args], { windowsHide: true }, () => {})
   }
 }
 

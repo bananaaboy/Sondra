@@ -52,7 +52,15 @@ const open = async (known) => {
   return page
 }
 const last = (page) => page.evaluate(() => window.sent.filter((m) => m.type === 'widgets').at(-1)?.state)
-const until = (page, test) => page.waitForFunction((test) => new Function('state', `return ${test}`)(window.sent.filter((m) => m.type === 'widgets').at(-1)?.state), test)
+/** Asked from out here: the page's own rules let nothing be made into code in there. */
+const until = async (page, test) => {
+  const holds = new Function('state', `return ${test}`)
+  for (let tries = 0; tries < 120; tries += 1) {
+    if (holds(await last(page))) return
+    await page.waitForTimeout(100)
+  }
+  throw new Error(`nicht eingetreten: ${test}`)
+}
 
 const page = await open(true)
 await page.goto(BASE)

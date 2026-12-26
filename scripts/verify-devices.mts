@@ -2,10 +2,12 @@
 // overwritten unnoticed, names that stay apart, messages that cannot be
 // forged or replayed, and files that arrive whole with the sender held back
 // by a slow receiver.
+import { openSealed, sealedFile, sealedSize, type SealedFile } from '../src/lib/handoverSeal'
 import {
   can,
   checkRecord,
   deviceIdOf,
+  makeBox,
   makeKeys,
   openMessage,
   pickDevices,
@@ -122,6 +124,66 @@ check('Für ein anderes Gerät: nicht geöffnet', !notMine.ok && notMine.problem
 const old = await sealMessage(laptop, { id: randomId(), from: laptopRecord.id, to: phoneRecord.id, at: now - 20 * 60_000, type: 'offer', transfer: 'T5', body: {} })
 const stale = await open(old)
 check('Älter als 15 Minuten: abgelehnt', !stale.ok && stale.problem === 'stale')
+
+// --- Sealed messages (1.3.13) ---------------------------------------------
+const phoneBox = await makeBox()
+const strangeBox = await makeBox()
+const sealedPhone = await signRecord(phone, { name: 'Handy', kind: 'android', platform: 'Android-App', created: now, seen: now, box: phoneBox.publicJwk })
+check('Ein Eintrag mit Siegel gilt', (await checkRecord(JSON.parse(JSON.stringify(sealedPhone))))?.box?.x === phoneBox.publicJwk.x)
+check('Ein ausgetauschtes Siegel macht den Eintrag ungültig', (await checkRecord({ ...sealedPhone, box: strangeBox.publicJwk })) === null)
+check('Ein Siegel, das keines ist, auch', (await checkRecord(await signRecord(phone, { name: 'Handy', kind: 'android', platform: 'Android-App', created: now, seen: now, box: { kty: 'EC', crv: 'P-256', x: 'kurz', y: 'kurz' } }))) === null)
+const secretMessage = await sealMessage(laptop, { id: randomId(), from: laptopRecord.id, to: phoneRecord.id, at: now, type: 'text', transfer: 'T6', body: { text: 'Türcode 4711' } }, phoneBox.publicJwk)
+const inDrive = JSON.stringify(secretMessage)
+check('Versiegelt: in Drive steht weder der Text noch die Art noch die Übertragung', !inDrive.includes('4711') && !inDrive.includes('"text"') && !inDrive.includes('T6'), inDrive.slice(0, 200))
+const openWith = (raw: unknown, box?: Awaited<ReturnType<typeof makeBox>>) => openMessage(raw, { self: phoneRecord.id, devices, now, seen: () => false, box })
+const unsealed = await openWith(JSON.parse(inDrive), phoneBox)
+check('Das Handy liest sie', unsealed.ok && unsealed.message.type === 'text' && unsealed.message.transfer === 'T6' && (unsealed.message.body as { text: string }).text === 'Türcode 4711')
+const wrongBox = await openWith(JSON.parse(inDrive), strangeBox)
+check('Mit einem anderen Schlüssel: nicht', !wrongBox.ok && wrongBox.problem === 'sealed-for-another')
+const withoutBox = await openWith(JSON.parse(inDrive))
+check('Ohne Schlüssel: nicht', !withoutBox.ok && withoutBox.problem === 'sealed-for-another')
+const tampered = await openWith({ ...secretMessage, body: { ...(secretMessage.body as object), data: 'AAAA' } }, phoneBox)
+check('Versiegelt und verändert: abgelehnt', !tampered.ok && tampered.problem === 'forged')
+
+// --- Files handed over through Drive, sealed (1.3.13) ---------------------
+{
+  const MB = 1024 * 1024
+  const gather = async (sealed: SealedFile, chunk: number) => {
+    const out = new Uint8Array(sealed.size)
+    for (let at = 0; at < sealed.size; at += chunk) out.set(new Uint8Array(await (await sealed.part(at, Math.min(sealed.size, at + chunk))).arrayBuffer()), at)
+    return out
+  }
+  const openAll = async (bytes: Uint8Array, key: string, size: number, step: number) => {
+    const opener = await openSealed(key, size)
+    const parts: Uint8Array[] = []
+    for (let at = 0; at < bytes.length; at += step) parts.push(...(await opener.push(bytes.subarray(at, at + step))))
+    parts.push(...(await opener.end()))
+    return new Uint8Array(await new Blob(parts as Uint8Array<ArrayBuffer>[]).arrayBuffer())
+  }
+  const equal = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, index) => byte === b[index])
+  const refused = async (work: Promise<unknown>) => work.then(() => false, () => true)
+  for (const size of [0, 1, 8 * MB, 8 * MB + 1, 19 * MB + 7]) {
+    const plain = randomBytes(size)
+    const sealed = await sealedFile(new Blob([plain]))
+    const bytes = await gather(sealed, 8 * MB)
+    check(`Übergabe, ${size} Byte: kommt an, wie sie war`, bytes.length === sealedSize(size) && equal(await openAll(bytes, sealed.key, size, 65_536 * 3 + 1), plain))
+  }
+  const plain = randomBytes(17 * MB)
+  const sealed = await sealedFile(new Blob([plain]))
+  const bytes = await gather(sealed, 5 * MB)
+  check('Übergabe: in Drive steht nichts vom Inhalt', !equal(bytes.subarray(0, 64), plain.subarray(0, 64)))
+  const other = await sealedFile(new Blob([plain]))
+  check('Übergabe: jede Datei hat ihren eigenen Schlüssel', other.key !== sealed.key && (await refused(openAll(bytes, other.key, plain.length, MB))))
+  const bent = bytes.slice()
+  bent[9 * MB] ^= 1
+  check('Übergabe: ein verändertes Byte fällt auf', await refused(openAll(bent, sealed.key, plain.length, MB)))
+  check('Übergabe: abgeschnitten fällt auf', await refused(openAll(bytes.subarray(0, 8 * MB + 16), sealed.key, plain.length, MB)))
+  const step = 8 * MB + 16
+  const turned = bytes.slice()
+  turned.set(bytes.subarray(step, 2 * step), 0)
+  turned.set(bytes.subarray(0, step), step)
+  check('Übergabe: vertauschte Stücke fallen auf', await refused(openAll(turned, sealed.key, plain.length, MB)))
+}
 
 // --- Transfer -------------------------------------------------------------
 /** Two ends of a channel in memory; delivery a tick later, like a network. */

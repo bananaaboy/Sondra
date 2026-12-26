@@ -15,7 +15,6 @@ import android.graphics.Shader;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.util.AtomicFile;
 import android.util.Base64;
 import android.util.Log;
 import android.view.View;
@@ -24,9 +23,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 /**
  * The two widgets on the home screen (1.3.10): „Weiter: Folge 5“ and „Neue Kapitel“.
@@ -46,20 +43,16 @@ final class Widgets {
     private Widgets() {
     }
 
-    private static AtomicFile file(Context context) {
-        return new AtomicFile(new File(context.getNoBackupFilesDir(), "widgets.json"));
+    private static File file(Context context) {
+        return new File(context.getNoBackupFilesDir(), "widgets.json");
     }
 
     /** Keeps what the page said and draws every widget anew. */
     static void keep(Context context, JSONObject state) {
-        AtomicFile file = file(context);
-        FileOutputStream out = null;
         try {
-            out = file.startWrite();
-            out.write(state.toString().getBytes(StandardCharsets.UTF_8));
-            file.finishWrite(out);
+            // Titles and covers: sealed with this phone's own key (DeviceKey.java).
+            DeviceKey.write(context, file(context), state.toString());
         } catch (IOException e) {
-            if (out != null) file.failWrite(out);
             Log.w(MainActivity.TAG, "Widgets: nicht gespeichert");
         }
         redraw(context, NEXT, null);
@@ -68,7 +61,7 @@ final class Widgets {
 
     private static JSONObject kept(Context context) {
         try {
-            return new JSONObject(new String(file(context).readFully(), StandardCharsets.UTF_8));
+            return new JSONObject(DeviceKey.read(context, file(context)));
         } catch (IOException | JSONException e) {
             return null;
         }

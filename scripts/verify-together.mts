@@ -146,6 +146,30 @@ const acts = (list: TogetherMessage[]) => list.filter((m) => m.t === 'act').leng
   check('… nach dem Klick ist er da, wo die andere Seite ist', p.b.on && apart(p) < 0.15 && p.a.t > 5.5, apart(p).toFixed(3))
 }
 {
+  // Both touch it in the same moment: each side used to go on with what the other had set, five seconds apart for good.
+  for (const delay of [15, 90, 400]) {
+    const p = pair({ delay })
+    p.A.start(true)
+    p.B.start(false)
+    await run(p, 2)
+    p.a.click.jump(5)
+    p.a.click.play()
+    p.b.click.jump(60)
+    p.b.click.play()
+    await run(p, 4)
+    check(`Zwei Änderungen im selben Augenblick (${delay} ms Weg): beide landen an derselben Stelle`, p.a.on && p.b.on && apart(p) < 0.15, `${p.a.t.toFixed(2)} / ${p.b.t.toFixed(2)}`)
+    p.b.click.jump(200)
+    await run(p, 3)
+    check('… und danach gilt wieder, wer etwas tut', p.a.t > 202 && apart(p) < 0.15, `${p.a.t.toFixed(2)} / ${p.b.t.toFixed(2)}`)
+  }
+}
+{
+  // The other device still runs 1.3.12, which knows nothing of this.
+  const old = readTogether({ t: 'ping', a: 12 })
+  check('Eine Frage ohne Stand (ältere Fassung) wird gelesen', old?.t === 'ping' && !('s' in old))
+  check('Unsinn im Stand gilt als keiner', !('s' in (readTogether({ t: 'ping', a: 1, s: { time: 'x', at: 1, rate: 1 } }) ?? { s: 1 })))
+}
+{
   const p = pair()
   p.a.length = p.b.length = 20
   p.a.t = 15

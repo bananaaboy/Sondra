@@ -23,12 +23,30 @@ import { Readable } from 'node:stream'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import tls from 'node:tls'
 import { randomUUID, createDecipheriv } from 'node:crypto'
 
 const argv = process.argv.slice(2)
 const SITE = (argv.find((value) => value.startsWith('http')) ?? '').replace(/\/$/, '')
 const SERVICE_PORT = Number(process.env.SONDRA_SERVICE_PORT ?? 9000)
 const PAGE_PORT = Number(process.env.SONDRA_PAGE_PORT ?? 8787)
+/** Die Fassung dieser Datei; Sondra sagt Bescheid, wenn noch eine von vorher läuft. */
+const BRIDGE = '1.3.13'
+
+/** Die Zertifikatsstellen von Node und die des Systems; null lässt die Vorgabe. */
+const AUTHORITIES = (() => {
+  try {
+    const system = typeof tls.getCACertificates === 'function' ? tls.getCACertificates('system') : []
+    return system.length > 0 ? [...tls.rootCertificates, ...system] : null
+  } catch {
+    return null
+  }
+})()
+
+/** yt-dlp prüft jedes Zertifikat; kennt seine eigene Liste die Stelle nicht, gilt die des Systems. Nie ohne Prüfung. */
+let systemAuthorities = false
+const CERTIFICATE = /certificate[_ ]verify[_ ]failed|unable to get local issuer|self[- ]signed certificate/i
+const certificateArgs = () => (systemAuthorities ? ['--compat-options', 'no-certifi'] : [])
 
 /**
  * Welcher Browser die Anmeldung beisteuert.
@@ -55,7 +73,7 @@ async function boundedFetch(url, options = {}, redirectCount = 0) {
     try {
       return await globalThis.fetch(url, options)
     } catch {
-      // Fall through to custom HTTP(S) client (handles incomplete TLS chains)
+      // Fall through to the client below, which also trusts what the system trusts.
     }
   }
 
@@ -79,7 +97,8 @@ async function boundedFetch(url, options = {}, redirectCount = 0) {
       method,
       headers,
       localAddress: localAddr || undefined,
-      rejectUnauthorized: false,
+      // Zertifikate werden immer geprüft — hinter einem Schul- oder Firmenproxy mit der Liste des Systems.
+      ...(isHttps && AUTHORITIES ? { ca: AUTHORITIES } : {}),
       signal: options.signal,
       timeout: 25_000,
     }, (res) => {
@@ -320,6 +339,7 @@ setInterval(() => {
  */
 function errorCode(stderr) {
   const text = stderr.toLowerCase()
+  if (CERTIFICATE.test(stderr)) return 'error.api.ytdlp.certificate'
   if (text.includes('not a bot') || text.includes('sign in to confirm')) return 'error.api.ytdlp.signin'
   // Ein 403 auf den Datenstrom ist derselbe Bot-Check, nur einen Schritt
   // später — und hat dieselbe Abhilfe.
@@ -335,10 +355,49 @@ function errorCode(stderr) {
   return 'error.api.fetch.fail'
 }
 
+/**
+ * Nur Sondra darf fragen (seit 1.3.13): die Seite, die hier ausgeliefert wird, die Adresse aus dem Aufruf,
+ * Sondras Website und die Windows-App. Vorher antwortete die Brücke jeder Website, die im Browser gerade offen war — und hätte für sie
+ * mit Ihrer Anmeldung geladen.
+ */
+const ALLOWED = new Set([`http://localhost:${PAGE_PORT}`, `http://127.0.0.1:${PAGE_PORT}`, 'https://sondra.lizge.ch', 'https://www.sondra.lizge.ch', 'http://127.0.0.1:47199', 'http://127.0.0.1:47198'])
+if (SITE) {
+  try {
+    ALLOWED.add(new URL(SITE).origin)
+  } catch {
+    /* Keine Adresse: dann gilt sie auch nicht. */
+  }
+}
+
+/** Unter eigenem Namen angesprochen? Ein fremder Name, der auf diesen Rechner zeigt, ist keiner. */
+const ownName = (req, port) => [`localhost:${port}`, `127.0.0.1:${port}`].includes(String(req.headers.host ?? '').toLowerCase())
+
+/** Setzt, was jede Antwort trägt; false, wenn die Anfrage nicht von Sondra kommt. */
+function admit(req, res) {
+  const from = req.headers.origin
+  res.setHeader('x-content-type-options', 'nosniff')
+  res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'; sandbox")
+  res.setHeader('vary', 'Origin')
+  // Ein Bild oder ein Link einer fremden Seite nennt keinen „Origin“, der Browser aber, woher er kommt.
+  const foreign = !from && ['cross-site', 'same-site'].includes(String(req.headers['sec-fetch-site'] ?? '')) && !(req.method === 'GET' && String(req.url).startsWith('/tunnel?'))
+  if (!ownName(req, SERVICE_PORT) || foreign || (from && !ALLOWED.has(from))) {
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
+    res.end('Dieser Dienst gehört zu Sondra und antwortet nur Sondra.')
+    return false
+  }
+  if (from) res.setHeader('access-control-allow-origin', from)
+  return true
+}
+
+/** Der Typ fremder Bytes, soweit er nichts ausführen kann: Film, Ton und Bilder ohne Skript, sonst blosse Bytes. */
+function harmlessType(raw) {
+  const type = String(raw ?? '').split(';')[0].trim().toLowerCase()
+  return /^(?:video|audio)\/[\w.+-]+$/.test(type) || /^image\/(?:jpeg|png|gif|webp|avif|bmp)$/.test(type) ? type : 'application/octet-stream'
+}
+
 const json = (res, status, body) => {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
-    'access-control-allow-origin': '*',
   })
   res.end(JSON.stringify(body))
 }
@@ -1061,7 +1120,12 @@ async function resolve(body) {
   const queryUrl = directSource ? directSource.url : target
   const refererArgs = directSource?.referer ? ['--referer', directSource.referer] : []
 
-  let probe = await run(['-J', '--no-warnings', '--no-playlist', '--no-check-certificates', ...sourceArgs(), ...refererArgs, ...cookieArgs, '--', queryUrl])
+  const probeArgs = () => ['-J', '--no-warnings', '--no-playlist', ...certificateArgs(), ...sourceArgs(), ...refererArgs, ...cookieArgs, '--', queryUrl]
+  let probe = await run(probeArgs())
+  if (probe.code !== 0 && !systemAuthorities && CERTIFICATE.test(probe.stderr)) {
+    systemAuthorities = true
+    probe = await run(probeArgs())
+  }
   if (probe.missing) return { status: 'error', error: { code: 'error.api.ytdlp.missing' } }
 
   if (probe.code !== 0) return { status: 'error', error: { code: errorCode(probe.stderr) } }
@@ -1172,7 +1236,6 @@ async function resolve(body) {
  */
 function tunnel(job, req, res) {
   const cors = {
-    'access-control-allow-origin': '*',
     'access-control-expose-headers': 'Estimated-Content-Length, Content-Length, Content-Range, Content-Type',
   }
 
@@ -1217,7 +1280,7 @@ function tunnel(job, req, res) {
             return
           }
           res.writeHead(up.status === 206 ? 206 : 200, {
-            'content-type': contentType,
+            'content-type': harmlessType(contentType),
             'content-length': String(buffer.byteLength),
             'cache-control': 'no-store',
             ...cors,
@@ -1227,7 +1290,7 @@ function tunnel(job, req, res) {
         }
 
         const headers = {
-          'content-type': contentType,
+          'content-type': harmlessType(contentType),
           'cache-control': 'no-store',
           'accept-ranges': 'bytes',
           ...cors,
@@ -1272,7 +1335,7 @@ function tunnel(job, req, res) {
     [
       '-f', String(job.format.format_id),
       '-o', '-',
-      '--no-part', '--no-warnings', '--quiet', '--no-playlist', '--no-check-certificates',
+      '--no-part', '--no-warnings', '--quiet', '--no-playlist', ...certificateArgs(),
       ...sourceArgs(),
       ...(job.referer ? ['--referer', job.referer] : []),
       ...cookieArgs,
@@ -1331,11 +1394,13 @@ function tunnel(job, req, res) {
 
 http
   .createServer(async (req, res) => {
+    if (!admit(req, res)) return
     const url = new URL(req.url, `http://localhost:${SERVICE_PORT}`)
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
-        'access-control-allow-origin': '*',
+        // Chrome fragt, bevor eine Seite aus dem Internet einen Dienst auf diesem Rechner anspricht.
+        ...(req.headers['access-control-request-private-network'] ? { 'access-control-allow-private-network': 'true' } : {}),
         'access-control-allow-methods': 'GET, POST, OPTIONS',
         'access-control-allow-headers': 'content-type, authorization, accept',
         'access-control-max-age': '86400',
@@ -1372,7 +1437,9 @@ http
       for await (const chunk of req) raw += chunk
       let body = {}
       try { body = raw ? JSON.parse(raw) : {} } catch {}
-      SOURCE_ADDRESS = body.bindAddress || 'default'
+      const { networkInterfaces } = await import('node:os')
+      const known = Object.values(networkInterfaces()).some((list) => list?.some((entry) => entry.address === body.bindAddress))
+      SOURCE_ADDRESS = known ? body.bindAddress : 'default'
       return json(res, 200, { ok: true, selected: SOURCE_ADDRESS })
     }
 
@@ -1417,7 +1484,7 @@ http
       console.error('')
       process.exit(1)
     }
-    versionLabel = `yt-dlp ${version.stdout.trim()} · Sondra-Brücke`
+    versionLabel = `yt-dlp ${version.stdout.trim()} · Sondra-Brücke ${BRIDGE}`
     console.log('')
     console.log(`  Gefunden: ${versionLabel}`)
     if (COOKIES) console.log(`  Anmeldung: aus ${COOKIES}`)
@@ -1439,6 +1506,10 @@ http
 if (SITE) {
   http
     .createServer(async (req, res) => {
+      if (!ownName(req, PAGE_PORT) || (req.headers.origin && !ALLOWED.has(req.headers.origin))) {
+        res.writeHead(403)
+        return res.end()
+      }
       try {
         const upstream = await fetch(SITE + req.url, {
           method: req.method,

@@ -116,6 +116,13 @@ export function explain(code: string | null, detail?: string | null): string {
       'zuverlässigsten.'
     )
   }
+  if (code.includes('ytdlp.certificate')) {
+    return (
+      'Das Zertifikat dieser Seite liess sich nicht prüfen, deshalb wurde nichts geladen. Das passiert bei einer ' +
+      'falsch eingerichteten Seite — oder wenn jemand im Netz dazwischensitzt. In einem Schul- oder Firmennetz hilft ' +
+      'ein anderes Netz.'
+    )
+  }
   if (code.includes('ytdlp.outdated')) {
     return (
       'yt-dlp kommt mit dieser Seite gerade nicht zurecht, auch nicht in der neuesten Fassung. ' +
@@ -736,3 +743,6 @@ export const LOCAL_SERVICE_DISCLAIMER = {
     'Rechtmäßigkeit der abgerufenen Inhalte, für Verstöße gegen Nutzungsbedingungen oder ' +
     'Urheberrechte Dritter und für Schäden jeder Art wird keinerlei Haftung übernommen.',
 } as const
+
+/** A bridge script from before 1.3.13: it names no version, and it answers every website open in the browser. */
+export const isOldBridge = (version: string): boolean => /Sondra-Brücke\s*$/.test(version)

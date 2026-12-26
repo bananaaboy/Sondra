@@ -13,11 +13,12 @@ import { create } from 'zustand'
 
 import { applyCalendar, localCalendar, mergeCalendars, readCalendarFile, useCalendar, type CalendarFile } from './calendar'
 import { useCalendarFeeds } from './calendarFeeds'
+import { fromDrive, liesWrong, toDrive } from './driveSeal'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, useDrive } from './googleDrive'
 import { cleanPlaces, mergePlaces, onPlacesChanged, readPlaces, writePlaces, type Place } from './player'
 import { sharedRound, type SharedDoc, type SharedId, type SharedIo } from './sharedRound'
 import { applyJournal, localJournal, mergeJournals, readJournalFile, useWrappedLog, type Journal } from './wrappedLog'
-import { onVaultOpen, vaultSettings, vaultWritable } from './vault'
+import { onVaultOpen, vaultOpen, vaultSettings, vaultWritable } from './vault'
 import { useWeekGoal } from './weekGoal'
 
 interface PlacesFile {
@@ -83,14 +84,20 @@ const DOCS: Record<SharedId, SharedDoc<never>> = {
   weiter: placesDoc as SharedDoc<never>,
 }
 
+/** The key the file read last was sealed with (one round at a time). */
+let sealedBy: string | null = null
 const driveIo: SharedIo = {
   async read(path, file) {
     const { files } = await readDriveTree({ under: path, make: false, limit: 20 })
     const found = files.find((entry) => entry.path === file)
-    return found ? new TextDecoder().decode(await readDriveFile(found.id)) : null
+    if (!found) return null
+    const { plain, by } = await fromDrive(await readDriveFile(found.id))
+    sealedBy = by
+    return new TextDecoder().decode(plain)
   },
+  liesWrong: () => liesWrong(sealedBy),
   async write(path, file, text) {
-    await putIntoSondra(path, file, new Blob([text], { type: 'application/json' }), 'application/json', 'replace')
+    await putIntoSondra(path, file, new Blob([await toDrive(new TextEncoder().encode(text))], { type: 'application/json' }), 'application/json', 'replace')
   },
 }
 
@@ -108,6 +115,8 @@ function allowed(id: SharedId): boolean {
   if (!settings[id] || !driveReadable()) return false
   // Locked: the Kalender and the journal were not read. The places of the player lie open unless all is locked.
   if (!vaultWritable() && (id !== 'weiter' || vaultSettings()?.scope === 'all')) return false
+  // A lock for all devices seals the file itself: shut, it can be neither read nor written.
+  if (vaultSettings()?.shared && !vaultOpen()) return false
   return id !== 'tagebuch' || useWrappedLog.getState().on
 }
 
@@ -174,7 +183,7 @@ export function watchShared(): void {
     if (on.length) void syncShared([...on])
   })
   void syncShared()
-  onVaultOpen(() => window.setTimeout(() => void syncShared(['kalender', 'tagebuch']), 0))
+  onVaultOpen(() => window.setTimeout(() => void syncShared(), 0))
   window.setInterval(() => void syncShared(), 20 * 60_000)
   let last = 0
   document.addEventListener('visibilitychange', () => {

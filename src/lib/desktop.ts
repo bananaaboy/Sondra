@@ -179,6 +179,8 @@ export interface AppBridge {
   onWindowState?: (callback: (state: 'minimized' | 'restored' | 'closed') => void) => () => void
   /** 1.3.10: what closing the window means, and what goes on behind it (desktop/background.mjs, `lib/background.ts`). */
   background?: (action: 'state' | 'set' | 'work', value?: unknown) => Promise<{ available: boolean; mode: 'ask' | 'keep' | 'quit' }>
+  /** 1.3.13: this device's own key, wrapped by the system (`lib/deviceKey.ts`); `ok: false` in the portable app. */
+  deviceKey?: (action: 'wrap' | 'unwrap', value: string) => Promise<{ ok: boolean; value?: string }>
   /** 1.3.9: the window stays unseen after minimising until the page has drawn (`lib/privacyCover.ts`). */
   privacy?: (action: 'armed' | 'painted', on?: boolean) => void
   updateState: () => Promise<UpdateState>

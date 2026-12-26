@@ -293,7 +293,7 @@ export function LockScreen({ onOpen, inline = false, what, state, ask = true }: 
  * step and its own turn, so they never line up — with the lock in the middle. Wrong: they pull into gems for a moment;
  * right: they spin open.
  */
-function LockArt({ step, opening, wrong, size }: { step: number; opening: boolean; wrong: boolean; size: number }) {
+export function LockArt({ step, opening, wrong, size }: { step: number; opening: boolean; wrong: boolean; size: number }) {
   const layers = [
     { scale: 1, offset: 0, turn: 18, tint: 'bg-panel-soft' },
     { scale: 0.74, offset: 3, turn: -27, tint: 'bg-panel-mid' },

@@ -18,7 +18,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { send } from './net.mjs'
+import { createJsonFile, createSealer } from './files.mjs'
+import { askForHttps, saferAddress, send } from './net.mjs'
 
 export const SERVICES = ['ntfy', 'telegram', 'pushover']
 
@@ -87,28 +88,25 @@ function wordsOf(text) {
  * @param {{ telegram?: string, pushover?: string }} [options.endpoints]  replaced by the check
  */
 export function createPush({ dataDir, encrypt, decrypt, canEncrypt, log = () => {}, endpoints = {} }) {
-  const configFile = path.join(dataDir, 'push.json')
+  const configFile = createJsonFile(path.join(dataDir, 'push.json'), createSealer({ encrypt, decrypt, canEncrypt }), log)
   const secretFile = path.join(dataDir, 'push-geheimnisse.bin')
   const where = { ...DEFAULT_ENDPOINTS, ...endpoints }
 
   /** @type {{ service?: string, ntfyServer?: string, ntfyTopic?: string, telegramChat?: string }} */
-  let config = {}
+  let config = configFile.read()
   /** @type {{ ntfyToken?: string, telegramToken?: string, pushoverToken?: string, pushoverUser?: string }} */
   let secrets = {}
-  try {
-    config = JSON.parse(fs.readFileSync(configFile, 'utf8')) ?? {}
-  } catch {
-    // Not set up yet.
-  }
   try {
     if (canEncrypt() && fs.existsSync(secretFile)) secrets = JSON.parse(decrypt(fs.readFileSync(secretFile))) ?? {}
   } catch {
     log('Handy-Meldungen: Schlüssel nicht lesbar, bitte neu eintragen')
   }
 
-  const saveConfig = () => {
-    fs.mkdirSync(dataDir, { recursive: true })
-    fs.writeFileSync(configFile, JSON.stringify(config))
+  const saveConfig = () => configFile.write(config)
+  // A server from before 1.3.13 may still be `http:` out in the internet, readable for everyone on the way.
+  if (config.ntfyServer && saferAddress(config.ntfyServer) !== config.ntfyServer) {
+    config.ntfyServer = saferAddress(config.ntfyServer)
+    saveConfig()
   }
   const saveSecrets = () => {
     fs.rmSync(secretFile, { force: true })
@@ -205,7 +203,7 @@ export function createPush({ dataDir, encrypt, decrypt, canEncrypt, log = () => 
         const next = { ...config, service }
         try {
           if (service === 'ntfy') {
-            next.ntfyServer = checkServer(input.ntfyServer)
+            next.ntfyServer = await askForHttps(saferAddress(checkServer(input.ntfyServer)))
             next.ntfyTopic = clean(input.ntfyTopic, 100).replace(/[\s/]+/g, '-')
             if (!next.ntfyTopic) throw new PushError('no-topic')
           } else if (service === 'telegram') {
@@ -248,7 +246,7 @@ export function createPush({ dataDir, encrypt, decrypt, canEncrypt, log = () => 
       case 'forget':
         config = {}
         secrets = {}
-        fs.rmSync(configFile, { force: true })
+        configFile.remove()
         fs.rmSync(secretFile, { force: true })
         return status()
       default:

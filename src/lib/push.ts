@@ -104,7 +104,7 @@ export function pushProblem(code: string | undefined, detail?: string): string {
     case 'no-server':
       return 'Tragen Sie die Adresse Ihres ntfy-Servers ein.'
     case 'bad-server':
-      return 'Die Adresse muss mit http:// oder https:// beginnen.'
+      return 'Die Adresse muss mit https:// beginnen, bei einem Server im eigenen Netz geht auch http://.'
     case 'credentials-in-address':
       return 'Ein Zugangstoken gehört in sein eigenes Feld, nicht in die Adresse.'
     case 'no-topic':

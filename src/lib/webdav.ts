@@ -64,7 +64,7 @@ export function webdavProblem(code: string | undefined, detail?: string): string
     case 'no-address':
       return 'Es ist keine WebDAV-Adresse eingetragen.'
     case 'bad-address':
-      return 'Die Adresse muss mit http:// oder https:// beginnen.'
+      return 'Die Adresse muss mit https:// beginnen, bei einem Gerät im eigenen Netz geht auch http://.'
     case 'credentials-in-address':
       return 'Benutzername und Passwort gehören in ihre eigenen Felder, nicht in die Adresse.'
     case 'not-configured':

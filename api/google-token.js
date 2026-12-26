@@ -24,13 +24,20 @@
  * client, not to one secret, so nobody has to sign in again.
  *
  * The cookie alone is no use to anyone: Google refreshes a web client's token
- * only together with the secret, which never leaves this function.
+ * only together with the secret, which never leaves this function — and since
+ * 1.3.13 what lies in it is encrypted with a key only this deployment has. One
+ * from before is still taken, and sealed the next time it is used.
  */
+
+import { turnedAway } from './_gate.js'
+import { hasSecret, seal, unseal } from './_token.js'
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 const COOKIE = 'sondra_drive'
 const READ_COOKIE = 'sondra_drive_read'
+/** In front of a sealed token; Google's own begin with „1//“. */
+const SEALED = 's1.'
 const COOKIE_PATH = '/api/google-token'
 /** Google drops a refresh token unused for six months; the cookie need not outlive it. */
 const COOKIE_DAYS = 180
@@ -65,7 +72,8 @@ function readCookie(request, cookieName = COOKIE) {
     const [name, ...rest] = part.trim().split('=')
     if (name === cookieName) {
       try {
-        return decodeURIComponent(rest.join('='))
+        const value = decodeURIComponent(rest.join('='))
+        return value.startsWith(SEALED) ? (unseal(value.slice(SEALED.length), cookieName) ?? '') : value
       } catch {
         return ''
       }
@@ -73,6 +81,10 @@ function readCookie(request, cookieName = COOKIE) {
   }
   return ''
 }
+
+const isSealed = (request, cookieName) => String(request.headers?.cookie ?? '').split(';').some((part) => part.trim().startsWith(`${cookieName}=${SEALED}`))
+/** The cookie with the refresh token, encrypted. */
+const keepToken = (token, cookieName) => cookie(hasSecret() ? SEALED + seal(token, cookieName) : token, COOKIE_DAYS * 86_400, cookieName)
 
 /** Always `Secure`: browsers keep such a cookie on plain-http localhost too (`dev:service`). */
 function cookie(value, maxAge, cookieName = COOKIE) {
@@ -123,6 +135,7 @@ async function google(fields) {
 }
 
 export default async function handler(request, response) {
+  if (turnedAway(request, response, 'google', 120)) return
   response.setHeader('cache-control', 'no-store')
   if (request.method === 'GET') {
     const own = googleClient()
@@ -153,7 +166,12 @@ export default async function handler(request, response) {
   if (body.action === 'signout') {
     const refreshToken = readCookie(request, cookieName)
     if (refreshToken) {
-      await fetch(`${REVOKE_URL}?${new URLSearchParams({ token: refreshToken })}`, { method: 'POST' }).catch(() => {})
+      // In the body, never in the address: addresses end up in logs.
+      await fetch(REVOKE_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token: refreshToken }).toString(),
+      }).catch(() => {})
     }
     response.setHeader('set-cookie', cookie('', 0, cookieName))
     return response.status(200).json({ ok: true })
@@ -176,7 +194,7 @@ export default async function handler(request, response) {
     // No refresh token when Google already gave one for this account and
     // nobody asked again: the cookie there may still hold the earlier one.
     if (typeof answer.body.refresh_token === 'string') {
-      response.setHeader('set-cookie', cookie(answer.body.refresh_token, COOKIE_DAYS * 86_400, cookieName))
+      response.setHeader('set-cookie', keepToken(answer.body.refresh_token, cookieName))
     }
     return response.status(200).json({
       access_token: answer.body.access_token,
@@ -195,6 +213,7 @@ export default async function handler(request, response) {
       refresh_token: refreshToken,
       grant_type: 'refresh_token',
     })
+    if (answer.ok && !isSealed(request, cookieName)) response.setHeader('set-cookie', keepToken(refreshToken, cookieName))
     if (answer.ok) return response.status(200).json({ access_token: answer.body.access_token, expires_in: answer.body.expires_in, scope: answer.body.scope })
     // Withdrawn at Google, or expired: the cookie is worth nothing any more.
     if (answer.body.error === 'invalid_grant') {

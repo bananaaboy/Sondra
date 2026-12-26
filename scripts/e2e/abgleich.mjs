@@ -103,6 +103,7 @@ await phone.page.goto(`${BASE}#kalender`)
 await phone.page.getByRole('heading', { name: 'Kalender' }).waitFor({ timeout: 20_000 })
 check('Das Handy bekommt die Einträge des Laptops dazu', await until('Kalender auf dem Handy', async () => (await read(phone.page, 'sondra:kalender'))?.length === 3))
 check('… und zeigt sie in der Woche, ohne Neuladen', await until('Kino in der Woche', async () => (await phone.page.getByRole('button', { name: /Kino/ }).count()) > 0, 5000))
+await until('Tagebuch auf dem Handy', async () => (await read(phone.page, 'sondra:lesen:tagebuch'))?.years?.[year]?.length === 3)
 const phoneLog = await read(phone.page, 'sondra:lesen:tagebuch')
 check(
   'Tagebuch: Folgen vom Laptop und das Kapitel vom Handy ergeben ein Jahr, dieselbe Folge einmal',

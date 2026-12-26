@@ -7,13 +7,7 @@
     <meta name="description" content="Welche Daten Sondra verarbeitet, wo und wie lange — für die Website, die Windows-Apps und die Android-App." />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./fonts.css" />
-    <script>
-      /* The theme the app remembers, before the first paint. */
-      try {
-        var choice = localStorage.getItem('sondra:theme')
-        if (choice === 'light' || choice === 'dark') document.documentElement.setAttribute('data-theme', choice)
-      } catch (e) {}
-    </script>
+    <script src="./start.js"></script>
     <style>
       /* The app's own tokens (src/styles/theme.css), for a page that stands
          outside the app bundle so it has a fixed address. */
@@ -78,7 +72,7 @@
       <a class="back" href="./">Zurück zu Sondra</a>
 
       <h1>Datenschutz</h1>
-      <p class="stand">Stand: 23. Dezember 2026 · gilt für die Website, die Windows-App, das native Windows-Programm und die Android-App</p>
+      <p class="stand">Stand: 26. Dezember 2026 · gilt für die Website, die Windows-App, das native Windows-Programm und die Android-App</p>
 
       <p class="kurz">
         Sondra bearbeitet Ihre Dateien auf Ihrem Gerät. Nichts davon wird zu uns hochgeladen. Es gibt keine
@@ -112,6 +106,14 @@
           gesendet. Unter dem Dateinamen oben rechts lässt sich das mit „Sitzung auf diesem Gerät behalten“
           abschalten; dabei wird alles Gespeicherte gelöscht, und die Dateien sind wieder weg, sobald Sie den Tab
           oder die App schliessen. Auf einem fremden oder geteilten Rechner sollten Sie das tun.
+        </p>
+        <p>
+          Was Sondra auf Ihrem Gerät behält, liegt dort verschlüsselt: Merkliste, „Lesen“, Kalender, Galerie, die letzte
+          Sitzung, Anmeldungen und Einstellungen. Den Schlüssel dazu verwahrt in der Windows-App Windows für Ihr
+          Benutzerkonto, in der Android-App der Schlüsselspeicher des Handys, auf der Website Ihr Browser. Eine
+          Kopie davon hat niemand, auch wir nicht. Lesbar bleiben nur das gewählte Aussehen, die Angaben der Schlüssel selbst
+          und die Verweise auf Ordner, die Sie gewählt haben. Dateien, die Sie herunterladen oder in einen Ordner speichern,
+          sind gewöhnliche Dateien.
         </p>
         <p>Im Speicher Ihres Browsers (localStorage) legt Sondra ausserdem Ihre Merkliste und Einstellungen ab:</p>
         <ul>
@@ -183,9 +185,9 @@
         </p>
         <h3>Sperre und Tresor</h3>
         <p>
-          Legen Sie eine Sperre fest, liegen Merkliste, „Lesen“, Kalender und die Bilder der Galerie verschlüsselt auf
-          diesem Gerät, je nachdem, welche Bereiche Sie gewählt haben. Dateien in einem Ordner Ihres Geräts, die Dateien der
-          Sitzung und einzeln gesperrte Serien blendet Sondra nur aus; verschlüsselt sind sie dadurch nicht. Was Sie in den
+          Legen Sie eine Sperre fest, sind Merkliste, „Lesen“, Kalender und die Bilder der Galerie, je nachdem, welche
+          Bereiche Sie gewählt haben, mit einem Schlüssel verschlüsselt, den nur Ihre Eingabe öffnet. Dateien in einem Ordner
+          Ihres Geräts, die Sitzung und einzeln gesperrte Serien blendet die Sperre nur aus. Was Sie in den
           Tresor legen, liegt immer verschlüsselt und nur auf diesem Gerät. Ihr Geheimnis speichert Sondra nirgends:
           Vergessen Sie es, lässt sich das Verschlüsselte nicht mehr öffnen, nur löschen.
         </p>
@@ -285,10 +287,17 @@
             Sondra den Schlüssel mit der Verschlüsselung von Windows in <code>%APPDATA%\Sondra</code>.
           </li>
           <li>
-            Mit „Merkliste über Drive abgleichen“ liegt die Merkliste als <code>Sondra-Merkliste.json</code> im
+            Mit „Merkliste über Drive abgleichen“ liegt die Merkliste als <code>Sondra-Merkliste.sqlite</code> im
             Ordner „Sondra/Merkliste“. Jedes Gerät, das mit demselben Google-Konto verbunden ist, liest die Datei,
             führt sie mit seiner Liste zusammen und schreibt sie zurück, wenn sich etwas unterscheidet. Cover, die Sie
-            aus einer Datei gewählt haben, bleiben auf ihrem Gerät.
+            aus einer Datei gewählt haben, bleiben auf ihrem Gerät. Ebenso gleicht Sondra dort, je mit eigenem Schalter,
+            „Lesen“, den Kalender, die Stellen im Player, die Profile und die Angaben für den Jahresrückblick ab.
+          </li>
+          <li>
+            Gilt Ihre Sperre „auf allen Geräten“, liegen diese Listen in Drive verschlüsselt; öffnen kann sie nur, wer
+            Ihre Eingabe kennt. Dafür liegt der Schlüssel, mit Ihrer Eingabe verschlüsselt, im Ordner „Sondra/Sperre“.
+            Ohne eine solche Sperre schützt sie dort die Anmeldung bei Google. Filme, Bilder und Projekte, die Sie nach Drive
+            schicken, bleiben immer gewöhnliche Dateien.
           </li>
           <li>
             Auf der Seite „Ordner“ lässt sich der Ordner „Sondra“ in Ihrem Drive ansehen. Ein Film daraus spielt
@@ -328,7 +337,8 @@
             Link, den Sie mit „Text senden“ schicken (die Nachricht enthält dann den Text selbst), und für „Auf Gerät
             abspielen“ (Namen und Drive-Kennungen der Filme in Ihrem Ordner „Sondra“). Das empfangende Gerät liest die
             Nachricht und löscht sie; was niemand abholt, löscht das sendende Gerät nach einem Tag. Jede Nachricht ist
-            signiert; ein Eintrag nennt außerdem, was die Version dieses Geräts kann (etwa „text“, „play“).
+            signiert und so verschlüsselt, dass nur das Gerät sie öffnen kann, für das sie bestimmt ist (sofern dort mindestens
+            Version 1.3.13 läuft); ein Eintrag nennt ausserdem, was die Version dieses Geräts kann (etwa „text“, „play“).
           </li>
           <li>
             Die Dateien selbst gehen direkt von Gerät zu Gerät, verschlüsselt (WebRTC), ohne Server von Sondra und
@@ -341,7 +351,8 @@
           <li>
             Findet sich kein direkter Weg, können Sie die Dateien über Google Drive senden: erst auf Ihren Klick
             liegen sie dann im Ordner „Sondra/Geräte/Übergabe“, und das empfangende Gerät löscht sie, sobald es sie
-            hat. Für diese Zeit gilt, was oben für Google Drive steht.
+            hat. Auch sie sind dabei nur für das empfangende Gerät lesbar, unter derselben Bedingung. Für diese Zeit gilt, was
+            oben für Google Drive steht.
           </li>
           <li>
             Das andere Gerät fragt, bevor es etwas annimmt. Empfangene Dateien legt die Android-App in

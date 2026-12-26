@@ -1,5 +1,6 @@
 package ch.lizge.sondra.quellen
 
+import ch.lizge.sondra.DeviceKey
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -43,13 +44,13 @@ data class QuellenSettings(
         fun fresh(): Boolean = !file.exists()
 
         fun get(): QuellenSettings = cached ?: runCatching {
-            StoreIndex.json.decodeFromString<QuellenSettings>(file.readText()).clamped()
+            StoreIndex.json.decodeFromString<QuellenSettings>(DeviceKey.read(Quellen.app, file)).clamped()
         }.getOrDefault(QuellenSettings()).also { cached = it }
 
         @Synchronized
         fun set(next: QuellenSettings): QuellenSettings {
             val clean = next.clamped()
-            file.writeText(StoreIndex.json.encodeToString(clean))
+            DeviceKey.write(Quellen.app, file, StoreIndex.json.encodeToString(clean))
             cached = clean
             return clean
         }

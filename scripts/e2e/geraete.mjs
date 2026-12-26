@@ -401,8 +401,11 @@ fs.rmSync(tree, { recursive: true, force: true })
   await laptop.page.getByRole('button', { name: 'Übernehmen' }).click()
   await laptop.page.getByText(/Übernommen — gilt für die nächste/).waitFor({ timeout: 5000 })
   await laptop.page.screenshot({ path: `${OUT}laptop-server.png`, fullPage: true })
-  const kept = await laptop.page.evaluate(() => JSON.stringify({ ...localStorage }))
+  // As the page itself reads it (`getItem`): what lies there is sealed since 1.3.13.
+  const kept = await laptop.page.evaluate(() => JSON.stringify(Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)])))
   check('Server: die Adressen sind gemerkt, das Passwort steht nirgends im Speicher', /127\.0\.0\.1:3478/.test(kept) && !/geheim-123/.test(kept))
+  const lies = await laptop.page.evaluate(() => JSON.stringify({ ...localStorage }))
+  check('… und roh gelesen steht auch die Adresse nirgends', !/127\.0\.0\.1:3478/.test(lies))
   await laptop.page.getByRole('button', { name: 'Leeren' }).click()
   check('Server: „Leeren“ räumt alles weg', !(await laptop.page.evaluate(() => localStorage.getItem('sondra:geraete:server'))))
 }

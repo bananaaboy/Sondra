@@ -48,6 +48,7 @@ import {
   DEFAULT_SERVICE,
   findLocalInstance,
   isLoopback,
+  isOldBridge,
   probeService,
   localNetworkPermission,
   pageIsLocal,
@@ -151,6 +152,22 @@ function readStored(key: string, previous: string): string | null {
  * screen said which one was meant. The address now lives once, at the top, and
  * is handed down — everything here acts on it.
  */
+/** A bridge from before 1.3.13 still running on this computer: what it does, and the one way to stop it. */
+function OldBridge({ onRenew }: { onRenew: () => void }) {
+  return (
+    <Notice tone="warn" title="Ihre Brücke ist eine ältere Fassung">
+      <p className="m-0 max-w-[34em]">
+        Sie antwortet jeder Seite, die in Ihrem Browser offen ist, nicht nur Sondra. Schliessen Sie ihr Fenster und
+        starten Sie sie neu: die Starterdatei holt die neue Fassung von selbst, bei einzelnen Befehlen holt sie die
+        Zeile mit „curl“.
+      </p>
+      <Button size="sm" variant="quiet" className="mt-[8px]" onClick={onRenew}>
+        Anleitung öffnen
+      </Button>
+    </Notice>
+  )
+}
+
 export function AdvancedDownloader({ url }: { url: string }) {
   const addAsset = useSession((state) => state.addAsset)
   const log = useSession((state) => state.log)
@@ -246,6 +263,7 @@ export function AdvancedDownloader({ url }: { url: string }) {
   /** Node is missing and this system has no install command worth printing. */
   const needsNodeByHand = localWay !== 'docker' && manualPrerequisite({ hasNode, platform })
   const connected = serviceInfo !== null
+  const oldBridge = serviceInfo !== null && isOldBridge(serviceInfo.version)
   const endpointLabel = service.endpoint.replace(/^https?:\/\//, '').replace(/\/$/, '')
 
   const detectedHls = /\.m3u8(\?|$)/i.test(url.trim())
@@ -957,6 +975,8 @@ export function AdvancedDownloader({ url }: { url: string }) {
                   </span>
                 ) : null}
               </div>
+
+              {oldBridge ? <OldBridge onRenew={() => setSetupDialog(true)} /> : null}
 
               {probe ? (
                 <div className="rounded-card bg-panel-soft p-[20px]">

@@ -1484,6 +1484,7 @@ async function saveKeepsHeader(page, label) {
   await page.getByLabel('Name des Ordners').fill('Lieblinge')
   await page.getByRole('button', { name: 'Anlegen' }).click()
   await tabs.getByRole('tab', { name: 'Lieblinge' }).waitFor()
+  await page.getByText(/Dieser Ordner ist leer/).first().waitFor({ timeout: 5000 }).catch(() => undefined)
   check('Galerie: der neue Ordner ist ein Reiter und gewählt; der leere Ordner sagt es', (await tabs.getByRole('tab', { name: 'Lieblinge' }).getAttribute('aria-selected')) === 'true' && /Dieser Ordner ist leer/.test((await page.locator('main').textContent()) ?? ''))
   await tabs.getByRole('tab', { name: 'Screenshots' }).click()
   await grid.first().click()
@@ -1655,7 +1656,13 @@ async function saveKeepsHeader(page, label) {
         request.onerror = () => resolve(null)
       }),
   )
-  check('Die Datenbank „Sondra.sqlite“ auf diesem Gerät: SQLite, mit Merkliste und „Lesen“ in einer Datei', db?.head === 'SQLite format 3' && /CREATE TABLE lesen_serien/.test(db.text) && /CREATE TABLE merkliste_items/.test(db.text) && /Kapitel 30 war stark/.test(db.text), db ? `${db.size} Bytes` : 'keine')
+  // Sealed with this device's key since 1.3.13: neither SQLite's own head nor a word of it is to be seen. That it
+  // holds everything shows further down, where it is the only copy left.
+  check(
+    'Die Datenbank „Sondra.sqlite“ liegt auf diesem Gerät, und roh ist darin nichts zu lesen',
+    db?.head.startsWith('SondraGeraet1') && db.size > 1000 && !/CREATE TABLE|SQLite format|Kapitel 30 war stark|Berserk/i.test(db.text),
+    db ? `${db.size} Bytes, ${db.head.replace(/[^ -~]/g, '.')}` : 'keine',
+  )
 
   // Reloaded: all there.
   await page.reload()

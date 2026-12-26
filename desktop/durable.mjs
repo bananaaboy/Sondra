@@ -89,7 +89,9 @@ export function createDurable({ dataDir, log = () => undefined }) {
   const MAGIC = Buffer.from('SQLite format 3\0', 'latin1')
   // 1.2.21: with a PIN the page seals the database before it comes here (`src/lib/vault.ts`).
   const SEALED = Buffer.from('SondraSperre1\0\0\0', 'latin1')
-  const known = (buffer) => buffer.subarray(0, 16).equals(MAGIC) || buffer.subarray(0, 16).equals(SEALED)
+  // 1.3.13: and without one, with this device's own key.
+  const SEALED_HERE = Buffer.from('SondraGeraet1\0\0\0', 'latin1')
+  const known = (buffer) => [MAGIC, SEALED, SEALED_HERE].some((head) => buffer.subarray(0, 16).equals(head))
 
   async function readDb() {
     try {

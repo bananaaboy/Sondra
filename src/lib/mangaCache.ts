@@ -12,15 +12,17 @@
  *   (from Drive that was a download each time). Kept in this module's memory
  *   for the session as well, so a tile coming back needs no read at all.
  *
- * Behind the lock (1.3.10) both are sealed and their keys — which name the
- * series — are hashes: `vaultFiles.ts`. When the lock comes, goes or stops
- * covering „Lesen“ the whole cache is emptied and fills again; it is a cache.
+ * Both lie sealed and their keys — which name the series — are hashes
+ * (1.3.10 behind the lock, 1.3.13 always: `vaultFiles.ts`). When the lock
+ * comes, goes or stops covering „Lesen“ the whole cache is emptied and fills
+ * again; it is a cache. What a version before 1.3.13 left readable is sealed
+ * once, in the background.
  *
  * Nothing here is needed: a browser without IndexedDB reads as before.
  */
 
-import { onForget, onReseal, seals, vaultOpen } from './vault'
-import { openBlob, openJson, sealBlob, sealJson } from './vaultFiles'
+import { onForget, onReseal, sealedBy, seals, vaultOpen } from './vault'
+import { openBlob, openJson, sealBlob, sealJson, type SealedBy } from './vaultFiles'
 
 const DB = 'sondra-lesen-cache'
 const SCANS = 'scans'
@@ -90,18 +92,20 @@ async function rawPut(store: string, key: string, value: unknown): Promise<void>
   })
 }
 
-/* -- Behind the lock --------------------------------------------------------------------------------------- */
+/* -- Sealed --------------------------------------------------------------------------------------- */
 
 interface Sealed {
   sealed: Uint8Array<ArrayBuffer>
   /** Set for a picture: its kind. */
   type?: string
+  /** Whose key; missing: the lock's. */
+  by?: SealedBy
 }
 const isSealed = (value: unknown): value is Sealed => typeof value === 'object' && value !== null && (value as Sealed).sealed instanceof Uint8Array
 
 /** The key as it is stored: hashed while it lies sealed, so no title stands in it. */
 async function placeOf(key: string): Promise<string> {
-  if (!seals('lists')) return key
+  if (sealedBy('lists') === null) return key
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`Sondra ${key}`)))
   return `x${Array.from(hash.subarray(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
 }
@@ -111,15 +115,16 @@ async function get<T>(store: string, key: string): Promise<T | null> {
   const value = await rawGet<T | Sealed>(store, await placeOf(key))
   if (!isSealed(value)) return value
   try {
-    return (value.type !== undefined ? await openBlob(value.sealed, value.type) : await openJson<T>(value.sealed)) as T
+    return (value.type !== undefined ? await openBlob(value.sealed, value.type, value.by) : await openJson<T>(value.sealed, value.by)) as T
   } catch {
     return null
   }
 }
 async function put(store: string, key: string, value: unknown): Promise<void> {
-  if (!seals('lists')) return rawPut(store, key, value)
+  const by = sealedBy('lists')
+  if (by === null) return rawPut(store, key, value)
   try {
-    await rawPut(store, await placeOf(key), value instanceof Blob ? { sealed: await sealBlob(value), type: value.type } : { sealed: await sealJson(value) })
+    await rawPut(store, await placeOf(key), value instanceof Blob ? { sealed: await sealBlob(value, by), type: value.type, by } : { sealed: await sealJson(value, by), by })
   } catch {
     // Locked meanwhile: read again next time.
   }
@@ -139,8 +144,8 @@ async function emptyCache(): Promise<void> {
     }
   })
 }
-/** Whether the kept covers and names lie sealed, by the first one there; null for an empty cache. */
-async function liesSealed(): Promise<boolean | null> {
+/** How the kept covers and names lie there, by the first one: whose key, or readable; null for an empty cache. */
+async function liesSealed(): Promise<SealedBy | 'readable' | null> {
   const base = await db()
   if (!base) return null
   for (const store of [SCANS, COVERS, DATES]) {
@@ -153,13 +158,38 @@ async function liesSealed(): Promise<boolean | null> {
         resolve(undefined)
       }
     })
-    if (first !== undefined) return isSealed(first)
+    if (first !== undefined) return isSealed(first) ? (first.by ?? 'lock') : 'readable'
   }
   return null
 }
+/** Seals, one after another, what a version before 1.3.13 kept readable: the covers need not all be made again. */
+async function sealOld(): Promise<void> {
+  const base = await db()
+  if (!base) return
+  for (const store of [SCANS, COVERS, DATES]) {
+    const keys = await new Promise<IDBValidKey[]>((resolve) => {
+      const request = base.transaction(store).objectStore(store).getAllKeys()
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => resolve([])
+    })
+    for (const key of keys) {
+      const value = await rawGet<unknown>(store, String(key))
+      if (value === null || isSealed(value)) continue
+      await put(store, String(key), value)
+      await new Promise<void>((resolve) => {
+        const tx = base.transaction(store, 'readwrite')
+        tx.objectStore(store).delete(key)
+        tx.oncomplete = tx.onerror = tx.onabort = () => resolve()
+      })
+    }
+  }
+}
 onReseal(async () => {
   const lies = await liesSealed()
-  if (lies !== null && lies !== seals('lists')) await emptyCache()
+  const now = sealedBy('lists') ?? 'readable'
+  if (lies === null || lies === now) return
+  if (lies === 'readable' && now === 'device') await sealOld()
+  else await emptyCache()
 }, 'files')
 onForget(emptyCache)
 

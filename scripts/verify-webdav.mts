@@ -23,7 +23,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { cleanSegment, createWebdav, joinUrl, pathParts } from '../desktop/webdav.mjs'
-import { startServer } from '../desktop/server.mjs'
+import { startServer, staysInside } from '../desktop/server.mjs'
 import { episodeFolder, seasonDirName } from '../src/lib/storageLayout'
 
 let failures = 0
@@ -238,6 +238,17 @@ try {
   const unconfigured = link(true, path.join(scratch, 'leer'))
   check('ohne Einrichtung: not-configured', await unconfigured.putFile({ segments: [], fileName: 'x.mp4', filePath: small }).catch((e) => e.code), 'not-configured')
 
+  const conf = fs.readFileSync(path.join(dataDir, 'webdav.json'))
+  check('Adresse und Benutzer liegen verschlüsselt', [conf.includes('127.0.0.1'), conf.includes(USER)], [false, false])
+  // From 1.3.12: readable, and out in the internet over http.
+  const older = path.join(scratch, 'alt')
+  fs.mkdirSync(older, { recursive: true })
+  fs.writeFileSync(path.join(older, 'webdav.json'), JSON.stringify({ url: 'http://cloud.beispiel-anbieter.ch/dav', username: USER, basePath: '/Sondra' }))
+  const taken = link(true, older)
+  check('Einstellung von früher: übernommen, jetzt über https', [taken.status().url, taken.status().username], ['https://cloud.beispiel-anbieter.ch/dav', USER])
+  check('… und verschlüsselt', fs.readFileSync(path.join(older, 'webdav.json')).includes('beispiel-anbieter'), false)
+  check('Wieder geöffnet: noch da', link(true, older).status().url, 'https://cloud.beispiel-anbieter.ch/dav')
+
   const forgotten = await dave.handle('forget')
   check('Entfernen: weg, Passwort auch', [forgotten.configured, forgotten.hasPassword], [false, false])
   check('… Dateien auf der Platte gelöscht', fs.readdirSync(dataDir).filter((n) => n.startsWith('webdav')), [])
@@ -257,22 +268,25 @@ try {
   const appDav = link(true, appData)
   await appDav.handle('configure', [{ url: dav.url, username: USER, password: PASSWORD, basePath: '/Sondra' }])
   const logged: string[] = []
+  // The folder is the app's setting, never one a request names. The stand-ins run on this machine (api/_net.js).
+  const target = path.join(scratch, 'ziel')
+  fs.writeFileSync(path.join(appData, 'herunterladen.json'), JSON.stringify({ downloadDir: target }))
+  process.env.SONDRA_TEST_LOCAL = '1'
   const { server, url: site } = await startServer({ root, port: 0, dataDir: appData, webdav: appDav, onError: (m: string) => logged.push(m) })
   check('Server: Anfragen werden nicht nach fünf Minuten abgebrochen', (server as http.Server).requestTimeout, 0)
   const post = (route: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(site + route.replace(/^\//, ''), { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
 
-  const target = path.join(scratch, 'ziel')
   const tmpBefore = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('sondra-webdav-')))
 
   // Local only, as before — but with the answer the page reads.
-  const local = await (await post('/api/direct-save', { directUrl: sourceUrl, targetDir: target, subFolder: 'Frieren/Staffel 1', filename: 'a.mp4' })).json()
+  const local = await (await post('/api/direct-save', { directUrl: sourceUrl, subFolder: 'Frieren/Staffel 1', filename: 'a.mp4' })).json()
   check('direct-save: Antwort heisst savedPath und bytesWritten', [local.ok, typeof local.savedPath, local.bytesWritten], [true, 'string', sourceBytes.length])
   check('direct-save: Datei im Unterordner', hash(fs.readFileSync(path.join(target, 'Frieren', 'Staffel 1', 'a.mp4'))), hash(sourceBytes))
   check('direct-save: "offeredUrl" bleibt, wo bisher', typeof local.offeredUrl, 'string')
 
   // Local and WebDAV.
-  const both = await (await post('/api/direct-save', { directUrl: sourceUrl, targetDir: target, subFolder: 'Frieren/Season 01', filename: 'b.mp4', webdav: true })).json()
+  const both = await (await post('/api/direct-save', { directUrl: sourceUrl, subFolder: 'Frieren/Season 01', filename: 'b.mp4', webdav: true })).json()
   check('Ordner + WebDAV: beides gespeichert', [fs.existsSync(path.join(target, 'Frieren', 'Season 01', 'b.mp4')), both.webdavPath], [true, 'Sondra/Frieren/Season 01/b.mp4'])
   check('Ordner + WebDAV: auf dem Server unverändert', hash(dav.files.get('/dav/Sondra/Frieren/Season 01/b.mp4') ?? Buffer.alloc(0)), hash(sourceBytes))
 
@@ -288,17 +302,41 @@ try {
   check('mit Drive: die Seite holt die Datei vom Server ab', hash(fetched), hash(sourceBytes))
 
   // The page names no path: a folder with .. stays below the target.
-  await post('/api/direct-save', { directUrl: sourceUrl, targetDir: target, subFolder: '../../Ausbruch', filename: '../x.mp4' })
+  await post('/api/direct-save', { directUrl: sourceUrl, subFolder: '../../Ausbruch', filename: '../x.mp4' })
   check('direct-save: ".." klettert nicht aus dem Zielordner', fs.existsSync(path.join(scratch, 'Ausbruch')) || fs.existsSync(path.join(os.tmpdir(), 'Ausbruch')), false)
 
   // Another origin gets nothing written.
-  const evil = await post('/api/direct-save', { directUrl: sourceUrl, targetDir: target, filename: 'fremd.mp4' }, { Origin: 'https://boese.example' })
+  const evil = await post('/api/direct-save', { directUrl: sourceUrl, filename: 'fremd.mp4' }, { Origin: 'https://boese.example' })
   check('fremde Herkunft: 403', evil.status, 403)
-  const site2 = await post('/api/direct-save', { directUrl: sourceUrl, targetDir: target, filename: 'fremd2.mp4' }, { 'Sec-Fetch-Site': 'cross-site' })
+  const site2 = await post('/api/direct-save', { directUrl: sourceUrl, filename: 'fremd2.mp4' }, { 'Sec-Fetch-Site': 'cross-site' })
   check('cross-site: 403', site2.status, 403)
   check('… und nichts geschrieben', [fs.existsSync(path.join(target, 'fremd.mp4')), fs.existsSync(path.join(target, 'fremd2.mp4'))], [false, false])
-  const own = await post('/api/direct-save', { directUrl: sourceUrl, targetDir: target, filename: 'eigen.mp4' }, { Origin: new URL(site).origin, 'Sec-Fetch-Site': 'same-origin' })
+  const own = await post('/api/direct-save', { directUrl: sourceUrl, filename: 'eigen.mp4' }, { Origin: new URL(site).origin, 'Sec-Fetch-Site': 'same-origin' })
   check('eigene Herkunft wird bedient', own.status, 200)
+
+  // 1.3.13: every route of the app, not only the ones that save.
+  const elsewhere = path.join(scratch, 'anderswo')
+  await post('/api/direct-save', { directUrl: sourceUrl, targetDir: elsewhere, filename: 'pfad.mp4' })
+  check('ein Zielordner aus der Anfrage gilt nicht', [fs.existsSync(elsewhere), fs.existsSync(path.join(target, 'pfad.mp4'))], [false, true])
+  await post('/api/direct-save', { directUrl: sourceUrl, filename: 'film.mp4.cmd' })
+  check('ein Programm bekommt eine harmlose Endung', [fs.existsSync(path.join(target, 'film.mp4.cmd')), fs.existsSync(path.join(target, 'film.mp4.cmd.download'))], [false, true])
+  delete process.env.SONDRA_TEST_LOCAL
+  const inside = await post('/api/direct-save', { directUrl: sourceUrl, filename: 'router.mp4' })
+  check('eine Adresse im Heimnetz wird nicht geladen', [inside.ok, fs.existsSync(path.join(target, 'router.mp4'))], [false, false])
+  process.env.SONDRA_TEST_LOCAL = '1'
+  for (const route of ['api/resolve', 'api/stream?t=x', 'api/adapters', 'api/ffmpeg/status', 'api/ffmpeg/run', 'api/direct-save']) {
+    const foreign = await fetch(site + route, { method: route.includes('run') || route.includes('save') || route.includes('resolve') ? 'POST' : 'GET', headers: { Origin: 'https://boese.example' } })
+    const quiet = await fetch(site + route, { headers: { 'Sec-Fetch-Site': 'cross-site' } })
+    check(`${route}: antwortet keiner fremden Seite`, [foreign.status, quiet.status], [403, 403])
+  }
+  const asked = await new Promise<number>((resolve) => http.get({ host: '127.0.0.1', port: new URL(site).port, path: '/', headers: { host: 'boese.example' } }, (answer) => resolve(answer.resume().statusCode ?? 0)))
+  check('unter fremdem Namen angesprochen: nichts', asked, 421)
+  check('Datei-Adressen sind keine Seiten', (await fetch(site + String(local.offeredUrl).replace(/^\//, ''), { headers: { 'Sec-Fetch-Dest': 'document' } })).status, 403)
+  const front = await fetch(site)
+  check('die Seite kommt mit ihren Schutz-Kopfzeilen', [/script-src 'self'/.test(front.headers.get('content-security-policy') ?? ''), front.headers.get('x-frame-options')], [true, 'DENY'])
+  for (const [arg, fine] of [['-i', true], ['ein.mp4', true], ['0:v', true], ['scale=1280:-2,fps=30/1', true], ['[0:a]loudnorm=I=-16:TP=-1.5[a]', true], ['untertitel/%03d.png', true], ['/etc/passwd', false], ['C:\\Windows\\x.cmd', false], ['..\\x.cmd', false], ['a/../../x', false], ['file:/etc/passwd', false], ['http://127.0.0.1/', false], ['concat:a|b', false], ['movie=/etc/passwd', false], ['subfile,,start,0,end,9,,:/x', false]] as [string, boolean][]) {
+    check(`FFmpeg-Angabe „${arg}“ ${fine ? 'geht' : 'führt hinaus'}`, staysInside(arg), fine)
+  }
 
   // Sending to WebDAV with none set up.
   const bare = await startServer({ root, port: 0, dataDir: path.join(scratch, 'bare'), webdav: link(true, path.join(scratch, 'bare-w')) })
@@ -308,7 +346,7 @@ try {
 
   // The server says no: the answer carries the reason and, where there is one, the local copy.
   await appDav.handle('configure', [{ url: dav.url, username: USER, password: 'falsch' }])
-  const refused = await post('/api/direct-save', { directUrl: sourceUrl, targetDir: target, filename: 'e.mp4', webdav: true })
+  const refused = await post('/api/direct-save', { directUrl: sourceUrl, filename: 'e.mp4', webdav: true })
   const refusedAnswer = await refused.json()
   check('WebDAV lehnt ab: 502 mit Grund und lokaler Kopie', [refused.status, refusedAnswer.code, typeof refusedAnswer.savedPath], [502, 'unauthorized', 'string'])
   check('… Passwort steht in keiner Meldung', JSON.stringify([refusedAnswer, logged]).includes(PASSWORD), false)

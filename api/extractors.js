@@ -12,6 +12,7 @@ import https from 'node:https'
 import os from 'node:os'
 import { Readable } from 'node:stream'
 import tls from 'node:tls'
+import { checkHop, headersForHop, publicLookup, readUpTo } from './_net.js'
 import { resolveYoutube } from './_shared.js'
 
 /* -------------------------------------------------------------------------- */
@@ -333,13 +334,23 @@ export function detectPrimaryIpv4() {
   return cachedPrimaryIpv4
 }
 
+/** Pages, playlists and answers of an API are read whole; nothing here is bigger than this, and nobody gets to fill the memory. */
+const WHOLE_LIMIT = 48 * 1024 * 1024
+async function wholeBody(res) {
+  const bytes = await readUpTo(res, WHOLE_LIMIT)
+  if (bytes) return bytes
+  res.destroy()
+  throw new Error('Die Antwort ist zu gross.')
+}
+
 export async function boundedFetch(url, options = {}, redirectCount = 0) {
   // Honour unit-test mocks that replace globalThis.fetch temporarily.
   if (typeof globalThis.fetch === 'function' && globalThis.fetch !== nativeFetch) {
     return await globalThis.fetch(url, options)
   }
 
-  const parsed = typeof url === 'string' ? new URL(url) : url
+  // Every hop is looked at anew: never into a private network, never from https back to http (`_net.js`).
+  const parsed = checkHop(typeof url === 'string' ? new URL(url) : url)
   const isHttps = parsed.protocol === 'https:'
   const transport = isHttps ? https : http
   const isLoopbackHost = /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/i.test(parsed.hostname)
@@ -385,6 +396,8 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
       agent: isHttps ? httpsAgent : httpAgent,
       ...(!isIpv6Literal && !isLoopbackHost ? { family: 4 } : {}),
       localAddress: effectiveLocalAddr || undefined,
+      // The name is resolved by the connection itself, and refused there when it leads into a private network.
+      ...(isLoopbackHost ? {} : { lookup: publicLookup }),
       // Certificates are always checked: a network that inspects HTTPS is handled by trusting
       // what the system trusts (`authorities`), never by switching the check off.
       ...(authorities ? { ca: authorities } : {}),
@@ -395,11 +408,16 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
       const isRedirect = [301, 302, 303, 307, 308].includes(res.statusCode)
       if (options.redirect !== 'manual' && isRedirect && res.headers.location && redirectCount < 10) {
         res.resume()
-        const nextUrl = new URL(res.headers.location, parsed.href).href
+        let nextUrl
+        try {
+          nextUrl = checkHop(new URL(res.headers.location, parsed.href), parsed)
+        } catch (refused) {
+          return doneReject(refused)
+        }
         const nextMethod = (res.statusCode === 303 || ((res.statusCode === 301 || res.statusCode === 302) && method === 'POST')) ? 'GET' : method
-        const nextOptions = { ...options, method: nextMethod }
+        const nextOptions = { ...options, method: nextMethod, headers: headersForHop(headers, parsed, nextUrl) }
         if (nextMethod === 'GET') delete nextOptions.body
-        return doneResolve(boundedFetch(nextUrl, nextOptions, redirectCount + 1))
+        return doneResolve(boundedFetch(nextUrl.href, nextOptions, redirectCount + 1))
       }
 
       if (options.redirect === 'manual' && isRedirect) {
@@ -436,9 +454,7 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
         async text() {
           if (bodyUsed) throw new Error('Body already used')
           bodyUsed = true
-          const chunks = []
-          for await (const chunk of res) chunks.push(chunk)
-          return Buffer.concat(chunks).toString('utf-8')
+          return (await wholeBody(res)).toString('utf-8')
         },
         async json() {
           return JSON.parse(await this.text())
@@ -446,11 +462,9 @@ export async function boundedFetch(url, options = {}, redirectCount = 0) {
         async arrayBuffer() {
           if (bodyUsed) throw new Error('Body already used')
           bodyUsed = true
-          const chunks = []
-          for await (const chunk of res) chunks.push(chunk)
           // A small Buffer lives inside a shared pool; its `.buffer` is the
           // whole pool, other data and all. Only its own bytes are the body.
-          const joined = Buffer.concat(chunks)
+          const joined = await wholeBody(res)
           return joined.buffer.slice(joined.byteOffset, joined.byteOffset + joined.byteLength)
         },
       }

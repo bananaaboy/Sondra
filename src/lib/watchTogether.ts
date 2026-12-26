@@ -10,6 +10,10 @@
  * asked comes back as an echo.
  *
  * A side that has to load says so (`hold`), the other waits with it, and both go on from where the slower one is.
+ * Two changes that cross on the way would leave each side on the other's timeline for good (1.3.13): right after such
+ * a moment, and every few seconds, the side that was invited says which timeline it holds itself to (`s` in `ping`), and
+ * where the two differ the side that invited sends its own once more.
+ *
  * Nothing here knows WebRTC or the DOM: `npm run verify:together` plays two of these against each other.
  */
 
@@ -32,8 +36,15 @@ export interface TogetherPlayer {
   nudge(factor: number): void
 }
 
+interface Agreed {
+  playing: boolean
+  time: number
+  at: number
+  rate: number
+}
+
 export type TogetherMessage =
-  | { t: 'ping'; a: number }
+  | { t: 'ping'; a: number; s?: Agreed }
   | { t: 'pong'; a: number; b: number }
   | { t: 'act'; playing: boolean; time: number; at: number; rate: number }
   | { t: 'hold'; on: boolean }
@@ -46,23 +57,39 @@ const JUMP = 0.8
 const FAR = 1
 const NEAR = 0.05
 const LOADING_AFTER = 700
+/** Something set here this shortly before the other side's change arrived may have crossed it. */
+const CROSSING = 1500
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+function readAgreed(raw: unknown): Agreed | null {
+  const m = raw as Record<string, unknown> | null
+  if (!m || typeof m !== 'object' || !isNumber(m.time) || !isNumber(m.at) || !isNumber(m.rate)) return null
+  return { playing: m.playing === true, time: Math.max(0, m.time), at: m.at, rate: Math.min(4, Math.max(0.25, m.rate)) }
+}
 
 export function readTogether(raw: unknown): TogetherMessage | null {
   const m = raw as Record<string, unknown> | null
   if (!m || typeof m !== 'object') return null
-  if (m.t === 'ping' && isNumber(m.a)) return { t: 'ping', a: m.a }
+  if (m.t === 'ping' && isNumber(m.a)) {
+    const s = readAgreed(m.s)
+    return s ? { t: 'ping', a: m.a, s } : { t: 'ping', a: m.a }
+  }
   if (m.t === 'pong' && isNumber(m.a) && isNumber(m.b)) return { t: 'pong', a: m.a, b: m.b }
-  if (m.t === 'act' && isNumber(m.time) && isNumber(m.at) && isNumber(m.rate)) {
-    return { t: 'act', playing: m.playing === true, time: Math.max(0, m.time), at: m.at, rate: Math.min(4, Math.max(0.25, m.rate)) }
+  if (m.t === 'act') {
+    const s = readAgreed(m)
+    return s ? { t: 'act', ...s } : null
   }
   if (m.t === 'hold') return { t: 'hold', on: m.on === true }
   return null
 }
 
 export class Together {
-  private agreed: { playing: boolean; time: number; at: number; rate: number } | null = null
+  private agreed: Agreed | null = null
+  /** This side invited the other: where the two timelines differ, this one's counts. */
+  private lead = false
+  /** When this side last set a timeline of its own. */
+  private setAt = -Infinity
   /** The other clock minus this one, in ms, from the quickest answer lately. */
   private offset = 0
   private samples: { rtt: number; offset: number }[] = []
@@ -83,19 +110,33 @@ export class Together {
 
   /** Asks for the other clock a few times; what the player shows here becomes the timeline if `lead`. */
   start(lead: boolean): void {
+    this.lead = lead
     for (let n = 0; n < 4; n += 1) this.ping()
     if (lead) this.set(this.player.playing(), this.player.time())
   }
 
   private ping(): void {
     this.lastPing = this.clock()
-    this.send({ t: 'ping', a: this.lastPing })
+    const s = !this.lead && this.agreed && !this.holdsHere && !this.holdsThere ? this.agreed : undefined
+    this.send(s ? { t: 'ping', a: this.lastPing, s } : { t: 'ping', a: this.lastPing })
+  }
+
+  /** What the invited side holds itself to: something else than here, then this side's timeline goes out once more. */
+  private compare(theirs: Agreed): void {
+    const mine = this.agreed
+    if (!this.lead || !mine || this.holdsHere || this.holdsThere || this.samples.length === 0) return
+    const now = this.clock()
+    const there = theirs.time + (theirs.playing ? (Math.max(0, now - (theirs.at - this.offset)) / 1000) * theirs.rate : 0)
+    const here = mine.time + (mine.playing ? (Math.max(0, now - mine.at) / 1000) * mine.rate : 0)
+    if (theirs.playing === mine.playing && theirs.rate === mine.rate && Math.abs(there - here) < JUMP) return
+    this.send({ t: 'act', ...mine })
   }
 
   private set(playing: boolean, time: number): void {
     const now = this.clock()
     this.agreed = { playing, time, at: now, rate: this.player.rate() }
-    this.send({ t: 'act', playing, time, at: now, rate: this.agreed.rate })
+    this.setAt = now
+    this.send({ t: 'act', ...this.agreed })
   }
 
   /** Where the film should be now. */
@@ -155,7 +196,11 @@ export class Together {
 
   receive(message: TogetherMessage): void {
     const now = this.clock()
-    if (message.t === 'ping') return this.send({ t: 'pong', a: message.a, b: now })
+    if (message.t === 'ping') {
+      this.send({ t: 'pong', a: message.a, b: now })
+      if (message.s) this.compare(message.s)
+      return
+    }
     if (message.t === 'pong') {
       const rtt = now - message.a
       this.samples = [...this.samples, { rtt, offset: message.b - (message.a + rtt / 2) }].slice(-8)
@@ -182,6 +227,7 @@ export class Together {
     this.agreed = { playing: message.playing, time: message.time, at: Math.min(now, message.at - this.offset), rate: message.rate }
     if (this.player.rate() !== message.rate) this.player.setRate(message.rate)
     this.follow()
+    if (!this.lead && now - this.setAt < CROSSING) this.ping()
   }
 
   /** Brings the player to the timeline. */

@@ -15,10 +15,12 @@
 
 import { spawn as nodeSpawn } from 'node:child_process'
 
+import { systemProgram } from './programs.mjs'
+
 /** The two things the page may ask for, with what Windows runs for each. */
 export const POWER_COMMANDS = {
-  shutdown: { cmd: 'shutdown.exe', args: ['/s', '/t', '0'] },
-  hibernate: { cmd: 'shutdown.exe', args: ['/h'] },
+  shutdown: { cmd: systemProgram('shutdown.exe'), args: ['/s', '/t', '0'] },
+  hibernate: { cmd: systemProgram('shutdown.exe'), args: ['/h'] },
 }
 
 /**

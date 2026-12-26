@@ -5,6 +5,9 @@ import { formatBytes } from '../../lib/format'
 import { haptic } from '../../lib/haptics'
 import { cleanUp, measureStorage, type Measured, type StoreId, type StoreUse } from '../../lib/storageUse'
 import type { ShapeName } from '../../lib/shapes'
+import type { DeviceKeyKind } from '../../lib/deviceKey'
+import { IN_DESKTOP_APP } from '../../lib/desktop'
+import { deviceKeyKind } from '../../lib/vault'
 import { useSession, type PanelId } from '../../state/store'
 import { ShapeMark } from '../ShapeArt'
 import { Button } from '../ui/primitives'
@@ -29,6 +32,32 @@ const WORDS: Record<StoreId, Words> = {
   cover: { title: 'Titelbilder und Kapitelnamen', line: 'Damit „Lesen“ sofort da ist', shape: 'cookie4', tint: 'bg-panel-strong', clear: { label: 'Leeren', ask: 'Das nächste Öffnen von „Lesen“ dauert länger; verloren geht nichts.' } },
   daten: { title: 'Merkliste, Lesestände, Einstellungen', line: 'Bleibt immer', shape: 'cookie9', tint: 'bg-ink' },
   programm: { title: 'Sondra selbst', line: 'Damit es ohne Internet geht', shape: 'circle', tint: 'bg-panel-strong' },
+}
+
+/** Who keeps the key everything here is sealed with (`lib/deviceKey.ts`), and what that is worth. */
+const KEPT_BY: Record<DeviceKeyKind, string> = {
+  windows: 'Den Schlüssel verwahrt Windows für Ihr Benutzerkonto: Eine Kopie dieser Daten ist auf einem anderen Rechner und in einem anderen Konto nicht zu lesen.',
+  android: 'Den Schlüssel verwahrt der Schlüsselspeicher dieses Handys: Eine Kopie dieser Daten ist auf einem anderen Gerät nicht zu lesen.',
+  browser: 'Den Schlüssel verwahrt dieser Browser, und keine Seite kann ihn auslesen. Wer das ganze Browserprofil kopiert, nimmt ihn allerdings mit — dagegen hilft eine Sperre mit eigenem Passwort.',
+}
+
+/** The portable app moves from computer to computer, so no Windows account can keep its key. */
+const KEPT_PORTABLE = 'Den Schlüssel verwahrt die portable Fassung bei ihren Daten, damit sie auf jedem Rechner läuft. Wer den ganzen Ordner „Sondra-Daten“ kopiert, nimmt ihn mit — dagegen hilft eine Sperre mit eigenem Passwort.'
+
+function Encryption() {
+  const kind = deviceKeyKind()
+  return (
+    <Group title="Verschlüsselung">
+      <p className="m-0 text-small leading-[1.55] text-prose" data-encryption={kind ?? 'none'}>
+        {kind
+          ? `Alles, was Sondra hier ablegt, ist verschlüsselt, auch ohne Sperre. ${kind === 'browser' && IN_DESKTOP_APP ? KEPT_PORTABLE : KEPT_BY[kind]}`
+          : 'Dieser Browser kann keinen Schlüssel verwahren, etwa weil das Fenster privat ist. Was Sondra hier ablegt, ist deshalb lesbar; eine Sperre verschlüsselt es mit Ihrer Eingabe.'}
+      </p>
+      <p className="m-0 text-small leading-[1.55] text-prose">
+        Lesbar bleibt, was andere Programme öffnen sollen: Downloads, Dateien in Ihren Ordnern und auf dem Handy die geladenen Kapitel. Private Dateien gehören in den Tresor.
+      </p>
+    </Group>
+  )
 }
 
 function Row({ use, share, onCleaned, onLeave }: { use: StoreUse; share: number; onCleaned: () => void; onLeave: () => void }) {
@@ -157,6 +186,7 @@ export function StoragePart({ onLeave }: { onLeave: () => void }) {
         </ul>
         <p className="m-0 text-small text-prose">Filme in einem Ordner und Dateien in Ihren Downloads gehören nicht dazu: die liegen nicht in Sondra.</p>
       </Group>
+      <Encryption />
     </>
   )
 }

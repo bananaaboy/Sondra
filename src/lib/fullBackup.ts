@@ -3,7 +3,7 @@
  * in one `.sondra` file — Merkliste, Lesen, Profiles, Calendar, Wrapped journal, and harmless preferences —
  * strictly excluding credentials, OAuth tokens, API keys, and PIN hashes.
  *
- * Optional encryption uses WebCrypto PBKDF2-SHA-256 (200 000 iterations) to derive a 256-bit key and
+ * Optional encryption uses WebCrypto PBKDF2-SHA-256 (600 000 iterations, 200 000 before 1.3.13) to derive a 256-bit key and
  * `@noble/ciphers/chacha.js` XChaCha20-Poly1305 for authenticated encryption, mirroring `vault.ts`.
  */
 
@@ -71,10 +71,12 @@ import { note, readJournal, setWrappedLogOn, useWrappedLog, type Act, type ActKi
 
 export const FULL_BACKUP_KIND = 'sondra-komplett' as const
 export const FULL_BACKUP_VERSION = 1 as const
-export const MIN_BACKUP_PASSWORD_LENGTH = 4
+/** Ten since 1.3.13 (four before): a file can be tried on as many computers as somebody has. Older files still open. */
+export const MIN_BACKUP_PASSWORD_LENGTH = 10
 
 export const BACKUP_KDF = 'pbkdf2-sha256' as const
-export const BACKUP_ITERATIONS = 200_000
+/** Written into each file, so those from before 1.3.13 (200 000) open as they were made. */
+export const BACKUP_ITERATIONS = 600_000
 export const BACKUP_CIPHER = 'xchacha20poly1305' as const
 
 const MIN_ITERATIONS = 10_000

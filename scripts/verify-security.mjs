@@ -1,0 +1,218 @@
+/**
+ * What the security check of 26.12.2026 found on the server's side, as checks that stay (1.3.13).
+ *
+ *   npm run verify:security
+ *
+ * Media hosts are stand-ins on this machine. Where the check is that such an address is refused, `SONDRA_TEST_LOCAL`
+ * is off, as it is everywhere outside `scripts/`.
+ */
+import vm from 'node:vm'
+import crypto from 'node:crypto'
+import dns from 'node:dns'
+import fs from 'node:fs'
+import http from 'node:http'
+
+import { isForeign, harmlessType, tooMany } from '../api/_gate.js'
+import { allowedTarget, isPrivateIp, publicLookup } from '../api/_net.js'
+import { runPlayerScript } from '../api/_player-script.js'
+import { getSecret, hasSecret, sign, verify } from '../api/_token.js'
+import { boundedFetch } from '../api/extractors.js'
+import resolveHandler from '../api/resolve.js'
+import streamHandler from '../api/stream.js'
+
+let failures = 0
+const check = (what, ok, detail = '') => {
+  console.log(`${ok ? 'ok   ' : 'FEHLT'} ${what}${ok || detail === '' ? '' : ` — ${detail}`}`)
+  if (!ok) failures += 1
+}
+const root = new URL('../', import.meta.url)
+const read = (name) => fs.readFileSync(new URL(name, root), 'utf8')
+
+/** Vercel's request and response, on a real socket so that streaming is streaming. */
+const site = http.createServer(async (request, response) => {
+  const url = new URL(request.url, 'http://x')
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  request.query = Object.fromEntries(url.searchParams)
+  request.body = Buffer.concat(chunks).toString()
+  response.status = (code) => ((response.statusCode = code), response)
+  response.json = (data) => (response.setHeader('content-type', 'application/json'), response.end(JSON.stringify(data)))
+  await (url.pathname === '/api/resolve' ? resolveHandler : streamHandler)(request, response)
+})
+await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve))
+const base = `http://127.0.0.1:${site.address().port}`
+const native = globalThis.fetch
+
+/* -- /api/stream passes files on, never a page --------------------------------------------------------- */
+{
+  const foreign = new Map([
+    ['/seite', ['text/html; charset=utf-8', '<script>alert(1)</script>']],
+    ['/bild.svg', ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>']],
+    ['/code.js', ['text/javascript', 'alert(1)']],
+    ['/x.xml', ['application/xhtml+xml', '<html/>']],
+    ['/film.mp4', ['video/mp4', 'film']],
+    ['/foto.jpg', ['image/jpeg', 'foto']],
+    ['/liste.m3u8', ['application/vnd.apple.mpegurl', '#EXTM3U\n#EXTINF:4,\nteil1.ts\n']],
+    ['/keine-liste.m3u8', ['text/html', '<b>keine Liste</b>']],
+  ])
+  const ask = async (path, headers = {}, extra = {}) => {
+    const token = sign(`https://medien.beispiel.ch${path}`, extra)
+    globalThis.fetch = async () => new Response(foreign.get(path)[1], { headers: { 'content-type': foreign.get(path)[0], 'set-cookie': 'a=b' } })
+    try {
+      return await native(`${base}/api/stream?t=${encodeURIComponent(token)}`, { headers })
+    } finally {
+      globalThis.fetch = native
+    }
+  }
+  for (const path of ['/seite', '/bild.svg', '/code.js', '/x.xml']) {
+    const answer = await ask(path)
+    check(`${path}: kommt als blosse Bytes an`, answer.headers.get('content-type') === 'application/octet-stream', answer.headers.get('content-type'))
+  }
+  check('ein Film behält seinen Typ', (await ask('/film.mp4')).headers.get('content-type') === 'video/mp4')
+  check('ein Foto behält seinen Typ', (await ask('/foto.jpg')).headers.get('content-type') === 'image/jpeg')
+  const answer = await ask('/seite')
+  check('der Browser darf keinen anderen Typ erraten', answer.headers.get('x-content-type-options') === 'nosniff')
+  check('für sich geöffnet: ein Download, in einer Sandbox', answer.headers.get('content-disposition') === 'attachment' && /sandbox/.test(answer.headers.get('content-security-policy') ?? ''))
+  check('ein Cookie der fremden Seite wird nicht gesetzt', !answer.headers.get('set-cookie'))
+  for (const dest of ['document', 'iframe', 'script', 'worker', 'serviceworker', 'style', 'embed']) {
+    check(`als „${dest}“ geöffnet: abgelehnt`, (await ask('/film.mp4', { 'sec-fetch-dest': dest })).status === 403)
+  }
+  check('von einer fremden Seite: abgelehnt', (await ask('/film.mp4', { 'sec-fetch-site': 'cross-site', origin: 'https://boese.example' })).status === 403)
+  check('für das Videobild der eigenen Seite: erlaubt', (await ask('/film.mp4', { 'sec-fetch-dest': 'video', 'sec-fetch-site': 'same-origin' })).status === 200)
+  const list = await (await ask('/liste.m3u8', {}, { isHls: true })).text()
+  const inner = /\/api\/stream\?t=([\w-]+)/.exec(list)?.[1]
+  check('eine Playlist wird umgeschrieben', verify(decodeURIComponent(inner ?? ''))?.u === 'https://medien.beispiel.ch/teil1.ts', list)
+  const none = await ask('/keine-liste.m3u8', {}, { isHls: true })
+  check('was keine Playlist ist: ganz und als Bytes', none.headers.get('content-type') === 'application/octet-stream' && (await none.text()) === '<b>keine Liste</b>')
+}
+check('harmlos sind nur Film, Ton und Bilder ohne Skript', harmlessType('image/svg+xml') === 'application/octet-stream' && harmlessType('text/html') === 'application/octet-stream' && harmlessType('audio/mpeg; x=1') === 'audio/mpeg')
+
+/* -- the key and the tokens ------------------------------------------------------------------------------- */
+{
+  const names = ['SONDRA_SECRET', 'GOOGLE_CLIENT_SECRET', 'VERCEL_GOOGLE_CLIENT_SECRET', 'GOOGLE_DRIVE_CLIENT_SECRET', 'GOOGLE_READ_CLIENT_SECRET', 'SONDRA_PROVIDER_KEY', 'VERCEL', 'VERCEL_ENV', 'NODE_ENV']
+  const before = Object.fromEntries(names.map((name) => [name, process.env[name]]))
+  const env = (values) => {
+    for (const name of names) delete process.env[name]
+    Object.assign(process.env, values)
+  }
+  env({ VERCEL: '1', VERCEL_ENV: 'production' })
+  let threw = false
+  try {
+    getSecret()
+  } catch {
+    threw = true
+  }
+  check('ohne Schlüssel in der Bereitstellung: keiner, statt eines öffentlichen', threw && !hasSecret())
+  check('… und der Dienst sagt es', (await native(`${base}/api/resolve`, { method: 'POST', body: '{}' })).status === 503)
+  env({ VERCEL: '1', SONDRA_SECRET: 'sondra-unconfigured' })
+  check('das Wort aus dem öffentlichen Code gilt nicht als Schlüssel', !hasSecret())
+  const payload = Buffer.from(JSON.stringify({ u: 'https://boese.example.org/x', exp: Date.now() })).toString('base64url')
+  check('ein damit gefälschter Link wird abgelehnt', verify(`${payload}.${crypto.createHmac('sha256', 'sondra-unconfigured').update(payload).digest('base64url')}`) === null)
+  env({ VERCEL: '1', GOOGLE_CLIENT_SECRET: 'nur-der-server-kennt-mich' })
+  const derived = sign('https://medien.beispiel.ch/a.mp4', { cookie: 'geheim=1' })
+  check('fehlt SONDRA_SECRET, trägt ein anderes Geheimnis des Servers', verify(derived)?.u === 'https://medien.beispiel.ch/a.mp4')
+  check('im Link steht weder Adresse noch Cookie', !/medien|geheim/.test(Buffer.from(derived, 'base64url').toString('latin1')) && !/medien|geheim/.test(derived))
+  process.env.SONDRA_SECRET = 'spaeter-eingetragen-und-lang-genug'
+  check('kommt SONDRA_SECRET dazu, gelten laufende Links weiter', verify(derived) !== null)
+  check('ein verändertes Zeichen: ungültig', verify(derived.slice(0, -2) + (derived.endsWith('AA') ? 'BB' : 'AA')) === null)
+  const soon = { ip: { headers: { 'x-vercel-forwarded-for': '198.51.100.7' } }, other: { headers: { 'x-vercel-forwarded-for': '198.51.100.8' } } }
+  let stopped = 0
+  for (let i = 0; i < 130; i += 1) if (tooMany(soon.ip, 'probe', 120, 1000)) stopped += 1
+  check('nach 120 Anfragen in einer Minute ist Schluss', stopped === 10, String(stopped))
+  check('… nur für diese Adresse, und nach der Minute wieder offen', !tooMany(soon.other, 'probe', 120, 1000) && !tooMany(soon.ip, 'probe', 120, 62_000))
+  env({})
+  for (const name of names) if (before[name] !== undefined) process.env[name] = before[name]
+}
+check('eine fremde Seite wird an Sec-Fetch-Site erkannt', isForeign({ headers: { 'sec-fetch-site': 'cross-site' } }) && isForeign({ headers: { 'sec-fetch-site': 'same-site' } }))
+check('… und an Origin', isForeign({ headers: { origin: 'https://boese.example', host: 'sondra.lizge.ch' } }) && !isForeign({ headers: { origin: 'https://sondra.lizge.ch', host: 'sondra.lizge.ch' } }))
+
+/* -- nothing leads into a private network ------------------------------------------------------------------ */
+{
+  for (const [ip, wanted] of [['127.0.0.1', true], ['10.1.2.3', true], ['192.168.1.1', true], ['169.254.169.254', true], ['100.100.1.1', true], ['8.8.8.8', false], ['::1', true], ['::ffff:192.168.1.1', true], ['::ffff:7f00:1', true], ['64:ff9b::7f00:1', true], ['64:ff9b::808:808', false], ['2002:c0a8:101::', true], ['fd12::1', true], ['fe80::1', true], ['::127.0.0.1', true], ['2a00:1450:4001:81b::200e', false], ['nichts:hier', false]]) {
+    check(`${ip} ist ${wanted ? 'privat' : 'öffentlich'}`, isPrivateIp(ip) === wanted)
+  }
+  for (const url of ['https://[64:ff9b::7f00:1]/', 'https://2130706433/', 'https://0x7f.1/', 'https://fritz.box/', 'https://nas.home.arpa/']) check(`${url} ist kein Ziel`, allowedTarget(url) === null)
+
+  delete process.env.SONDRA_TEST_LOCAL
+  const inside = http.createServer((_q, r) => r.end('GEHEIM')).listen(0, '127.0.0.1')
+  await new Promise((resolve) => inside.once('listening', resolve))
+  const port = inside.address().port
+  const refused = async (address, options) => boundedFetch(address, options).then(() => 'durchgekommen', (error) => error.code ?? error.message)
+  check('eine Adresse im eigenen Rechner wird nicht geholt', (await refused(`http://127.0.0.1:${port}/`)) === 'EPRIVATE')
+  // A public name that answers with a private address: the resolver's own answer, replaced for this one name.
+  const lookup = dns.lookup
+  dns.lookup = (name, options, done) => (name === 'harmlos.beispiel.ch' ? done(null, [{ address: '93.184.216.34', family: 4 }, { address: '127.0.0.1', family: 4 }]) : lookup(name, options, done))
+  check('ein öffentlicher Name, der nach innen zeigt, wird nicht geholt', (await refused(`http://harmlos.beispiel.ch:${port}/`)) === 'EPRIVATE')
+  dns.lookup = (_name, _options, done) => done(null, [{ address: '198.18.0.9', family: 4 }])
+  check('Namen hinter einem VPN mit Ersatzadressen (198.18.x) gehen weiter', await new Promise((resolve) => publicLookup('irgendwo.ch', { all: true }, (error, found) => resolve(!error && found.length === 1))))
+  dns.lookup = lookup
+  // The first hop allowed, the second leads inside.
+  process.env.SONDRA_TEST_LOCAL = '1'
+  const outside = http.createServer((_q, r) => {
+    delete process.env.SONDRA_TEST_LOCAL
+    r.writeHead(302, { location: `http://127.0.0.1:${port}/router` })
+    r.end()
+  }).listen(0, '127.0.0.1')
+  await new Promise((resolve) => outside.once('listening', resolve))
+  check('eine Weiterleitung nach innen wird nicht befolgt', (await refused(`http://127.0.0.1:${outside.address().port}/film.mp4`)) === 'EPRIVATE')
+  // Cookies stay with the host they were meant for.
+  process.env.SONDRA_TEST_LOCAL = '1'
+  let seen = null
+  const second = http.createServer((q, r) => ((seen = q.headers), r.end('da'))).listen(0, '127.0.0.1')
+  await new Promise((resolve) => second.once('listening', resolve))
+  const first = http.createServer((_q, r) => (r.writeHead(302, { location: `http://localhost:${second.address().port}/` }), r.end())).listen(0, '127.0.0.1')
+  await new Promise((resolve) => first.once('listening', resolve))
+  await boundedFetch(`http://127.0.0.1:${first.address().port}/`, { headers: { Cookie: 'sitzung=1', Authorization: 'x', Referer: 'https://a.ch/' } })
+  check('Cookies und Anmeldungen gehen nicht mit zu einem anderen Rechner', seen && !seen.cookie && !seen.authorization && seen.referer === 'https://a.ch/')
+  delete process.env.SONDRA_TEST_LOCAL
+  for (const server of [inside, outside, first, second]) server.close()
+}
+
+/* -- YouTube's script can only compute --------------------------------------------------------------------- */
+{
+  const run = (code, ms) => runPlayerScript(code, ms).catch((error) => `abgebrochen: ${error.message}`)
+  check('ein Skript rechnet', (await run('const f=(x)=>x.split("").reverse().join(""); return {n:f("abc")}'))?.n === 'cba')
+  const reach = await run(`globalThis.r='nichts'; import('x').catch((e)=>{globalThis.r=e.constructor.constructor('return typeof process')()}); return {p: typeof process, q: typeof require, f: typeof fetch, c: this.constructor.constructor('return typeof process')(), r: globalThis.r}`)
+  check('… und kommt an nichts von Node', Object.values(reach).every((value) => value === 'undefined' || value === 'nichts'), JSON.stringify(reach))
+  check('eine Endlosschleife endet', /abgebrochen/.test(String(await run('for(;;){}', 200))))
+}
+
+/* -- the same protective headers on every host ------------------------------------------------------------- */
+{
+  const vercel = JSON.parse(read('vercel.json')).headers
+  const page = Object.fromEntries(vercel.filter((rule) => new RegExp(`^${rule.source}$`).test('/')).flatMap((rule) => rule.headers.map(({ key, value }) => [key, value])))
+  const policy = page['Content-Security-Policy'] ?? ''
+  check('die Seite lädt Skripte nur von sich selbst', /script-src 'self' 'wasm-unsafe-eval'(?: blob:)?;/.test(policy) && !/unsafe-inline[^;]*;?[^;]*script|script-src[^;]*unsafe-inline/.test(policy), policy)
+  check('niemand darf sie einbetten', /frame-ancestors 'none'/.test(policy) && page['X-Frame-Options'] === 'DENY')
+  for (const name of ['X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy', 'Strict-Transport-Security']) check(`Kopfzeile ${name}`, Boolean(page[name]))
+  const plain = read('public/_headers')
+  const azure = JSON.parse(read('public/staticwebapp.config.json')).globalHeaders
+  for (const [name, value] of Object.entries(page)) {
+    check(`${name}: überall gleich`, plain.includes(`${name}: ${value}`) && azure[name] === value)
+  }
+  for (const name of ['index.html', 'public/google-drive.html', 'public/comick.html', 'public/datenschutz.html', 'public/lizenz.html']) {
+    check(`${name}: kein Skript in der Seite selbst`, !/<script(?![^>]*\bsrc=)[^>]*>|\son\w+=/.test(read(name)))
+  }
+}
+
+/* -- the service worker: what it keeps, and what it lets a film be ------------------------------------------ */
+{
+  const listeners = {}
+  const self = { location: new URL('https://sondra.test/coi-serviceworker.js'), registration: { scope: 'https://sondra.test/' }, addEventListener: (name, listener) => (listeners[name] ??= []).push(listener) }
+  const worker = vm.runInNewContext(`${read('public/coi-serviceworker.js')}\n;({ isOwnFile, worthKeeping, mediaType, mayPlay, guard: MEDIA_GUARD, cache: CACHE, own: OWN_CACHE })`, { self, URL, Headers, Response, console })
+  const own = (address) => worker.isOwnFile(address)
+  check('Service Worker: Sondras Dateien werden behalten', ['https://sondra.test/', 'https://sondra.test/assets/index-abc.js', 'https://sondra.test/fonts.css', './offline.html'].every(own))
+  check('… Antworten, Filme und Fremdes nie', ['https://sondra.test/api/stream?u=x', 'https://sondra.test/api/resolve', 'https://sondra.test/drive-media/x', 'https://sondra.test/safe-media/x', 'https://sondra.test/__app/x.js', 'https://sondra.test/assets/x.js?a=1', 'https://fremd.test/assets/x.js'].every((address) => !own(address)))
+  const answer = (type, status = 200) => ({ status, type: 'basic', redirected: false, headers: new Headers({ 'Content-Type': type }) })
+  check('… und eine Seite nie unter dem Namen eines Skripts', !worker.worthKeeping({ url: 'https://sondra.test/assets/x.js' }, answer('text/html')) && worker.worthKeeping({ url: 'https://sondra.test/assets/x.js' }, answer('text/javascript')))
+  const type = (value) => worker.mediaType(new URL(`https://sondra.test/drive-media/x?type=${encodeURIComponent(value)}`))
+  check('Ein Film bleibt ein Film', type('video/mp4') === 'video/mp4' && type('audio/mpeg') === 'audio/mpeg' && type('image/png') === 'image/png')
+  check('… was ein Browser ausführen würde, sind nur Bytes', ['text/html', 'image/svg+xml', 'application/xhtml+xml', 'text/javascript', 'text/xml', 'video/mp4, text/html', ''].every((value) => type(value) === 'application/octet-stream'))
+  check('… und als Seite, Rahmen oder Skript kommt nichts davon', !worker.mayPlay({ mode: 'navigate', destination: 'document' }) && ['document', 'iframe', 'script', 'worker', 'object', 'embed', 'style'].every((destination) => !worker.mayPlay({ mode: 'no-cors', destination })) && worker.mayPlay({ mode: 'no-cors', destination: 'video' }))
+  check('Was frühere Fassungen behielten, wird weggeworfen', worker.own.test('sondra-v1.3.12') && worker.own.test(worker.cache) && !worker.own.test('transformers-cache'))
+}
+
+site.close()
+site.closeAllConnections?.()
+console.log(failures === 0 ? '\nSicherheit des Servers: alles in Ordnung.' : `\n${failures} Prüfung(en) fehlgeschlagen.`)
+process.exit(failures === 0 ? 0 : 1)

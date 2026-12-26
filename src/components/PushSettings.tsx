@@ -121,7 +121,7 @@ function PushForm({ onDone }: { onDone: () => void }) {
 
       {service === 'ntfy' ? (
         <div className="grid grid-cols-1 gap-x-[32px] gap-y-[4px] sm:grid-cols-2">
-          <Field label="Server" hint={insecure ? 'Mit http:// geht die Meldung unverschlüsselt durchs Netz.' : 'Ihr eigener Server oder der, den Sie nutzen.'}>
+          <Field label="Server" hint={insecure ? 'http:// gilt nur für einen Server bei Ihnen zu Hause und ist im eigenen Netz lesbar. Nach aussen nimmt Sondra immer https://.' : 'Ihr eigener Server oder der, den Sie nutzen.'}>
             <TextInput inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://ntfy.example.org" value={ntfyServer} onChange={(event) => setNtfyServer(event.target.value)} />
           </Field>
           <Field label="Thema" hint="Das Thema, das Sie in der ntfy-App abonniert haben.">

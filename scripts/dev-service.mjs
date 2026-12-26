@@ -18,6 +18,7 @@ import path from 'node:path'
 import googleTokenFn from '../api/google-token.js'
 import resolveFn from '../api/resolve.js'
 import streamFn from '../api/stream.js'
+import { protect } from '../desktop/headers.mjs'
 
 const PORT = Number(process.env.PORT ?? 4199)
 const driveHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 16, timeout: 30_000 })
@@ -51,10 +52,9 @@ function adapt(request, response, url) {
 http
   .createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
-    // The same two headers vercel.json sets, because SharedArrayBuffer — and
-    // therefore multi-threaded FFmpeg — depends on them.
-    response.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
-    response.setHeader('Cross-Origin-Embedder-Policy', 'credentialless')
+    // The headers vercel.json sets: SharedArrayBuffer — and therefore multi-threaded FFmpeg — depends on two of
+    // them, and a tool the content policy breaks has to break here first.
+    protect(response, url.pathname)
 
     if (url.pathname.startsWith('/api/')) {
       adapt(request, response, url)

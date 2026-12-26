@@ -23,6 +23,7 @@
  * Opt-in: nothing goes to Drive until the switch on the page „Geräte“ is on.
  */
 
+import { openSealed, sealedFile } from './handoverSeal'
 import { vaultSettings } from './vault'
 import { create } from 'zustand'
 import { MEDIA_PATTERN } from './mediaFormats'
@@ -34,6 +35,8 @@ import { useSession } from '../state/store'
 import {
   MESSAGE_MAX_AGE,
   can,
+  isBox,
+  makeBox,
   makeKeys,
   openMessage,
   pickDevices,
@@ -247,6 +250,8 @@ export function linkOf(text: string): string | null {
 
 interface Own {
   keys: DeviceKeys
+  /** What messages to this device are sealed for (1.3.13); made at the first start after the update. */
+  box?: DeviceKeys
   name: string
   created: number
   fileId?: string
@@ -410,13 +415,13 @@ async function refreshList(client: DriveClient, { beat }: { beat: boolean }): Pr
     try {
       const raw = await readJson(client, file)
       const believed = (await pickDevices([raw]))[0]
-      if (believed?.id === selfId && believed.name === own.name && believed.platform === platformHere() && sameCaps(believed.caps, ownCaps())) current = believed
+      if (believed?.id === selfId && believed.name === own.name && believed.platform === platformHere() && sameCaps(believed.caps, ownCaps()) && believed.box?.x === own.box?.publicJwk.x) current = believed
     } catch {
       current = null
     }
   }
   if (!current) {
-    current = await signRecord(own.keys, { name: own.name, kind: kindHere(), platform: platformHere(), created: own.created, seen: now, caps: ownCaps() })
+    current = await signRecord(own.keys, { name: own.name, kind: kindHere(), platform: platformHere(), created: own.created, seen: now, caps: ownCaps(), box: own.box?.publicJwk })
     if (file) {
       file = await client.rewrite(file.id, jsonBlob(current))
     } else {
@@ -454,11 +459,11 @@ async function readPost(client: DriveClient): Promise<void> {
     }
     // Read is read: a message for this device goes, believed or not.
     await client.remove(file.id).catch(() => undefined)
-    let opened = await openMessage(raw, { self: selfId, devices: state().devices, now: Date.now(), seen: (id) => seen.has(id) })
+    let opened = await openMessage(raw, { self: selfId, devices: state().devices, now: Date.now(), seen: (id) => seen.has(id), box: own.box })
     if (!opened.ok && opened.problem === 'unknown-sender') {
       // A device that joined a moment ago: the list once more, then again.
       await refreshList(client, { beat: false })
-      opened = await openMessage(raw, { self: selfId, devices: state().devices, now: Date.now(), seen: (id) => seen.has(id) })
+      opened = await openMessage(raw, { self: selfId, devices: state().devices, now: Date.now(), seen: (id) => seen.has(id), box: own.box })
     }
     if (!opened.ok) continue
     markSeen(opened.message.id)
@@ -550,7 +555,10 @@ async function join(): Promise<void> {
   try {
     let stored = await loadOwn()
     if (!stored) {
-      stored = { keys: await makeKeys(), name: defaultName(), created: Date.now() }
+      stored = { keys: await makeKeys(), box: await makeBox(), name: defaultName(), created: Date.now() }
+      await saveOwn(stored)
+    } else if (!stored.box) {
+      stored.box = await makeBox()
       await saveOwn(stored)
     }
     own = stored
@@ -668,11 +676,36 @@ export function onPost(prefix: string, take: (type: string, from: string, peerNa
   takers.set(prefix, take)
 }
 
+/**
+ * What messages to a device are sealed for; undefined for one of an earlier version. Once a device was seen with its
+ * box, that is remembered: an old record of it, put back into Drive, must not get this device to write readably again.
+ */
+const BOXES_KEY = 'sondra:geraete:siegel'
+function boxOf(id: string): JsonWebKey | undefined {
+  let known: Record<string, unknown> = {}
+  try {
+    known = (JSON.parse(localStorage.getItem(BOXES_KEY) ?? '{}') as Record<string, unknown>) ?? {}
+  } catch {
+    known = {}
+  }
+  const now = state().devices.find((device) => device.id === id)?.box
+  if (!now) return isBox(known[id]) ? known[id] : undefined
+  if ((known[id] as JsonWebKey | undefined)?.x !== now.x) {
+    try {
+      localStorage.setItem(BOXES_KEY, JSON.stringify(Object.fromEntries([...Object.entries(known).filter(([other]) => other !== id), [id, now]].slice(-40))))
+    } catch {
+      // Then only as long as its record says so.
+    }
+  }
+  return now
+}
+
 export async function post(to: string, type: string, transfer: string, body: unknown): Promise<void> {
   const client = deviceDrive()
   if (!client || !own) throw new Error('Google Drive ist nicht verbunden.')
-  const message = await sealMessage(own.keys, { id: randomId(), from: selfId, to, at: Date.now(), type, transfer, body })
-  await client.create(POST, `${type}-${message.id}.json`, jsonBlob(message), {
+  const box = boxOf(to)
+  const message = await sealMessage(own.keys, { id: randomId(), from: selfId, to, at: Date.now(), type, transfer, body }, box)
+  await client.create(POST, `${box ? 'Post' : type}-${message.id}.json`, jsonBlob(message), {
     mime: 'application/json',
     appProperties: { sondraAn: to, sondraVon: selfId },
   })
@@ -688,7 +721,8 @@ interface OfferBody {
 }
 
 interface DriveBody {
-  files: (FileInfo & { id: string })[]
+  /** `key`: the file lies sealed in Drive, and this opens it (`handoverSeal.ts`). */
+  files: (FileInfo & { id: string; key?: string })[]
 }
 
 /** A transfer's id as `randomId` makes it; anything else is not looked up, let alone put into a Drive query. */
@@ -1076,16 +1110,19 @@ export async function sendViaDrive(id: string): Promise<void> {
   try {
     const placed: DriveBody['files'] = []
     let before = 0
+    // The key goes with the message, so it is only sealed where the message is.
+    const secret = boxOf(transfer.peer) !== undefined
     for (const [index, file] of pending.files.entries()) {
       const info = transfer.files[index]
-      const made = await client.create(HANDOVER, info.name, file, {
-        mime: info.mime,
+      const sealed = secret ? await sealedFile(file) : null
+      const made = await client.create(HANDOVER, sealed ? `Übergabe-${randomId()}` : info.name, sealed ?? file, {
+        mime: sealed ? sealed.type : info.mime,
         appProperties: { sondraUebergabe: id, sondraVon: selfId },
         signal: pending.abort.signal,
-        onProgress: (loaded) => patchTransfer(id, { done: before + loaded }),
+        onProgress: (loaded) => patchTransfer(id, { done: before + Math.min(info.size, loaded) }),
       })
       before += info.size
-      placed.push({ ...info, id: made.id })
+      placed.push({ ...info, id: made.id, ...(sealed ? { key: sealed.key } : {}) })
     }
     await post(transfer.peer, 'drive', id, { files: placed } satisfies DriveBody)
     // `received` from the other side finishes it.
@@ -1523,6 +1560,7 @@ async function receiveViaDrive(transfer: Transfer, body: DriveBody): Promise<voi
         ...(split.dir ? { path: `${split.dir}/${split.name}` } : {}),
       }
       const sink: Sink = await pending.sinkFor(info, index)
+      const opener = typeof entry.key === 'string' ? await openSealed(entry.key, info.size) : null
       const response = await client.open(String(entry.id))
       const reader = response.body?.getReader()
       if (!reader) throw new Error('Drive lieferte nichts')
@@ -1534,10 +1572,12 @@ async function receiveViaDrive(transfer: Transfer, body: DriveBody): Promise<voi
           throw new TransferError('cancelled')
         }
         const { done, value } = await reader.read()
+        // A piece that was changed or is missing throws here: what was written so far goes.
+        const whole = opener ? await (done ? opener.end() : opener.push(value)).catch(async (error: unknown) => (await sink.abort(), Promise.reject(error))) : done ? [] : [value]
+        for (const part of whole) await sink.write(part as Uint8Array<ArrayBuffer>)
         if (done) break
-        await sink.write(value)
         loaded += value.byteLength
-        patchTransfer(transfer.id, { done: before + loaded })
+        patchTransfer(transfer.id, { done: before + Math.min(info.size, loaded) })
       }
       places.push(await sink.close())
       before += info.size

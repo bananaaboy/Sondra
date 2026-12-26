@@ -19,6 +19,6 @@ export const AREA_WORDS: Record<VaultArea, AreaWords> = {
   devices: { label: 'Geräte', hint: 'Die Seite ist zu; eine Anfrage nennt weder Absender noch Dateien.', what: 'Die Seite „Geräte“', state: 'Sondra zeigt nicht, welche Geräte verbunden sind und was sie schicken.' },
   player: { label: 'Abspielen', hint: 'Liste, „Weiter bei“ und Lesezeichen. Was läuft, läuft weiter, ohne Titel.', what: 'Der Player', state: 'Stellen und Lesezeichen liegen verschlüsselt auf diesem Gerät.' },
   downloads: { label: 'Herunterladen: Verlauf', hint: '„Zuletzt geladen“ ist zu; laufende Downloads gehen weiter.', what: '„Zuletzt geladen“', state: 'Der Verlauf liegt verschlüsselt auf diesem Gerät.' },
-  session: { label: 'Letzte Sitzung', hint: 'Wird erst nach dem Entsperren angeboten. Ihre Dateien liegen dabei unverschlüsselt im Speicher des Browsers.', what: 'Die letzte Sitzung', state: 'Sondra zeigt nicht, welche Dateien Sie zuletzt offen hatten.' },
+  session: { label: 'Letzte Sitzung', hint: 'Wird erst nach dem Entsperren angeboten. Ihre Dateien sind dabei mit dem Schlüssel dieses Geräts verschlüsselt, nicht mit Ihrer Eingabe.', what: 'Die letzte Sitzung', state: 'Sondra zeigt nicht, welche Dateien Sie zuletzt offen hatten.' },
   phone: { label: 'Handy spiegeln', hint: 'Die Seite ist zu; eine laufende Übertragung endet.', what: '„Handy spiegeln“', state: 'Zuerst entsperren, dann lässt sich das Handy spiegeln.' },
 }

@@ -768,7 +768,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   als „Neu in x“ vor die Notizen (in PowerShell gelesen — Nodes Ausgabe
   verbog die Codepage die Umlaute).
 - Umgebungsvariablen der Bereitstellung:
-  - `SONDRA_SECRET` — signiert die Adressen, die der Proxy weiterreicht.
+  - `SONDRA_SECRET` — verschlüsselt die Adressen, die der Proxy weiterreicht (`api/_token.js`, 1.3.13). Fehlt es,
+    leitet der Server den Schlüssel aus einem anderen eigenen Secret ab; ohne jedes antwortet `/api/stream` mit 503.
+    **Nie wieder ein Ersatzwort im Quelltext** — das Repository ist öffentlich.
   - `SONDRA_PROVIDER_URL` — ein cobalt-kompatibler Anbieter. Ist einer
     hinterlegt, wird er zuerst gefragt und liefert volle Auflösung und die
     Portale, für die es hier keinen Extraktor gibt. Ohne ihn bleibt YouTube auf
@@ -2031,6 +2033,49 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   die dort verlinkt ist. Direkt abspielen und das Vorausladen im Player nehmen die Reihenfolge der Sprachen mit
   (`languagePriority`). **Nicht gelaufen:** gegen das echte AniWorld und echte Hoster (von hier nicht erreichbar, nur
   Nachbauten); welcher der Gründe hinter der gemeldeten Meldung stand, ist deshalb nicht bekannt.
+- **1.3.13** (26.12.2026; Wunsch: „Lücken beheben … alle, die von alten Versionen updaten, sollen keine der Probleme
+  haben, und alles soll verschlüsselt sein, wo verschlüsselt werden kann“; Szenarien „update“, „sperre-geraete“,
+  „geraete“, „einstellungen“; `verify:security`, `verify:sperre`, `verify:devices`, `verify:together`):
+  **Verschlüsselt, auch ohne Sperre** (`lib/deviceKey.ts`, `lib/sealing.ts`, `lib/vault.ts`): ein Schlüssel je Gerät
+  versiegelt **jeden** Wert in `localStorage` (ausser `OPEN_KEYS`: Thema und die Angaben der Schlüssel selbst), die
+  Datenbanken von Merkliste, „Lesen“, Galerie, Cover-Speicher und Sitzung und den ADB-Schlüssel (`lib/adbKey.ts`). Er
+  liegt nur eingewickelt da: in der Windows-App mit `safeStorage` (`sondra:device-key`), in Android im Keystore
+  (`DeviceKey.java`, Brücke `device-key`), im Browser und in der portablen Fassung unter einem nicht auslesbaren Schlüssel
+  in IndexedDB. **Zwei Lagen:** `§G1:`/`§G2:` (Gerät) und, was die Sperre deckt, `§S1:`/`§S2:` (Sperre) — nie beide
+  übereinander. `§G2:`/`§S2:` schreiben 15 Bit je Zeichen (`dense`), sonst passte eine lange Merkliste versiegelt nicht
+  mehr in den Speicher des Browsers. **Neue Schlüssel in `localStorage` sind damit von selbst versiegelt;** roh liest sie
+  im Szenario nur `localStorage[k]`, `getItem` geht durch den Shim. Neue Datenbanken nicht: dort `sealBytes`/`sealJson`
+  benutzen. Ist der Schlüssel verloren (Windows neu, Profil kopiert), wird nichts überschrieben; `LostKey.tsx` fragt.
+  **Grenze, auch in der Seite gesagt** (Einstellungen → Speicher, `data-encryption`): im Browser liegt der Schlüssel im
+  selben Profil; gegen eine Kopie des ganzen Profils hilft nur die Sperre. **Update von alten Fassungen:** der erste Start
+  versiegelt, was lesbar dalag (`main.tsx`, vor allem anderen), der Service Worker löscht die alten Caches samt
+  durchgereichten Antworten, die App versiegelt `herunterladen.json`, `push.json`, `webdav.json`, `anytype.json` und
+  leert ihr altes Protokoll einmal. Durchgespielt mit der echten 1.3.12 im selben Profil. **Listen in Drive**
+  (`lib/driveSeal.ts`, Kopf `SondraDrive1`): versiegelt, genau wenn die Sperre „auf allen Geräten“ gilt — sonst läge der
+  Schlüssel daneben. Abgeleitet aus dem Datenschlüssel der Sperre (`accountKey`), mit Kennung (`kid`), damit ein Gerät
+  weiss, warum es nicht lesen kann, und nie darüber schreibt; frühere Schlüssel merkt sich `sondra:drive:siegel`. Eine
+  neue Sperre mit anderem Schlüssel wird nie still übernommen (`takeSharedChange`: `other`). Vergessen: „In Drive neu
+  beginnen“ (`startAnewInDrive`). Fassungen vor 1.3.13 lassen eine versiegelte Datei liegen und gleichen erst nach dem
+  Update wieder ab. **Post und Übergabe der Geräte** (`sealMessage`, `lib/handoverSeal.ts`): je Gerät ein ECDH-Schlüssel
+  (`box` im signierten Eintrag), Nachrichten und Dateien über Drive öffnet nur der Empfänger; hatte ein Gerät je einen
+  (`sondra:geraete:siegel`), wird ihm nichts Lesbares mehr geschickt. **Neue Geheimnisse** mindestens PIN 6, Muster 6,
+  Passwort 8 (`LEAST`), Sicherung 10 — kürzere von früher öffnen weiter, mit Hinweis (`data-pin-weak`). **Server**
+  (`api/_net.js`, `_gate.js`, `_token.js`, `_player-script.js`): jeder Sprung einer Weiterleitung und jede aufgelöste
+  Adresse wird beim Verbinden geprüft (`publicLookup`); `/api/stream` gibt nur Film, Ton und Bilder ohne Skript heraus
+  (`harmlessType`), nie an fremde Seiten; Grenzen je Minute; YouTubes Skript läuft in QuickJS statt `node:vm`. Die
+  Kopfzeilen (CSP, nosniff, kein Einbetten) stehen **einmal** in `vercel.json`; die App liest sie dort
+  (`desktop/headers.mjs`), `public/_headers` und `staticwebapp.config.json` halten dieselben. **Kein Inline-Skript mehr**
+  in einer Seite unter `public/` oder in `index.html`: die CSP führt es nicht aus (deshalb `start.js`,
+  `google-drive.js`, `comick.js`); Worklets liegen in `src/worklets/`. **Windows-App:** `origin.mjs` (genau dieselbe
+  Herkunft und der eigene Name, für jede Route und jede IPC-Nachricht: `page.handle`), `programs.mjs` (Programme nur mit
+  vollem Pfad), `files.mjs` (versiegelte Dateien; geschrieben wird nur in gewählte Ordner), nie
+  `--no-check-certificates`, WebDAV und ntfy ohne https nur im eigenen Netz, Electron 44.13.3 mit `electronFuses`. Eine
+  Brücke von vor 1.3.13 meldet das Herunterladen. **Android:** `allowBackup=false`, nie gemischte Inhalte. **Abläufe:**
+  jede Action ist auf einen Commit festgelegt, der Android-Schlüssel nur in dem Schritt, der signiert; „Sicherheit“
+  (`security.yml`) prüft jede Woche Pakete und die Kopfzeilen der Website. **„Gemeinsam schauen“:** Änderungen, die sich
+  kreuzten, liessen beide auseinanderlaufen (`CROSSING` in `lib/watchTogether.ts`). **Nicht gelaufen:** auf einem
+  Telefon, gegen echtes Google, in einer installierten Windows-App mit altem Bestand (nur der Bau im Ablauf „Desktop“
+  und die echte App unter Linux).
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

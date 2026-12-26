@@ -14,6 +14,8 @@ import http from 'node:http'
 import https from 'node:https'
 import tls from 'node:tls'
 
+import { isPrivateHost } from '../api/_net.js'
+
 /**
  * The certificate authorities a request trusts: Node's own list and, where
  * this Node can read it, the operating system's store (as `api/extractors.js`
@@ -83,3 +85,28 @@ export function send(method, url, { headers = {}, body, signal, idle = 20_000, r
   })
 }
 
+/**
+ * An address the person typed in, made as safe as it can be (1.3.13): a password or a message sent to an `http:`
+ * address can be read by everyone on the way. Out in the internet Sondra therefore speaks https only — an entry from
+ * before is simply read as https —, and `http:` stays possible in the person's own network, where many a NAS speaks
+ * nothing else. There https is tried first (`askForHttps`).
+ */
+export function saferAddress(address) {
+  const url = new URL(address)
+  if (url.protocol !== 'http:' || isPrivateHost(url.hostname)) return address
+  url.protocol = 'https:'
+  return url.toString().replace(/\/+$/, '')
+}
+
+/** The same address over https when the server at home answers there with a certificate this computer trusts, else as it was. */
+export async function askForHttps(address) {
+  const url = new URL(address)
+  if (url.protocol !== 'http:' || url.port) return address
+  url.protocol = 'https:'
+  try {
+    await send('OPTIONS', url.toString(), { idle: 3000 })
+    return url.toString().replace(/\/+$/, '')
+  } catch {
+    return address
+  }
+}

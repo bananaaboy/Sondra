@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '../..')
-const ALL = ['geraete', 'fernbedienung', 'untertitel', 'ordner', 'ordner-handy', 'ordner-zuletzt', 'bewegung', 'pausieren', 'abspielen', 'merkliste', 'serien', 'ziele', 'kalender', 'downloader-kalender', 'lesen', 'buch', 'bilder', 'spiegeln', 'app-update', 'widgets', 'geplant', 'quellen', 'sperre', 'sperre-bereiche', 'tresor', 'sperre-geraete', 'einstellungen', 'lesen-neu', 'profile', 'galerie', 'wrapped', 'spenden', 'abgleich', 'lesen-abgleich']
+const ALL = ['geraete', 'fernbedienung', 'untertitel', 'ordner', 'ordner-handy', 'ordner-zuletzt', 'bewegung', 'pausieren', 'abspielen', 'merkliste', 'serien', 'ziele', 'kalender', 'downloader-kalender', 'lesen', 'buch', 'bilder', 'spiegeln', 'app-update', 'widgets', 'geplant', 'quellen', 'sperre', 'sperre-bereiche', 'tresor', 'sperre-geraete', 'einstellungen', 'lesen-neu', 'profile', 'galerie', 'wrapped', 'spenden', 'abgleich', 'lesen-abgleich', 'update']
 const wanted = process.argv.slice(2)
 const names = wanted.length ? wanted : ALL
 

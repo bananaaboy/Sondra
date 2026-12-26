@@ -259,7 +259,7 @@ public class MainActivity extends ComponentActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         // The page can tell it runs here; the bridge is what it really relies on.
         settings.setUserAgentString(settings.getUserAgentString() + " SondraAndroid/" + version());
 

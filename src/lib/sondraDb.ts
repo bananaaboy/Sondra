@@ -204,9 +204,20 @@ export function startSondraDb(): void {
   onVaultOpen(readBack)
 }
 
-// A PIN set or taken away: the database is written again, sealed or plain as the vault now says.
+// A PIN set or taken away, or an update from before 1.3.13: each copy is written again as it is, under the key that
+// holds now — not built anew, so a copy that knows more than the page does keeps it.
 onReseal(async () => {
-  await saveSondraDb()
+  const job = (writing ?? Promise.resolve(null)).then(async () => {
+    if (!vaultWritable()) return
+    const store = appStore()
+    const kept = await idbRead()
+    if (kept) await idbWrite(kept, Date.now())
+    const answer = await store?.('db-read').catch(() => null)
+    const file = answer instanceof Uint8Array ? openBytes(answer) : null
+    if (file) await store?.('db-write', sealBytes(file))
+  })
+  writing = job.then(() => null as unknown as SavedInfo).finally(() => undefined)
+  await job
 })
 
 /* -- Reading back ------------------------------------------------------------------------------- */

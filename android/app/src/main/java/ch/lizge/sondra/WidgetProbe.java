@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.util.AtomicFile;
 import android.util.Base64;
 import android.util.Log;
 import android.view.View;
@@ -13,6 +14,9 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Both widgets drawn on a real Android, for android/launch-check.sh, under the release build's R8 and resource
@@ -41,10 +45,31 @@ public class WidgetProbe extends BroadcastReceiver {
             expect(context, Widgets.FRESH, state, 260, 1, "Manga", "Kapitel 12\u201314");
             expect(context, Widgets.NEXT, new JSONObject().put("locked", true), 260, 1, context.getString(R.string.widgetLocked), null);
             expect(context, Widgets.FRESH, null, 260, 1, context.getString(R.string.widgetFirst), null);
+            sealed(context);
+            Log.i(MainActivity.TAG, "Schluessel-Probe: versiegelt und geoeffnet");
             Log.i(MainActivity.TAG, "Widget-Probe: gezeichnet");
         } catch (Exception | LinkageError e) {
             Log.e(MainActivity.TAG, "Widget-Probe: FEHLER " + e, e);
         }
+    }
+
+    /** The phone's own key (DeviceKey.java) against a real Keystore: the page's key there and back, and a file. */
+    private static void sealed(Context context) throws Exception {
+        String key = Base64.encodeToString(new byte[32], Base64.NO_WRAP);
+        String wrapped = DeviceKey.wrap(key);
+        if (wrapped == null || wrapped.contains(key) || !key.equals(DeviceKey.unwrap(wrapped))) throw new IllegalStateException("Geräteschlüssel geht nicht hin und zurück");
+        if (DeviceKey.unwrap(key) != null) throw new IllegalStateException("ein fremder Schlüssel ging auf");
+        File file = new File(context.getCacheDir(), "probe.json");
+        String text = "{\"titel\":\"Probe ä\"}";
+        DeviceKey.write(context, file, text);
+        String lies = new String(new AtomicFile(file).readFully(), StandardCharsets.UTF_8);
+        if (lies.contains("titel") || !text.equals(DeviceKey.read(context, file))) throw new IllegalStateException("Datei nicht versiegelt");
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+        if (!text.equals(DeviceKey.read(context, file))) throw new IllegalStateException("eine Datei von früher geht nicht auf");
+        if (new String(new AtomicFile(file).readFully(), StandardCharsets.UTF_8).contains("titel")) throw new IllegalStateException("eine Datei von früher bleibt lesbar");
+        if (!file.delete()) throw new IllegalStateException("Probe bleibt liegen");
     }
 
     private static void expect(Context context, String kind, JSONObject state, int height, int rows, String title, String line) {

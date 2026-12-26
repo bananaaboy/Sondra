@@ -25,12 +25,30 @@ export function finish() {
 }
 
 /** The preinstalled Chromium where there is one, Playwright's own otherwise. */
-export function launch(args = []) {
+export async function launch(args = []) {
   const preinstalled = process.env.E2E_CHROMIUM ?? '/opt/pw-browsers/chromium'
-  return chromium.launch({
+  const browser = await chromium.launch({
     ...(fs.existsSync(preinstalled) ? { executablePath: preinstalled } : {}),
     args: ['--no-sandbox', ...args],
   })
+  // Whatever the page's own rules (vercel.json) keep from working is a failure of the scenario, whichever it is.
+  const newContext = browser.newContext.bind(browser)
+  browser.newContext = async (options) => {
+    const context = await newContext(options)
+    context.on('console', (message) => {
+      if (/Content Security Policy|Refused to (?:load|execute|connect|evaluate|create|apply|frame)/.test(message.text())) refused(message.text())
+    })
+    return context
+  }
+  browser.newPage = async (options) => (await browser.newContext(options)).newPage()
+  return browser
+}
+const said = new Set()
+function refused(text) {
+  const short = text.replace(/\s+/g, ' ').slice(0, 260)
+  if (said.has(short)) return
+  said.add(short)
+  check('die Regeln der Seite lassen alles zu, was sie braucht', false, short)
 }
 
 /** A page error that is the test's own doing: with service workers blocked, `register` resolves to nothing. */

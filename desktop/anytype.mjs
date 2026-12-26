@@ -23,6 +23,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { createJsonFile, createSealer } from './files.mjs'
+
 /** Where Anytype's desktop app listens (0.46.7 and later). */
 export const ANYTYPE_API = 'http://127.0.0.1:31009'
 /** The API version asked for; the reference of 8 November 2025. */
@@ -87,26 +89,18 @@ class AnytypeError extends Error {
  */
 export function createAnytype({ dataDir, encrypt, decrypt, canEncrypt, log = () => {}, api = ANYTYPE_API }) {
   const keyFile = path.join(dataDir, 'anytype-schluessel.bin')
-  const configFile = path.join(dataDir, 'anytype.json')
+  const configFile = createJsonFile(path.join(dataDir, 'anytype.json'), createSealer({ encrypt, decrypt, canEncrypt }), log)
 
   let key = null
   /** @type {{ spaceId?: string, spaceName?: string, objectId?: string, objectName?: string, api?: 'v2' }} */
-  let config = {}
-  try {
-    config = JSON.parse(fs.readFileSync(configFile, 'utf8')) ?? {}
-  } catch {
-    // Not connected yet.
-  }
+  let config = configFile.read()
   try {
     if (canEncrypt() && fs.existsSync(keyFile)) key = decrypt(fs.readFileSync(keyFile))
   } catch (error) {
     log(`Anytype: Schlüssel nicht lesbar (${error?.message ?? error}), neu verbinden`)
   }
 
-  const saveConfig = () => {
-    fs.mkdirSync(dataDir, { recursive: true })
-    fs.writeFileSync(configFile, JSON.stringify(config))
-  }
+  const saveConfig = () => configFile.write(config)
   const saveKey = () => {
     if (!canEncrypt()) return
     fs.mkdirSync(dataDir, { recursive: true })
@@ -447,7 +441,7 @@ export function createAnytype({ dataDir, encrypt, decrypt, canEncrypt, log = () 
     async forget() {
       dropKey()
       config = {}
-      fs.rmSync(configFile, { force: true })
+      configFile.remove()
       log('Anytype: getrennt')
       return {}
     },

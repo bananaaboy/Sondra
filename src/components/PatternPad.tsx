@@ -21,6 +21,7 @@ export function PatternPad({
   wrong,
   opening,
   label,
+  min = PATTERN_MIN,
 }: {
   value: string
   onChange: (next: string) => void
@@ -29,6 +30,8 @@ export function PatternPad({
   wrong?: boolean
   opening?: boolean
   label: string
+  /** The fewest dots taken: a new pattern needs more than one that is already set. */
+  min?: number
 }) {
   const pad = useRef<HTMLDivElement>(null)
   const tail = useRef<SVGLineElement>(null)
@@ -93,7 +96,7 @@ export function PatternPad({
   }
   const done = () => {
     if (off || !path.current) return
-    if (path.current.length >= PATTERN_MIN) return onSubmit(path.current)
+    if (path.current.length >= min) return onSubmit(path.current)
     haptic('error')
     setShort(true)
     setShakes((count) => count + 1)
@@ -161,19 +164,19 @@ export function PatternPad({
       <div className="flex min-h-[40px] flex-col items-center gap-[6px]">
         {short ? (
           <p role="alert" className="m-0 text-small font-semibold text-ink">
-            Mindestens {PATTERN_MIN} Punkte verbinden.
+            Mindestens {min} Punkte verbinden.
           </p>
         ) : value && !off ? (
           <span className="flex gap-[8px]">
             <button type="button" onClick={() => onChange('')} className="press rounded-nav px-[14px] py-[9px] text-small font-semibold text-ink hover:bg-panel-soft">
               Neu zeichnen
             </button>
-            <button type="button" onClick={done} disabled={value.length < PATTERN_MIN} className="press rounded-nav bg-ink px-[18px] py-[9px] text-small font-semibold text-on-ink hover:bg-ink-hover disabled:opacity-40">
+            <button type="button" onClick={done} disabled={value.length < min} className="press rounded-nav bg-ink px-[18px] py-[9px] text-small font-semibold text-on-ink hover:bg-ink-hover disabled:opacity-40">
               Fertig
             </button>
           </span>
         ) : (
-          <p className="m-0 text-small text-prose">Verbinden Sie mindestens {PATTERN_MIN} Punkte.</p>
+          <p className="m-0 text-small text-prose">Verbinden Sie mindestens {min} Punkte.</p>
         )}
       </div>
     </div>

@@ -8,16 +8,16 @@
  * small and shared): the picture itself and a small preview for the grid.
  * From the viewer they can be saved to the device or to Drive.
  *
- * Behind the lock (1.3.10): the pictures, their previews, their names and the names of the folders lie sealed
- * (`vaultFiles.ts`) while the lock covers the gallery — or for one folder locked by itself. What stays readable is
- * what the match with Drive and the order need: ids, times and measures. A folder of this device is only hidden:
- * its files are the system's.
+ * The pictures, their previews, their names and the names of the folders lie sealed (`vaultFiles.ts`): with this
+ * device's key (1.3.13), or with the lock's while it covers the gallery — or for one folder locked by itself (1.3.10).
+ * What stays readable is what the match with Drive and the order need: ids, times and measures. A folder of this
+ * device is only hidden: its files are the system's.
  */
 
 import { create } from 'zustand'
 import { IMAGE_EXT, naturalCompare } from './manga'
-import { onForget, onReseal, onVaultOpen, vaultWritable, privateHidden, seals, vaultOpen, vaultSet } from './vault'
-import { openBlob, openJson, sealBlob, sealJson, VaultClosedError } from './vaultFiles'
+import { onForget, onReseal, onVaultOpen, vaultWritable, privateHidden, sealedBy, vaultOpen, vaultSet } from './vault'
+import { openBlob, openJson, sealBlob, sealJson, VaultClosedError, type SealedBy } from './vaultFiles'
 import { note } from './wrappedLog'
 
 const DB = 'sondra-galerie'
@@ -65,7 +65,7 @@ interface ImageRecord {
   /** The folder it was in when last matched with Drive: another one now means it was moved here (1.3.4). */
   syncedFolder?: string
   /** `blob` holds the sealed bytes as they lie there (`allRecords`, which must not open every picture). */
-  still?: { type: string; size: number }
+  still?: { type: string; size: number; by: SealedBy }
 }
 
 /** How a record lies there while it is sealed: name and origin, the picture, the preview. */
@@ -75,9 +75,11 @@ interface SealedPicture {
   type: string
   size: number
   thumb: Uint8Array<ArrayBuffer> | null
+  /** Whose key; missing: the lock's. */
+  by?: SealedBy
 }
 type StoredRecord = ImageRecord & { sealed?: SealedPicture }
-type StoredFolder = GalleryFolder & { sealedName?: Uint8Array<ArrayBuffer> }
+type StoredFolder = GalleryFolder & { sealedName?: Uint8Array<ArrayBuffer>; sealedBy?: SealedBy }
 
 export type { ImageRecord }
 
@@ -136,12 +138,19 @@ async function folderLocked(id: string): Promise<boolean> {
   if (!lockedFolders) await rawFolders()
   return lockedFolders?.has(id) ?? false
 }
-const sealsFolder = async (id: string): Promise<boolean> => seals('gallery') || (vaultSet() && (await folderLocked(id)))
+/** Whose key a folder's pictures lie under: the lock's when it covers the gallery or the folder is locked by itself. */
+const byOf = (locked: boolean): SealedBy | null => (vaultSet() && locked ? 'lock' : sealedBy('gallery'))
+const sealsFolder = async (id: string): Promise<SealedBy | null> => byOf(vaultSet() && (await folderLocked(id)))
+const formOfRecord = (stored: StoredRecord): SealedBy | null => (stored.sealed ? (stored.sealed.by ?? 'lock') : null)
+const formOfFolder = (stored: StoredFolder): SealedBy | null => (stored.sealedName ? (stored.sealedBy ?? 'lock') : null)
 
 async function toStored(record: ImageRecord): Promise<StoredRecord> {
   const { still, ...rest } = record
-  if (!(await sealsFolder(record.folder))) return still ? { ...rest, blob: await openBlob(await bytesOf(record.blob!), still.type) } : rest
-  if (!vaultOpen()) throw new VaultClosedError('Die Galerie')
+  const by = await sealsFolder(record.folder)
+  if (!by) return still ? { ...rest, blob: await openBlob(await bytesOf(record.blob!), still.type, still.by) } : rest
+  if (by === 'lock' && !vaultOpen()) throw new VaultClosedError('Die Galerie')
+  // Sealed bytes that need the same key go back as they are; otherwise the picture is opened and sealed anew.
+  const blob = !record.blob ? null : !still ? await sealBlob(record.blob, by) : still.by === by ? record.blob : await sealBlob(await openBlob(await bytesOf(record.blob), still.type, still.by), by)
   return {
     ...rest,
     name: '',
@@ -149,11 +158,12 @@ async function toStored(record: ImageRecord): Promise<StoredRecord> {
     blob: null,
     thumb: null,
     sealed: {
-      about: await sealJson({ name: record.name, from: record.from }),
-      blob: record.blob ? (still ? record.blob : new Blob([await sealBlob(record.blob)])) : null,
+      about: await sealJson({ name: record.name, from: record.from }, by),
+      blob: blob instanceof Uint8Array ? new Blob([blob]) : blob,
       type: still?.type ?? record.blob?.type ?? '',
       size: still?.size ?? record.blob?.size ?? 0,
-      thumb: record.thumb ? await sealBlob(record.thumb) : null,
+      thumb: record.thumb ? await sealBlob(record.thumb, by) : null,
+      by,
     },
   }
 }
@@ -162,16 +172,17 @@ const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer())
 async function fromStored(stored: StoredRecord): Promise<ImageRecord | null> {
   const { sealed, ...rest } = stored
   if (!sealed) return rest
-  if (!vaultOpen()) return null
+  const by = sealed.by ?? 'lock'
+  if (by === 'lock' && !vaultOpen()) return null
   try {
-    const { name, from } = await openJson<{ name: string; from?: string }>(sealed.about)
+    const { name, from } = await openJson<{ name: string; from?: string }>(sealed.about, by)
     return {
       ...rest,
       name,
       from,
       blob: sealed.blob,
-      thumb: sealed.thumb ? await openBlob(sealed.thumb, 'image/jpeg') : null,
-      ...(sealed.blob ? { still: { type: sealed.type, size: sealed.size } } : {}),
+      thumb: sealed.thumb ? await openBlob(sealed.thumb, 'image/jpeg', by) : null,
+      ...(sealed.blob ? { still: { type: sealed.type, size: sealed.size, by } } : {}),
     }
   } catch {
     return null
@@ -181,7 +192,7 @@ const readable = async (stored: StoredRecord[]): Promise<ImageRecord[]> => (awai
 /** The picture of a record, opened. */
 export async function pictureOf(record: ImageRecord): Promise<Blob | null> {
   if (!record.blob || !record.still) return record.blob
-  return openBlob(await bytesOf(record.blob), record.still.type)
+  return openBlob(await bytesOf(record.blob), record.still.type, record.still.by)
 }
 /** Pictures that lie in Drive as well and whose bytes were fetched here: they can go and come again when looked at. */
 async function eachFetched(take: (stored: StoredRecord) => Promise<void> | void): Promise<void> {
@@ -211,9 +222,10 @@ export const pictureSize = (record: ImageRecord): number => record.still?.size ?
 async function folderToStored(folder: GalleryFolder): Promise<StoredFolder> {
   const { closed: _closed, ...rest } = folder
   void _closed
-  if (!(seals('gallery') || (vaultSet() && folder.locked))) return rest
-  if (!vaultOpen()) throw new VaultClosedError('Die Galerie')
-  return { ...rest, name: '', sealedName: await sealJson(folder.name) }
+  const by = byOf(Boolean(folder.locked))
+  if (!by) return rest
+  if (by === 'lock' && !vaultOpen()) throw new VaultClosedError('Die Galerie')
+  return { ...rest, name: '', sealedName: await sealJson(folder.name, by), sealedBy: by }
 }
 async function writeFolder(folder: GalleryFolder): Promise<void> {
   const stored = await folderToStored(folder)
@@ -239,15 +251,18 @@ async function resealGallery(only?: string): Promise<void> {
   if (typeof indexedDB === 'undefined') return
   for (const folder of await rawFolders()) {
     if (only && folder.id !== only) continue
-    const name = folder.sealedName ? await openJson<string>(folder.sealedName).catch(() => null) : folder.name
+    if (formOfFolder(folder) === byOf(Boolean(folder.locked))) continue
+    const name = folder.sealedName ? await openJson<string>(folder.sealedName, folder.sealedBy).catch(() => null) : folder.name
     if (name === null) continue
-    const { sealedName, ...rest } = folder
-    if (Boolean(sealedName) !== (seals('gallery') || (vaultSet() && Boolean(folder.locked)))) await writeFolder({ ...rest, name })
+    const { sealedName: _name, sealedBy: _by, ...rest } = folder
+    void _name
+    void _by
+    await writeFolder({ ...rest, name })
   }
   await rawFolders()
   for (const id of await keysOf('images')) {
     const stored = await rawRecord(id)
-    if (!stored || (only && stored.folder !== only) || Boolean(stored.sealed) === (await sealsFolder(stored.folder))) continue
+    if (!stored || (only && stored.folder !== only) || formOfRecord(stored) === (await sealsFolder(stored.folder))) continue
     const record = await fromStored(stored)
     if (record) await putRecord(record)
   }
@@ -256,8 +271,11 @@ onReseal(() => resealGallery(), 'files')
 // Forgotten: what is sealed can never be opened again.
 onForget(async () => {
   if (typeof indexedDB === 'undefined') return
-  for (const id of await keysOf('images')) if ((await rawRecord(id))?.sealed) await deleteRecordQuietly(String(id))
-  for (const folder of await rawFolders()) if (folder.sealedName || folder.locked) await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').delete(folder.id))
+  for (const id of await keysOf('images')) {
+    const stored = await rawRecord(id)
+    if (stored && formOfRecord(stored) === 'lock') await deleteRecordQuietly(String(id))
+  }
+  for (const folder of await rawFolders()) if (formOfFolder(folder) === 'lock' || folder.locked) await run(['folders'], 'readwrite', (tx) => tx.objectStore('folders').delete(folder.id))
   lockedFolders = null
 })
 
@@ -283,16 +301,16 @@ export const galleryReadable = (): boolean => vaultWritable('gallery')
 /** Drive ids of folders locked by themselves that cannot be read now: a round passes over them. */
 export async function shutDriveFolders(): Promise<string[]> {
   if (vaultOpen()) return []
-  return (await rawFolders()).filter((folder) => folder.sealedName && folder.driveId).map((folder) => folder.driveId!)
+  return (await rawFolders()).filter((folder) => formOfFolder(folder) === 'lock' && folder.driveId).map((folder) => folder.driveId!)
 }
 
 /** The folders. `forDrive`: with their real names, also those locked by themselves — for the match with Drive, never to show. */
 export async function listFolders({ forDrive = false }: { forDrive?: boolean } = {}): Promise<GalleryFolder[]> {
   const stored = (
     await Promise.all(
-      (await rawFolders()).map(async ({ sealedName, ...folder }): Promise<GalleryFolder | null> => {
+      (await rawFolders()).map(async ({ sealedName, sealedBy: by, ...folder }): Promise<GalleryFolder | null> => {
         const closed = !forDrive && Boolean(folder.locked) && privateHidden()
-        const name = sealedName ? (vaultOpen() ? await openJson<string>(sealedName).catch(() => null) : null) : folder.name
+        const name = sealedName ? (by === 'device' || vaultOpen() ? await openJson<string>(sealedName, by).catch(() => null) : null) : folder.name
         if (closed) return { ...folder, name: 'Gesperrt', closed }
         return name === null ? null : { ...folder, name }
       }),

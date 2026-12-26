@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('sondraApp', {
   anytype: (action, ...args) => ipcRenderer.invoke('sondra:anytype', action, ...args),
   drive: (action, ...args) => ipcRenderer.invoke('sondra:drive', action, ...args),
   driveRead: (action, ...args) => ipcRenderer.invoke('sondra:drive-read', action, ...args),
+  deviceKey: (action, value) => ipcRenderer.invoke('sondra:device-key', action, value),
   durable: (action, ...args) => ipcRenderer.invoke('sondra:durable', action, ...args),
   comick: (action, ...args) => ipcRenderer.invoke('sondra:comick', action, ...args),
   webdav: (action, ...args) => ipcRenderer.invoke('sondra:webdav', action, ...args),

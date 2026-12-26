@@ -97,7 +97,8 @@ function weighLocal(): number {
   try {
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i)!
-      sum += key.length + (localStorage.getItem(key)?.length ?? 0)
+      // As it lies there, sealed: asking `getItem` would open every value first (`vault.ts`).
+      sum += key.length + String((localStorage as unknown as Record<string, unknown>)[key] ?? '').length
     }
   } catch {
     // Not readable: counted as nothing.

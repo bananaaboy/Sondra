@@ -9,8 +9,6 @@
  * Electron's parts are handed in, so `scripts/verify-background.mts` can run all of it without a desktop.
  */
 
-import fs from 'node:fs'
-
 export const MODES = ['ask', 'keep', 'quit']
 
 /** One line for the tip and the menu: what is going on behind the closed window. */
@@ -30,7 +28,7 @@ const count = (value) => (Number.isFinite(value) && value > 0 ? Math.min(9999, M
 
 /**
  * @param {object} parts
- * @param {string} parts.file  where the choice is kept
+ * @param {{ read: () => any, write: (value: any) => void }} parts.file  where the choice is kept (`files.mjs`)
  * @param {() => any} parts.window
  * @param {() => any} parts.icon  the picture beside the clock
  * @param {any} parts.Tray
@@ -44,11 +42,13 @@ const count = (value) => (Number.isFinite(value) && value > 0 ? Math.min(9999, M
  */
 export function createBackground({ file, window, icon, Tray, Menu, dialog, powerSaveBlocker, notify, quit, onHidden = () => {}, log = () => {} }) {
   let kept = { mode: 'ask', told: false }
-  try {
-    const read = JSON.parse(fs.readFileSync(file, 'utf8'))
+  /** Read when first needed: what seals the file is ready only once the app is. */
+  let looked = false
+  const recall = () => {
+    if (looked) return
+    looked = true
+    const read = file.read()
     kept = { mode: MODES.includes(read?.mode) ? read.mode : 'ask', told: read?.told === true }
-  } catch {
-    // The first time.
   }
   let work = { active: 0, percent: -1, planned: 0, at: 0, wake: false }
   let tray = null
@@ -57,9 +57,10 @@ export function createBackground({ file, window, icon, Tray, Menu, dialog, power
   let asking = false
 
   const save = (change) => {
+    recall()
     kept = { ...kept, ...change }
     try {
-      fs.writeFileSync(file, JSON.stringify(kept))
+      file.write(kept)
     } catch (failure) {
       log(`Hintergrund: Wahl nicht gespeichert (${failure?.message ?? failure})`)
     }
@@ -71,6 +72,7 @@ export function createBackground({ file, window, icon, Tray, Menu, dialog, power
   const hidden = () => Boolean(window() && !window().isVisible())
   /** Beside the clock while the window is closed, or always when Sondra is meant to go on. */
   const draw = () => {
+    recall()
     if (!hidden() && kept.mode !== 'keep') {
       tray?.destroy()
       tray = null
@@ -159,6 +161,7 @@ export function createBackground({ file, window, icon, Tray, Menu, dialog, power
     /** For the window's `close`: goes on beside the clock, asks, or lets it close. */
     onClose(event) {
       if (quitting || !window()) return
+      recall()
       const busy = work.active > 0 || work.planned > 0
       if (kept.mode === 'quit' || (kept.mode === 'ask' && !busy)) {
         // The page would hold a window back while it loads (`beforeunload`); the choice was made here.
@@ -181,6 +184,7 @@ export function createBackground({ file, window, icon, Tray, Menu, dialog, power
     hidden,
     /** The page's door. */
     handle(action, value) {
+      recall()
       if (action === 'set' && MODES.includes(value)) {
         save({ mode: value })
         draw()

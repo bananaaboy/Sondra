@@ -112,7 +112,7 @@ function WebdavCard() {
       <h4 className="m-0 text-small font-semibold text-ink">WebDAV-Ordner</h4>
       <NotLocal />
       <div className="grid grid-cols-1 gap-x-[32px] gap-y-[4px] sm:grid-cols-2">
-        <Field label="Adresse" hint={insecure ? 'Mit http:// geht das Passwort unverschlüsselt durchs Netz.' : undefined}>
+        <Field label="Adresse" hint={insecure ? 'http:// gilt nur für ein Gerät bei Ihnen zu Hause; das Passwort ist dann im eigenen Netz lesbar. Nach aussen nimmt Sondra immer https://.' : undefined}>
           <TextInput
             inputMode="url"
             autoComplete="off"

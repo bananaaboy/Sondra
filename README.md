@@ -91,17 +91,21 @@ baut einmal und startet `npm run dev:service`.
 4. **Das Mikrofon bleibt im Tab.** Es wird nur auf Knopfdruck geöffnet, roh
    (ohne die Filter des Browsers), und beim Verlassen des Werkzeugs wieder
    freigegeben. Aufnahmen liegen nur im Arbeitsspeicher.
-5. **Sperre und Tresor.** Eine Sperre (Muster, PIN, Passwort, Fingerabdruck)
-   verschlüsselt je Bereich, was Sondra auf dem Gerät behält; der Tresor hält
-   ganze Dateien verschlüsselt. Ordner, Sitzung und einzeln gesperrte Serien
-   werden nur ausgeblendet. Ein vergessenes Geheimnis stellt niemand wieder her.
+5. **Verschlüsselt, auch ohne Sperre (seit 1.3.13).** Alles, was Sondra auf dem
+   Gerät behält, liegt unter einem Schlüssel dieses Geräts: in der Windows-App
+   verwahrt ihn Windows (DPAPI), in der Android-App der Keystore, im Browser ein
+   Schlüssel, den keine Seite auslesen kann. Eine Sperre (Muster, PIN, Passwort,
+   Fingerabdruck) legt darüber je Bereich einen zweiten, den nur die eigene
+   Eingabe öffnet; gilt sie auf allen Geräten, sind auch die Listen in Drive
+   verschlüsselt. Der Tresor hält ganze Dateien verschlüsselt. Ein vergessenes
+   Geheimnis stellt niemand wieder her.
 6. **Von Gerät zu Gerät ohne Umweg.** Unter „Geräte“ gehen Dateien direkt
    und verschlüsselt (WebRTC) auf ein anderes eigenes Gerät, kein Server von
    Sondra und kein fremder Vermittler liegt dazwischen. Im Drive liegt dafür
    nur je Gerät ein kleiner, signierter Eintrag und für Sekunden die
-   Nachricht, die eine Übertragung anbietet. Über Drive selbst geht eine
-   Datei nur auf Klick, wenn kein direkter Weg da ist, und wird danach dort
-   gelöscht.
+   Nachricht, die eine Übertragung anbietet — nur vom empfangenden Gerät zu
+   öffnen. Über Drive selbst geht eine Datei nur auf Klick, wenn kein direkter
+   Weg da ist, ebenso verschlüsselt, und wird danach dort gelöscht.
 
 Die Datenschutzerklärung steht in
 [`public/datenschutz.html`](public/datenschutz.html), live unter
@@ -166,7 +170,7 @@ RAM-Bedarf bei großen Staffel-Downloads auf nahezu **0 MB**.
 
 | Variable | Wofür |
 |---|---|
-| `SONDRA_SECRET` | signiert die Adressen, die der Proxy weiterreicht |
+| `SONDRA_SECRET` | verschlüsselt die Adressen, die der Proxy weiterreicht: mindestens 32 zufällige Zeichen, etwa `openssl rand -hex 32`. Fehlt sie, leitet der Server den Schlüssel aus `GOOGLE_CLIENT_SECRET` oder `SONDRA_PROVIDER_KEY` ab; fehlen auch die, reicht die Website nichts durch (503) |
 | `SONDRA_PROVIDER_URL` | optional: ein cobalt-kompatibler Anbieter; wird zuerst gefragt und bringt volle Auflösung und weitere Portale |
 | `SONDRA_PROVIDER_KEY` | optional: dessen `Api-Key`, falls verlangt |
 

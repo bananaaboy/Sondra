@@ -1,0 +1,22 @@
+# Repairs for known holes in what Sondra is built from, as pull requests — once
+# „Dependabot security updates“ is switched on in the repository's settings
+# (Settings → Advanced Security). Ordinary new versions are not proposed
+# (limit 0): those come with a release of Sondra, tested together.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+  - package-ecosystem: gradle
+    directory: /android
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0

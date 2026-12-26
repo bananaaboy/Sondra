@@ -9,6 +9,7 @@
 import { EventEmitter } from 'node:events'
 
 import { createPower, POWER_COMMANDS } from '../desktop/power.mjs'
+import { systemProgram } from '../desktop/programs.mjs'
 
 let failures = 0
 function check(label: string, actual: unknown, expected: unknown) {
@@ -30,8 +31,10 @@ const fake = (code: number, startFails = false) =>
 
 const windows = createPower({ platform: 'win32', spawn: fake(0) })
 check('Windows meldet sich als verfügbar', await windows.handle('status'), { available: true })
-check('Herunterfahren: sofort, ohne Wartezeit von Windows', [await windows.handle('shutdown'), ran.at(-1)], [{ ok: true }, { cmd: 'shutdown.exe', args: ['/s', '/t', '0'] }])
-check('Ruhezustand', [await windows.handle('hibernate'), ran.at(-1)], [{ ok: true }, { cmd: 'shutdown.exe', args: ['/h'] }])
+// By its full path: asked for by name alone, Windows would look into the current folder first.
+const SHUTDOWN = systemProgram('shutdown.exe')
+check('Herunterfahren: sofort, ohne Wartezeit von Windows', [await windows.handle('shutdown'), ran.at(-1)], [{ ok: true }, { cmd: SHUTDOWN, args: ['/s', '/t', '0'] }])
+check('Ruhezustand', [await windows.handle('hibernate'), ran.at(-1)], [{ ok: true }, { cmd: SHUTDOWN, args: ['/h'] }])
 
 const count = ran.length
 check('ein unbekannter Name läuft nicht', await windows.handle('sleep'), { ok: false, reason: 'unknown-action' })

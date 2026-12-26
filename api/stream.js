@@ -2,7 +2,8 @@
  * The pipe.
  *
  * Takes a token that `resolve` signed, fetches exactly that address and passes
- * the bytes straight back. It adds nothing, keeps nothing and logs nothing.
+ * the bytes straight back. It keeps nothing and logs nothing, and what
+ * comes out of it is a file, never a page (`passHeaders`).
  *
  * Range headers are forwarded in both directions, and that is the whole trick
  * that makes this work on a serverless platform at all: a function has a time
@@ -12,6 +13,11 @@
  * a cancelled download stops costing anything immediately.
  */
 
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+
+import { harmlessType, turnedAway } from './_gate.js'
+import { peek, readUpTo } from './_net.js'
 import { allowedTarget, sign, verify, youtubeStreamUrl } from './_shared.js'
 import { boundedFetch } from './extractors.js'
 
@@ -78,7 +84,25 @@ export function rewritePlaylist(text, base, extra = {}) {
     .join('\n')
 }
 
+/**
+ * The headers of a foreign file, as far as they are passed on.
+ *
+ * The bytes leave here under Sondra's own address, so what the other server calls them decides nothing by itself: a
+ * page or an SVG would run as Sondra, with everything Sondra may read (1.3.13). Only types that cannot run are kept
+ * (`harmlessType`), the browser may not guess another, and opened by itself the answer is a download, never a page.
+ */
+function passHeaders(upstream, response, names) {
+  response.setHeader('content-type', harmlessType(upstream.headers.get('content-type')))
+  for (const header of names) {
+    const value = upstream.headers.get(header)
+    if (value) response.setHeader(header, value)
+  }
+  response.setHeader('Content-Disposition', 'attachment')
+  response.setHeader('Cache-Control', 'no-store')
+}
+
 export default async function handler(request, response) {
+  if (turnedAway(request, response, 'stream', 1800)) return
   const token = String(request.query?.t ?? request.query?.token ?? '')
   const claim = verify(token)
   if (!claim) {
@@ -138,54 +162,41 @@ export default async function handler(request, response) {
       Boolean(claim.isHls) ||
       PLAYLIST_TYPE.test(type) ||
       (/\.m3u8$/i.test(target.pathname) && (/mpegurl/i.test(type) || !/^(?:video|audio)\//i.test(type)))
-    // `body` is not touched here: on the adapter path it is a stream of its
-    // own, and asking for it would leave nothing for `arrayBuffer`.
-    if (maybePlaylist && upstream.ok) {
-      let buffer = Buffer.from(await upstream.arrayBuffer())
-      const head = buffer.subarray(0, 64).toString('utf8').replace(/^\uFEFF/, '').trimStart()
-      if (head.startsWith('#EXTM3U')) {
+    let body = upstream.body
+    if (maybePlaylist && upstream.ok && body) {
+      const looked = await peek(body)
+      body = looked.rest
+      if (looked.head.toString('utf8').replace(/^\uFEFF/, '').trimStart().startsWith('#EXTM3U')) {
+        let playlist = looked.rest
         // A ranged request may have cut the playlist short; fetch it whole.
         if (upstream.status === 206) {
+          await looked.rest.return?.()
           const { range: _range, ...whole } = headers
           const full = await boundedFetch(target, { headers: whole, redirect: 'follow', localAddress })
-          if (full.ok) buffer = Buffer.from(await full.arrayBuffer())
+          if (!full.ok || !full.body) throw new Error(`Playlist: HTTP ${full.status}`)
+          playlist = full.body
         }
-        if (buffer.byteLength <= PLAYLIST_LIMIT) {
-          const rewritten = rewritePlaylist(buffer.toString('utf8'), upstream.url || target.href, referer ? { ref: referer } : {})
-          const body = Buffer.from(rewritten, 'utf8')
-          response.status(200)
-          response.setHeader('content-type', 'application/vnd.apple.mpegurl')
-          response.setHeader('content-length', String(body.byteLength))
-          response.setHeader('Cache-Control', 'no-store')
-          response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
-          response.end(body)
+        const text = await readUpTo(playlist, PLAYLIST_LIMIT)
+        if (!text) {
+          response.status(502).json({ error: 'upstream', message: 'Die Playlist ist zu gross.' })
           return
         }
+        const rewritten = Buffer.from(rewritePlaylist(text.toString('utf8'), upstream.url || target.href, referer ? { ref: referer } : {}), 'utf8')
+        response.status(200)
+        response.setHeader('content-type', 'application/vnd.apple.mpegurl')
+        response.setHeader('content-length', String(rewritten.byteLength))
+        response.setHeader('Content-Disposition', 'attachment')
+        response.setHeader('Cache-Control', 'no-store')
+        response.end(rewritten)
+        return
       }
       // Not a playlist after all: the bytes as they came.
-      response.status(upstream.status)
-      for (const header of ['content-type', 'content-range', 'accept-ranges', 'last-modified']) {
-        const value = upstream.headers.get(header)
-        if (value) response.setHeader(header, value)
-      }
-      response.setHeader('content-length', String(buffer.byteLength))
-      response.setHeader('Cache-Control', 'no-store')
-      response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
-      response.end(buffer)
-      return
     }
 
     response.status(upstream.status)
-    for (const header of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified']) {
-      const value = upstream.headers.get(header)
-      if (value) response.setHeader(header, value)
-    }
-    response.setHeader('Cache-Control', 'no-store')
-    // The page is cross-origin isolated; a subresource from it needs to say it
-    // is willing to be embedded there.
-    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+    passHeaders(upstream, response, ['content-length', 'content-range', 'accept-ranges', 'last-modified'])
 
-    if (!upstream.body) {
+    if (!body) {
       response.end()
       return
     }
@@ -196,10 +207,8 @@ export default async function handler(request, response) {
     // raised an error nobody listened for, and that ended the whole process —
     // in the app, the server inside it. Now only this answer is cut off, and
     // the page sees a short chunk it can ask for again.
-    const { Readable } = await import('node:stream')
-    const { pipeline } = await import('node:stream/promises')
     try {
-      await pipeline(Readable.fromWeb(upstream.body), response)
+      await pipeline(typeof body.getReader === 'function' ? Readable.fromWeb(body) : Readable.from(body), response)
     } catch {
       if (!response.writableEnded) response.destroy()
     }

@@ -1,0 +1,58 @@
+# Once a week, and whenever a lock file changes: are there known holes in what
+# Sondra is built from, and does the website still send its protective headers?
+# A failed run is the notice — GitHub mails it to the owner. Nothing is
+# changed here and no branch is made.
+
+name: Sicherheit
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - package-lock.json
+      - desktop/package-lock.json
+      - vercel.json
+      - .github/workflows/security.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+      # What is shipped must be clean; of what only builds, the serious ones count.
+      - name: Website
+        run: npm audit --omit=dev --audit-level=low && npm audit --audit-level=high
+      - name: Windows app
+        run: npm audit --prefix desktop --audit-level=high
+
+  website:
+    # Not right after a push: Vercel needs a moment, and an old answer would only confuse.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Headers of the website
+        run: |
+          set -euo pipefail
+          headers="$(curl -fsSIL --max-time 30 https://sondra.lizge.ch/ | tr 'A-Z' 'a-z')"
+          for one in "content-security-policy: .*script-src 'self'" "x-content-type-options: nosniff" "x-frame-options: deny" "referrer-policy:" "strict-transport-security:"; do
+            grep -q "$one" <<< "$headers" || { echo "::error::Der Website fehlt: $one"; exit 1; }
+          done
+          # A stream request from somewhere else gets nothing, and nothing says the signing secret is missing.
+          code="$(curl -s -o /tmp/answer -w '%{http_code}' --max-time 30 -H 'Origin: https://example.org' 'https://sondra.lizge.ch/api/stream?t=x')"
+          [ "$code" = 403 ] || { echo "::error::/api/stream antwortet einer fremden Seite mit $code"; exit 1; }
+          code="$(curl -s -o /tmp/answer -w '%{http_code}' --max-time 30 'https://sondra.lizge.ch/api/stream?t=x')"
+          [ "$code" != 503 ] || { echo "::error::In Vercel fehlt SONDRA_SECRET: Durchreichen geht nicht."; exit 1; }
+          echo "Kopfzeilen und Durchreiche in Ordnung."

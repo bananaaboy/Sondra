@@ -23,6 +23,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
+import { createJsonFile, createSealer } from '../desktop/files.mjs'
 import { createAnytype, PAGE_NAME } from '../desktop/anytype.mjs'
 
 let failures = 0
@@ -482,7 +483,7 @@ issueScoped = true
 validKey = SCOPED_KEY
 await call('challenge')
 check('Neu verbunden, nur für einen Space', await call('pair', 'challenge-1', CODE), { ok: true })
-const config = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'anytype.json'), 'utf8'))
+const config = () => createJsonFile(path.join(dataDir, 'anytype.json'), createSealer(vault)).read()
 check('Spaces: /v1 lehnt ab, /v2 nennt den freigegebenen', (await call('spaces')).spaces, [{ id: 'space-a', name: 'Privat' }])
 check('Ab jetzt /v2', config().api, 'v2')
 const v1Before = seen.v1Scoped

@@ -264,6 +264,14 @@ final class Bridge {
                 answer(reply, id, activity.edges());
                 break;
 
+            // --- The page's own key, wrapped by this phone's Keystore (1.3.13, DeviceKey.java) ---
+            case "device-key": {
+                String value = message.optString("value");
+                String done = "wrap".equals(message.optString("action")) ? DeviceKey.wrap(value) : DeviceKey.unwrap(value);
+                answer(reply, id, done != null ? new JSONObject().put("ok", true).put("value", done) : new JSONObject().put("ok", false).put("error", "keystore"));
+                break;
+            }
+
             // --- The PIN's data key, opened by a fingerprint (1.2.22, Fingerprint.java) ---
             case "fingerprint": {
                 String action = message.optString("action");

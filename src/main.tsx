@@ -2,13 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import './styles/theme.css'
-import { installVaultShim, setCopyHolders, vaultOpen, vaultSettings } from './lib/vault'
+import { installVaultShim, sealOldCopies, setCopyHolders, startDeviceKey, vaultOpen, vaultSettings } from './lib/vault'
 import { painted, watchCover } from './lib/privacyCover'
 import { watchScrolling } from './lib/scrolling'
 
 // Before any module reads the Merkliste or „Lesen“: guarded keys are sealed and opened from here on (1.2.21, PIN).
 installVaultShim()
-setCopyHolders(() => Promise.all([import('./lib/gallery'), import('./lib/mangaCache'), import('./lib/lesenStore'), import('./lib/sondraDb')]))
+setCopyHolders(() => Promise.all([import('./lib/gallery'), import('./lib/mangaCache'), import('./lib/lesenStore'), import('./lib/sondraDb'), import('./lib/sessionStore'), import('./lib/adbKey')]))
 watchCover()
 watchScrolling()
 
@@ -35,16 +35,36 @@ async function boot(): Promise<void> {
   )
 }
 
-// Only „Alles sperren“ stands before the page; otherwise Sondra starts and the locked tabs ask themselves (`VaultGate`).
-if (vaultOpen() || vaultSettings()?.scope === 'tabs') {
-  void boot()
-  painted()
-} else
-  void import('./components/LockScreen').then(({ LockScreen }) => {
+/** What a version before 1.3.13 left readable beside `localStorage` — once, when the page has had its start. */
+function sealTheRest(): void {
+  const idle = window.requestIdleCallback ?? ((job: () => void) => setTimeout(job, 1))
+  setTimeout(() => idle(() => void sealOldCopies()), 6000)
+}
+
+async function start(): Promise<void> {
+  // This device's key first (1.3.13): everything below reads what it seals.
+  if ((await startDeviceKey()) === 'lost') {
+    const { LostKey } = await import('./components/LostKey')
     root.render(
       <StrictMode>
-        <LockScreen onOpen={() => void boot()} />
+        <LostKey />
       </StrictMode>,
     )
     painted()
-  })
+    return
+  }
+  // Only „Alles sperren“ stands before the page; otherwise Sondra starts and the locked tabs ask themselves (`VaultGate`).
+  if (vaultOpen() || vaultSettings()?.scope === 'tabs') {
+    void boot().then(sealTheRest)
+    painted()
+    return
+  }
+  const { LockScreen } = await import('./components/LockScreen')
+  root.render(
+    <StrictMode>
+      <LockScreen onOpen={() => void boot().then(sealTheRest)} />
+    </StrictMode>,
+  )
+  painted()
+}
+void start()

@@ -382,7 +382,7 @@ check('„Geräte“ ohne Drive: zuerst anmelden; dieses Gerät ohne PIN', (awai
 // The PIN, set in the window itself — and a half-typed entry gone when the window is put away.
 await nav('pin')
 await sheet.getByRole('button', { name: 'PIN festlegen' }).click()
-for (const digit of '2580') await sheet.getByRole('button', { name: digit, exact: true }).click()
+for (const digit of '258013') await sheet.getByRole('button', { name: digit, exact: true }).click()
 await page.keyboard.press('Escape')
 await page.waitForTimeout(400)
 await page.locator('footer').getByRole('button', { name: 'Einstellungen' }).click()
@@ -390,14 +390,14 @@ await sheet.waitFor()
 await nav('pin')
 check('Über die Fusszeile geht dasselbe Fenster auf, und eine halbe PIN-Eingabe ist weg', (await sheet.getByRole('button', { name: 'PIN festlegen' }).count()) === 1 && (await sheet.locator('[data-pin-pad]').count()) === 0)
 await sheet.getByRole('button', { name: 'PIN festlegen' }).click()
-for (const digit of '2580') await sheet.getByRole('button', { name: digit, exact: true }).click()
+for (const digit of '258013') await sheet.getByRole('button', { name: digit, exact: true }).click()
 await sheet.getByRole('button', { name: 'Weiter' }).click()
-for (const digit of '2580') await sheet.getByRole('button', { name: digit, exact: true }).click()
+for (const digit of '258013') await sheet.getByRole('button', { name: digit, exact: true }).click()
 await sheet.getByText('PIN festgelegt').waitFor({ timeout: 20_000 })
 check('Der PIN lässt sich in den Einstellungen festlegen', (await page.evaluate(() => localStorage.getItem('sondra:sperre'))) !== null && (await sheet.getByRole('button', { name: 'PIN entfernen' }).count()) === 1)
 check('Ohne Drive: „Auf allen Geräten“ geht nicht und sagt warum', (await sheet.getByRole('radio', { name: 'Auf allen Geräten' }).isDisabled()) && (await sheet.getByText('Für alle Geräte muss Google Drive verbunden sein.').count()) === 1)
 await sheet.getByRole('button', { name: 'PIN entfernen' }).click()
-for (const digit of '2580') await sheet.getByRole('button', { name: digit, exact: true }).click()
+for (const digit of '258013') await sheet.getByRole('button', { name: digit, exact: true }).click()
 await sheet.getByText('PIN entfernt').waitFor({ timeout: 20_000 })
 check('… und wieder entfernen', (await page.evaluate(() => localStorage.getItem('sondra:sperre'))) === null)
 
@@ -521,6 +521,8 @@ check(
     (await backup.locator('[data-backup-import]').isVisible()),
 )
 
+check('Die Sicherung wird von Anfang an mit einem Passwort verschlüsselt', (await backup.getByRole('switch', { name: 'Mit Passwort verschlüsseln' }).getAttribute('aria-checked')) === 'true' && (await backup.locator('[data-backup-export]').isDisabled()))
+await backup.getByRole('switch', { name: 'Mit Passwort verschlüsseln' }).click()
 const [plainDl] = await Promise.all([
   sbPage.waitForEvent('download'),
   backup.locator('[data-backup-export]').click(),
@@ -539,8 +541,8 @@ check(
   plainName,
 )
 
-await backup.getByRole('switch', { name: 'Mit Passwort oder PIN verschlüsseln' }).click()
-await backup.locator('[data-backup-export-password]').fill('geheim123')
+await backup.getByRole('switch', { name: 'Mit Passwort verschlüsseln' }).click()
+await backup.locator('[data-backup-export-password]').fill('geheim-12345')
 const [encDl] = await Promise.all([
   sbPage.waitForEvent('download'),
   backup.locator('[data-backup-export]').click(),
@@ -589,7 +591,7 @@ check(
   errorText,
 )
 
-await backup.locator('[data-backup-unlock-password]').fill('geheim123')
+await backup.locator('[data-backup-unlock-password]').fill('geheim-12345')
 await backup.locator('[data-backup-unlock]').click()
 const preview = backup.locator('[data-backup-preview]')
 await preview.waitFor({ state: 'visible', timeout: 15_000 })
@@ -707,19 +709,19 @@ check('Ein Schalter und eine Pille geben je ein kurzes Antippen ans Handy', got.
 await phoneNav('pin')
 await phoneSheet.getByRole('button', { name: 'PIN festlegen' }).click()
 await phone.evaluate(() => (window.__haptics.length = 0))
-for (const digit of '1470') {
+for (const digit of '147025') {
   await phoneSheet.getByRole('button', { name: digit, exact: true }).click()
   await phone.waitForTimeout(40)
 }
 got = await buzzes()
-check('Jede Taste des PIN-Felds gibt ein Antippen', got.filter((kind) => kind === 'tap').length === 4, got.join(','))
+check('Jede Taste des PIN-Felds gibt ein Antippen', got.filter((kind) => kind === 'tap').length === 6, got.join(','))
 await phoneSheet.getByRole('button', { name: 'Weiter' }).click()
-for (const digit of '1471') await phoneSheet.getByRole('button', { name: digit, exact: true }).click()
+for (const digit of '147026') await phoneSheet.getByRole('button', { name: digit, exact: true }).click()
 await phoneSheet.getByText('nicht gleich').waitFor({ timeout: 5_000 })
 check('Zwei verschiedene Eingaben: das Handy sagt „falsch“', (await buzzes()).includes('error'))
-for (const digit of '1470') await phoneSheet.getByRole('button', { name: digit, exact: true }).click()
+for (const digit of '147025') await phoneSheet.getByRole('button', { name: digit, exact: true }).click()
 await phoneSheet.getByRole('button', { name: 'Weiter' }).click()
-for (const digit of '1470') await phoneSheet.getByRole('button', { name: digit, exact: true }).click()
+for (const digit of '147025') await phoneSheet.getByRole('button', { name: digit, exact: true }).click()
 await phoneSheet.getByText('PIN festgelegt').waitFor({ timeout: 20_000 })
 check('… und beim Festlegen „geschafft“', (await buzzes()).includes('success'))
 

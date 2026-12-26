@@ -57,7 +57,7 @@ const rawGallery = () =>
       }),
   )
 let raw = await rawGallery()
-check('Ohne Sperre liegt die Galerie offen da', raw.includes('Quarzordner') && raw.includes('PNG'))
+check('Auch ohne Sperre liegt die Galerie nie lesbar da (Schlüssel dieses Geräts)', raw.length > 100 && !raw.includes('Quarzordner') && !raw.includes('PNG') && !raw.includes('Mondordner-bild'), raw.slice(0, 120))
 
 // From a page that never opened the gallery: what lies in it is sealed all the same.
 await go('umwandeln')
@@ -85,8 +85,8 @@ raw = await rawGallery()
 check('Mit Sperre: Bilder und Ordnernamen der Galerie verschlüsselt', !raw.includes('Quarzordner') && !raw.includes('PNG') && !raw.includes('Mondordner-bild'), raw.slice(0, 120))
 
 await on('downloads').click()
-await page.waitForFunction(() => !localStorage['sondra:download_history'].includes('Verlaufstitel'), null, { timeout: 5000 }).catch(() => undefined)
-check('„Herunterladen: Verlauf“ dazugenommen: gleich versiegelt', (await page.evaluate(() => localStorage['sondra:download_history'])).startsWith('§S1:'))
+await page.waitForFunction(() => localStorage['sondra:download_history'].startsWith('§S'), null, { timeout: 5000 }).catch(() => undefined)
+check('„Herunterladen: Verlauf“ dazugenommen: gleich versiegelt', (await page.evaluate(() => localStorage['sondra:download_history'])).startsWith('§S'))
 await page.keyboard.press('Escape')
 
 await go('galerie')

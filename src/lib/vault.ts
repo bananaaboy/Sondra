@@ -1,4 +1,9 @@
 /**
+ * Two layers of sealing (1.3.13). **This device's key** (`deviceKey.ts`) seals everything Sondra keeps here, always,
+ * without asking anybody: every `sondra:` key but the few read before it is open (`OPEN_KEYS`), the copies in
+ * IndexedDB and in the Windows app's files, the pictures, the last session. **The lock** — what the rest of this
+ * comment is about — seals what its parts cover with a key that lies nowhere, instead of the device's.
+ *
  * The PIN (1.2.21: „einen PIN-Schutz einrichten, damit die Daten für Merkliste, Lesen und so geladen werden dürfen …
  * lokales Passwort, sicher, nicht einfach so lesbar und umgehbar … serverless“).
  *
@@ -34,16 +39,22 @@
  * after wrong tries is a courtesy, not a lock. A forgotten PIN leaves only one way: deleting what it guarded here.
  */
 
-import { xchacha20poly1305 } from '@noble/ciphers/chacha.js'
 import { ANDROID_BRIDGE } from './android'
+import { DEVICE_RECORD, dropBrowserKey, markMoved, openDeviceKey, type DeviceKeyKind } from './deviceKey'
+import { b64, dense, openRaw, random, sealRaw, unb64, undense } from './sealing'
 
 const META = 'sondra:sperre'
 const FAILS = 'sondra:sperre:fehl'
 const SCOPE_NEWS = 'sondra:sperre:umgestellt'
-/** Marks a sealed value in `localStorage` and in the copies of „Lesen“. */
-const TEXT_MARK = '§S1:'
+/**
+ * Marks of a sealed value: whose key (S: the lock's, G: this device's) and how it is written — 1 in base 64 (the copies
+ * beside `localStorage`, and everything from before 1.3.13), 2 dense (`localStorage`, where characters are counted).
+ */
+const MARKS = { lock: ['§S1:', '§S2:'], device: ['§G1:', '§G2:'] } as const
 /** The first 16 bytes of a sealed database. */
-const BYTES_MARK = new TextEncoder().encode('SondraSperre1\0\0\0')
+const BYTES_MARKS = { lock: new TextEncoder().encode('SondraSperre1\0\0\0'), device: new TextEncoder().encode('SondraGeraet1\0\0\0') } as const
+/** Whose key seals something. */
+export type SealedBy = keyof typeof MARKS
 const ROUNDS = 600_000
 
 /** `tabs`: the chosen parts (`areas`); `all`: Sondra as a whole. */
@@ -54,6 +65,12 @@ export const VAULT_AREAS: readonly VaultArea[] = ['lists', 'gallery', 'folder', 
 export const DEFAULT_AREAS: readonly VaultArea[] = ['lists', 'gallery', 'folder', 'devices']
 /** A pattern is the row of its dots, 1–9 from the top left („1478“), and derived like a PIN. */
 export type VaultMethod = 'pin' | 'password' | 'pattern'
+
+/**
+ * How long something new must be (1.3.13; four of anything before). Four digits are ten thousand tries, four dots 1 624:
+ * a program is through with them in an hour. What is shorter goes on opening, and Sondra says so (`weak`).
+ */
+export const LEAST: Record<VaultMethod, number> = { pin: 6, pattern: 6, password: 8 }
 
 export interface VaultMeta {
   v: 1
@@ -83,6 +100,8 @@ export interface VaultMeta {
    * with the others, wrapped by the same PIN, and `at` says which change of it this is.
    */
   shared?: { at: number }
+  /** Which data key this record wraps (1.3.13), without saying anything about it. */
+  kid?: string
 }
 
 /**
@@ -113,6 +132,8 @@ const LISTS = [
   // Where „Lesen“ was left (1.3.3): the series names itself in its id.
   'sondra:lesestelle',
   'sondra:archiv',
+  // The keys the account's lists in Drive were sealed with (1.3.13).
+  'sondra:drive:siegel',
 ]
 const PREFIXES = ['sondra:lesen:', 'sondra:comick:']
 /** The keys of each part. `null`: guarded only when all of Sondra is locked — Drive works beside locked tabs. */
@@ -128,8 +149,13 @@ const KEY_AREA = new Map<string, VaultArea | null>([
   ['sondra:abspielen:vorspann', 'player'],
   ['sondra:download_history', 'downloads'],
   ['sondra:download_plan', 'downloads'],
+  ['sondra:spiegeln:schluessel', 'phone'],
   ['sondra:drive:token', null],
 ])
+/** Read before the device's key is open, or needed to open it; nothing private stands in them. */
+const OPEN_KEYS = new Set(['sondra:theme', META, FAILS, SCOPE_NEWS, DEVICE_RECORD])
+/** Every key this device's own key seals when the lock does not (1.3.13). */
+const isOwn = (key: string): boolean => key.startsWith('sondra:') && !OPEN_KEYS.has(key)
 /** Wrapped by the lock whatever its parts are: the key of the sealed pictures and of the Tresor (`vaultFiles.ts`). */
 export const FILE_KEY = 'sondra:dateischluessel'
 
@@ -150,33 +176,16 @@ export function isGuarded(key: string): boolean {
   if (area === undefined) return false
   return area === null ? scopeNow === 'all' : covers(area)
 }
-/** Whether a key may lie sealed: one of a part whose switch may just have moved. */
-const mayBeSealed = (key: string): boolean => key === FILE_KEY || areaOfKey(key) !== undefined
 
-/* -- Bytes and text ------------------------------------------------------------------------------------- */
-
-const b64 = (bytes: Uint8Array): string => {
-  let text = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(text)
-}
-const unb64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
-const random = (n: number) => crypto.getRandomValues(new Uint8Array(n))
+/* -- The keys ---------------------------------------------------------------------------------------------- */
 
 /** The data key, from unlocking (or setting the PIN) until the page goes. Never stored. */
 let dataKey: Uint8Array | null = null
-
-function sealRaw(key: Uint8Array, plain: Uint8Array): Uint8Array {
-  const nonce = random(24)
-  const sealed = xchacha20poly1305(key, nonce).encrypt(plain)
-  const out = new Uint8Array(24 + sealed.length)
-  out.set(nonce)
-  out.set(sealed, 24)
-  return out
-}
-function openRaw(key: Uint8Array, data: Uint8Array): Uint8Array {
-  return xchacha20poly1305(key, data.subarray(0, 24)).decrypt(data.subarray(24))
-}
+/** This device's own key (1.3.13), from the start of the page on; null where the browser keeps none. */
+let baseKey: Uint8Array | null = null
+let baseKind: DeviceKeyKind | null = null
+/** What keeps this device's key: the system (Windows, Android), the browser, or nothing. */
+export const deviceKeyKind = (): DeviceKeyKind | null => baseKind
 
 /** Whether a PIN is set on this device. */
 export function vaultSet(): boolean {
@@ -269,6 +278,11 @@ function opened(key: Uint8Array): void {
     if (raw && meta.scope !== 'all') raw.set.call(localStorage, SCOPE_NEWS, '1')
     cover({ scope: meta.scope ?? 'tabs', areas: [...DEFAULT_AREAS] })
   }
+  // A lock from before 1.3.13 did not say which key it wraps.
+  if (meta && !meta.kid) void keyId(key).then((kid) => {
+    const now = readMeta()
+    if (now && !now.kid && dataKey === key) writeMeta({ ...now, kid })
+  })
   if (!before) readAgain()
   publish()
   if (joins) void resealCopies('files')
@@ -342,7 +356,7 @@ export function closePrivate(): void {
 function cover({ scope, areas }: { scope: VaultScope; areas: readonly VaultArea[] }): boolean {
   const meta = readMeta()
   if (!meta || !dataKey || !raw) return false
-  const keys = storedKeys(mayBeSealed)
+  const keys = storedKeys(isOwn)
   const was = new Map(keys.map((key) => [key, isGuarded(key)]))
   writeMeta({ ...meta, scope, areas: VAULT_AREAS.filter((area) => areas.includes(area)) })
   for (const key of keys) {
@@ -351,7 +365,7 @@ function cover({ scope, areas }: { scope: VaultScope; areas: readonly VaultArea[
     const plain = stored === null ? null : openWith(stored)
     if (plain === null) continue
     try {
-      raw.set.call(localStorage, key, isGuarded(key) ? sealWith(plain) : plain)
+      raw.set.call(localStorage, key, formOf(key, plain))
     } catch {
       raw.remove.call(localStorage, key)
     }
@@ -379,52 +393,79 @@ export function scopeNewsSeen(): void {
   if (raw) raw.remove.call(localStorage, SCOPE_NEWS)
 }
 
-/** Text sealed with the data key when a PIN is set and given; as it is otherwise. */
-function sealWith(value: string): string {
-  if (!dataKey) return value
-  return TEXT_MARK + b64(sealRaw(dataKey, new TextEncoder().encode(value)))
+const written = (by: SealedBy, key: Uint8Array, value: string, tight: boolean): string => {
+  const sealed = sealRaw(key, new TextEncoder().encode(value))
+  return MARKS[by][tight ? 1 : 0] + (tight ? dense(sealed) : b64(sealed))
 }
-/** The same for a copy of Merkliste or „Lesen“: plain when the lock does not cover them. */
-export const sealText = (value: string): string => (covers('lists') ? sealWith(value) : value)
+/** A value of `localStorage` as it is to lie there: under the lock, under this device's key, or as it is. */
+function formOf(key: string, value: string): string {
+  if (dataKey && isGuarded(key)) return written('lock', dataKey, value, true)
+  return baseKey && isOwn(key) ? written('device', baseKey, value, true) : value
+}
+/** Text for a copy of Merkliste or „Lesen“ beside `localStorage` (IndexedDB, the Windows app's files). */
+export function sealText(value: string): string {
+  if (dataKey && covers('lists')) return written('lock', dataKey, value, false)
+  return baseKey ? written('device', baseKey, value, false) : value
+}
+/** The keys that may open what `by` sealed: while the lock's changes (`adoptShared`), the one before it too. */
+const keysOf = (by: SealedBy): Uint8Array[] => (by === 'lock' ? [dataKey, openingKey] : [baseKey]).filter((key): key is Uint8Array => key !== null)
+const markOf = (value: string): { by: SealedBy; tight: boolean } | null => {
+  if (value[0] !== '§') return null
+  const mark = value.slice(0, 4)
+  for (const by of ['lock', 'device'] as const) {
+    const at = (MARKS[by] as readonly string[]).indexOf(mark)
+    if (at >= 0) return { by, tight: at === 1 }
+  }
+  return null
+}
 /** Plain text from a sealed value (null where it cannot be opened), or the value itself when it was never sealed. */
 export const openText = (value: string): string | null => openWith(value)
 function openWith(value: string): string | null {
-  if (!value.startsWith(TEXT_MARK)) return value
-  // While the data key changes (`adoptShared`), what was sealed with the old one still opens.
-  for (const key of [dataKey, openingKey]) {
-    if (!key) continue
+  const mark = markOf(value)
+  if (!mark) return value
+  for (const key of keysOf(mark.by)) {
     try {
-      return new TextDecoder().decode(openRaw(key, unb64(value.slice(TEXT_MARK.length))))
+      return new TextDecoder().decode(openRaw(key, mark.tight ? undense(value.slice(4)) : unb64(value.slice(4))))
     } catch {
       // the other key, if there is one
     }
   }
   return null
 }
-export const isSealedText = (value: string) => value.startsWith(TEXT_MARK)
+export const isSealedText = (value: string) => markOf(value) !== null
 
-/** Bytes (the SQLite database) sealed behind a mark of their own; as they are without a PIN. */
+/** Bytes (the SQLite database) sealed behind a mark of their own; as they are without any key. */
 export function sealBytes(bytes: Uint8Array): Uint8Array {
-  if (!dataKey || !covers('lists')) return bytes
-  const sealed = sealRaw(dataKey, bytes)
-  const out = new Uint8Array(BYTES_MARK.length + sealed.length)
-  out.set(BYTES_MARK)
-  out.set(sealed, BYTES_MARK.length)
+  const by: SealedBy = dataKey && covers('lists') ? 'lock' : 'device'
+  const key = by === 'lock' ? dataKey : baseKey
+  if (!key) return bytes
+  const mark = BYTES_MARKS[by]
+  const sealed = sealRaw(key, bytes)
+  const out = new Uint8Array(mark.length + sealed.length)
+  out.set(mark)
+  out.set(sealed, mark.length)
   return out
 }
 export function openBytes(bytes: Uint8Array): Uint8Array | null {
-  const marked = bytes.length > BYTES_MARK.length && BYTES_MARK.every((b, i) => bytes[i] === b)
-  if (!marked) return bytes
-  for (const key of [dataKey, openingKey]) {
-    if (!key) continue
-    try {
-      return openRaw(key, bytes.subarray(BYTES_MARK.length))
-    } catch {
-      // the other key, if there is one
+  for (const by of ['lock', 'device'] as const) {
+    const mark = BYTES_MARKS[by]
+    if (bytes.length <= mark.length || !mark.every((b, i) => bytes[i] === b)) continue
+    for (const key of keysOf(by)) {
+      try {
+        return openRaw(key, bytes.subarray(mark.length))
+      } catch {
+        // the other key, if there is one
+      }
     }
+    return null
   }
-  return null
+  return bytes
 }
+/**
+ * Whose key seals the pictures and files of a part now (`vaultFiles.ts`): the lock's where it covers the part, this
+ * device's everywhere else, nobody's in a browser that keeps none.
+ */
+export const sealedBy = (area: VaultArea): SealedBy | null => (seals(area) ? 'lock' : baseKey ? 'device' : null)
 
 /* -- localStorage, guarded ------------------------------------------------------------------------------------ */
 
@@ -475,7 +516,7 @@ export function installVaultShim(): void {
     })
   }
   Storage.prototype.getItem = function (this: Storage, key: string) {
-    if (!isLocal(this) || !mayBeSealed(String(key))) return raw.get.call(this, key)
+    if (!isLocal(this) || !isOwn(String(key))) return raw.get.call(this, key)
     const name = String(key)
     if (plainCache.has(name)) return plainCache.get(name) ?? null
     const stored = raw.get.call(this, name)
@@ -486,14 +527,11 @@ export function installVaultShim(): void {
   }
   Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
     const name = String(key)
-    if (!isLocal(this) || !isGuarded(name) || !dataKey) {
-      // Locked: what lies there is sealed and was not read — nothing goes over it.
-      if (isLocal(this) && isGuarded(name) && lockedNow()) return
-      plainCache.delete(name)
-      return raw.set.call(this, key, value)
-    }
+    if (!isLocal(this) || !isOwn(name)) return raw.set.call(this, key, value)
+    // Locked: what lies there is sealed and was not read — nothing goes over it.
+    if (isGuarded(name) && lockedNow()) return
     const text = String(value)
-    raw.set.call(this, name, sealWith(text))
+    raw.set.call(this, name, formOf(name, text))
     plainCache.set(name, text)
   }
   Storage.prototype.removeItem = function (this: Storage, key: string) {
@@ -502,6 +540,78 @@ export function installVaultShim(): void {
       plainCache.delete(String(key))
     }
     return raw.remove.call(this, key)
+  }
+}
+
+/**
+ * Opens this device's key and seals with it whatever still lies readable (1.3.13) — before anything reads, so
+ * `main.tsx` waits for it. What was readable is from a version before, from a page of one that is still open, or was
+ * put there by hand. `lost`: something is sealed here that this device can no longer open; nothing is touched.
+ */
+export async function startDeviceKey(): Promise<'ready' | 'none' | 'lost'> {
+  if (!raw) return 'none'
+  const sealed = () => storedKeys(isOwn).some((key) => markOf(raw.get.call(localStorage, key) ?? '')?.by === 'device')
+  // Whatever goes wrong: where something lies sealed, Sondra must not start as if there were nothing.
+  const answer = await openDeviceKey(rawStore, sealed).catch(() => (sealed() ? ({ state: 'lost', kind: 'browser' } as const) : ({ state: 'none' } as const)))
+  if (answer.state !== 'ready') {
+    baseKind = answer.state === 'lost' ? answer.kind : null
+    return answer.state
+  }
+  baseKey = answer.key
+  baseKind = answer.kind
+  copiesMoved = answer.moved
+  plainCache.clear()
+  takeCover(readMeta())
+  // The lock's own record under the system's key: whoever copies the storage cannot even begin to try PINs on it.
+  const meta = readMeta()
+  if (meta) writeMeta(meta)
+  for (const key of storedKeys(isOwn)) {
+    const stored = raw.get.call(localStorage, key)
+    // Of a locked part it waits for the lock: what is guarded was sealed when the lock was set.
+    if (stored === null || markOf(stored) || (isGuarded(key) && lockedNow())) continue
+    try {
+      raw.set.call(localStorage, key, formOf(key, stored))
+    } catch {
+      // No room even for this: as it was.
+    }
+  }
+  publish()
+  return 'ready'
+}
+const rawStore = {
+  get: (key: string) => (raw ? raw.get.call(localStorage, key) : null),
+  set: (key: string, value: string) => void raw?.set.call(localStorage, key, value),
+}
+let copiesMoved = true
+/** Once after an update from before 1.3.13: the copies beside `localStorage`, the pictures and the last session, sealed. */
+export async function sealOldCopies(): Promise<void> {
+  if (!baseKey || copiesMoved) return
+  copiesMoved = true
+  if (await resealCopies()) markMoved(rawStore)
+}
+/** The device's key is gone for good: what it sealed goes, and Sondra starts anew (`LostKey.tsx`). */
+export async function startAnew(): Promise<void> {
+  if (!raw) return
+  // What the lock sealed opens with the lock, as long as its record can be read.
+  const kept = readMeta()
+  if (kept) takeCover(kept)
+  const stays = (area: VaultArea) => kept !== null && covers(area)
+  for (const key of storedKeys(isOwn)) if (!kept || markOf(raw.get.call(localStorage, key) ?? '')?.by !== 'lock') raw.remove.call(localStorage, key)
+  if (!kept) for (const key of [META, FAILS, SCOPE_NEWS]) raw.remove.call(localStorage, key)
+  await dropDatabases(['sondra-sitzung', ...(stays('gallery') ? [] : ['sondra-galerie']), ...(stays('lists') ? [] : ['sondra-lesen-cache', 'sondra-lesen-daten', 'sondra-datenbank']), ...(kept ? [] : ['sondra-tresor'])])
+  await dropBrowserKey()
+  raw.remove.call(localStorage, DEVICE_RECORD)
+}
+async function dropDatabases(names: string[]): Promise<void> {
+  for (const name of names) {
+    await new Promise<void>((resolve) => {
+      try {
+        const request = indexedDB.deleteDatabase(name)
+        request.onsuccess = request.onerror = request.onblocked = () => resolve()
+      } catch {
+        resolve()
+      }
+    })
   }
 }
 
@@ -521,7 +631,8 @@ function storedKeys(take: (key: string) => boolean): string[] {
 
 function readMeta(): VaultMeta | null {
   try {
-    const text = raw ? raw.get.call(localStorage, META) : localStorage.getItem(META)
+    const lying = raw ? raw.get.call(localStorage, META) : localStorage.getItem(META)
+    const text = lying && openWith(lying)
     const meta = text ? (JSON.parse(text) as VaultMeta) : null
     return meta && meta.v === 1 && typeof meta.salt === 'string' && typeof meta.wrapped === 'string' ? meta : null
   } catch {
@@ -535,7 +646,9 @@ function takeCover(meta: VaultMeta | null): void {
 function writeMeta(meta: VaultMeta | null): void {
   if (!raw) return
   takeCover(meta)
-  if (meta) raw.set.call(localStorage, META, JSON.stringify(meta))
+  // Only where the system keeps the device's key: a browser's lies in the same profile, and must not be one more thing
+  // the lock can be lost with.
+  if (meta) raw.set.call(localStorage, META, baseKey && baseKind !== 'browser' ? written('device', baseKey, JSON.stringify(meta), false) : JSON.stringify(meta))
   else raw.remove.call(localStorage, META)
 }
 
@@ -553,7 +666,7 @@ async function wrap(pin: string, key: Uint8Array, idle: number, method: VaultMet
   both.set(wrapped, 12)
   const digits = /^\d+$/.test(pin)
   // A pattern keeps no length: how many dots it has is part of what is not said.
-  return { v: 1, rounds: ROUNDS, salt: b64(salt), wrapped: b64(both), idle, digits, method, ...(digits && method === 'pin' ? { length: pin.length } : {}) }
+  return { v: 1, rounds: ROUNDS, salt: b64(salt), wrapped: b64(both), idle, digits, method, kid: await keyId(key), ...(digits && method === 'pin' ? { length: pin.length } : {}) }
 }
 async function unwrap(pin: string, meta: VaultMeta): Promise<Uint8Array | null> {
   try {
@@ -628,24 +741,26 @@ export interface VaultSettings {
   scope: VaultScope
   areas: VaultArea[]
   flip: boolean
+  /** Shorter than what is asked for today (`LEAST`). */
+  weak: boolean
 }
 
 /** The settings of the PIN, when one is set. */
 export function vaultSettings(): VaultSettings | null {
   const meta = readMeta()
-  return meta ? { method: methodOf(meta), scope: meta.scope ?? 'all', areas: [...(meta.areas ?? DEFAULT_AREAS)], flip: meta.flip === true, idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null, shared: meta.shared?.at ?? null } : null
+  return meta ? { method: methodOf(meta), scope: meta.scope ?? 'all', areas: [...(meta.areas ?? DEFAULT_AREAS)], flip: meta.flip === true, idle: meta.idle, digits: meta.digits === true, length: meta.digits && meta.length ? meta.length : null, bio: meta.bio?.kind ?? null, shared: meta.shared?.at ?? null, weak: meta.digits === true && (meta.length ?? Infinity) < LEAST[methodOf(meta)] } : null
 }
 
 /* -- One PIN for every device (1.3.1, the Drive side in `vaultShare.ts`) ------------------------------------- */
 
 /** What travels to Drive: the wrapped key and how to unwrap it — never the fingerprint's copy, which is this device's. */
-export type SharedLock = Pick<VaultMeta, 'v' | 'rounds' | 'salt' | 'wrapped' | 'digits' | 'length' | 'method'>
+export type SharedLock = Pick<VaultMeta, 'v' | 'rounds' | 'salt' | 'wrapped' | 'digits' | 'length' | 'method' | 'kid'>
 
 /** This device's PIN as the others take it; null without a PIN. */
 export function lockToShare(): SharedLock | null {
   const meta = readMeta()
   if (!meta) return null
-  return { v: 1, rounds: meta.rounds, salt: meta.salt, wrapped: meta.wrapped, method: methodOf(meta), ...(meta.digits ? { digits: true } : {}), ...(meta.length ? { length: meta.length } : {}) }
+  return { v: 1, rounds: meta.rounds, salt: meta.salt, wrapped: meta.wrapped, method: methodOf(meta), ...(meta.digits ? { digits: true } : {}), ...(meta.length ? { length: meta.length } : {}), ...(meta.kid ? { kid: meta.kid } : {}) }
 }
 
 /** Marks the PIN as shared (at `at`) or as this device's own again. */
@@ -660,11 +775,72 @@ export function markShared(at: number | null): void {
 /**
  * The PIN of the account was changed on another device: the same data key, wrapped anew — taken over as it is.
  * Only for a device that shares it already (its data key is that key); the fingerprint's copy stays good.
+ *
+ * `other`: the record wraps another key — the lock was taken away and a new one set while this device was not looking.
+ * Taken over like a changed PIN, it would leave everything here sealed with a key nobody has any more (before 1.3.13
+ * it did). This device then keeps its own lock, and the account's is offered. `later`: that cannot be told while locked.
  */
-export function takeSharedChange(lock: SharedLock, at: number): void {
+export async function takeSharedChange(lock: SharedLock, at: number): Promise<'taken' | 'other' | 'later'> {
   const meta = readMeta()
-  if (!meta?.shared) return
-  writeMeta({ ...meta, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, digits: lock.digits === true, method: methodOf(lock), ...(lock.length ? { length: lock.length } : { length: undefined }), shared: { at } })
+  if (!meta?.shared) return 'taken'
+  if (lock.kid) {
+    const mine = meta.kid ?? (dataKey ? await keyId(dataKey) : null)
+    if (!mine) return 'later'
+    if (mine !== lock.kid) {
+      markShared(null)
+      return 'other'
+    }
+  }
+  writeMeta({ ...meta, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, digits: lock.digits === true, method: methodOf(lock), ...(lock.length ? { length: lock.length } : { length: undefined }), ...(lock.kid ? { kid: lock.kid } : {}), shared: { at } })
+  return 'taken'
+}
+
+/* -- The key for the account's lists in Drive (1.3.13, `driveSeal.ts`) ---------------------------------------- */
+
+async function derived(key: Uint8Array, what: string, bits: number): Promise<Uint8Array> {
+  const base = await crypto.subtle.importKey('raw', key as BufferSource, 'HKDF', false, ['deriveBits'])
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode(what) }, base, bits))
+}
+const hex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+/** A name for a data key that says nothing about it: two locks with the same one wrap the same key. */
+const keyId = async (key: Uint8Array): Promise<string> => hex(await derived(key, 'sondra-kennung', 64))
+
+export interface AccountKey {
+  id: string
+  key: Uint8Array
+}
+const DRIVE_KEYS = 'sondra:drive:siegel'
+let account: { from: Uint8Array; made: AccountKey } | null = null
+/** What this device's lists in Drive are sealed with now: null without a lock for all devices, and while it is shut. */
+export async function accountKey(): Promise<AccountKey | null> {
+  if (!dataKey || !readMeta()?.shared) return null
+  if (account?.from !== dataKey) {
+    const from = dataKey
+    account = { from, made: { id: await keyId(from), key: await derived(from, 'sondra-drive-listen', 256) } }
+    if (from !== dataKey) return null
+  }
+  const { made } = account
+  const known = keptKeys()
+  if (known[0]?.id !== made.id) {
+    try {
+      localStorage.setItem(DRIVE_KEYS, JSON.stringify([made, ...known.filter((entry) => entry.id !== made.id)].slice(0, 4).map(({ id, key }) => ({ id, key: b64(key) }))))
+    } catch {
+      // Then it is known as long as the lock is.
+    }
+  }
+  return made
+}
+function keptKeys(): AccountKey[] {
+  try {
+    return (JSON.parse(localStorage.getItem(DRIVE_KEYS) ?? '[]') as { id: string; key: string }[]).map(({ id, key }) => ({ id, key: unb64(key) }))
+  } catch {
+    return []
+  }
+}
+/** That one, and those of before: what was sealed with them can still be opened, and laid down anew. */
+export function accountKeysKnown(): AccountKey[] {
+  const now = account && dataKey === account.from ? [account.made] : []
+  return [...now, ...keptKeys().filter((entry) => entry.id !== now[0]?.id)]
 }
 
 /**
@@ -687,11 +863,11 @@ export async function adoptShared(pin: string, lock: SharedLock, at: number): Pr
   dataKey = key
   scopeNow = scope
   areasNow = new Set(areas)
-  const next: VaultMeta = { v: 1, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, idle, scope, areas, ...(flip ? { flip } : {}), method: methodOf(lock), digits: lock.digits === true, ...(lock.length ? { length: lock.length } : {}), shared: { at } }
+  const next: VaultMeta = { v: 1, rounds: lock.rounds, salt: lock.salt, wrapped: lock.wrapped, idle, scope, areas, ...(flip ? { flip } : {}), method: methodOf(lock), digits: lock.digits === true, ...(lock.length ? { length: lock.length } : {}), kid: await keyId(key), shared: { at } }
   // The way to the key lies there before anything is sealed with it.
   if (!old) writeMeta(next)
   try {
-    rewriteLocal(old)
+    rewriteLocal()
     await resealCopies()
   } finally {
     openingKey = null
@@ -712,7 +888,7 @@ export async function dropPinOpen(): Promise<boolean> {
   dataKey = null
   openingKey = key
   try {
-    rewriteLocal(key)
+    rewriteLocal()
     await resealCopies()
   } finally {
     // The record goes first: between the two nothing may count as locked, or what is written then would be dropped.
@@ -760,29 +936,27 @@ let loadHolders: () => Promise<unknown> = async () => undefined
 export function setCopyHolders(load: () => Promise<unknown>): void {
   loadHolders = load
 }
-async function resealCopies(only?: Reseal): Promise<void> {
-  await loadHolders().catch(() => undefined)
-  for (const [job, kind] of resealers) if (!only || kind === only) await job().catch((error) => console.error('Sperre: eine Kopie liess sich nicht neu schreiben', error))
+async function resealCopies(only?: Reseal): Promise<boolean> {
+  let all = true
+  await loadHolders().catch(() => (all = false))
+  for (const [job, kind] of resealers)
+    if (!only || kind === only)
+      await job().catch((error) => {
+        all = false
+        console.error('Sperre: eine Kopie liess sich nicht neu schreiben', error)
+      })
+  return all
 }
 
-/** Rewrites every guarded key of `localStorage` as the vault now says (sealed with a data key, plain without). */
-function rewriteLocal(from: Uint8Array | null): void {
+/** Rewrites every guarded key of `localStorage` as the vault now says: under the lock's key, or under this device's. */
+function rewriteLocal(): void {
   if (!raw) return
   for (const key of guardedKeys()) {
     const stored = raw.get.call(localStorage, key)
-    if (stored === null) continue
-    let plain: string | null = stored
-    if (isSealedText(stored)) {
-      if (!from) continue
-      try {
-        plain = new TextDecoder().decode(openRaw(from, unb64(stored.slice(TEXT_MARK.length))))
-      } catch {
-        plain = null
-      }
-    }
+    const plain = stored === null ? null : openWith(stored)
     if (plain === null) continue
     try {
-      raw.set.call(localStorage, key, sealWith(plain))
+      raw.set.call(localStorage, key, formOf(key, plain))
     } catch {
       if (key === FILE_KEY) continue
       // Too big for this browser once sealed: the copy in IndexedDB (sealed below) stays.
@@ -807,7 +981,7 @@ export async function setPin(pin: string, idle = 0, { method, scope = 'tabs', ar
   writeMeta({ ...meta, scope: before?.scope ?? scope, areas: before?.areas ?? [...areas], ...(before?.flip ? { flip: true } : {}), ...(before?.bio ? { bio: before.bio } : {}), ...(before?.shared ? { shared: before.shared } : {}) })
   publish()
   if (fresh) {
-    rewriteLocal(null)
+    rewriteLocal()
     await resealCopies()
   }
 }
@@ -826,7 +1000,7 @@ export async function removePin(pin: string): Promise<boolean> {
   dataKey = null
   openingKey = key
   try {
-    rewriteLocal(key)
+    rewriteLocal()
     await resealCopies()
   } finally {
     writeMeta(null)
@@ -852,16 +1026,7 @@ export async function forgetAll(): Promise<void> {
   await loadHolders().catch(() => undefined)
   const lists = covers('lists')
   for (const key of guardedKeys()) raw.remove.call(localStorage, key)
-  for (const name of ['sondra-tresor', ...(lists ? ['sondra-lesen-daten', 'sondra-datenbank'] : [])]) {
-    await new Promise<void>((resolve) => {
-      try {
-        const request = indexedDB.deleteDatabase(name)
-        request.onsuccess = request.onerror = request.onblocked = () => resolve()
-      } catch {
-        resolve()
-      }
-    })
-  }
+  await dropDatabases(['sondra-tresor', ...(lists ? ['sondra-lesen-daten', 'sondra-datenbank'] : [])])
   for (const job of forgetters) await job().catch(() => undefined)
   await forgetFingerprint()
   writeMeta(null)

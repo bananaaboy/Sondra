@@ -1,4 +1,11 @@
-# Netlify / Cloudflare Pages — enables SharedArrayBuffer (cross-origin isolation)
+# Netlify / Cloudflare Pages: the same headers as vercel.json (cross-origin isolation for SharedArrayBuffer, and what
+# keeps foreign code out of the page). `npm run verify:security` compares the two.
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: credentialless
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), geolocation=(), payment=(), serial=(), hid=(), bluetooth=(), browsing-topics=()
+  Strict-Transport-Security: max-age=63072000
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data: https: http://127.0.0.1:* http://localhost:*; media-src 'self' blob: data: https: http://127.0.0.1:* http://localhost:*; connect-src 'self' blob: data: https: http://127.0.0.1:* http://localhost:*; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'

@@ -6,6 +6,9 @@
  * file, never stores a URL, and never sees what the browser does next.
  */
 
+import os from 'node:os'
+
+import { turnedAway } from './_gate.js'
 import {
   allowedTarget,
   hasProvider,
@@ -17,6 +20,7 @@ import {
 import {
   ANIWORLD_LANGUAGE_CODES,
   DEFAULT_USER_AGENT,
+  boundedFetch,
   checkAniworldOnlineUpdates,
   extractDirectMedia,
   extractGenericUrlMetadata,
@@ -145,12 +149,12 @@ export async function probe(target) {
     Accept: '*/*',
   }
   try {
-    const head = await fetch(target, { method: 'HEAD', redirect: 'follow', headers })
+    const head = await boundedFetch(target, { method: 'HEAD', redirect: 'follow', headers })
     if (head.ok && head.headers.get('content-type')) return head
   } catch {
     // Fall through to the ranged GET below.
   }
-  const ranged = await fetch(target, {
+  const ranged = await boundedFetch(target, {
     method: 'GET',
     redirect: 'follow',
     headers: { ...headers, Range: 'bytes=0-0' },
@@ -218,7 +222,12 @@ export function missed(address, report = {}) {
   }
 }
 
+/** The adapter the person chose in the app: an address of this machine, or none. */
+const ownAddress = (wanted) =>
+  typeof wanted === 'string' && Object.values(os.networkInterfaces()).some((list) => list?.some((entry) => entry.address === wanted)) ? wanted : undefined
+
 export default async function handler(request, response) {
+  if (turnedAway(request, response, 'resolve', 120)) return
   if (request.method !== 'POST') {
     response.status(405).json({ error: 'method', message: 'Nur POST.' })
     return
@@ -251,7 +260,7 @@ export default async function handler(request, response) {
   response.setHeader('Cache-Control', 'no-store')
 
   const targetStr = target.toString()
-  const localAddress = body.bindAddress || process.env.SONDRA_BIND_ADDRESS || undefined
+  const localAddress = ownAddress(body.bindAddress) || process.env.SONDRA_BIND_ADDRESS || undefined
 
   // Release calendar import / refresh (AniWorld, SerienStream, AniList, LiveChart, .ics)
   if (body.calendar || request.query?.calendar) {
@@ -518,7 +527,7 @@ export default async function handler(request, response) {
    */
   if (isPodcastOrRssUrl(targetStr)) {
     try {
-      const feedRes = await fetch(targetStr, {
+      const feedRes = await boundedFetch(targetStr, {
         headers: {
           'user-agent': DEFAULT_USER_AGENT,
           accept: 'application/rss+xml, application/xml, text/xml, text/plain, */*',
@@ -565,7 +574,7 @@ export default async function handler(request, response) {
     if (!mediaTarget || !probed.ok || !(looksLikeMedia(type, mediaTarget, disposition) || isHlsAnswer(type, mediaTarget))) {
       if (type.includes('xml') || type.includes('rss') || type.includes('atom') || target.pathname.endsWith('.xml') || target.pathname.endsWith('.rss')) {
         try {
-          const feedRes = await fetch(target.toString(), {
+          const feedRes = await boundedFetch(target.toString(), {
             headers: {
               'User-Agent': DEFAULT_USER_AGENT,
               accept: 'application/rss+xml, application/xml, text/xml, */*',

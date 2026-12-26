@@ -7,10 +7,9 @@
  *
  * - It listens on 127.0.0.1, not on every interface. A program somebody
  *   installed should not quietly become a proxy for the whole network.
- * - `SONDRA_SECRET` is drawn fresh at every start unless one is set. The
- *   deployment falls back to a constant, which is fine for a website nobody
- *   can see the environment of and pointless on a machine where the constant
- *   is in the program.
+ * - It answers its own page and nobody else (`origin.mjs`): every website open
+ *   in a browser on this computer can reach 127.0.0.1, too.
+ * - `SONDRA_SECRET` is drawn fresh at every start unless one is set.
  */
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -21,6 +20,12 @@ import https from 'node:https'
 import os from 'node:os'
 import path from 'node:path'
 
+import { harmlessType, wouldRun } from '../api/_gate.js'
+import { boundedFetch } from '../api/extractors.js'
+import { createJsonFile, createSealer } from './files.mjs'
+import { protect } from './headers.mjs'
+import { isOwnRequest, namesThisServer } from './origin.mjs'
+import { findProgram } from './programs.mjs'
 import { cleanSegment, pathParts, WebdavError } from './webdav.mjs'
 
 const HOST = '127.0.0.1'
@@ -34,8 +39,8 @@ function findNativeFfmpeg(dataDir) {
   const candidates = [
     process.env.SONDRA_FFMPEG,
     dataDir ? path.join(dataDir, 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg') : null,
-    process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg',
-  ].filter(Boolean)
+    findProgram('ffmpeg'),
+  ].filter((file) => file && path.isAbsolute(file) && fs.existsSync(file))
 
   for (const bin of candidates) {
     try {
@@ -112,22 +117,37 @@ function rewriteArgsForGpu(rawArgs, gpuEncoder) {
   return cleaned
 }
 
+/**
+ * Whether an argument stays inside the job's own folder: names of files there, numbers, filters. A full path, a way up
+ * or an address (`http:`, `concat:`, `file:` …) is none of what the page asks for, and FFmpeg would read or write there.
+ */
+export const staysInside = (arg) =>
+  !/(?:^|[=,;:'"|[\]\s])(?:[\\/]|[A-Za-z]:[\\/]|~[\\/])/.test(arg) &&
+  !/(?:^|[\\/=:|])\.\.(?:[\\/]|$)/.test(arg) &&
+  !/(?:^|[=,'"|])(?:https?|ftps?|sftp|rtmp\w*|rtsp|rtp|srtp?|tcp|udp|tls|unix|ipfs|ipns|gopher|data|file|concatf?|subfile|crypto|async|cache|pipe|fd|tee|md5|hls|mms\w*|icecast|libssh|smb|amqp|zmq|prompeg|bluray|dvd):/i.test(arg)
+
 async function runNativeFfmpeg(bin, payload) {
+  const rawArgs = Array.isArray(payload.args) ? payload.args.map(String) : []
+  if (!rawArgs.every(staysInside)) return { ok: false, code: -1, logs: ['Nicht erlaubt: eine Angabe führt aus dem Arbeitsordner hinaus.'] }
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sondra-ff-'))
+  /** A name of the page's as a file in the work folder, or null when it leads out of it. */
+  const inWork = (name) => {
+    const full = path.resolve(workDir, '.' + path.posix.normalize('/' + String(name).replace(/\\/g, '/')))
+    return full.startsWith(workDir + path.sep) ? full : null
+  }
   try {
     const folders = Array.isArray(payload.folders) ? payload.folders : []
     for (const folder of folders) {
-      const targetDir = path.resolve(workDir, '.' + path.posix.normalize('/' + String(folder)))
-      if (targetDir.startsWith(workDir)) fs.mkdirSync(targetDir, { recursive: true })
+      const targetDir = inWork(folder)
+      if (targetDir) fs.mkdirSync(targetDir, { recursive: true })
     }
     const input = payload.input && typeof payload.input === 'object' ? payload.input : {}
     for (const [name, b64] of Object.entries(input)) {
-      const safePath = path.resolve(workDir, '.' + path.posix.normalize('/' + String(name)))
-      if (!safePath.startsWith(workDir)) continue
+      const safePath = inWork(name)
+      if (!safePath) continue
       fs.mkdirSync(path.dirname(safePath), { recursive: true })
       fs.writeFileSync(safePath, Buffer.from(String(b64), 'base64'))
     }
-    const rawArgs = Array.isArray(payload.args) ? payload.args.map(String) : []
     const gpuEncoder = payload.useGpu !== false ? detectGpuEncoder(bin) : null
     const gpuArgs = gpuEncoder ? rewriteArgsForGpu(rawArgs, gpuEncoder) : null
 
@@ -172,8 +192,8 @@ async function runNativeFfmpeg(bin, payload) {
     const outputNames = Array.isArray(payload.output) ? payload.output.map(String) : []
     const files = {}
     for (const outName of outputNames) {
-      const safeOut = path.resolve(workDir, '.' + path.posix.normalize('/' + outName))
-      if (safeOut.startsWith(workDir) && fs.existsSync(safeOut)) {
+      const safeOut = inWork(outName)
+      if (safeOut && fs.existsSync(safeOut)) {
         files[outName] = fs.readFileSync(safeOut).toString('base64')
       }
     }
@@ -254,6 +274,23 @@ const MEDIA = {
  * page fetches them like any other response — no copy through IPC, and a
  * video of several gigabytes streams rather than crossing in one message.
  */
+/**
+ * What Windows would run on a double click. A link that calls itself a film and is a program gets one more ending, so
+ * that opening it from the downloads folder asks what to do instead of doing it.
+ */
+const RUNS = /\.(?:exe|com|scr|pif|cpl|msi|msix|msixbundle|appx|appxbundle|appinstaller|msp|mst|bat|cmd|ps1|psm1|psd1|vbs?|vbe|jse?|wsf|wsh|wsc|sct|hta|lnk|url|scf|reg|inf|jar|jnlp|gadget|application|appref-ms|chm|hlp|iso|img|vhdx?|dll|sys|ocx|xll|library-ms|search-ms|settingcontent-ms|desktop)$/i
+export const quietName = (name) => (RUNS.test(name) ? `${name}.download` : name)
+
+/** Windows' own mark for „came from the internet“, as a browser sets it. */
+function markFromInternet(file) {
+  if (process.platform !== 'win32') return
+  try {
+    fs.writeFileSync(`${file}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n')
+  } catch {
+    // A share or a stick that knows no such mark.
+  }
+}
+
 const offered = new Map()
 const OFFER_FOR_MS = 10 * 60 * 1000
 
@@ -280,12 +317,13 @@ function serveOffered(token, request, response, onError) {
   try {
     size = fs.statSync(entry.file).size
   } catch (failure) {
-    onError?.(`Geöffnete Datei nicht lesbar: ${entry.file}: ${failure.message}`)
+    onError?.(`Geöffnete Datei nicht lesbar (${failure.code ?? 'Fehler'})`)
     response.statusCode = 404
     response.end()
     return
   }
   response.setHeader('content-type', MEDIA[path.extname(entry.file).toLowerCase()] ?? 'application/octet-stream')
+  response.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'; sandbox")
   response.setHeader('accept-ranges', 'bytes')
   response.setHeader('cache-control', 'no-store')
 
@@ -316,7 +354,7 @@ function serveOffered(token, request, response, onError) {
       }
       const stream = fs.createReadStream(entry.file, { start, end })
       stream.on('error', (failure) => {
-        onError?.(`Geöffnete Datei: ${entry.file}: ${failure.message}`)
+        onError?.(`Geöffnete Datei nicht lesbar (${failure.code ?? 'Fehler'})`)
         response.destroy()
       })
       request.on('close', () => stream.destroy())
@@ -333,7 +371,7 @@ function serveOffered(token, request, response, onError) {
   }
   const stream = fs.createReadStream(entry.file)
   stream.on('error', (failure) => {
-    onError?.(`Geöffnete Datei: ${entry.file}: ${failure.message}`)
+    onError?.(`Geöffnete Datei nicht lesbar (${failure.code ?? 'Fehler'})`)
     response.destroy()
   })
   request.on('close', () => stream.destroy())
@@ -347,7 +385,9 @@ function serveDriveMedia(fileId, url, request, response, onError) {
     response.end('Unauthorized')
     return
   }
-  const mimeType = url.searchParams.get('type') || 'application/octet-stream'
+  // The type stands in the address, so it is only believed where it cannot run.
+  const mimeType = harmlessType(url.searchParams.get('type'))
+  response.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'; sandbox")
   const knownSize = Number(url.searchParams.get('size')) || 0
   const range = request.headers.range || 'bytes=0-'
   const upstreamUrl = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`)
@@ -403,27 +443,23 @@ function serveDriveMedia(fileId, url, request, response, onError) {
   upReq.end()
 }
 
-export async function startServer({ root, port, dataDir, onError, webdav = null }) {
+export async function startServer({ root, port, dataDir, onError, webdav = null, settings = null }) {
   if (!fs.existsSync(path.join(root, 'index.html'))) {
     throw new Error(`Die Oberfläche fehlt: ${path.join(root, 'index.html')} gibt es nicht.`)
   }
 
-  const settingsFile = dataDir ? path.join(dataDir, 'herunterladen.json') : null
-  const readSettings = () => {
-    if (!settingsFile) return {}
+  // The app hands in its sealed settings (`files.mjs`), shared with the download service; a check starts without.
+  const file = settings ?? (dataDir ? createJsonFile(path.join(dataDir, 'herunterladen.json'), createSealer()) : null)
+  const readSettings = () => file?.read() ?? {}
+  const writeSettings = (patch) => {
     try {
-      return JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
-    } catch {
-      return {}
+      file?.patch(patch)
+    } catch (failure) {
+      onError?.(`Einstellungen nicht gespeichert: ${failure?.message ?? failure}`)
     }
   }
-  const writeSettings = (patch) => {
-    if (!settingsFile || !dataDir) return
-    try {
-      fs.mkdirSync(dataDir, { recursive: true })
-      fs.writeFileSync(settingsFile, JSON.stringify({ ...readSettings(), ...patch }, null, 2))
-    } catch {}
-  }
+  /** The adapters of this machine the downloads may go through; any other address is not taken. */
+  const isAdapter = (address) => Object.values(os.networkInterfaces()).some((list) => list?.some((entry) => entry.address === address && !entry.internal))
 
   const initialBind = readSettings().bindAddress
   if (initialBind && initialBind !== 'default') {
@@ -437,29 +473,31 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
   const { default: resolveFn } = await import('../api/resolve.js')
   const { default: streamFn } = await import('../api/stream.js')
 
-  /**
-   * True for a request that comes from this server's own page (or from a
-   * program that is no browser: curl, a test). The routes that write to disk
-   * or send to a WebDAV folder answer nobody else — a web page elsewhere can
-   * make a browser POST to 127.0.0.1, with a content type that needs no
-   * permission, and this server must not do its bidding.
-   */
-  const isOwnRequest = (request) => {
-    const site = request.headers['sec-fetch-site']
-    if (site && site !== 'same-origin' && site !== 'none') return false
-    const origin = request.headers.origin
-    if (!origin) return true
+  const ownPort = () => {
     const own = server.address()
-    return Boolean(own && typeof own === 'object') && (origin === `http://${HOST}:${own.port}` || origin === `http://localhost:${own.port}`)
+    return own && typeof own === 'object' ? own.port : 0
   }
+  const isOwn = (request) => isOwnRequest(request, ownPort())
 
   const server = http.createServer(async (request, response) => {
     const safeUrl = (request.url ?? '/').replace(/^\/{2,}/, '/')
     const url = new URL(safeUrl, 'http://localhost')
-    // The same two headers vercel.json sets: SharedArrayBuffer, and with it
-    // the multi-threaded FFmpeg core, depends on them.
-    response.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
-    response.setHeader('Cross-Origin-Embedder-Policy', 'credentialless')
+    // A name that is not this server's (a website pointing its own name here): nothing at all.
+    if (!namesThisServer(request, ownPort())) {
+      response.statusCode = 421
+      response.end()
+      return
+    }
+    // The headers of the website: SharedArrayBuffer, and with it the multi-threaded FFmpeg core, depends on two of
+    // them; the rest keeps foreign code out of the page.
+    protect(response, url.pathname)
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+
+    if (url.pathname.startsWith('/api/') && !isOwn(request)) {
+      adapt(request, response, url)
+      response.status(403).json({ ok: false, error: 'origin' })
+      return
+    }
 
     if (url.pathname === '/api/webdav-upload') {
       // Bytes the page already holds (a stream FFmpeg had to touch) to the
@@ -467,9 +505,7 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
       // folder the user entered in the app.
       adapt(request, response, url)
       try {
-        if (!isOwnRequest(request)) {
-          response.status(403).json({ ok: false, error: 'origin' })
-        } else if (request.method !== 'PUT') {
+        if (request.method !== 'PUT') {
           response.status(405).json({ ok: false, error: 'method' })
         } else if (!webdav?.isConfigured()) {
           response.status(409).json({ ok: false, error: 'webdav-not-configured' })
@@ -523,14 +559,14 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
           if (request.method === 'POST') {
             try {
               const parsed = request.body ? JSON.parse(request.body) : {}
-              chosen = parsed.bindAddress || 'default'
+              chosen = isAdapter(parsed.bindAddress) ? parsed.bindAddress : 'default'
             } catch {}
           }
           try {
             const forwardRes = await fetch('http://127.0.0.1:9000/adapters', {
               method: request.method,
               headers: { 'content-type': 'application/json' },
-              body: request.method === 'POST' ? request.body : undefined,
+              body: request.method === 'POST' ? JSON.stringify({ bindAddress: chosen ?? 'default' }) : undefined,
             })
             if (!forwardRes.ok) throw new Error(`downloader status ${forwardRes.status}`)
             const data = await forwardRes.json()
@@ -580,16 +616,10 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
             response.status(result.ok ? 200 : 422).json(result)
           }
         } else if (url.pathname === '/api/direct-save' && request.method === 'POST') {
-          if (!isOwnRequest(request)) {
-            response.status(403).json({ ok: false, error: 'origin' })
-            return
-          }
           const payload = request.body ? JSON.parse(request.body) : {}
-          const rawName = cleanSegment(payload.filename) || 'download.mp4'
-          const baseDir =
-            payload.targetDir ||
-            readSettings().downloadDir ||
-            path.join(os.homedir(), 'Downloads', 'Sondra')
+          const rawName = quietName(cleanSegment(payload.filename) || 'download.mp4')
+          // The folder is the one chosen in the app (a dialog, or typed in and checked there) — not one a request names.
+          const baseDir = readSettings().downloadDir || path.join(os.homedir(), 'Downloads', 'Sondra')
           // Never `..`, never an absolute start: a folder name is a name.
           const parts = pathParts(payload.subFolder)
           // „webdav“: the file also goes to the WebDAV folder, from the copy this
@@ -630,9 +660,13 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
             response.on('close', () => {
               if (!response.writableFinished) controller.abort()
             })
+            // Sondra's own two services answer on this machine; any other address goes the way of every download,
+            // which never leads into a private network (api/_net.js).
+            const own = [`http://${HOST}:${ownPort()}/api/stream?`, `http://localhost:${ownPort()}/api/stream?`, 'http://127.0.0.1:9000/tunnel?', 'http://localhost:9000/tunnel?'].some((start) => directUrl.startsWith(start))
+            const get = own ? fetch : boundedFetch
             const MULTIPART_CHUNK = 4 * 1024 * 1024
             const MULTIPART_WORKERS = 4
-            const upRes = await fetch(directUrl, {
+            const upRes = await get(directUrl, {
               headers: { range: `bytes=0-${MULTIPART_CHUNK - 1}` },
               signal: controller.signal,
             })
@@ -674,7 +708,7 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
                         if (!job) return
                         let partBuf = null
                         for (let attempt = 0; attempt < 3; attempt++) {
-                          const partRes = await fetch(directUrl, {
+                          const partRes = await get(directUrl, {
                             headers: { range: `bytes=${job.start}-${job.end}` },
                             signal: controller.signal,
                           })
@@ -731,6 +765,7 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
                 dropTemp()
                 throw err
               }
+              markFromInternet(destPath)
               let sent = null
               if (toWebdav) {
                 try {
@@ -778,6 +813,12 @@ export async function startServer({ root, port, dataDir, onError, webdav = null 
     }
 
     const handed = url.pathname.match(/^\/geoeffnet\/([\w-]+)$/)
+    // Files, never pages: opened by themselves or loaded as code they are turned away.
+    if ((handed || url.pathname.startsWith('/drive-media/')) && (!isOwn(request) || wouldRun(request))) {
+      response.statusCode = 403
+      response.end()
+      return
+    }
     if (handed) {
       serveOffered(handed[1], request, response, onError)
       return

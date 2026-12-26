@@ -1,5 +1,6 @@
 package ch.lizge.sondra.quellen
 
+import ch.lizge.sondra.DeviceKey
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Build
@@ -535,7 +536,7 @@ object MihonFolder {
     }
 
     private fun read(): List<QuellenDownloads.Kept> = runCatching {
-        StoreIndex.json.decodeFromString<List<QuellenDownloads.Kept>>(listFile.readText())
+        StoreIndex.json.decodeFromString<List<QuellenDownloads.Kept>>(DeviceKey.read(Quellen.app, listFile))
     }.getOrDefault(emptyList())
 
     /**
@@ -556,7 +557,7 @@ object MihonFolder {
             if (moved == null) left++
             moved ?: entry
         }
-        if (after != before) listFile.writeText(StoreIndex.json.encodeToString(after))
+        if (after != before) DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(after))
         if (left == 0) movedMarker.writeText("1")
         Log.i("SondraQuellen", "Umzug nach $MIHON: ${before.size - left} von ${before.size}")
     }
@@ -598,7 +599,7 @@ object MihonFolder {
     @Synchronized
     private fun remember(entry: QuellenDownloads.Kept) {
         val list = read().filterNot { it.path == entry.path } + entry
-        listFile.writeText(StoreIndex.json.encodeToString(list))
+        DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(list))
     }
 
     /** Sent straight to Drive (1.2.18): on the list as in Drive only — never on the phone, not loaded again. */
@@ -609,7 +610,7 @@ object MihonFolder {
 
     @Synchronized
     fun forget(path: String) {
-        listFile.writeText(StoreIndex.json.encodeToString(read().filterNot { it.path == path }))
+        DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(read().filterNot { it.path == path }))
     }
 
     /** `dir` and `name` relative to Download/Sondra/Lesen/downloads. A chapter only in Drive counts: it is not loaded again. */
@@ -644,7 +645,7 @@ object MihonFolder {
         // Written under „Nur Drive“ and still „Nur Drive“ now: a switch to „Handy und Drive“ before the upload keeps it.
         val leaves = !entry.keepOnPhone && QuellenSettings.get().place == "drive"
         if (entry.phone && leaves && removeLocal(entry)) next = next.copy(phone = false, uri = "")
-        listFile.writeText(StoreIndex.json.encodeToString(list.map { if (it.path == path) next else it }))
+        DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(list.map { if (it.path == path) next else it }))
         return !next.phone
     }
 
@@ -660,7 +661,7 @@ object MihonFolder {
                 entry.copy(phone = false, uri = "")
             } else entry
         }
-        if (count > 0) listFile.writeText(StoreIndex.json.encodeToString(list))
+        if (count > 0) DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(list))
         return count to bytes
     }
 
@@ -680,7 +681,7 @@ object MihonFolder {
                 next.copy(phone = false, uri = "")
             } else next
         }
-        listFile.writeText(StoreIndex.json.encodeToString(list))
+        DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(list))
         return removed
     }
 
@@ -741,7 +742,7 @@ object MihonFolder {
         val added = found.filterKeys { it !in listed }.map { (path, file) ->
             QuellenDownloads.Kept(path, file.first, file.second, System.currentTimeMillis(), keepOnPhone = keep)
         }
-        if (fixed > 0 || added.isNotEmpty()) listFile.writeText(StoreIndex.json.encodeToString(next + added))
+        if (fixed > 0 || added.isNotEmpty()) DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(next + added))
         return fixed to added.size
     }
 
@@ -827,7 +828,7 @@ object MihonFolder {
         val listed = next.map { it.path }.toHashSet()
         val added = files.filter { (path, _) -> path.startsWith(prefix) && path.startsWith("downloads/") && path !in listed && (path.endsWith(".cbz") || path.endsWith("/cover.jpg")) }
             .map { (path, size) -> QuellenDownloads.Kept(path, "", size, System.currentTimeMillis(), phone = false, drive = true, keepOnPhone = false) }
-        if (changed > 0 || added.isNotEmpty()) listFile.writeText(StoreIndex.json.encodeToString(next + added))
+        if (changed > 0 || added.isNotEmpty()) DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(next + added))
         return changed + added.size
     }
 
@@ -863,7 +864,7 @@ object MihonFolder {
                 if (entry.drive) entry.copy(phone = false, uri = "") else null
             }
         }
-        listFile.writeText(StoreIndex.json.encodeToString(list))
+        DeviceKey.write(Quellen.app, listFile, StoreIndex.json.encodeToString(list))
         return deleted to failed
     }
 

@@ -16,6 +16,7 @@
  */
 
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
@@ -68,6 +69,7 @@ const target = args[args.indexOf('--') + 1] ?? ''
 if (args[0] === '--version') { process.stdout.write('2099.01.01\\n'); process.exit(0) }
 if (target.includes('nicht-da')) { process.stderr.write('ERROR: [generic] Video unavailable\\n'); process.exit(1) }
 if (target.includes('privat')) { process.stderr.write('ERROR: Private video. Sign in if you have been granted access\\n'); process.exit(1) }
+if (target.includes('zertifikat') && !args.includes('no-certifi')) { process.stderr.write('ERROR: [generic] Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate\\n'); process.exit(1) }
 if (args.includes('-J')) { process.stdout.write(${JSON.stringify(JSON.stringify(info))}); process.exit(0) }
 if (args.includes('-f')) { process.stdout.write(${JSON.stringify(PAYLOAD)}); process.exit(0) }
 process.stderr.write('ERROR: unerwarteter Aufruf\\n'); process.exit(2)
@@ -116,6 +118,11 @@ async function main() {
     const foreign = await fetch(base, { headers: { origin: 'https://fremde-seite.example' } })
     check('fremde Seite: 403', foreign.status === 403, String(foreign.status))
 
+    const viaPicture = await fetch(base, { headers: { 'sec-fetch-site': 'cross-site' } })
+    check('fremde Seite ohne „Origin“: 403', viaPicture.status === 403, String(viaPicture.status))
+    const renamed = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/', headers: { host: 'fremde-seite.example' } }, (reply) => resolve(reply.resume().statusCode)))
+    check('unter fremdem Namen: 403', renamed === 403, String(renamed))
+
     // 3. Resolving a plain address: probe, pick 720p progressive, tunnel.
     const resolved = await post({ url: TARGET, videoQuality: '1080' })
     const answer = await resolved.json()
@@ -125,6 +132,7 @@ async function main() {
 
     const calls = fs.readFileSync(callLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
     const probeCall = calls.find((args) => args.includes('-J'))
+    check('yt-dlp prüft Zertifikate', calls.every((args) => !args.includes('--no-check-certificates')))
     check('Formatprobe mit -J für die Adresse', Boolean(probeCall) && probeCall.at(-1) === TARGET, JSON.stringify(probeCall))
 
     // 4. The tunnel delivers what the stand-in wrote, with the exact length.
@@ -140,6 +148,12 @@ async function main() {
       .map((line) => JSON.parse(line))
       .find((args) => args.includes('-f'))
     check('Übertragung mit dem gewählten Format', transferCall?.[transferCall.indexOf('-f') + 1] === 'p720', JSON.stringify(transferCall))
+
+    // A certificate yt-dlp's own list does not know: once more with the system's list, never without a check.
+    fs.writeFileSync(callLog, '')
+    await post({ url: 'https://media.example.test/zertifikat.mp4' })
+    const tried = fs.readFileSync(callLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((args) => args.includes('-J'))
+    check('unbekanntes Zertifikat: zweiter Versuch mit der Liste des Systems', tried.length === 2 && tried[1].includes('no-certifi') && !tried[1].includes('--no-check-certificates'), JSON.stringify(tried))
 
     // 5. Errors come back as codes the page can explain.
     const missing = await (await post({ url: 'https://media.example.test/nicht-da.mp4' })).json()
@@ -159,13 +173,14 @@ async function main() {
     check('Adapterliste enthält Standard', Array.isArray(adaptersBody?.adapters) && adaptersBody.adapters.some((a) => a.id === 'default'))
 
     process.env.SONDRA_TEST_STUB = '1'
+    const own = adaptersBody.adapters.find((a) => a.address)?.address ?? 'default'
     const setAdapterRes = await fetch(`${base}adapters`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: ORIGIN },
-      body: JSON.stringify({ bindAddress: '192.168.43.123' }),
+      body: JSON.stringify({ bindAddress: own }),
     })
     const setAdapterBody = await setAdapterRes.json()
-    check('Adapter setzen: 200', setAdapterRes.status === 200 && setAdapterBody?.selected === '192.168.43.123')
+    check('Adapter setzen: 200', setAdapterRes.status === 200 && setAdapterBody?.selected === own)
 
     check('keine Rückfragen an die Person', asked.length === 0, asked.join(', '))
   } finally {

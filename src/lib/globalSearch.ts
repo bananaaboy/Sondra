@@ -472,7 +472,7 @@ export const SETTINGS_ENTRIES: readonly SettingsSearchEntry[] = [
     title: 'Speicher',
     subtitle: 'Was wie viel Platz braucht, und aufräumen',
     shape: 'cookie4',
-    keywords: ['speicher', 'speicherplatz', 'platz', 'aufräumen', 'löschen', 'cache', 'leeren', 'grösse', 'modelle', 'voll', 'einstellungen'],
+    keywords: ['speicher', 'speicherplatz', 'platz', 'aufräumen', 'löschen', 'cache', 'leeren', 'grösse', 'modelle', 'voll', 'verschlüsselung', 'verschlüsselt', 'schlüssel', 'einstellungen'],
   },
   {
     part: 'ueber',

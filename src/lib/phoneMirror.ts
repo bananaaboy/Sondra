@@ -15,7 +15,6 @@
  */
 
 import { Adb, AdbDaemonTransport } from '@yume-chan/adb'
-import AdbWebCredentialStore from '@yume-chan/adb-credential-web'
 import { AdbDaemonWebUsbDevice, AdbDaemonWebUsbDeviceManager } from '@yume-chan/adb-daemon-webusb'
 import { AdbScrcpyClient, AdbScrcpyExitedError, AdbScrcpyOptions3_3_3 } from '@yume-chan/adb-scrcpy'
 import {
@@ -27,6 +26,7 @@ import {
 } from '@yume-chan/scrcpy'
 import { WebCodecsVideoDecoder, WebGLVideoFrameRenderer } from '@yume-chan/scrcpy-decoder-webcodecs'
 
+import { SealedAdbKeys } from './adbKey'
 import { HID_KEYBOARD_ID, HidKeyboard, KEYBOARD_REPORT_DESCRIPTOR } from './hidKeyboard'
 import { IN_ANDROID_APP } from './desktop'
 import { PhoneAudio, canPlayPhoneAudio } from './phoneAudio'
@@ -212,9 +212,9 @@ export async function startMirror({ canvas, quality, sound, onStep, onAbort }: M
     const transport = await AdbDaemonTransport.authenticate({
       serial: device.serial,
       connection,
-      // Created here, kept in IndexedDB ("Tango") on this computer: it is what
+      // Created here, kept sealed on this computer (`adbKey.ts`): it is what
       // makes "Immer von diesem Computer zulassen" on the phone stick.
-      credentialStore: new AdbWebCredentialStore('Sondra'),
+      credentialStore: new SealedAdbKeys(),
     })
     adb = new Adb(transport)
 

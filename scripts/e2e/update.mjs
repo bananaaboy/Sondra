@@ -1,0 +1,209 @@
+// From an old version to this one (1.3.13): what 1.3.12 left on the device lay readable — the lists, the sign-ins, the
+// gallery, the last session, the covers of „Lesen“, the key a mirrored phone knows this computer by — and its service
+// worker kept whatever `/api/stream` had passed on. After the first start all of it is sealed with this device's key,
+// Sondra reads everything as before, and the old caches are gone. Then: the key is lost, comes back, is lost for good.
+// The old state is laid down on a page of the same address that runs none of Sondra (`lizenz.html`).
+import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+
+const browser = await launch()
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+const page = await context.newPage()
+const errors = []
+page.on('pageerror', (e) => {
+  if (!harmless(e)) errors.push(String(e))
+})
+
+/** Words that stand in the old state and must not be readable anywhere afterwards. */
+const SECRETS = ['Frieren', 'Berserk', 'geheimes-token', 'Mein Bild', 'Urlaubsfilm', 'ADB-SCHLUESSEL']
+
+/** Everything of this address as it lies there: `localStorage` past the shim, every database, every blob. */
+const readable = () =>
+  page.evaluate(async (secrets) => {
+    const found = []
+    const look = (where, text) => {
+      for (const word of secrets) if (text.includes(word)) found.push(`${where}: ${word}`)
+    }
+    for (const key of Object.keys(localStorage)) look(key, `${key} ${localStorage[key]}`)
+    const walk = async (where, value) => {
+      if (typeof value === 'string') look(where, value)
+      else if (value instanceof Blob) look(where, new TextDecoder('latin1').decode(await value.arrayBuffer()))
+      else if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) look(where, new TextDecoder('latin1').decode(value))
+      else if (value && typeof value === 'object' && !(value instanceof CryptoKey)) for (const [name, inner] of Object.entries(value)) await walk(`${where}.${name}`, inner)
+    }
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open(name)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      for (const store of db.objectStoreNames) {
+        const all = await new Promise((resolve) => {
+          const rows = []
+          const request = db.transaction(store).objectStore(store).openCursor()
+          request.onsuccess = () => {
+            const at = request.result
+            if (!at) return resolve(rows)
+            rows.push([String(at.key), at.value])
+            at.continue()
+          }
+          request.onerror = () => resolve(rows)
+        })
+        for (const [key, value] of all) {
+          look(`${name}/${store}`, key)
+          await walk(`${name}/${store}/${key.slice(0, 12)}`, value)
+        }
+      }
+      db.close()
+    }
+    return found
+  }, SECRETS)
+const until = async (test, ms = 30_000) => {
+  const end = Date.now() + ms
+  let last = await test()
+  while (!last && Date.now() < end) {
+    await page.waitForTimeout(400)
+    last = await test()
+  }
+  return last
+}
+
+/* -- What 1.3.12 left ------------------------------------------------------------------------------------------------ */
+await page.goto(`${BASE}lizenz.html`)
+await page.evaluate(async () => {
+  const put = (key, value) => localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value))
+  const now = Date.now()
+  put('sondra:theme', 'light')
+  put('sondra:saved_links', [{ id: 'm1', title: 'Frieren', url: '', status: 'watching', seasons: [{ number: 1, episodes: 28 }], season: 1, episode: 5, watched: { 1: [1, 2, 3, 4] }, updatedAt: now }])
+  put('sondra:lesen:stand', { 'berserk\u0000Kapitel 1': { page: 3, pages: 20, read: false, at: now, title: 'Berserk' } })
+  put('sondra:comick', { access: 'geheimes-token-comick', refresh: 'geheimes-token-2', expiresAt: now + 3600_000 })
+  put('sondra:drive:token', { token: 'geheimes-token-drive', expiresAt: now - 1000 })
+  put('sondra:abspielen:stellen', { 'Frieren S01E05.mkv|1234': 600 })
+  const make = (name, version, build, fill) =>
+    new Promise((resolve, reject) => {
+      const request = indexedDB.open(name, version)
+      request.onupgradeneeded = () => build(request.result)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction([...db.objectStoreNames], 'readwrite')
+        fill(tx)
+        tx.oncomplete = () => (db.close(), resolve())
+        tx.onerror = () => reject(tx.error)
+      }
+    })
+  const canvas = new OffscreenCanvas(60, 90)
+  const paint = canvas.getContext('2d')
+  paint.fillStyle = '#c33'
+  paint.fillRect(0, 0, 60, 90)
+  const picture = await canvas.convertToBlob({ type: 'image/png' })
+  // Bytes behind the picture's end: every reader ignores them, and here they show whether the file lies readable.
+  const marked = new Blob([picture, 'Mein Bild'], { type: 'image/png' })
+  await make(
+    'sondra-galerie',
+    1,
+    (db) => (db.createObjectStore('folders', { keyPath: 'id' }), db.createObjectStore('images', { keyPath: 'id' }).createIndex('folder', 'folder')),
+    (tx) => {
+      tx.objectStore('folders').put({ id: 'screenshots', name: 'Screenshots', kind: 'app', createdAt: 0 })
+      tx.objectStore('images').put({ id: 'b1', folder: 'screenshots', name: 'Mein Bild.png', blob: marked, thumb: marked, width: 60, height: 90, createdAt: now, from: 'Berserk' })
+    },
+  )
+  await make(
+    'sondra-sitzung',
+    1,
+    (db) => (db.createObjectStore('assets', { keyPath: 'key' }).createIndex('session', 'session'), db.createObjectStore('sessions', { keyPath: 'id' })),
+    (tx) => {
+      tx.objectStore('sessions').put({ id: 's1', updatedAt: now, activeAssetId: 'a1', count: 1, bytes: 20 })
+      tx.objectStore('assets').put({ key: 's1/a1', session: 's1', id: 'a1', name: 'Urlaubsfilm.txt', mime: 'text/plain', kind: 'other', sizeBytes: 20, durationSeconds: null, origin: 'import', createdAt: now, order: 0, bytes: new Blob(['Urlaubsfilm, Zeile 1']) })
+    },
+  )
+  await make(
+    'sondra-lesen-cache',
+    2,
+    (db) => ['scans', 'covers', 'dates'].forEach((name) => db.createObjectStore(name)),
+    (tx) => {
+      tx.objectStore('scans').put({ paths: ['Berserk/Kapitel 1.cbz'], truncated: false, at: now }, 'device:Manga')
+      tx.objectStore('covers').put({ blob: marked, at: now }, 'Berserk')
+    },
+  )
+  await make('sondra-lesen-daten', 1, (db) => db.createObjectStore('werte'), (tx) => tx.objectStore('werte').put({ value: '{"alt":"Berserk"}', at: now - 5000 }, 'sondra:lesen:serien'))
+  await make('Tango', 1, (db) => db.createObjectStore('Authentication', { autoIncrement: true }), (tx) => tx.objectStore('Authentication').add(new TextEncoder().encode('ADB-SCHLUESSEL')))
+  const old = await caches.open('sondra-v1.3.12')
+  await old.put('/api/stream?u=film', new Response('<script>alert(1)</script>', { headers: { 'Content-Type': 'text/html' } }))
+  await (await caches.open('transformers-cache')).put('/modell', new Response('Modell'))
+})
+check('Der Stand von 1.3.12 liegt da, lesbar', new Set((await readable()).map((entry) => entry.split(': ')[1])).size === SECRETS.length, String(await readable()).slice(0, 300))
+
+/* -- The first start of this version ---------------------------------------------------------------------------------- */
+await page.goto(`${BASE}#merkliste`)
+const panel = page.locator('[role="tabpanel"]')
+await panel.getByText('Frieren').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+check('Nach dem Update: die Merkliste ist da, ohne Frage', await panel.getByText('Frieren').first().isVisible())
+const lying = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sondra:') && !/^§[GS]\d:/.test(localStorage[key])))
+check('… im Speicher des Browsers liegt sofort alles verschlüsselt', lying.every((key) => ['sondra:theme', 'sondra:geraeteschluessel'].includes(key)), lying.join(', '))
+check('… und der Schlüssel dazu nur eingewickelt', await page.evaluate(() => { const record = JSON.parse(localStorage['sondra:geraeteschluessel']); return record.kind === 'browser' && record.wrapped.length > 60 }))
+const left = await until(async () => (await readable()).length === 0, 40_000).then(readable)
+check('… nach dem Start auch alles daneben: Galerie, Sitzung, Lesen, der Schlüssel fürs Handy', left.length === 0, left.slice(0, 8).join(' · '))
+check('… die alte Ablage für den Handy-Schlüssel ist weg, der Schlüssel nicht', await page.evaluate(async () => !(await indexedDB.databases()).some(({ name }) => name === 'Tango') && atob(JSON.parse(localStorage.getItem('sondra:spiegeln:schluessel'))[0]) === 'ADB-SCHLUESSEL'))
+const cached = await until(() => page.evaluate(async () => { const names = await caches.keys(); return !names.includes('sondra-v1.3.12') && names }))
+check('… was der alte Service Worker behielt, ist gelöscht — das Sprachmodell nicht', Array.isArray(cached) && cached.includes('transformers-cache'), String(cached))
+check('… und nichts von „/api/“ ist wieder dazugekommen', await page.evaluate(async () => { for (const name of await caches.keys()) for (const request of await (await caches.open(name)).keys()) if (request.url.includes('/api/')) return false; return true }))
+
+await page.goto(`${BASE}#galerie`)
+await panel.locator('img').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+check('Die Galerie zeigt ihr Bild', await panel.locator('img').first().evaluate((image) => image.complete && image.naturalWidth > 0).catch(() => false))
+await page.goto(BASE)
+const again = page.getByRole('button', { name: 'Wiederherstellen' }).first()
+await again.waitFor({ timeout: 20_000 }).catch(() => undefined)
+await again.click().catch(() => undefined)
+check('Die letzte Sitzung lässt sich wiederherstellen', Boolean(await until(() => page.evaluate(async () => { const asset = window.__useSession.getState().assets[0]; if (!asset) return false; const bytes = asset.bytes ?? (asset.source && new Uint8Array(await asset.source.arrayBuffer())); return asset.name === 'Urlaubsfilm.txt' && new TextDecoder().decode(bytes) === 'Urlaubsfilm, Zeile 1' }), 10_000)))
+check('Angemeldet bleibt, wer es war', await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:comick')).access === 'geheimes-token-comick'))
+
+/* -- The key does not open: nothing is written over ------------------------------------------------------------------- */
+const store = (work, value) =>
+  page.evaluate(
+    ([work, value]) =>
+      new Promise((resolve, reject) => {
+        const request = indexedDB.open('sondra-geraeteschluessel', 1)
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction('huelle', 'readwrite')
+          const box = tx.objectStore('huelle')
+          if (work === 'away') {
+            const read = box.get('schluessel')
+            read.onsuccess = () => (box.put(read.result, 'beiseite'), box.delete('schluessel'))
+          } else {
+            const read = box.get('beiseite')
+            read.onsuccess = () => box.put(read.result, 'schluessel')
+          }
+          tx.oncomplete = () => (db.close(), resolve(value))
+        }
+      }),
+    [work, value],
+  )
+const before = await page.evaluate(() => localStorage['sondra:saved_links'])
+await store('away')
+await page.reload()
+const lost = page.locator('[data-geraeteschluessel="verloren"]')
+await lost.waitFor({ timeout: 30_000 }).catch(() => undefined)
+await page.screenshot({ path: `${OUT}schluessel-verloren.png` })
+check('Schlüssel nicht zu öffnen: Sondra sagt es', (await lost.count()) === 1 && (await lost.getByText('Gelöscht ist nichts').count()) === 1)
+check('… und schreibt nichts über das Verschlüsselte', (await page.evaluate(() => localStorage['sondra:saved_links'])) === before)
+await store('back')
+await lost.getByRole('button', { name: 'Erneut versuchen' }).click()
+await page.goto(`${BASE}#merkliste`)
+await panel.getByText('Frieren').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+check('Ist er wieder da, öffnet „Erneut versuchen“ alles wie zuvor', await panel.getByText('Frieren').first().isVisible())
+await store('away')
+await page.reload()
+await lost.waitFor({ timeout: 30_000 }).catch(() => undefined)
+await lost.getByRole('button', { name: 'Hier neu anfangen …' }).click()
+await lost.getByRole('button', { name: 'Löschen und neu anfangen' }).click()
+const shown = page.locator('[role="tabpanel"]:visible')
+await shown.first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+check('Für immer weg: auf Wunsch beginnt Sondra hier neu', (await lost.count()) === 0 && (await shown.count()) === 1 && (await shown.getByText('Frieren').count()) === 0)
+check('… mit einem neuen Schlüssel', await page.evaluate(() => { localStorage.setItem('sondra:probe', 'x'); return /^§G/.test(localStorage['sondra:probe']) && localStorage.getItem('sondra:probe') === 'x' }))
+
+check('Keine Fehler in der Seite', errors.length === 0, errors.join(' | '))
+await browser.close()
+finish()

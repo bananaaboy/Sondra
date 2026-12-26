@@ -9,19 +9,19 @@
  * is set up and whenever it is changed; and what is locked — „Merkliste“ and „Lesen“, or all of Sondra.
  */
 import { useEffect, useState } from 'react'
-import { bioName, enrollFingerprint, fingerprintOffered, forgetFingerprint, lockMethod, lockAtOnce, removePin, setPin, setVaultAreas, setVaultFlip, setVaultIdle, setVaultScope, DEFAULT_AREAS, VAULT_AREAS, unlock, vaultSettings, type BioRecord, type FingerprintProblem, type VaultArea, type VaultMethod, type VaultScope } from '../lib/vault'
+import { bioName, enrollFingerprint, fingerprintOffered, forgetFingerprint, lockMethod, lockAtOnce, removePin, setPin, setVaultAreas, setVaultFlip, setVaultIdle, setVaultScope, DEFAULT_AREAS, LEAST, VAULT_AREAS, unlock, vaultSettings, type BioRecord, type FingerprintProblem, type VaultArea, type VaultMethod, type VaultScope } from '../lib/vault'
 import { LOCK_WORDS } from '../lib/lockWords'
 import { AREA_WORDS } from '../lib/vaultAreas'
 import { flipOffered, LOCK_SHORTCUT, requestFlip } from '../lib/lockNow'
 import { haptic } from '../lib/haptics'
 import { useDrive } from '../lib/googleDrive'
 import { refreshDevices, useDevices } from '../lib/devices'
-import { adoptAccountPin, afterPinChanged, afterPinRemoved, checkAccountPin, declineAccountPin, keepLocal, pinShared, shareEverywhere, useVaultShare } from '../lib/vaultShare'
+import { adoptAccountPin, afterPinChanged, afterPinRemoved, checkAccountPin, declineAccountPin, keepLocal, pinShared, shareEverywhere, startAnewInDrive, useVaultShare } from '../lib/vaultShare'
 import { LockScreen } from './LockScreen'
 import { PatternPad } from './PatternPad'
 import { PinPad } from './PinPad'
 import { useVault } from '../lib/useVault'
-import { Button, Dialog, Field, TextInput, Toggle } from './ui/primitives'
+import { Button, Dialog, Field, Notice, TextInput, Toggle } from './ui/primitives'
 
 const IDLE_MINUTES = 5
 
@@ -42,9 +42,14 @@ const Upper = (text: string) => text[0].toUpperCase() + text.slice(1)
 
 const METHODS: VaultMethod[] = ['pin', 'pattern', 'password']
 const METHOD_HINT: Record<VaultMethod, string> = {
-  pin: 'Vier bis zwölf Ziffern, dann „Weiter“. Sechs oder mehr sind besser.',
-  password: 'Mindestens vier Zeichen. Je länger, desto sicherer.',
-  pattern: 'Sechs oder mehr Punkte sind besser: Aus vier gibt es nur 1 624 Muster.',
+  pin: 'Sechs bis zwölf Ziffern, dann „Weiter“. Keine Daten aus Ihrem Leben: Die probiert jemand zuerst.',
+  password: `Mindestens ${LEAST.password} Zeichen. Je länger, desto sicherer — mehrere Wörter merken sich leicht.`,
+  pattern: 'Mindestens sechs Punkte, je mehr, desto besser.',
+}
+const TOO_SHORT: Record<VaultMethod, string> = {
+  pin: `Mindestens ${LEAST.pin} Ziffern.`,
+  password: `Mindestens ${LEAST.password} Zeichen.`,
+  pattern: `Mindestens ${LEAST.pattern} Punkte.`,
 }
 
 /** One of a few, as pills: how the lock opens, what it covers. */
@@ -93,6 +98,8 @@ export function PinSettings({ open }: { open: boolean }) {
   const [wrong, setWrong] = useState(false)
   const [note, setNote] = useState<{ text: string; failed?: boolean } | null>(null)
   const [offered, setOffered] = useState<BioRecord['kind'] | null>(null)
+  /** The account's secret is lost: asked once more before its lists in Drive go. */
+  const [forgotten, setForgotten] = useState(false)
   const share = useVaultShare()
   const driveOn = useDrive((state) => state.connected)
 
@@ -107,6 +114,7 @@ export function PinSettings({ open }: { open: boolean }) {
       setStep('main')
       setMethod('pin')
       setNote(null)
+      setForgotten(false)
       return
     }
     setSettings(vaultSettings())
@@ -148,7 +156,7 @@ export function PinSettings({ open }: { open: boolean }) {
   }
 
   const takeFirst = (pin: string) => {
-    if (pin.length < 4) return setNote({ text: 'Mindestens vier Zeichen.', failed: true })
+    if (pin.length < LEAST[method]) return setNote({ text: TOO_SHORT[method], failed: true })
     setNote(null)
     setFirst(pin)
     setSecond('')
@@ -189,7 +197,7 @@ export function PinSettings({ open }: { open: boolean }) {
       void afterPinRemoved(wasShared)
       fresh()
       setStep('main')
-      return setNote({ text: wasShared ? `${own.name} entfernt — auf allen Geräten, sobald sie Drive das nächste Mal lesen.` : `${own.name} entfernt. Die Daten liegen wieder unverschlüsselt auf diesem Gerät.` })
+      return setNote({ text: wasShared ? `${own.name} entfernt — auf allen Geräten, sobald sie Drive das nächste Mal lesen.` : `${own.name} entfernt. Sondra öffnet wieder ohne Frage; die Daten bleiben mit dem Schlüssel dieses Geräts verschlüsselt.` })
     }
     if (!(await unlock(pin))) {
       haptic('error')
@@ -249,6 +257,19 @@ export function PinSettings({ open }: { open: boolean }) {
     fresh()
     setBusy(false)
   }
+  const anew = async () => {
+    setBusy(true)
+    setNote(null)
+    try {
+      const gone = await startAnewInDrive()
+      setNote({ text: gone ? 'In Drive beginnen Ihre Listen neu, mit dem, was dieses Gerät hat.' : 'Die Sperre gilt nicht mehr für das Konto.' })
+    } catch (error) {
+      setNote({ text: error instanceof Error ? error.message : 'Das ging nicht.', failed: true })
+    }
+    setForgotten(false)
+    fresh()
+    setBusy(false)
+  }
   const offer =
     share.state === 'offer' && share.record?.lock && step === 'main' ? (
       <div className="rise flex flex-col gap-[10px] rounded-card bg-panel-soft px-[16px] py-[14px]" data-pin-offer>
@@ -263,6 +284,25 @@ export function PinSettings({ open }: { open: boolean }) {
             Nicht auf diesem Gerät
           </Button>
         </div>
+        {forgotten ? (
+          <div className="rise flex flex-col gap-[8px] border-t border-rule/60 pt-[10px]">
+            <p className="m-0 text-small leading-[1.55] text-prose">
+              Dann gilt die Sperre nicht mehr für das Konto, und die verschlüsselten Listen gehen in den Papierkorb von Drive, für 30 Tage. Ein Gerät, das die Sperre noch hat, legt seine Listen danach wieder dort ab. Hat keines sie mehr, bleibt nur, was hier steht.
+            </p>
+            <div className="flex flex-wrap gap-[8px]">
+              <Button variant="quiet" disabled={busy} onClick={() => void anew()}>
+                In Drive neu beginnen
+              </Button>
+              <Button variant="quiet" disabled={busy} onClick={() => setForgotten(false)}>
+                Abbrechen
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setForgotten(true)} className="press self-start text-small text-prose underline decoration-rule underline-offset-[3px] hover:text-ink">
+            {account.name} vergessen?
+          </button>
+        )}
       </div>
     ) : null
   const scopePills = (
@@ -291,11 +331,11 @@ export function PinSettings({ open }: { open: boolean }) {
       </div>
       {settings?.shared ? (
         <p role="note" className="m-0 rounded-nav bg-panel-cool px-[12px] py-[10px] text-small leading-[1.55] text-ink ring-1 ring-inset ring-rule">
-          Der verschlüsselte Schlüssel liegt in Ihrem Google Drive (Sondra/Sperre). Wer dieses Drive lesen kann, kann dort durchprobieren — ein langes Passwort schützt am besten.
+          Auch Ihre Listen in Drive sind damit verschlüsselt: Merkliste, Lesestände, Kalender, Profile. Ohne diese Eingabe kann sie niemand mehr lesen, auch Sie nicht. Der Schlüssel liegt verschlüsselt daneben (Sondra/Sperre). Wer Ihr Drive lesen kann, kann Eingaben durchprobieren — ein langes Passwort schützt am besten.
         </p>
       ) : (
         <p className="m-0 text-small text-prose">
-          {driveOn ? 'Auf allen Geräten: überall dieselbe Eingabe, eine Änderung kommt von selbst auf jedes Gerät. Der Schlüssel liegt dafür verschlüsselt in Drive.' : 'Für alle Geräte muss Google Drive verbunden sein.'}
+          {driveOn ? 'Auf allen Geräten: überall dieselbe Eingabe, eine Änderung kommt von selbst auf jedes Gerät. Auch Ihre Listen in Drive sind dann verschlüsselt.' : 'Für alle Geräte muss Google Drive verbunden sein.'}
         </p>
       )}
     </div>
@@ -303,6 +343,8 @@ export function PinSettings({ open }: { open: boolean }) {
 
   const bio = bioName()
   const wayIn = step.startsWith('current') ? (settings?.method ?? 'pin') : step === 'adopt' && share.record?.lock ? lockMethod(share.record.lock) : method
+  /** What is set already may be shorter than what is asked for today. */
+  const least = step === 'new' ? LEAST[wayIn] : 4
   /** One entry: the pad for digits, a field for a password. */
   const entry = (label: string, value: string, set: (v: string) => void, submit: (v: string) => void, length: number | null, hint?: string) =>
     wayIn === 'password' ? (
@@ -316,7 +358,7 @@ export function PinSettings({ open }: { open: boolean }) {
         <Field label={label} hint={hint}>
           <TextInput type="password" autoComplete={step.startsWith('current') || step === 'adopt' ? 'current-password' : 'new-password'} value={value} onChange={(event) => set(event.target.value)} aria-label={label} disabled={busy} autoFocus />
         </Field>
-        <Button type="submit" disabled={busy || value.length < 4}>
+        <Button type="submit" disabled={busy || value.length < least}>
           Weiter
         </Button>
       </form>
@@ -334,6 +376,7 @@ export function PinSettings({ open }: { open: boolean }) {
           disabled={busy}
           wrong={wrong}
           label={label}
+          min={least}
         />
         {hint ? <p className="m-0 max-w-[300px] text-center text-small text-prose">{hint}</p> : null}
       </div>
@@ -351,6 +394,7 @@ export function PinSettings({ open }: { open: boolean }) {
           disabled={busy}
           wrong={wrong}
           label={label}
+          min={least}
         />
         {hint ? <p className="m-0 max-w-[300px] text-center text-small text-prose">{hint}</p> : null}
       </div>
@@ -417,7 +461,7 @@ export function PinSettings({ open }: { open: boolean }) {
       ) : step === 'main' && !settings ? (
         <>
           <p className="m-0 text-small leading-[1.55] text-prose">
-            Mit Muster, PIN oder Passwort öffnet sich, was Sie hier wählen, erst nach der Eingabe; Merkliste, „Lesen“, Kalender und Galerie liegen dann auch verschlüsselt auf diesem Gerät. Dazu kommt der Tresor: ein Ordner für beliebige Dateien. Was Sie wählen, bleibt auf diesem Gerät — kein Server kennt es.{offered ? ` Danach lässt sich auch ${bio.name} einrichten.` : ''}
+            Was Sondra auf diesem Gerät ablegt, ist immer verschlüsselt — ohne Sperre mit einem Schlüssel, den das Gerät selbst hat. Mit Muster, PIN oder Passwort öffnet sich, was Sie hier wählen, erst nach Ihrer Eingabe, und der Schlüssel dazu entsteht daraus. Dazu kommt der Tresor: ein Ordner für beliebige Dateien. Was Sie wählen, bleibt auf diesem Gerät — kein Server kennt es.{offered ? ` Danach lässt sich auch ${bio.name} einrichten.` : ''}
           </p>
           {coverPart(cover, parts, setCover, setParts)}
           <Toggle label={`Nach ${IDLE_MINUTES} Minuten im Hintergrund wieder sperren`} checked={idle} onChange={setIdle} hint="Sonst fragt Sondra nur nach einem Neustart." />
@@ -457,7 +501,7 @@ export function PinSettings({ open }: { open: boolean }) {
             setCurrent,
             (value) => void checkCurrent(value),
             settings?.length ?? null,
-            step === 'current-remove' ? 'Danach liegen die Daten wieder unverschlüsselt auf diesem Gerät, und auch der Tresor ist ohne Eingabe offen.' : undefined,
+            step === 'current-remove' ? 'Danach fragt Sondra nichts mehr, und auch der Tresor ist ohne Eingabe offen. Verschlüsselt bleibt alles, nur mit dem Schlüssel dieses Geräts.' : undefined,
           )}
           <Button variant="quiet" onClick={() => (reset(), setStep('main'))}>
             Abbrechen
@@ -466,6 +510,13 @@ export function PinSettings({ open }: { open: boolean }) {
       ) : settings ? (
         <>
           <p className="m-0 text-body font-semibold">Ein {own.name} ist festgelegt.</p>
+          {settings.weak ? (
+            <Notice tone="warn" title={`Ihr ${own.name} ist kurz`}>
+              <p className="m-0" data-pin-weak>
+                Ein Programm probiert ihn schnell durch. Heute verlangt Sondra mindestens {LEAST[settings.method]} {settings.method === 'pattern' ? 'Punkte' : 'Ziffern'} — über „{own.name} ändern“ legen Sie einen längeren fest, Ihre Daten bleiben dabei, wie sie sind.
+              </p>
+            </Notice>
+          ) : null}
           {coverPart(
             settings.scope,
             settings.areas,

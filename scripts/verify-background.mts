@@ -9,6 +9,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { createJsonFile, createSealer } from '../desktop/files.mjs'
+
 import { createBackground, workLine } from '../desktop/background.mjs'
 
 process.env.TZ = 'Europe/Zurich'
@@ -66,7 +68,7 @@ function app({ answer = { response: 2, checkboxChecked: false } as Answer, trayF
   const blockers = new Set<number>()
   let questions = 0
   const background = createBackground({
-    file,
+    file: createJsonFile(file, createSealer()),
     window: () => window,
     icon: () => null,
     Tray,

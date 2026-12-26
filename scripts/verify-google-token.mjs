@@ -7,6 +7,7 @@
  *   npm run verify:google-token
  */
 
+import { seal, unseal } from '../api/_token.js'
 import handler, { googleClient } from '../api/google-token.js'
 
 let failures = 0
@@ -20,7 +21,7 @@ const google = { calls: [], refresh: 'rt-1', revoked: [] }
 globalThis.fetch = async (url, init = {}) => {
   const target = new URL(String(url))
   if (target.href.startsWith('https://oauth2.googleapis.com/revoke')) {
-    google.revoked.push(target.searchParams.get('token'))
+    google.revoked.push(target.search ? 'in der Adresse' : new URLSearchParams(init.body).get('token'))
     return new Response('{}', { status: 200 })
   }
   const fields = Object.fromEntries(new URLSearchParams(String(init.body)))
@@ -62,6 +63,11 @@ async function call({ method = 'POST', body, cookie, origin = 'https://sondra.li
   await handler(request, response)
   return out
 }
+/** What a sealed cookie holds; the function's own way of reading it, with the same key. */
+const opened = (setCookie, name) => {
+  const value = decodeURIComponent(new RegExp(`${name}=([^;]*)`).exec(setCookie ?? '')?.[1] ?? '')
+  return value.startsWith('s1.') ? unseal(value.slice(3), name) : null
+}
 const cookieValue = (header) => /sondra_drive=([^;]*)/.exec(header ?? '')?.[1] ?? null
 
 // Without a secret: nothing lasts, nothing is exchanged.
@@ -87,9 +93,13 @@ check(googleClient().clientSecret === 'secret-old', 'das Secret kommt aus GOOGLE
   const setCookie = code.headers['set-cookie'] ?? ''
   check(code.status === 200 && code.body.access_token === 'at-1', 'Code gegen Zugang getauscht', JSON.stringify(code.body))
   check(!('refresh_token' in code.body) && !JSON.stringify(code.body).includes('rt-1'), 'der Refresh-Token steht nicht in der Antwort')
-  check(cookieValue(setCookie) === 'rt-1', 'der Refresh-Token liegt im Cookie', setCookie)
-  check(/HttpOnly/.test(setCookie) && /Secure/.test(setCookie) && /SameSite=Strict/.test(setCookie) && /Path=\/api\/google-token/.test(setCookie), 'Cookie: HttpOnly, Secure, SameSite=Strict, nur für diese Funktion', setCookie)
+  check(opened(setCookie, 'sondra_drive') === 'rt-1' && !setCookie.includes('rt-1'), 'der Refresh-Token liegt verschlüsselt im Cookie', setCookie)
   check(google.calls.at(-1)?.redirect_uri === 'https://sondra.lizge.ch/google-drive.html' && google.calls.at(-1)?.client_secret === 'secret-old', 'Google bekommt Secret und Weiterleitung vom Server')
+  const again = await call({ body: { action: 'refresh' }, cookie: setCookie.split(';')[0] })
+  check(again.status === 200 && again.body.access_token === 'at-2' && !again.headers['set-cookie'], 'das verschlüsselte Cookie gibt eine neue Stunde')
+  const bent = await call({ body: { action: 'refresh' }, cookie: `${setCookie.split(';')[0].slice(0, -3)}AAA` })
+  check(bent.status === 401, 'ein verändertes Cookie gilt nicht', `${bent.status}`)
+  check(/HttpOnly/.test(setCookie) && /Secure/.test(setCookie) && /SameSite=Strict/.test(setCookie) && /Path=\/api\/google-token/.test(setCookie), 'Cookie: HttpOnly, Secure, SameSite=Strict, nur für diese Funktion', setCookie)
   check(code.headers['cache-control'] === 'no-store', 'Antworten werden nicht zwischengespeichert')
 
   const foreign = await call({ body: { action: 'code', code: 'good-code', redirectUri: 'https://boese.example/google-drive.html' } })
@@ -101,14 +111,17 @@ check(googleClient().clientSecret === 'secret-old', 'das Secret kommt aus GOOGLE
 
   const refresh = await call({ body: { action: 'refresh' }, cookie: 'other=1; sondra_drive=rt-1' })
   check(refresh.status === 200 && refresh.body.access_token === 'at-2', 'eine neue Stunde aus dem Cookie', JSON.stringify(refresh.body))
+  check(opened(refresh.headers['set-cookie'], 'sondra_drive') === 'rt-1', 'ein Cookie von vor 1.3.13 wird dabei verschlüsselt', refresh.headers['set-cookie'])
   const none = await call({ body: { action: 'refresh' } })
   check(none.status === 401, 'ohne Cookie: 401', `${none.status}`)
 }
 
-// Rotation: a new secret in the environment, the same cookie still works.
+// Rotation: a new secret in the environment, the same cookie still works — the key that sealed it is SONDRA_SECRET.
+process.env.SONDRA_SECRET = 'ein-schluessel-nur-fuer-diese-pruefung'
+const kept = `sondra_drive=s1.${seal('rt-1', 'sondra_drive')}`
 process.env.GOOGLE_CLIENT_SECRET = 'secret-new'
 {
-  const refresh = await call({ body: { action: 'refresh' }, cookie: 'sondra_drive=rt-1' })
+  const refresh = await call({ body: { action: 'refresh' }, cookie: kept })
   check(refresh.status === 200 && google.calls.at(-1)?.client_secret === 'secret-new', 'nach dem Rotieren: dasselbe Cookie, das neue Secret, keine neue Anmeldung')
   process.env.GOOGLE_CLIENT_SECRET = 'secret-gone'
   const wrong = await call({ body: { action: 'refresh' }, cookie: 'sondra_drive=rt-1' })
@@ -140,7 +153,7 @@ process.env.GOOGLE_CLIENT_SECRET = 'secret-new'
   const code = await call({ body: { kind: 'read', action: 'code', code: 'good-code', redirectUri: 'https://sondra.lizge.ch/google-drive.html' } })
   const setCookie = code.headers['set-cookie'] ?? ''
   check(code.status === 200 && code.body.access_token === 'at-read' && google.calls.at(-1)?.client_id === 'read-client.apps.googleusercontent.com', 'Lesezugang: Code mit der eigenen Client-ID getauscht', JSON.stringify(code.body))
-  check(/^sondra_drive_read=rt-read/.test(setCookie) && !JSON.stringify(code.body).includes('rt-read'), 'Lesezugang: eigener Cookie, kein Refresh-Token in der Antwort', setCookie)
+  check(opened(setCookie, 'sondra_drive_read') === 'rt-read' && !setCookie.includes('rt-read') && !JSON.stringify(code.body).includes('rt-read'), 'Lesezugang: eigener Cookie, kein Refresh-Token in der Antwort', setCookie)
   // A cookie of the one is no use to the other.
   const crossed = await call({ body: { kind: 'read', action: 'refresh' }, cookie: 'sondra_drive=rt-2' })
   check(crossed.status === 401, 'der Cookie des Datei-Zugangs gilt für den Lesezugang nicht', `${crossed.status}`)

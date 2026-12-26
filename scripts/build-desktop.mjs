@@ -104,7 +104,11 @@ await build({
   // Drive is not set up.
   // Two strings, inlined where they are read; an object here would come
   // wrapped in a lazy initialiser.
+  // The cage for YouTube's script (api/_player-script.js) asks where its own file is; a CommonJS file has no
+  // `import.meta`.
+  banner: { js: "const __sondraFile = require('node:url').pathToFileURL(__filename).href;" },
   define: {
+    'import.meta.url': '__sondraFile',
     SONDRA_GOOGLE_CLIENT_ID_BUILT: JSON.stringify(process.env.SONDRA_GOOGLE_CLIENT_ID ?? ''),
     SONDRA_GOOGLE_CLIENT_SECRET_BUILT: JSON.stringify(process.env.SONDRA_GOOGLE_CLIENT_SECRET ?? ''),
     SONDRA_GOOGLE_READ_CLIENT_ID_BUILT: JSON.stringify(process.env.SONDRA_GOOGLE_READ_CLIENT_ID ?? ''),

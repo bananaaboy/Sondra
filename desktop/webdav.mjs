@@ -27,7 +27,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { send } from './net.mjs'
+import { createJsonFile, createSealer } from './files.mjs'
+import { askForHttps, saferAddress, send } from './net.mjs'
 
 /** What a user types into the folder field when they have not chosen one. */
 export const DEFAULT_BASE_PATH = '/Sondra'
@@ -97,7 +98,7 @@ function reasonOf(failure) {
 
 /**
  * The link to one WebDAV folder, with what it keeps between runs in
- * `dataDir`: address, user name and folder (plain), the password (encrypted).
+ * `dataDir`, both encrypted: address, user name and folder in one file, the password in another.
  *
  * @param {object} options
  * @param {string} options.dataDir
@@ -107,26 +108,24 @@ function reasonOf(failure) {
  * @param {(message: string) => void} [options.log]
  */
 export function createWebdav({ dataDir, encrypt, decrypt, canEncrypt, log = () => {} }) {
-  const configFile = path.join(dataDir, 'webdav.json')
+  const configFile = createJsonFile(path.join(dataDir, 'webdav.json'), createSealer({ encrypt, decrypt, canEncrypt }), log)
   const secretFile = path.join(dataDir, 'webdav-passwort.bin')
 
   /** @type {{ url?: string, username?: string, basePath?: string }} */
-  let config = {}
+  let config = configFile.read()
   let password = ''
-  try {
-    config = JSON.parse(fs.readFileSync(configFile, 'utf8')) ?? {}
-  } catch {
-    // Not set up yet.
-  }
   try {
     if (canEncrypt() && fs.existsSync(secretFile)) password = decrypt(fs.readFileSync(secretFile))
   } catch (error) {
     log(`WebDAV: Passwort nicht lesbar (${error?.message ?? error}), bitte neu eintragen`)
   }
 
-  const saveConfig = () => {
-    fs.mkdirSync(dataDir, { recursive: true })
-    fs.writeFileSync(configFile, JSON.stringify(config))
+  const saveConfig = () => configFile.write(config)
+  // An address from before 1.3.13 may still be `http:` out in the internet, with the password in every request.
+  if (config.url && saferAddress(config.url) !== config.url) {
+    config.url = saferAddress(config.url)
+    saveConfig()
+    log('WebDAV: Adresse auf https umgestellt')
   }
   const saveSecret = () => {
     fs.rmSync(secretFile, { force: true })
@@ -251,7 +250,7 @@ export function createWebdav({ dataDir, encrypt, decrypt, canEncrypt, log = () =
         const input = args[0] ?? {}
         let url
         try {
-          url = checkAddress(input.url)
+          url = await askForHttps(saferAddress(checkAddress(input.url)))
         } catch (failure) {
           // Over IPC an error loses its class; the page gets the code as an answer.
           if (failure instanceof WebdavError) return { ok: false, code: failure.code, ...status() }
@@ -275,7 +274,7 @@ export function createWebdav({ dataDir, encrypt, decrypt, canEncrypt, log = () =
       case 'forget':
         config = {}
         password = ''
-        fs.rmSync(configFile, { force: true })
+        configFile.remove()
         fs.rmSync(secretFile, { force: true })
         return status()
       default:

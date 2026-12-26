@@ -496,13 +496,13 @@ const encrypted = await createFullBackup({ password: secretPass, now: fixedDate 
 const encJson = JSON.parse(encrypted.text) as Record<string, unknown>
 
 check(
-  'Verschlüsseltes Envelope hat alle Krypto-Felder (PBKDF2 200000 + XChaCha20-Poly1305)',
+  'Verschlüsseltes Envelope hat alle Krypto-Felder (PBKDF2 600000 + XChaCha20-Poly1305)',
   encrypted.encrypted === true &&
     encJson.kind === 'sondra-komplett' &&
     encJson.version === 1 &&
     encJson.encrypted === true &&
     encJson.kdf === 'pbkdf2-sha256' &&
-    encJson.iterations === 200_000 &&
+    encJson.iterations === 600_000 &&
     encJson.cipher === 'xchacha20poly1305' &&
     typeof encJson.salt === 'string' &&
     typeof encJson.nonce === 'string' &&
@@ -540,6 +540,20 @@ check(
 const tamperedObj = { ...encJson, ciphertext: String(encJson.ciphertext).slice(0, -4) + 'AAAA' }
 const tamperedRes = await inspectFullBackup(JSON.stringify(tamperedObj), secretPass)
 check('Manipulierter Ciphertext wird abgelehnt', tamperedRes.ok === false)
+
+// One made before 1.3.13: 200 000 rounds, and a password of four characters was enough. It must open as ever.
+{
+  const { xchacha20poly1305 } = await import('@noble/ciphers/chacha.js')
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const nonce = crypto.getRandomValues(new Uint8Array(24))
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('1234'), 'PBKDF2', false, ['deriveBits'])
+  const key = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 200_000 }, base, 256))
+  const open = JSON.parse((await createFullBackup({ now: fixedDate })).text) as { payload: unknown }
+  const text = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
+  const old = { ...encJson, appVersion: '1.3.12', iterations: 200_000, salt: text(salt), nonce: text(nonce), ciphertext: text(xchacha20poly1305(key, nonce).encrypt(new TextEncoder().encode(JSON.stringify(open.payload)))) }
+  const seen = await inspectFullBackup(JSON.stringify(old), '1234')
+  check('Eine Sicherung von vor 1.3.13 (200000 Runden, vier Zeichen) geht weiter auf', seen.ok === true && !seen.needsPassword && seen.summary.merklisteCount === 2, JSON.stringify(seen).slice(0, 200))
+}
 
 const unlocked = await inspectFullBackup(encrypted.bytes, secretPass)
 check(

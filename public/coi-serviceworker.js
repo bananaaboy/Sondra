@@ -7,10 +7,15 @@
  *    SharedArrayBuffer — and with it the multi-threaded FFmpeg core.
  *
  * 2. Offline. An app whose whole claim is that it runs on your machine should
- *    not stop working when the network does. Same-origin responses are cached
+ *    not stop working when the network does. The app's own files are cached
  *    as they are fetched, and served from cache when the network is gone. The
  *    32 MB FFmpeg core is cached the first time it loads, so the second visit
  *    needs no network at all.
+ *
+ * Only the app's own files (`isOwnFile`): until 1.3.12 everything this address
+ * answered was kept, and that included what `/api/stream` passed on — films,
+ * and whatever else a media host called itself. A new cache name throws all of
+ * that away on every device that still holds it.
  *
  * Neither job inspects, stores or forwards request bodies, and nothing
  * cross-origin is ever cached — the extraction service's traffic passes
@@ -20,7 +25,9 @@
  * (see below), because a media element cannot send Drive a token itself.
  */
 
-const CACHE = 'sondra-v1.1.14'
+const CACHE = 'sondra-v1.3.13'
+/** Sondra's own caches; others on this address (the speech model's) are not this worker's to clear. */
+const OWN_CACHE = /^sondra-v/
 
 /**
  * Files handed over by another app's share sheet.
@@ -39,14 +46,43 @@ const SHARE_CACHE = 'sondra-share'
  * offline would find nothing cached: the worker does not control the very
  * request that installed it.
  */
-const SHELL = ['./', './index.html', './manifest.webmanifest', './fonts.css', './favicon.svg']
+const SHELL = ['./', './index.html', './start.js', './start-offline.js', './manifest.webmanifest', './fonts.css', './favicon.svg']
+
+/**
+ * Whether an address is one of the app's own files, and so may be kept: the pages, what the build put under
+ * `assets/`, fonts, icons, licences. Everything that is an answer to somebody — `api/`, a file the app hands over, a
+ * film from Drive, anything with a query — is not.
+ */
+function isOwnFile(address) {
+  const url = new URL(address, self.location.href)
+  const base = new URL('./', self.registration.scope)
+  if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || url.search) return false
+  const path = url.pathname.slice(base.pathname.length)
+  if (path === '' || /^(assets|fonts|lizenzen)\/[\w.\-/]+$/.test(path)) return true
+  return /^[\w.-]+\.(html|js|mjs|css|svg|png|ico|webmanifest)$/.test(path) && path !== 'coi-serviceworker.js'
+}
+
+/** Kept only when it is what its name says: a host answers a missing script with the page, and that must not stick. */
+function worthKeeping(request, response) {
+  if (!response || response.status !== 200 || response.type === 'opaque' || response.redirected) return false
+  const page = /text\/html/.test(response.headers.get('Content-Type') || '')
+  const path = new URL(request.url).pathname
+  return page === (path.endsWith('/') || path.endsWith('.html'))
+}
+
+/** Fetches a file and keeps it, if it is one to keep. */
+async function keep(cache, address) {
+  const request = new Request(address, { cache: 'reload' })
+  const response = await fetch(request)
+  if (worthKeeping(request, response)) await cache.put(request, response)
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE)
       // One failure must not fail the whole install.
-      await Promise.allSettled(SHELL.map((path) => cache.add(new Request(path, { cache: 'reload' }))))
+      await Promise.allSettled(SHELL.map((path) => keep(cache, path)))
       await self.skipWaiting()
     })(),
   )
@@ -64,11 +100,10 @@ self.addEventListener('message', (event) => {
       const cache = await caches.open(CACHE)
       const missing = []
       for (const url of data.urls) {
-        if (typeof url !== 'string') continue
-        if (new URL(url, self.location.href).origin !== self.location.origin) continue
+        if (typeof url !== 'string' || !isOwnFile(url)) continue
         if (!(await cache.match(url))) missing.push(url)
       }
-      await Promise.allSettled(missing.map((url) => cache.add(url)))
+      await Promise.allSettled(missing.map((url) => keep(cache, url)))
       await keepWholeBuild(cache)
     })(),
   )
@@ -97,7 +132,7 @@ async function keepWholeBuild(cache) {
   const wanted = (list.keep ?? []).map((name) => new URL(name, base).href)
   const missing = []
   for (const url of wanted) if (!(await cache.match(url))) missing.push(url)
-  await Promise.allSettled(missing.map((url) => cache.add(url)))
+  await Promise.allSettled(missing.map((url) => keep(cache, url)))
   for (const request of await cache.keys()) {
     if (request.url.startsWith(new URL('./assets/', base).href) && !current.has(request.url)) await cache.delete(request)
   }
@@ -108,8 +143,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       // Drop caches from older versions of the app.
       const names = await caches.keys()
-      const keep = new Set([CACHE, SHARE_CACHE])
-      await Promise.all(names.filter((name) => !keep.has(name)).map((name) => caches.delete(name)))
+      await Promise.all(names.filter((name) => OWN_CACHE.test(name) && name !== CACHE).map((name) => caches.delete(name)))
       await self.clients.claim()
     })(),
   )
@@ -118,6 +152,25 @@ self.addEventListener('activate', (event) => {
 /* -------------------------------------------------------------------------- */
 /* Google Drive, streamed                                                      */
 /* -------------------------------------------------------------------------- */
+
+/**
+ * What a film, a song or a picture may call itself here. The type stands in the address, and an address can be
+ * written by anybody: anything a browser would run or show as a page — HTML, SVG, XML, scripts — is only bytes.
+ */
+function mediaType(url) {
+  const type = (url.searchParams.get('type') || '').toLowerCase()
+  if (/^(video|audio)\/[\w.+-]+$/.test(type)) return type
+  if (/^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(type)) return type
+  return 'application/octet-stream'
+}
+
+/** These bytes are for a player on Sondra's own page: never a page, a frame or a script of their own. */
+function mayPlay(request) {
+  if (request.mode === 'navigate') return false
+  return ['video', 'audio', 'image', 'track', ''].includes(request.destination)
+}
+
+const MEDIA_GUARD = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }
 
 const DRIVE_API = 'https://www.googleapis.com/drive/v3/files/'
 
@@ -150,7 +203,7 @@ async function tokenFromPage(clientId, refused) {
 async function driveMedia(request, url, clientId) {
   const id = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf('/drive-media/') + '/drive-media/'.length))
   const size = Number(url.searchParams.get('size')) || 0
-  const type = url.searchParams.get('type') || 'application/octet-stream'
+  const type = mediaType(url)
   const asked = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('Range') || '')
   const start = asked ? Number(asked[1]) : 0
   const end = asked && asked[2] ? Math.min(Number(asked[2]), size ? size - 1 : Number(asked[2])) : size ? size - 1 : null
@@ -170,7 +223,7 @@ async function driveMedia(request, url, clientId) {
     }
     if (upstream.status === 401) continue
     if (!upstream.ok) return new Response(null, { status: upstream.status })
-    const out = new Headers({ 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' })
+    const out = new Headers({ ...MEDIA_GUARD, 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' })
     const length = Number(upstream.headers.get('Content-Length')) || (end !== null ? end - start + 1 : 0)
     if (length) out.set('Content-Length', String(length))
     if (asked && upstream.status === 206) {
@@ -190,7 +243,7 @@ const SAFE_STEP = 2 * 1024 * 1024
 async function safeMedia(request, url, clientId) {
   const id = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf('/safe-media/') + '/safe-media/'.length))
   const size = Number(url.searchParams.get('size')) || 0
-  const type = url.searchParams.get('type') || 'application/octet-stream'
+  const type = mediaType(url)
   const asked = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('Range') || '')
   const start = asked ? Number(asked[1]) : 0
   if (start >= size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
@@ -227,6 +280,7 @@ async function safeMedia(request, url, clientId) {
   return new Response(body, {
     status: asked ? 206 : 200,
     headers: {
+      ...MEDIA_GUARD,
       'Content-Type': type,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
@@ -308,37 +362,45 @@ self.addEventListener('fetch', (event) => {
   // Files the Android app hands the page (`android/…/Bridge.java`): served by
   // the app once, never kept here.
   if (sameOrigin && url.pathname.startsWith('/__app/')) return
-  if (sameOrigin && request.method === 'GET' && url.pathname.includes('/drive-media/')) {
+  const media = sameOrigin && request.method === 'GET' && /\/(drive|safe)-media\//.test(url.pathname)
+  if (media && !mayPlay(request)) {
+    event.respondWith(new Response(null, { status: 403 }))
+    return
+  }
+  if (media && url.pathname.includes('/drive-media/')) {
     event.respondWith(driveMedia(request, url, event.clientId).then(isolate))
     return
   }
-  if (sameOrigin && request.method === 'GET' && url.pathname.includes('/safe-media/')) {
+  if (media) {
     event.respondWith(safeMedia(request, url, event.clientId).then(isolate))
     return
   }
-  const cacheable = sameOrigin && request.method === 'GET'
+  const cacheable = sameOrigin && request.method === 'GET' && isOwnFile(request.url)
 
   event.respondWith(
     (async () => {
-      if (!cacheable) {
-        // Cross-origin: pass through untouched, and never store it.
+      // The page itself, opened with a query („?shared=2“): not stored, but offline it is still the page.
+      const page = sameOrigin && request.mode === 'navigate' && !url.pathname.includes('/api/')
+      if (!cacheable && !page) {
+        // Cross-origin, or an answer of this address: pass through untouched, and never store it.
         return isolate(await fetch(request));
       }
 
       try {
         const response = await fetch(request)
-        if (response.ok && response.status === 200) {
+        if (cacheable && worthKeeping(request, response)) {
           // Cache a clone; the original still streams to the page.
           const copy = response.clone()
           void caches.open(CACHE).then((cache) => cache.put(request, copy))
         }
         return isolate(response)
       } catch (error) {
-        const cached = await caches.match(request)
+        const cache = await caches.open(CACHE)
+        const cached = cacheable ? await cache.match(request) : undefined
         if (cached) return isolate(cached)
         // A navigation with nothing cached still deserves the app shell.
         if (request.mode === 'navigate') {
-          const shell = await caches.match('./index.html')
+          const shell = await cache.match('./index.html')
           if (shell) return isolate(shell)
         }
         throw error

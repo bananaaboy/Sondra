@@ -133,6 +133,56 @@ function noServerSecrets(env: Record<string, string>): Plugin {
   }
 }
 
+/**
+ * RAR without `new Function`: the glue around the unRAR WebAssembly (emscripten's embind, 2022) writes the source of
+ * small wrapper functions and evaluates it. The page's content policy forbids evaluating text — that is what keeps
+ * foreign code out —, so the two places are the same functions as closures here, the way emscripten itself builds
+ * them with `-sDYNAMIC_EXECUTION=0`. If a new version of the package looks different, the build stops.
+ */
+function unrarWithoutEval(): Plugin {
+  const swap = (code: string, name: string, next: string, closure: string) => {
+    const from = code.indexOf(`function ${name}(`)
+    const to = code.indexOf(`function ${next}(`, from)
+    if (from < 0 || to < 0) throw new Error(`node-unrar-js: ${name} nicht gefunden — unrarWithoutEval in vite.config.ts anpassen.`)
+    return code.slice(0, from) + closure + code.slice(to)
+  }
+  return {
+    name: 'sondra:unrar-without-eval',
+    transform(code, id) {
+      if (!/node-unrar-js[\\/]esm[\\/]js[\\/]unrar\.js/.test(id)) return null
+      let out = swap(
+        code,
+        'createNamedFunction',
+        'extendError',
+        'function createNamedFunction(name,body){var named=function(){return body.apply(this,arguments)};Object.defineProperty(named,"name",{value:makeLegalFunctionName(name)});return named}',
+      )
+      out = swap(
+        out,
+        'craftInvokerFunction',
+        '__embind_register_class_function',
+        `function craftInvokerFunction(humanName,argTypes,classType,cppInvokerFunc,cppTargetFunc){
+          var count=argTypes.length-2;
+          if(count<0)throwBindingError("argTypes array size mismatch! Must at least get return value and 'this' types!");
+          var isMethod=argTypes[1]!==null&&classType!==null;
+          var stack=argTypes.slice(1).some(function(type){return type!==null&&type.destructorFunction===undefined});
+          return function(){
+            if(arguments.length!==count)throwBindingError("function "+humanName+" called with "+arguments.length+" arguments, expected "+count+" args!");
+            var destructors=stack?[]:null;
+            var wired=isMethod?[argTypes[1].toWireType(destructors,this)]:[];
+            for(var i=0;i<count;++i)wired.push(argTypes[i+2].toWireType(destructors,arguments[i]));
+            var rv=cppInvokerFunc.apply(null,[cppTargetFunc].concat(wired));
+            if(stack)runDestructors(destructors);
+            else for(var k=0;k<wired.length;++k){var type=argTypes[k+(isMethod?1:2)];if(type.destructorFunction!==null)type.destructorFunction(wired[k])}
+            if(argTypes[0].name!=="void")return argTypes[0].fromWireType(rv);
+          };
+        }`,
+      )
+      if (/new Function|new_\(Function/.test(out)) throw new Error('node-unrar-js: es wird weiter Text ausgewertet — unrarWithoutEval in vite.config.ts anpassen.')
+      return { code: out, map: null }
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const clientId =
@@ -172,6 +222,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       crossOriginIsolation(),
+      unrarWithoutEval(),
       offlineList(),
       assetLinks(env.ANDROID_CERT_SHA256 || process.env.ANDROID_CERT_SHA256 || ''),
       noServerSecrets(env),

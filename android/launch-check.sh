@@ -104,6 +104,8 @@ for _ in $(seq 1 20); do
 done
 echo "$probe"
 grep -q "Widget-Probe: gezeichnet" <<< "$probe" || fail "Widgets: sie lassen sich nicht zeichnen"
+# The phone's own key (DeviceKey.java) against this Android's real Keystore, in the same probe.
+adb logcat -d | grep -q "Schluessel-Probe: versiegelt und geoeffnet" || fail "Geräteschlüssel: der Keystore versiegelt nicht"
 
 # Cold again, with the page's state gone: the start must still hold.
 adb shell am force-stop "$pkg"

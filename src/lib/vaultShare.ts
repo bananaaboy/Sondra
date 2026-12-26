@@ -7,12 +7,15 @@
  * is typed there once, opens that key, and what the device guarded is sealed again with it. From then on a changed PIN
  * (the same key, wrapped anew) reaches every device by itself, and so does taking the PIN away.
  *
+ * With it the lists Sondra keeps in Drive are sealed too (1.3.13, `driveSeal.ts`).
+ *
  * What it costs is said where it is chosen: the wrapped key lies in Drive, and whoever can read that Drive can try
  * PINs against it offline — a short PIN does not hold long against that. „Nur auf diesem Gerät“ keeps it here.
  */
 
 import { create } from 'zustand'
-import { driveReadable, putIntoSondra, readDriveFile, readDriveTree } from './googleDrive'
+import { fromDrive, isDriveSealed } from './driveSeal'
+import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, trashDriveFiles } from './googleDrive'
 import { adoptShared, dropPinOpen, lockToShare, markShared, takeSharedChange, vaultOpen, vaultSettings, type SharedLock } from './vault'
 
 const PATH = ['Sperre']
@@ -90,6 +93,7 @@ export async function shareEverywhere(): Promise<void> {
   await writeRecord({ v: 1, at, mode: 'pin', lock, by: deviceName() })
   markShared(at)
   useVaultShare.setState({ state: 'quiet', record: null, at })
+  void layDownAnew()
 }
 
 /** „Nur auf diesem Gerät“: the PIN stays here; the others keep theirs, and none is offered any more. */
@@ -98,6 +102,16 @@ export async function keepLocal(): Promise<void> {
   if (driveReadable() && pinShared()) await writeRecord({ v: 1, at, mode: 'local', by: deviceName() })
   markShared(null)
   useVaultShare.setState({ state: 'quiet', record: null, at })
+  void layDownAnew()
+}
+
+/** The lists in Drive follow the lock at once (`driveSeal.ts`): sealed now that it holds for the account, readable when it does not. */
+async function layDownAnew(): Promise<void> {
+  const [{ syncMerklisteWithDrive }, { syncShared }, { syncProfiles }, { syncGalleryWithDrive }] = await Promise.all([import('./googleDrive'), import('./driveShared'), import('./profilesDrive'), import('./galleryDrive')])
+  await syncMerklisteWithDrive({ quiet: true })
+  await syncShared()
+  await syncProfiles()
+  await syncGalleryWithDrive()
 }
 
 /** After the PIN changed here: the others take the new wrapping. */
@@ -114,6 +128,35 @@ export async function afterPinChanged(): Promise<void> {
 export async function afterPinRemoved(wasShared: boolean): Promise<void> {
   if (!wasShared || !driveReadable()) return
   await writeRecord({ v: 1, at: Date.now(), mode: 'removed', by: deviceName() }).catch(() => undefined)
+  void layDownAnew()
+}
+
+/** Where Sondra's sealed lists lie, below „Sondra“. */
+const SEALED_FOLDERS = [['Merkliste'], ['Kalender'], ['Abspielen'], ['Wrapped'], ['Profile'], ['Lesen'], ['Dateien', 'Bilder']]
+
+/**
+ * Nobody knows the account's PIN any more: its lists in Drive are noise for good. They go into Drive's bin, the lock no
+ * longer holds for the account, and this device's lists go there anew. A device that still has the lock keeps it as
+ * its own and puts its lists in again with its next round, so nothing it knows is lost.
+ */
+export async function startAnewInDrive(): Promise<number> {
+  if (!driveReadable()) throw new Error('Dafür muss Google Drive verbunden sein.')
+  const gone: string[] = []
+  for (const under of SEALED_FOLDERS) {
+    const { files } = await readDriveTree({ under, make: false, limit: 20_000 })
+    for (const file of files) {
+      if (!/^\.?sondra-[\w-]+\.(json|sqlite)$/i.test(file.path)) continue
+      const bytes = await readDriveFile(file.id)
+      if (!isDriveSealed(bytes)) continue
+      const opens = await fromDrive(bytes).then(() => true, () => false)
+      if (!opens) gone.push(file.id)
+    }
+  }
+  if (gone.length) await trashDriveFiles(gone)
+  await writeRecord({ v: 1, at: Date.now(), mode: 'local', by: deviceName() })
+  useVaultShare.setState({ state: 'quiet', record: null })
+  void layDownAnew()
+  return gone.length
 }
 
 /** Takes the account's PIN on this device (typed here once). False for a wrong PIN. */
@@ -121,7 +164,10 @@ export async function adoptAccountPin(pin: string): Promise<boolean> {
   const record = useVaultShare.getState().record ?? (await readRecord())
   if (!record || record.mode !== 'pin' || !record.lock) throw new Error('Im Konto ist keine gemeinsame Sperre mehr.')
   const ok = await adoptShared(pin, record.lock, record.at)
-  if (ok) useVaultShare.setState({ state: 'quiet', record: null })
+  if (ok) {
+    useVaultShare.setState({ state: 'quiet', record: null })
+    void layDownAnew()
+  }
   return ok
 }
 
@@ -151,7 +197,11 @@ export function checkAccountPin(force = false): Promise<void> {
       const mine = vaultSettings()
       if (mine?.shared) {
         if (record.at <= mine.shared) return
-        if (record.mode === 'pin' && record.lock) takeSharedChange(record.lock, record.at)
+        if (record.mode === 'pin' && record.lock) {
+          const taken = await takeSharedChange(record.lock, record.at)
+          if (taken === 'later') return
+          if (taken === 'other') return void useVaultShare.setState({ state: 'offer', record })
+        }
         else if (record.mode === 'removed') await dropPinOpen()
         else markShared(null)
         return void useVaultShare.setState({ state: 'quiet', record: null })
