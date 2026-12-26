@@ -3,15 +3,28 @@
 // worker kept whatever `/api/stream` had passed on. After the first start all of it is sealed with this device's key,
 // Sondra reads everything as before, and the old caches are gone. Then: the key is lost, comes back, is lost for good.
 // The old state is laid down on a page of the same address that runs none of Sondra (`lizenz.html`).
-import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
-const browser = await launch()
-const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-const page = await context.newPage()
+import { wordsOnDisk } from './disk.mjs'
+import { BASE, OUT, check, finish, harmless, launchProfile } from './lib.mjs'
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sondra-update-'))
 const errors = []
-page.on('pageerror', (e) => {
-  if (!harmless(e)) errors.push(String(e))
-})
+let context, page
+const open = async () => {
+  context = await launchProfile(profile, { viewport: { width: 1280, height: 900 } })
+  page = context.pages()[0] ?? (await context.newPage())
+  page.on('pageerror', (e) => {
+    if (!harmless(e)) errors.push(String(e))
+  })
+}
+const close = async () => {
+  await context.close()
+  await new Promise((resolve) => setTimeout(resolve, 500))
+}
+await open()
 
 /** Words that stand in the old state and must not be readable anywhere afterwards. */
 const SECRETS = ['Frieren', 'Berserk', 'geheimes-token', 'Mein Bild', 'Urlaubsfilm', 'ADB-SCHLUESSEL']
@@ -133,9 +146,14 @@ await page.evaluate(async () => {
 })
 check('Der Stand von 1.3.12 liegt da, lesbar', new Set((await readable()).map((entry) => entry.split(': ')[1])).size === SECRETS.length, String(await readable()).slice(0, 300))
 
+await close()
+const databases = () => wordsOnDisk(path.join(profile, 'Default', 'IndexedDB'), SECRETS)
+check('… auch in den Dateien des Browsers', new Set(databases().map((entry) => entry.split(': ')[1])).size >= 4, databases().join(' · ').slice(0, 300))
+await open()
+
 /* -- The first start of this version ---------------------------------------------------------------------------------- */
 await page.goto(`${BASE}#merkliste`)
-const panel = page.locator('[role="tabpanel"]')
+let panel = page.locator('[role="tabpanel"]')
 await panel.getByText('Frieren').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
 check('Nach dem Update: die Merkliste ist da, ohne Frage', await panel.getByText('Frieren').first().isVisible())
 const lying = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sondra:') && !/^§[GS]\d:/.test(localStorage[key])))
@@ -157,6 +175,17 @@ await again.waitFor({ timeout: 20_000 }).catch(() => undefined)
 await again.click().catch(() => undefined)
 check('Die letzte Sitzung lässt sich wiederherstellen', Boolean(await until(() => page.evaluate(async () => { const asset = window.__useSession.getState().assets[0]; if (!asset) return false; const bytes = asset.bytes ?? (asset.source && new Uint8Array(await asset.source.arrayBuffer())); return asset.name === 'Urlaubsfilm.txt' && new TextDecoder().decode(bytes) === 'Urlaubsfilm, Zeile 1' }), 10_000)))
 check('Angemeldet bleibt, wer es war', await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:comick')).access === 'geheimes-token-comick'))
+
+/* -- Not only gone from what the browser shows, but from its files --------------------------------------------------- */
+// `localStorage` takes the browser some minutes or a few starts longer (`src/lib/sweep.ts`); its files are not asked here.
+await page.waitForTimeout(2000)
+await close()
+check('In den Datenbank-Dateien des Browsers steht nichts Lesbares mehr', databases().length === 0, databases().join(' · ').slice(0, 400))
+await open()
+await page.goto(`${BASE}#merkliste`)
+panel = page.locator('[role="tabpanel"]')
+await panel.getByText('Frieren').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+check('… und Sondra liest danach alles wie zuvor', await panel.getByText('Frieren').first().isVisible())
 
 /* -- The key does not open: nothing is written over ------------------------------------------------------------------- */
 const store = (work, value) =>
@@ -205,5 +234,6 @@ check('Für immer weg: auf Wunsch beginnt Sondra hier neu', (await lost.count())
 check('… mit einem neuen Schlüssel', await page.evaluate(() => { localStorage.setItem('sondra:probe', 'x'); return /^§G/.test(localStorage['sondra:probe']) && localStorage.getItem('sondra:probe') === 'x' }))
 
 check('Keine Fehler in der Seite', errors.length === 0, errors.join(' | '))
-await browser.close()
+await close()
+fs.rmSync(profile, { recursive: true, force: true })
 finish()

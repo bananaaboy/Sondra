@@ -44,6 +44,7 @@
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 
 import { build } from 'esbuild'
@@ -176,6 +177,19 @@ for (const [name, file] of [
 
 /* -- 4. electron-builder ---------------------------------------------------- */
 
+/**
+ * NSIS 3.12 for the arm64 setup, as a program. The bundle starts it through a `.cmd`, and since cross-spawn 7.1 (which
+ * closed holes in how such files get their arguments) quotes arrive there doubled: „unterminated string“. Laid out like
+ * the older bundle, electron-builder starts `Bin/makensis.exe` itself. Fetched and checked by electron-builder's own code.
+ */
+async function armNsis() {
+  const { getNsisPluginsPath } = createRequire(import.meta.url)(path.join(DESKTOP, 'node_modules/app-builder-lib/out/toolsets/windows.js'))
+  const folder = path.dirname(await getNsisPluginsPath('1.2.1'))
+  if (!fs.existsSync(path.join(folder, 'Bin', 'makensis.exe'))) throw new Error(`makensis.exe fehlt in ${folder}`)
+  fs.copyFileSync(path.join(folder, '..', 'elevate.exe'), path.join(folder, 'elevate.exe'))
+  return folder
+}
+
 const builder = path.join(DESKTOP, 'node_modules/electron-builder/cli.js')
 // Never publish from the build — once, a second flag turns it into a list
 // that electron-builder no longer reads as "never". The workflow publishes
@@ -263,7 +277,7 @@ if (forStore) {
   // filter: it unpacked nothing and the setup still reported success. A
   // fixed BCJ filter is one every extractor knows; on Arm code it simply
   // gains little.
-  const env = arm ? { ...process.env, ELECTRON_BUILDER_7Z_FILTER: 'BCJ' } : process.env
+  const env = arm ? { ...process.env, ELECTRON_BUILDER_7Z_FILTER: 'BCJ', ELECTRON_BUILDER_NSIS_DIR: await armNsis() } : process.env
   execFileSync(process.execPath, [builder, ...args, '--publish', 'never'], { cwd: DESKTOP, stdio: 'inherit', env })
 
   if (!onlyDir) {

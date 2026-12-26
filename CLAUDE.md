@@ -2050,7 +2050,13 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   selben Profil; gegen eine Kopie des ganzen Profils hilft nur die Sperre. **Update von alten Fassungen:** der erste Start
   versiegelt, was lesbar dalag (`main.tsx`, vor allem anderen), der Service Worker löscht die alten Caches samt
   durchgereichten Antworten, die App versiegelt `herunterladen.json`, `push.json`, `webdav.json`, `anytype.json` und
-  leert ihr altes Protokoll einmal. Durchgespielt mit der echten 1.3.12 im selben Profil. **Listen in Drive**
+  leert ihr altes Protokoll einmal. Durchgespielt mit der echten 1.3.12 im selben Profil. **Überschrieben heisst nicht weg** (`lib/sweep.ts`): Chromium
+  hängt an seine Datenbankdateien nur an, der alte Text stand nach dem Versiegeln noch wochenlang im Profil. Deshalb
+  füllt und löscht Sondra danach sechsmal eine Wegwerf-Datenbank (0,2 s), worauf der Browser seine Dateien neu schreibt;
+  für `localStorage` schreibt es acht Minuten nach dem Start sechsmal 64 KB (der Browser gibt dort den Takt vor). Ebenso
+  nach jedem Festlegen, Ändern und Entfernen einer Sperre. Das Szenario „update“ liest dafür die Dateien selbst
+  (`scripts/e2e/disk.mjs`). Eingabefelder ohne eigene Angabe bekommen `autocomplete="off"` (`main.tsx`), sonst merkt sich
+  der Browser getippte Serien lesbar. **Listen in Drive**
   (`lib/driveSeal.ts`, Kopf `SondraDrive1`): versiegelt, genau wenn die Sperre „auf allen Geräten“ gilt — sonst läge der
   Schlüssel daneben. Abgeleitet aus dem Datenschlüssel der Sperre (`accountKey`), mit Kennung (`kid`), damit ein Gerät
   weiss, warum es nicht lesen kann, und nie darüber schreibt; frühere Schlüssel merkt sich `sondra:drive:siegel`. Eine
@@ -2072,7 +2078,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   seither prüft es das Szenario „modelle“ mit einem winzigen Ersatzmodell. **Windows-App:** `origin.mjs` (genau dieselbe
   Herkunft und der eigene Name, für jede Route und jede IPC-Nachricht: `page.handle`), `programs.mjs` (Programme nur mit
   vollem Pfad), `files.mjs` (versiegelte Dateien; geschrieben wird nur in gewählte Ordner), nie
-  `--no-check-certificates`, WebDAV und ntfy ohne https nur im eigenen Netz, Electron 44.13.3 mit `electronFuses`. Eine
+  `--no-check-certificates`, WebDAV und ntfy ohne https nur im eigenen Netz, Electron 44.13.3 mit `electronFuses`. Das arm64-Setup startet
+  NSIS 3.12 direkt als `.exe` (`armNsis` in `build-desktop.mjs`): über die `.cmd` kommen Anführungszeichen seit
+  cross-spawn 7.1 doppelt an, und ältere Fassungen haben kritische Lücken. Eine
   Brücke von vor 1.3.13 meldet das Herunterladen. **Android:** `allowBackup=false`, nie gemischte Inhalte. **Abläufe:**
   jede Action ist auf einen Commit festgelegt, der Android-Schlüssel nur in dem Schritt, der signiert; „Sicherheit“
   (`security.yml`) prüft jede Woche Pakete und die Kopfzeilen der Website. **„Gemeinsam schauen“:** Änderungen, die sich

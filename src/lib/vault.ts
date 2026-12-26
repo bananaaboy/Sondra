@@ -40,8 +40,9 @@
  */
 
 import { ANDROID_BRIDGE } from './android'
-import { DEVICE_RECORD, dropBrowserKey, markMoved, openDeviceKey, type DeviceKeyKind } from './deviceKey'
+import { DEVICE_RECORD, dropBrowserKey, markDone, openDeviceKey, type DeviceKeyKind } from './deviceKey'
 import { b64, dense, openRaw, random, sealRaw, unb64, undense } from './sealing'
+import { FILL, sweepOldBytes, sweepValues } from './sweep'
 
 const META = 'sondra:sperre'
 const FAILS = 'sondra:sperre:fehl'
@@ -560,11 +561,14 @@ export async function startDeviceKey(): Promise<'ready' | 'none' | 'lost'> {
   baseKey = answer.key
   baseKind = answer.kind
   copiesMoved = answer.moved
+  copiesSwept = answer.swept
   plainCache.clear()
   takeCover(readMeta())
   // The lock's own record under the system's key: whoever copies the storage cannot even begin to try PINs on it.
   const meta = readMeta()
   if (meta) writeMeta(meta)
+  // Left behind by a sweep the page was closed in.
+  rawStore.remove(FILL)
   for (const key of storedKeys(isOwn)) {
     const stored = raw.get.call(localStorage, key)
     // Of a locked part it waits for the lock: what is guarded was sealed when the lock was set.
@@ -581,13 +585,24 @@ export async function startDeviceKey(): Promise<'ready' | 'none' | 'lost'> {
 const rawStore = {
   get: (key: string) => (raw ? raw.get.call(localStorage, key) : null),
   set: (key: string, value: string) => void raw?.set.call(localStorage, key, value),
+  remove: (key: string) => void raw?.remove.call(localStorage, key),
 }
 let copiesMoved = true
-/** Once after an update from before 1.3.13: the copies beside `localStorage`, the pictures and the last session, sealed. */
+let copiesSwept = true
+/**
+ * Once after an update from before 1.3.13: the copies beside `localStorage`, the pictures and the last session, sealed —
+ * and then what they were before, gone from the browser's files as well.
+ */
 export async function sealOldCopies(): Promise<void> {
-  if (!baseKey || copiesMoved) return
-  copiesMoved = true
-  if (await resealCopies()) markMoved(rawStore)
+  if (!baseKey) return
+  if (!copiesMoved) {
+    copiesMoved = true
+    if (!(await resealCopies())) return
+    markDone(rawStore, 'moved')
+  }
+  if (copiesSwept) return
+  copiesSwept = true
+  if ((await sweepOldBytes()) && (await sweepValues(rawStore))) markDone(rawStore, 'swept')
 }
 /** The device's key is gone for good: what it sealed goes, and Sondra starts anew (`LostKey.tsx`). */
 export async function startAnew(): Promise<void> {
@@ -945,6 +960,8 @@ async function resealCopies(only?: Reseal): Promise<boolean> {
         all = false
         console.error('Sperre: eine Kopie liess sich nicht neu schreiben', error)
       })
+  // What lay there before — readable, or under the key that no longer counts.
+  if (!only) void sweepOldBytes().then(() => sweepValues(rawStore))
   return all
 }
 

@@ -24,6 +24,18 @@ export function finish() {
   process.exit(failed ? 1 : 0)
 }
 
+const watched = (context) => {
+  context.on('console', (message) => {
+    if (/Content Security Policy|Refused to (?:load|execute|connect|evaluate|create|apply|frame)/.test(message.text())) refused(message.text())
+  })
+  return context
+}
+/** A browser whose profile lies in a folder and stays there after closing, as a person's does. */
+export async function launchProfile(folder, options = {}) {
+  const preinstalled = process.env.E2E_CHROMIUM ?? '/opt/pw-browsers/chromium'
+  return watched(await chromium.launchPersistentContext(folder, { ...(fs.existsSync(preinstalled) ? { executablePath: preinstalled } : {}), args: ['--no-sandbox'], ...options }))
+}
+
 /** The preinstalled Chromium where there is one, Playwright's own otherwise. */
 export async function launch(args = []) {
   const preinstalled = process.env.E2E_CHROMIUM ?? '/opt/pw-browsers/chromium'
@@ -33,13 +45,7 @@ export async function launch(args = []) {
   })
   // Whatever the page's own rules (vercel.json) keep from working is a failure of the scenario, whichever it is.
   const newContext = browser.newContext.bind(browser)
-  browser.newContext = async (options) => {
-    const context = await newContext(options)
-    context.on('console', (message) => {
-      if (/Content Security Policy|Refused to (?:load|execute|connect|evaluate|create|apply|frame)/.test(message.text())) refused(message.text())
-    })
-    return context
-  }
+  browser.newContext = async (options) => watched(await newContext(options))
   browser.newPage = async (options) => (await browser.newContext(options)).newPage()
   return browser
 }

@@ -35,6 +35,12 @@ async function boot(): Promise<void> {
   )
 }
 
+// The browser keeps what is typed into a page's fields for its own suggestions, readable in its profile: the names of
+// series, the addresses. Not Sondra's (1.3.13); a field that wants the browser's help says so itself.
+document.addEventListener('focusin', ({ target }) => {
+  if (target instanceof HTMLInputElement && !target.hasAttribute('autocomplete')) target.autocomplete = 'off'
+})
+
 /** What a version before 1.3.13 left readable beside `localStorage` — once, when the page has had its start. */
 function sealTheRest(): void {
   const idle = window.requestIdleCallback ?? ((job: () => void) => setTimeout(job, 1))

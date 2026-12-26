@@ -6,7 +6,7 @@
       "date": "2026-12-26",
       "items": [
         "Alles, was Sondra auf Ihrem Gerät behält, liegt jetzt verschlüsselt, auch ohne Sperre: Merkliste, „Lesen“, Kalender, Galerie, letzte Sitzung, Anmeldungen und Einstellungen. In der Windows-App verwahrt Windows den Schlüssel, in der Android-App der Schlüsselspeicher des Handys, sonst Ihr Browser. Gefragt werden Sie nach nichts.",
-        "Nach dem Update müssen Sie nichts tun. Was frühere Versionen lesbar abgelegt haben, verschlüsselt Sondra beim ersten Start; was nicht hätte aufbewahrt werden sollen, wird gelöscht. Ihre Daten und Ihre Sperre bleiben, wie sie sind.",
+        "Nach dem Update müssen Sie nichts tun. Was frühere Versionen lesbar abgelegt haben, verschlüsselt Sondra beim ersten Start und räumt die alte Fassung auch aus den Dateien des Browsers; was nicht hätte aufbewahrt werden sollen, wird gelöscht. Ihre Daten und Ihre Sperre bleiben, wie sie sind.",
         "Gilt Ihre Sperre auf allen Geräten, sind auch Ihre Listen in Google Drive verschlüsselt: Merkliste, Lesestände, Kalender, Profile. Geräte mit einer älteren Version gleichen dann erst nach dem Update wieder ab.",
         "Nachrichten zwischen Ihren Geräten und Dateien, die über Drive von einem zum anderen gehen, kann nur noch das empfangende Gerät öffnen.",
         "Neue Sperren sind länger: PIN und Muster ab 6, Passwort ab 8 Zeichen. Eine kürzere öffnet weiter, Sondra weist aber darauf hin. Die Komplett-Sicherung wird von Anfang an mit einem Passwort verschlüsselt, ab 10 Zeichen.",
