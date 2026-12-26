@@ -33,10 +33,15 @@ interface DeviceRecord {
   wrapped: string
   /** What lay readable beside `localStorage` before 1.3.13 has been sealed. */
   moved?: boolean
-  /** … and is gone from the browser's files too (`sweep.ts`). */
+  /** … and is gone from the files of the browser's databases too (`sweep.ts`), and from those of `localStorage`. */
   swept?: boolean
+  values?: boolean
 }
-export type DeviceKeyAnswer = { state: 'ready'; key: Uint8Array; kind: DeviceKeyKind; moved: boolean; swept: boolean } | { state: 'none' } | { state: 'lost'; kind: DeviceKeyKind }
+/** What an update from before 1.3.13 does once, each by itself: a page closed in between goes on with the next one. */
+export type TidyStep = 'moved' | 'swept' | 'values'
+export type Tidied = Readonly<Record<TidyStep, boolean>>
+const NOTHING_YET: Tidied = { moved: false, swept: false, values: false }
+export type DeviceKeyAnswer = { state: 'ready'; key: Uint8Array; kind: DeviceKeyKind; done: Tidied } | { state: 'none' } | { state: 'lost'; kind: DeviceKeyKind }
 
 /** `localStorage` past the shim. */
 export interface RawStore {
@@ -180,8 +185,8 @@ export function openDeviceKey(store: RawStore, sealed: () => boolean): Promise<D
       if (sealed()) return { state: 'lost', kind: appKey()?.kind ?? 'browser' }
       const key = random(32)
       const app = appKey()
-      if (app && (await settle(store, app.kind, key, false))) return { state: 'ready', key, kind: app.kind, moved: false, swept: false }
-      return (await settle(store, 'browser', key, false)) ? { state: 'ready', key, kind: 'browser', moved: false, swept: false } : { state: 'none' }
+      if (app && (await settle(store, app.kind, key, false))) return { state: 'ready', key, kind: app.kind, done: NOTHING_YET }
+      return (await settle(store, 'browser', key, false)) ? { state: 'ready', key, kind: 'browser', done: NOTHING_YET } : { state: 'none' }
     }
     const key = await unwrap(record.kind, record.wrapped)
     if (!key) return { state: 'lost', kind: record.kind }
@@ -189,14 +194,14 @@ export function openDeviceKey(store: RawStore, sealed: () => boolean): Promise<D
     if (record.kind === 'browser' && app && (await settle(store, app.kind, key, record.moved === true))) {
       // The app keeps it now; the browser's copy of the wrapper goes.
       await dropBrowserKey()
-      return { state: 'ready', key, kind: app.kind, moved: record.moved === true, swept: false }
+      return { state: 'ready', key, kind: app.kind, done: { ...NOTHING_YET, moved: record.moved === true } }
     }
-    return { state: 'ready', key, kind: record.kind, moved: record.moved === true, swept: record.swept === true }
+    return { state: 'ready', key, kind: record.kind, done: { moved: record.moved === true, swept: record.swept === true, values: record.values === true } }
   })
 }
 
 /** Notes that the copies from before 1.3.13 have been sealed, and that their old bytes are gone. */
-export function markDone(store: RawStore, what: 'moved' | 'swept'): void {
+export function markDone(store: RawStore, what: TidyStep): void {
   const record = readRecord(store)
   if (record && !record[what]) store.set(DEVICE_RECORD, JSON.stringify({ ...record, [what]: true }))
 }

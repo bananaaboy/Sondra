@@ -40,7 +40,7 @@
  */
 
 import { ANDROID_BRIDGE } from './android'
-import { DEVICE_RECORD, dropBrowserKey, markDone, openDeviceKey, type DeviceKeyKind } from './deviceKey'
+import { DEVICE_RECORD, dropBrowserKey, markDone, openDeviceKey, type DeviceKeyKind, type Tidied } from './deviceKey'
 import { b64, dense, openRaw, random, sealRaw, unb64, undense } from './sealing'
 import { FILL, sweepOldBytes, sweepValues } from './sweep'
 
@@ -569,8 +569,7 @@ export async function startDeviceKey(): Promise<'ready' | 'none' | 'lost'> {
   }
   baseKey = answer.key
   baseKind = answer.kind
-  copiesMoved = answer.moved
-  copiesSwept = answer.swept
+  tidied = answer.done
   plainCache.clear()
   takeCover(readMeta())
   // The lock's own record under the system's key: whoever copies the storage cannot even begin to try PINs on it.
@@ -596,22 +595,21 @@ const rawStore = {
   set: (key: string, value: string) => void raw?.set.call(localStorage, key, value),
   remove: (key: string) => void raw?.remove.call(localStorage, key),
 }
-let copiesMoved = true
-let copiesSwept = true
+let tidied: Tidied | null = null
 /**
  * Once after an update from before 1.3.13: the copies beside `localStorage`, the pictures and the last session, sealed —
  * and then what they were before, gone from the browser's files as well.
  */
 export async function sealOldCopies(): Promise<void> {
-  if (!baseKey) return
-  if (!copiesMoved) {
-    copiesMoved = true
+  if (!baseKey || !tidied) return
+  const done = tidied
+  tidied = null
+  if (!done.moved) {
     if (!(await resealCopies())) return
     markDone(rawStore, 'moved')
   }
-  if (copiesSwept) return
-  copiesSwept = true
-  if ((await sweepOldBytes()) && (await sweepValues(rawStore))) markDone(rawStore, 'swept')
+  if (!done.swept && (await sweepOldBytes())) markDone(rawStore, 'swept')
+  if (!done.values && (await sweepValues(rawStore))) markDone(rawStore, 'values')
 }
 /** The device's key is gone for good: what it sealed goes, and Sondra starts anew (`LostKey.tsx`). */
 export async function startAnew(): Promise<void> {

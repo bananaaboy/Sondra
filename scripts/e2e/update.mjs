@@ -178,6 +178,8 @@ check('Angemeldet bleibt, wer es war', await page.evaluate(() => JSON.parse(loca
 
 /* -- Not only gone from what the browser shows, but from its files --------------------------------------------------- */
 // `localStorage` takes the browser some minutes or a few starts longer (`src/lib/sweep.ts`); its files are not asked here.
+check('Sondra räumt nach dem Versiegeln auch die Dateien auf', Boolean(await until(() => page.evaluate(() => JSON.parse(localStorage['sondra:geraeteschluessel']).swept === true), 60_000)))
+// The browser does its part in the background.
 await page.waitForTimeout(2000)
 await close()
 check('In den Datenbank-Dateien des Browsers steht nichts Lesbares mehr', databases().length === 0, databases().join(' · ').slice(0, 400))
