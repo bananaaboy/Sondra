@@ -2066,7 +2066,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Schlüssel daneben. Abgeleitet aus dem Datenschlüssel der Sperre (`accountKey`), mit Kennung (`kid`), damit ein Gerät
   weiss, warum es nicht lesen kann, und nie darüber schreibt; frühere Schlüssel merkt sich `sondra:drive:siegel`. Eine
   neue Sperre mit anderem Schlüssel wird nie still übernommen (`takeSharedChange`: `other`). Vergessen: „In Drive neu
-  beginnen“ (`startAnewInDrive`). **Wer nicht lesen kann, wird immer hingeführt** (26.12.2026, Frage des Nutzers: „wie?“):
+  beginnen“ (`startAnewInDrive`). **Wer nicht lesen kann, wird immer hingeführt** (1.3.14, 26.12.2026, Frage des Nutzers: „wie?“):
   `useDriveShut` merkt, welche Listen zublieben; `DriveSealedNote` steht in der Merkliste und einmal im Drive-Fenster, mit
   „Sperre eingeben …“ zu Einstellungen → Sperre. „Nicht hier“ nimmt nur die Zeile oben weg, das Angebot bleibt dort —
   vorher verschwand beides, und die Meldung schickte auf eine Seite ohne Knopf. Eine Ablehnung von vor 1.3.13 (Wert ohne

@@ -2,6 +2,15 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.14",
+      "date": "2026-12-26",
+      "items": [
+        "Sind Ihre Listen in Google Drive verschlüsselt und kennt ein Gerät die Sperre noch nicht, führt jetzt ein Knopf direkt dorthin: „Sperre eingeben …“, in der Merkliste und im Fenster „Google Drive“. Einmal eingegeben, gleicht auch dieses Gerät wieder ab.",
+        "Wer die Sperre des Kontos auf einem Gerät früher abgelehnt hatte („Nicht hier“), fand sie in den Einstellungen nicht mehr und konnte nicht mehr abgleichen. Jetzt bleibt sie unter Einstellungen → Sperre stehen, und wer vor 1.3.13 abgelehnt hat, wird noch einmal gefragt.",
+        "Liegt die Sperre nicht mehr in Drive, sagt Sondra, auf welchem Gerät es weitergeht, statt eine leere Seite zu zeigen."
+      ]
+    },
+    {
       "version": "1.3.13",
       "date": "2026-12-26",
       "items": [
