@@ -23,6 +23,10 @@ const post = (message: TranscribeResponse) => scope.postMessage(message)
 
 env.allowLocalModels = false
 env.useBrowserCache = true
+// The runtime is loaded straight from Sondra's own address. With its cache on, the library makes a script of its own
+// (`blob:`) out of it — which the page's rules do not let run, and must not (1.3.13). Offline it is the service
+// worker that has kept the two files.
+env.useWasmCache = false
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm }
 
 const RATE = 16000

@@ -2034,8 +2034,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   (`languagePriority`). **Nicht gelaufen:** gegen das echte AniWorld und echte Hoster (von hier nicht erreichbar, nur
   Nachbauten); welcher der Gründe hinter der gemeldeten Meldung stand, ist deshalb nicht bekannt.
 - **1.3.13** (26.12.2026; Wunsch: „Lücken beheben … alle, die von alten Versionen updaten, sollen keine der Probleme
-  haben, und alles soll verschlüsselt sein, wo verschlüsselt werden kann“; Szenarien „update“, „sperre-geraete“,
-  „geraete“, „einstellungen“; `verify:security`, `verify:sperre`, `verify:devices`, `verify:together`):
+  haben, und alles soll verschlüsselt sein, wo verschlüsselt werden kann“; Szenarien „update“, „modelle“,
+  „sperre-geraete“, „geraete“, „einstellungen“; `verify:security`, `verify:sperre`, `verify:devices`, `verify:together`):
   **Verschlüsselt, auch ohne Sperre** (`lib/deviceKey.ts`, `lib/sealing.ts`, `lib/vault.ts`): ein Schlüssel je Gerät
   versiegelt **jeden** Wert in `localStorage` (ausser `OPEN_KEYS`: Thema und die Angaben der Schlüssel selbst), die
   Datenbanken von Merkliste, „Lesen“, Galerie, Cover-Speicher und Sitzung und den ADB-Schlüssel (`lib/adbKey.ts`). Er
@@ -2066,7 +2066,10 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Kopfzeilen (CSP, nosniff, kein Einbetten) stehen **einmal** in `vercel.json`; die App liest sie dort
   (`desktop/headers.mjs`), `public/_headers` und `staticwebapp.config.json` halten dieselben. **Kein Inline-Skript mehr**
   in einer Seite unter `public/` oder in `index.html`: die CSP führt es nicht aus (deshalb `start.js`,
-  `google-drive.js`, `comick.js`); Worklets liegen in `src/worklets/`. **Windows-App:** `origin.mjs` (genau dieselbe
+  `google-drive.js`, `comick.js`); Worklets liegen in `src/worklets/`. **Auch eine Bibliothek darf sich kein Skript
+  bauen** (`blob:` als Skript ist gesperrt, als Worker erlaubt): transformers.js tat es mit der ONNX-Laufzeit, und
+  Whisper startete nicht mehr, bis `env.useWasmCache` aus war — gefunden vom Durchklicken der installierten App,
+  seither prüft es das Szenario „modelle“ mit einem winzigen Ersatzmodell. **Windows-App:** `origin.mjs` (genau dieselbe
   Herkunft und der eigene Name, für jede Route und jede IPC-Nachricht: `page.handle`), `programs.mjs` (Programme nur mit
   vollem Pfad), `files.mjs` (versiegelte Dateien; geschrieben wird nur in gewählte Ordner), nie
   `--no-check-certificates`, WebDAV und ntfy ohne https nur im eigenen Netz, Electron 44.13.3 mit `electronFuses`. Eine
