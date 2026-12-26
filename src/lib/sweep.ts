@@ -5,8 +5,9 @@
  * old one lying there until the browser gets round to putting its files together, days or weeks later, and deleting a
  * database changes nothing about that. So after an update everything read as sealed, and the readable Merkliste of the
  * version before still stood in the profile's files. Filling a database that is thrown away again makes the browser put
- * them together now: six rounds of five megabytes, a fifth of a second (measured on the files themselves, with little
- * and with much in them).
+ * them together now, in a third of a second. It takes thirty megabytes in one go, not a little many times: the old file
+ * soon lies two levels down, and the browser only works its way there once the level above holds more than ten (seen in
+ * the directory of the database itself: six small rounds left it alone in three cases out of four).
  *
  * `localStorage` lies in files of the same kind, but there the browser writes at its own pace: about once a minute. So
  * 64 KB of noise go down at once and then once a minute, seven times over (`sweepValues`) — after the fourth the old
@@ -15,7 +16,9 @@
  * Firefox and Safari keep theirs in SQLite, which uses the room of old records again.
  */
 const DB = 'sondra-fegen'
-const ROUNDS = 6
+const TIMES = 2
+/** Transactions of five megabytes each. */
+const FILLS = 6
 /** Under 64 KB each, or the browser lays them down as files of their own. */
 const PIECE = 58_000
 const PIECES = 90
@@ -32,18 +35,20 @@ async function round(): Promise<void> {
   opening.onupgradeneeded = () => opening.result.createObjectStore('s')
   const db = (await done(opening))!
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('s', 'readwrite')
-      for (let i = 0; i < PIECES; i += 1) tx.objectStore('s').put(crypto.getRandomValues(new Uint8Array(PIECE)), i)
-      tx.oncomplete = () => resolve()
-      tx.onerror = tx.onabort = () => reject(tx.error)
-    })
+    for (let fill = 0; fill < FILLS; fill += 1)
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('s', 'readwrite')
+        for (let i = 0; i < PIECES; i += 1) tx.objectStore('s').put(crypto.getRandomValues(new Uint8Array(PIECE)), fill * PIECES + i)
+        tx.oncomplete = () => resolve()
+        tx.onerror = tx.onabort = () => reject(tx.error)
+      })
   } finally {
     db.close()
     await done(indexedDB.deleteDatabase(DB))
   }
 }
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const isChromium = () => typeof navigator !== 'undefined' && /Chrom(e|ium)\//.test(navigator.userAgent)
 
 let running: Promise<boolean> | null = null
@@ -52,7 +57,11 @@ export function sweepOldBytes(): Promise<boolean> {
   if (typeof indexedDB === 'undefined' || !isChromium()) return Promise.resolve(true)
   running ??= (async () => {
     try {
-      for (let i = 0; i < ROUNDS; i += 1) await round()
+      for (let i = 0; i < TIMES; i += 1) {
+        await round()
+        // The browser puts its files together after it has answered.
+        await wait(1000)
+      }
       return true
     } catch {
       return false
@@ -67,15 +76,13 @@ export function sweepOldBytes(): Promise<boolean> {
 export const FILL = 'sondra:~fegen'
 /** Two bytes each: as much as the browser gathers before it begins a new file. */
 const CHARS = 32_768
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 let filling: Promise<boolean> | null = null
 /** The same for `localStorage`, past the shim: noise written over noise, no faster than the browser takes it. */
 export function sweepValues(store: { set(key: string, value: string): void; remove(key: string): void }, gap = 65_000): Promise<boolean> {
   if (!isChromium()) return Promise.resolve(true)
   filling ??= (async () => {
     try {
-      for (let i = 0; i <= ROUNDS; i += 1) {
+      for (let i = 0; i < 7; i += 1) {
         let text = ''
         for (const one of crypto.getRandomValues(new Uint16Array(CHARS))) text += String.fromCharCode(0x3400 + (one & 0x7fff))
         store.set(FILL, text)

@@ -161,7 +161,7 @@ check('… im Speicher des Browsers liegt sofort alles verschlüsselt', lying.ev
 check('… und der Schlüssel dazu nur eingewickelt', await page.evaluate(() => { const record = JSON.parse(localStorage['sondra:geraeteschluessel']); return record.kind === 'browser' && record.wrapped.length > 60 }))
 const left = await until(async () => (await readable()).length === 0, 40_000).then(readable)
 check('… nach dem Start auch alles daneben: Galerie, Sitzung, Lesen, der Schlüssel fürs Handy', left.length === 0, left.slice(0, 8).join(' · '))
-check('… die alte Ablage für den Handy-Schlüssel ist weg, der Schlüssel nicht', await page.evaluate(async () => !(await indexedDB.databases()).some(({ name }) => name === 'Tango') && atob(JSON.parse(localStorage.getItem('sondra:spiegeln:schluessel'))[0]) === 'ADB-SCHLUESSEL'))
+check('… die alte Ablage für den Handy-Schlüssel ist weg, der Schlüssel nicht', Boolean(await until(() => page.evaluate(async () => !(await indexedDB.databases()).some(({ name }) => name === 'Tango') && atob(JSON.parse(localStorage.getItem('sondra:spiegeln:schluessel') ?? '[""]')[0]) === 'ADB-SCHLUESSEL'))))
 const cached = await until(() => page.evaluate(async () => { const names = await caches.keys(); return !names.includes('sondra-v1.3.12') && names }))
 check('… was der alte Service Worker behielt, ist gelöscht — das Sprachmodell nicht', Array.isArray(cached) && cached.includes('transformers-cache'), String(cached))
 check('… und nichts von „/api/“ ist wieder dazugekommen', await page.evaluate(async () => { for (const name of await caches.keys()) for (const request of await (await caches.open(name)).keys()) if (request.url.includes('/api/')) return false; return true }))

@@ -2052,7 +2052,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   durchgereichten Antworten, die App versiegelt `herunterladen.json`, `push.json`, `webdav.json`, `anytype.json` und
   leert ihr altes Protokoll einmal. Durchgespielt mit der echten 1.3.12 im selben Profil. **Überschrieben heisst nicht weg** (`lib/sweep.ts`): Chromium
   hängt an seine Datenbankdateien nur an, der alte Text stand nach dem Versiegeln noch wochenlang im Profil. Deshalb
-  füllt und löscht Sondra danach sechsmal eine Wegwerf-Datenbank (0,2 s), worauf der Browser seine Dateien neu schreibt;
+  füllt und löscht Sondra danach zweimal eine Wegwerf-Datenbank mit 30 MB am Stück, worauf der Browser seine Dateien neu
+  schreibt (viele kleine Runden reichten nicht: die alte Datei liegt bald zwei Ebenen tiefer, und dorthin räumt er erst,
+  wenn darüber mehr als 10 MB liegen);
   für `localStorage` schreibt es sofort und dann jede Minute 64 KB Rauschen, siebenmal (der Browser gibt dort den Takt
   vor; nach rund fünf Minuten oder vier Starts ist das Alte weg). Ebenso nach jedem Festlegen, Ändern und Entfernen einer Sperre. Das Szenario „update“ liest dafür die Dateien selbst
   (`scripts/e2e/disk.mjs`), und der Ablauf „Desktop“ installiert das veröffentlichte Setup von 1.3.12, benutzt es und
