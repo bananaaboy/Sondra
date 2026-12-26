@@ -4,7 +4,7 @@
  * not already hold exactly that. A file there that is not one of profiles is never overwritten. Apart from
  * `profiles.ts` so that module (used by the Merkliste everywhere) does not pull Drive in.
  */
-import { fromDrive, liesWrong, toDrive } from './driveSeal'
+import { DriveSealed, fromDrive, liesWrong, noteShut, toDrive } from './driveSeal'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, useDrive } from './googleDrive'
 import { onVaultOpen, vaultOpen, vaultSettings, vaultWritable } from './vault'
 import { PROFILE_FILE as FILE, PROFILE_PATH as PATH, applyProfileFile, mergeProfileFiles, onProfilesChanged, readProfileFile, useProfiles, type ProfileFile } from './profiles'
@@ -36,8 +36,10 @@ async function round(): Promise<void> {
     if ((!remote && !onlyMain) || (remote && (keyOf(merged) !== keyOf(remote) || (await liesWrong(sealedBy))))) {
       await putIntoSondra(PATH, FILE, new Blob([await toDrive(new TextEncoder().encode(JSON.stringify(merged)))], { type: 'application/json' }), 'application/json', 'replace')
     }
+    noteShut('profile', false)
     useProfiles.setState({ syncedAt: Date.now(), problem: null })
   } catch (error) {
+    if (error instanceof DriveSealed) noteShut('profile', true)
     useProfiles.setState({ problem: error instanceof Error ? error.message : String(error) })
   }
 }

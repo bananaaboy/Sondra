@@ -5,21 +5,24 @@
 // And „Geräte“ in „Einstellungen“ names this device's PIN state.
 // With the lock for all devices the lists in Drive are sealed as well (1.3.13, `src/lib/driveSeal.ts`): readable before,
 // noise while it holds, readable again once it is taken away — and a device without the lock never writes over them.
+// Such a device is always shown the way (26.12.2026, „wie?“): „Nicht hier“ puts the line away, never the offer in
+// „Einstellungen“, and what was turned down before 1.3.13, when it cost nothing, is asked once more.
 import { BASE, OUT, check, create as createInDrive, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
 
 const browser = await launch()
 const errors = []
 
-async function device(title) {
+async function device(title, before = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
   await context.route('https://www.googleapis.com/**', fakeDrive)
-  await context.addInitScript((title) => {
+  await context.addInitScript(([title, before]) => {
     if (localStorage.getItem('e2e:prepared')) return
     localStorage.setItem('e2e:prepared', '1')
+    for (const [key, value] of Object.entries(before)) localStorage.setItem(key, value)
     localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com', merkliste: true, lesen: true }))
     localStorage.setItem('sondra:drive:token', JSON.stringify({ token: 'tok', expiresAt: Date.now() + 3600_000 }))
     localStorage.setItem('sondra:saved_links', JSON.stringify([{ id: `m-${title}`, title, url: '', updatedAt: Date.now() }]))
-  }, title)
+  }, [title, before])
   const page = await context.newPage()
   page.on('pageerror', (e) => {
     if (!harmless(e)) errors.push(`${title}: ${String(e)}`)
@@ -134,6 +137,53 @@ await unlockWith(phone, '135790')
 await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
 check('… und öffnet das Handy nach seinem nächsten Blick in Drive', await phone.page.locator('[role="tabpanel"]').getByText('Titel Handy').first().isVisible())
 
+/* -- Turned down, and then? („wie?“, 26.12.2026) -------------------------------------------------------------------- */
+// „Nicht hier“ on 1.3.12: it cost nothing then, today it stops the lists. Asked once more.
+const tablet = await device('Titel Tablet', { 'sondra:sperre:nicht-uebernehmen': String(shared.at) })
+const tabletLine = tablet.page.locator('[data-pin-share-line]')
+await tabletLine.waitFor({ timeout: 12_000 }).catch(() => undefined)
+check('„Nicht hier“ aus einer alten Fassung: Sondra fragt noch einmal und sagt, was es kostet', (await tabletLine.count()) === 1 && (await tabletLine.innerText()).includes('gleicht dieses Gerät'))
+if (await tabletLine.count()) await tabletLine.getByRole('button', { name: 'Nicht hier' }).click()
+await tablet.page.reload()
+const notice = tablet.page.locator('[role="tabpanel"] [data-drive-sealed]')
+await notice.waitFor({ timeout: 15_000 }).catch(() => undefined)
+await tablet.page.waitForTimeout(5_000)
+check('„Nicht hier“ gilt: die Zeile kommt nicht wieder', (await tabletLine.count()) === 0)
+check('… die Merkliste sagt, dass die Listen in Drive verschlüsselt sind, mit dem Knopf dorthin', (await notice.getByRole('button', { name: 'Sperre eingeben …' }).count()) === 1)
+await tablet.page.screenshot({ path: `${OUT}pin-abgelehnt-merkliste.png` })
+if (await notice.count()) await notice.getByRole('button', { name: 'Sperre eingeben …' }).click()
+else await openPin(tablet)
+const tabletOffer = tablet.sheet.locator('[data-pin-offer]')
+await tabletOffer.waitFor({ timeout: 10_000 }).catch(() => undefined)
+await tablet.page.waitForTimeout(500)
+check('… und unter „Sperre“ steht das Angebot auch nach dem Ablehnen', (await tabletOffer.getByRole('button', { name: 'PIN übernehmen' }).count()) === 1)
+await tablet.page.screenshot({ path: `${OUT}pin-abgelehnt-einstellungen.png` })
+if (await tabletOffer.count()) {
+  await tabletOffer.getByRole('button', { name: 'PIN übernehmen' }).click()
+  await pad(tablet.sheet, '135790')
+  await tablet.sheet.getByText('gilt jetzt auch auf diesem Gerät').waitFor({ timeout: 20_000 }).catch(() => undefined)
+}
+await tablet.page.waitForFunction(() => (localStorage.getItem('sondra:saved_links') ?? '').includes('Titel Laptop'), null, { timeout: 15_000 }).catch(() => undefined)
+await tablet.page.keyboard.press('Escape')
+check('Übernommen: das Gerät gleicht wieder ab', await tablet.page.evaluate(() => (localStorage.getItem('sondra:saved_links') ?? '').includes('Titel Laptop')))
+// The list is here before the round is through with writing: the note goes with the end of the round.
+await notice.waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined)
+check('… und der Hinweis ist weg', (await notice.count()) === 0, (await tablet.page.locator('[role="tabpanel"]').getByText(/Google Drive/).allInnerTexts()).join(' | ').slice(0, 200))
+// The window „Google Drive“ says it once, not at every switch.
+await tablet.context.close()
+const window2 = await device('Titel Fenster')
+await window2.page.locator('[role="tabpanel"] [data-drive-sealed]').waitFor({ timeout: 15_000 }).catch(() => undefined)
+await window2.page.locator('header').getByRole('button', { name: /Drive/ }).first().click()
+const driveWindow = window2.page.locator('dialog[open]')
+await driveWindow.locator('[data-drive-sealed]').waitFor({ timeout: 10_000 }).catch(() => undefined)
+await window2.page.waitForTimeout(1500)
+check('Das Fenster „Google Drive“ sagt es einmal, mit demselben Knopf', (await driveWindow.locator('[data-drive-sealed]').count()) === 1 && (await driveWindow.getByRole('button', { name: 'Sperre eingeben …' }).count()) === 1)
+await window2.page.screenshot({ path: `${OUT}pin-drive-fenster.png` })
+if (await driveWindow.locator('[data-drive-sealed]').count()) await driveWindow.getByRole('button', { name: 'Sperre eingeben …' }).click()
+await window2.sheet.locator('[data-pin-offer]').waitFor({ timeout: 10_000 }).catch(() => undefined)
+check('… der auch von dort zur Sperre führt', await window2.sheet.locator('[data-pin-offer]').isVisible().catch(() => false))
+await window2.context.close()
+
 /* -- Taken away on the laptop: gone on the phone too ---------------------------------------------------------------- */
 await openPin(laptop)
 await laptop.sheet.getByRole('button', { name: 'PIN entfernen' }).click()
@@ -161,6 +211,21 @@ await laptop.sheet.getByText('PIN festgelegt').waitFor({ timeout: 20_000 })
 await allLaptop.click()
 await until(() => sealed().includes('Sondra-Merkliste.sqlite'))
 await laptop.context.close()
+/* -- Sealed, but the lock is not in Drive any more ----------------------------------------------------------------- */
+const orphan = lists().find((file) => file.name === 'Sondra-Merkliste.sqlite' && !file.trashed)
+const pinFile = [...driveFiles.values()].find((entry) => entry.name === 'Sondra-Sperre.json')
+const pinBytes = pinFile.bytes
+pinFile.trashed = true
+const alone = await device('Titel Allein')
+await alone.page.locator('[role="tabpanel"] [data-drive-sealed]').getByRole('button', { name: 'Sperre eingeben …' }).click({ timeout: 15_000 }).catch(() => openPin(alone))
+const shut = alone.sheet.locator('[data-pin-shut]')
+await shut.getByRole('button').first().waitFor({ timeout: 15_000 }).catch(() => undefined)
+await alone.page.waitForTimeout(500)
+check('Liegt die Sperre nicht mehr in Drive, sagt „Sperre“, was dann hilft', (await shut.count()) === 1 && (await shut.getByRole('button', { name: 'Dieses Gerät gibt es nicht mehr?' }).count()) === 1 && sealed().includes(orphan.name))
+await alone.page.screenshot({ path: `${OUT}pin-ohne-sperre.png` })
+await alone.context.close()
+pinFile.trashed = false
+pinFile.bytes = pinBytes
 const fresh = await device('Titel Neu')
 await fresh.page.locator('[data-pin-share-line]').getByRole('button', { name: 'Übernehmen …' }).click({ timeout: 20_000 })
 const offer = fresh.sheet.locator('[data-pin-offer]')

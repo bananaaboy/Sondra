@@ -14,14 +14,19 @@
  */
 
 import { create } from 'zustand'
-import { fromDrive, isDriveSealed } from './driveSeal'
+import { fromDrive, isDriveSealed, useDriveShut } from './driveSeal'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, trashDriveFiles } from './googleDrive'
 import { adoptShared, dropPinOpen, lockToShare, markShared, takeSharedChange, vaultOpen, vaultSettings, type SharedLock } from './vault'
 
 const PATH = ['Sperre']
 const FILE = 'Sondra-Sperre.json'
-/** An offer this device turned down: not asked again for this change of the PIN. Outside the guarded keys. */
+/**
+ * An offer this device turned down: the line under the header does not ask again for this change of the PIN. The offer
+ * itself stays in „Einstellungen“ → „Sperre“. The mark says that the refusal was given knowing that it stops the lists
+ * in Drive (1.3.13); one without it dates from when it cost nothing, and is asked for once more.
+ */
 const DECLINED = 'sondra:sperre:nicht-uebernehmen'
+const DECLINED_MARK = 'listen:'
 
 export interface SharedRecord {
   v: 1
@@ -40,9 +45,10 @@ export type ShareState =
   /** The account has a PIN for every device, and this one does not use it yet. */
   | 'offer'
 
-export const useVaultShare = create<{ state: ShareState; record: SharedRecord | null; checking: boolean; problem: string | null; at: number | null }>(() => ({
+export const useVaultShare = create<{ state: ShareState; record: SharedRecord | null; declined: boolean; checking: boolean; problem: string | null; at: number | null }>(() => ({
   state: 'quiet',
   record: null,
+  declined: false,
   checking: false,
   problem: null,
   at: null,
@@ -153,8 +159,10 @@ export async function startAnewInDrive(): Promise<number> {
     }
   }
   if (gone.length) await trashDriveFiles(gone)
-  await writeRecord({ v: 1, at: Date.now(), mode: 'local', by: deviceName() })
+  // A lock of this device that holds for the account goes on doing so: only what nobody opens any more is gone.
+  if (!pinShared()) await writeRecord({ v: 1, at: Date.now(), mode: 'local', by: deviceName() })
   useVaultShare.setState({ state: 'quiet', record: null })
+  useDriveShut.setState({ shut: [] })
   void layDownAnew()
   return gone.length
 }
@@ -174,11 +182,19 @@ export async function adoptAccountPin(pin: string): Promise<boolean> {
 export function declineAccountPin(): void {
   const record = useVaultShare.getState().record
   try {
-    if (record) localStorage.setItem(DECLINED, String(record.at))
+    if (record) localStorage.setItem(DECLINED, `${DECLINED_MARK}${record.at}`)
   } catch {
     /* asked again next time */
   }
-  useVaultShare.setState({ state: 'quiet', record: null })
+  useVaultShare.setState({ declined: true })
+}
+function declinedAt(): number {
+  try {
+    const value = localStorage.getItem(DECLINED) ?? ''
+    return value.startsWith(DECLINED_MARK) ? Number(value.slice(DECLINED_MARK.length)) || 0 : 0
+  } catch {
+    return 0
+  }
 }
 
 let running: Promise<void> | null = null
@@ -186,7 +202,7 @@ let running: Promise<void> | null = null
  * A look at Drive: takes a changed PIN or a removal over (this device shares it), or offers the account's PIN (it
  * does not). Quietly nothing without Drive; never a sign-in.
  */
-export function checkAccountPin(force = false): Promise<void> {
+export function checkAccountPin(): Promise<void> {
   if (!driveReadable()) return Promise.resolve()
   running ??= (async () => {
     useVaultShare.setState({ checking: true, problem: null })
@@ -200,19 +216,13 @@ export function checkAccountPin(force = false): Promise<void> {
         if (record.mode === 'pin' && record.lock) {
           const taken = await takeSharedChange(record.lock, record.at)
           if (taken === 'later') return
-          if (taken === 'other') return void useVaultShare.setState({ state: 'offer', record })
+          if (taken === 'other') return void useVaultShare.setState({ state: 'offer', record, declined: false })
         }
         else if (record.mode === 'removed') await dropPinOpen()
         else markShared(null)
         return void useVaultShare.setState({ state: 'quiet', record: null })
       }
-      let declined = 0
-      try {
-        declined = Number(localStorage.getItem(DECLINED)) || 0
-      } catch {
-        declined = 0
-      }
-      if (record.mode === 'pin' && (force || declined < record.at)) useVaultShare.setState({ state: 'offer', record })
+      if (record.mode === 'pin') useVaultShare.setState({ state: 'offer', record, declined: declinedAt() >= record.at })
       else useVaultShare.setState({ state: 'quiet', record: null })
     } catch (error) {
       useVaultShare.setState({ problem: error instanceof Error ? error.message : String(error) })

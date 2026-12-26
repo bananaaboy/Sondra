@@ -13,7 +13,7 @@ import { create } from 'zustand'
 
 import { applyCalendar, localCalendar, mergeCalendars, readCalendarFile, useCalendar, type CalendarFile } from './calendar'
 import { useCalendarFeeds } from './calendarFeeds'
-import { fromDrive, liesWrong, toDrive } from './driveSeal'
+import { DriveSealed, fromDrive, liesWrong, noteShut, toDrive } from './driveSeal'
 import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, useDrive } from './googleDrive'
 import { cleanPlaces, mergePlaces, onPlacesChanged, readPlaces, writePlaces, type Place } from './player'
 import { sharedRound, type SharedDoc, type SharedId, type SharedIo } from './sharedRound'
@@ -130,8 +130,10 @@ async function drain(): Promise<void> {
     if (!allowed(id)) continue
     try {
       await sharedRound(DOCS[id], driveIo)
+      noteShut(id, false)
       useShared.setState((state) => ({ at: { ...state.at, [id]: Date.now() }, problem: { ...state.problem, [id]: undefined } }))
     } catch (error) {
+      if (error instanceof DriveSealed) noteShut(id, true)
       const text = error instanceof Error ? error.message : String(error)
       useShared.setState((state) => ({ problem: { ...state.problem, [id]: text } }))
     }

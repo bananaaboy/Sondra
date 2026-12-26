@@ -47,6 +47,8 @@ import {
 import { IN_ANDROID_APP } from '../lib/desktop'
 import { useMerkliste } from '../lib/merkliste'
 import { useLesenSync } from '../lib/lesenSyncState'
+import { SEALED_TEXT, useDriveShut } from '../lib/driveSeal'
+import { openSettings } from './Settings'
 import { useShared, type SharedState } from '../lib/driveShared'
 import { useSession } from '../state/store'
 import { DeviceSendButton } from './DeviceSend'
@@ -344,8 +346,30 @@ function DriveProjects({ onOpened }: { onOpened: () => void }) {
   )
 }
 
+/** The lists in Drive are sealed and this device lacks the lock: what that means, and the button to where it is typed. */
+export function DriveSealedNote({ onLeave }: { onLeave?: () => void }) {
+  return (
+    <div data-drive-sealed>
+      <Notice tone="warn" title="Ihre Listen in Drive sind verschlüsselt">
+        <p className="m-0 max-w-[64ch]">Geben Sie hier einmal die Sperre ein, die auf Ihren anderen Geräten gilt — PIN, Muster oder Passwort. Dann gleicht auch dieses Gerät wieder ab. Bis dahin bleibt alles, wie es ist.</p>
+        <Button
+          type="button"
+          size="sm"
+          className="mt-[10px]"
+          onClick={() => {
+            onLeave?.()
+            openSettings('pin')
+          }}
+        >
+          Sperre eingeben …
+        </Button>
+      </Notice>
+    </div>
+  )
+}
+
 const MERK_SYNC_PROBLEM: Record<'unreadable' | 'sealed', string> = {
-  sealed: 'Ihre Listen in Drive sind mit der Sperre Ihres Kontos verschlüsselt. Übernehmen Sie die Sperre auf diesem Gerät, unter Einstellungen → Sperre.',
+  sealed: SEALED_TEXT,
   unreadable: 'In Drive liegt unter diesem Namen eine Datei, die Sondra nicht als Merkliste lesen kann. Sie wird nicht überschrieben.',
 }
 
@@ -367,13 +391,15 @@ function MerkSyncLine({ sync, count, busy, onSync }: { sync: MerkSync; count: nu
             ? 'Gleicht ab …'
             : sync.at
               ? `Abgeglichen um ${clock(sync.at)} · ${count} ${count === 1 ? 'Serie' : 'Serien'}${sync.received ? ` · ${sync.received} aus Drive` : ''}`
-              : 'Noch nicht abgeglichen.'}
+              : sync.problem?.code === 'sealed'
+                ? 'Wartet auf die Sperre.'
+                : 'Noch nicht abgeglichen.'}
         </span>
         <button type="button" onClick={onSync} disabled={busy || sync.running} className={`${linkClass} text-small`}>
           Jetzt abgleichen
         </button>
       </p>
-      {sync.problem && sync.problem.code !== 'expired' ? (
+      {sync.problem && sync.problem.code !== 'expired' && sync.problem.code !== 'sealed' ? (
         <Notice tone="warn" title="Abgleich mit Drive">
           {merkSyncProblemText(sync.problem)}
           {sync.problem.detail ? <span className="mt-[4px] block break-words text-micro text-muted">{sync.problem.detail}</span> : null}
@@ -391,7 +417,7 @@ function SharedLine({ id }: { id: keyof SharedState['at'] }) {
   if (!on || (!at && !problem)) return null
   return (
     <p className="m-0 -mt-[4px] text-micro text-prose" data-shared-line={id}>
-      {problem ?? `Abgeglichen um ${new Date(at ?? 0).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })}`}
+      {problem === SEALED_TEXT ? 'Wartet auf die Sperre.' : problem ?? `Abgeglichen um ${new Date(at ?? 0).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })}`}
     </p>
   )
 }
@@ -401,12 +427,12 @@ function LesenSyncLine({ onSync }: { onSync: () => void }) {
   return (
     <div className="flex flex-col gap-[8px] pl-[40px]">
       <p role="status" className="flex flex-wrap items-baseline gap-x-[14px] gap-y-[4px] text-small text-prose">
-        <span>{sync.running ? 'Gleicht ab …' : sync.at ? `Abgeglichen um ${clock(sync.at)}${sync.received ? ` · ${sync.received} aus Drive` : ''}` : 'Noch nicht abgeglichen — das geschieht, sobald „Lesen“ geöffnet ist.'}</span>
+        <span>{sync.running ? 'Gleicht ab …' : sync.at ? `Abgeglichen um ${clock(sync.at)}${sync.received ? ` · ${sync.received} aus Drive` : ''}` : sync.problem === SEALED_TEXT ? 'Wartet auf die Sperre.' : 'Noch nicht abgeglichen — das geschieht, sobald „Lesen“ geöffnet ist.'}</span>
         <button type="button" onClick={onSync} disabled={sync.running} className={`${linkClass} text-small`}>
           Jetzt abgleichen
         </button>
       </p>
-      {sync.problem ? (
+      {sync.problem && sync.problem !== SEALED_TEXT ? (
         <Notice tone="warn" title="Abgleich von „Lesen“ mit Drive">
           {sync.problem}
         </Notice>
@@ -424,6 +450,7 @@ function DriveDialog({ onClose }: { onClose: () => void }) {
   const assets = useSession((state) => state.assets)
   const items = useMerkliste()
   const linked = driveLinked(drive)
+  const shut = useDriveShut((state) => state.shut.length > 0)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
 
@@ -633,6 +660,7 @@ function DriveDialog({ onClose }: { onClose: () => void }) {
           <>
             <Section title="Von selbst">
               <div className="flex flex-col gap-[12px]">
+                {shut ? <DriveSealedNote onLeave={onClose} /> : null}
                 <Toggle
                   label="Heruntergeladenes in Drive speichern"
                   checked={drive.settings.autoDownloads}

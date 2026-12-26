@@ -13,7 +13,7 @@ const EVERY = 20 * 60_000
 
 export function PinShareLine() {
   const connected = useDrive((state) => state.connected)
-  const offer = useVaultShare((state) => (state.state === 'offer' ? state.record : null))
+  const offer = useVaultShare((state) => (state.state === 'offer' && !state.declined ? state.record : null))
 
   useEffect(() => {
     if (!connected) return
@@ -40,7 +40,7 @@ export function PinShareLine() {
   return (
     <div role="status" className="shell rise flex flex-wrap items-center gap-x-[12px] gap-y-[4px] pt-[12px] text-small text-prose" data-pin-share-line>
       <span className="font-semibold text-ink">Ihr Konto hat eine Sperre für alle Geräte</span>
-      <span className="min-w-0 flex-1">{offer.by ? `Festgelegt auf „${offer.by}“.` : null} Übernehmen Sie sie, entsperren Sie auch hier mit derselben Eingabe.</span>
+      <span className="min-w-0 flex-1">{offer.by ? `Festgelegt auf „${offer.by}“. ` : ''}Geben Sie sie hier einmal ein. Ohne sie gleicht dieses Gerät verschlüsselte Listen in Drive nicht ab.</span>
       <button type="button" onClick={() => openSettings('pin')} className="press text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">
         Übernehmen …
       </button>

@@ -56,7 +56,7 @@ import { lesenFromTables, lesenKey, lesenToTables, mergeLesen, readLesenFile, ty
 import { useLesenSync } from './lesenSyncState'
 import { buildProjectFile, loadProjectBytes } from './project'
 import { useSession, type Asset, type AssetKind } from '../state/store'
-import { DriveSealed, fromDrive, isDriveSealed, liesWrong, toDrive } from './driveSeal'
+import { DriveSealed, SEALED_TEXT, fromDrive, isDriveSealed, liesWrong, noteShut, toDrive } from './driveSeal'
 import { accountKey, onVaultOpen, vaultOpen, vaultSettings, vaultWritable } from './vault'
 
 export { DriveError, folderPath, type DriveErrorCode, type DriveFile, type DriveFolder }
@@ -1130,6 +1130,7 @@ async function sharedRound(quiet: boolean): Promise<void> {
         lastFile = file.md5Checksum ? { id: file.id, md5: file.md5Checksum, bytes, by: sealedBy } : null
       }
     }
+    noteShut('merkliste', false)
     const remote = bytes ? readSharedFile(bytes) : null
     if (file && !remote) {
       if (merkOn) setSync({ running: false, problem: { code: 'unreadable' } })
@@ -1220,8 +1221,9 @@ async function sharedRound(quiet: boolean): Promise<void> {
   } catch (error) {
     if (started !== connection) return
     if (error instanceof DriveSealed) {
+      noteShut('merkliste', true)
       if (merkOn) setSync({ running: false, problem: { code: 'sealed' } })
-      if (lesenOn) useLesenSync.setState({ running: false, problem: error.message })
+      if (lesenOn) useLesenSync.setState({ running: false, problem: SEALED_TEXT })
       return
     }
     const code = error instanceof DriveError ? error.code : 'failed'

@@ -14,7 +14,8 @@ import { LOCK_WORDS } from '../lib/lockWords'
 import { AREA_WORDS } from '../lib/vaultAreas'
 import { flipOffered, LOCK_SHORTCUT, requestFlip } from '../lib/lockNow'
 import { haptic } from '../lib/haptics'
-import { useDrive } from '../lib/googleDrive'
+import { connectDrive, driveLinked, useDrive } from '../lib/googleDrive'
+import { useDriveShut } from '../lib/driveSeal'
 import { refreshDevices, useDevices } from '../lib/devices'
 import { adoptAccountPin, afterPinChanged, afterPinRemoved, checkAccountPin, declineAccountPin, keepLocal, pinShared, shareEverywhere, startAnewInDrive, useVaultShare } from '../lib/vaultShare'
 import { LockScreen } from './LockScreen'
@@ -102,6 +103,9 @@ export function PinSettings({ open }: { open: boolean }) {
   const [forgotten, setForgotten] = useState(false)
   const share = useVaultShare()
   const driveOn = useDrive((state) => state.connected)
+  const driveIsLinked = useDrive((state) => driveLinked(state))
+  /** Lists in Drive this device could not open. */
+  const shut = useDriveShut((state) => state.shut.length > 0)
 
   useEffect(() => {
     if (!open) {
@@ -119,8 +123,9 @@ export function PinSettings({ open }: { open: boolean }) {
     }
     setSettings(vaultSettings())
     void fingerprintOffered().then(setOffered)
+    // Again once signed in: somebody who came here for the account's lock may have to do that first.
     void checkAccountPin().then(() => setSettings(vaultSettings()))
-  }, [open, hidden])
+  }, [open, hidden, driveOn])
 
   const reset = () => {
     setCurrent('')
@@ -262,7 +267,7 @@ export function PinSettings({ open }: { open: boolean }) {
     setNote(null)
     try {
       const gone = await startAnewInDrive()
-      setNote({ text: gone ? 'In Drive beginnen Ihre Listen neu, mit dem, was dieses Gerät hat.' : 'Die Sperre gilt nicht mehr für das Konto.' })
+      setNote({ text: gone ? 'In Drive beginnen Ihre Listen neu, mit dem, was dieses Gerät hat.' : pinShared() ? 'In Drive liegt nichts mehr, das sich nicht öffnen lässt.' : 'Die Sperre gilt nicht mehr für das Konto.' })
     } catch (error) {
       setNote({ text: error instanceof Error ? error.message : 'Das ging nicht.', failed: true })
     }
@@ -270,38 +275,85 @@ export function PinSettings({ open }: { open: boolean }) {
     fresh()
     setBusy(false)
   }
+  /** Nobody can open the lists in Drive any more: said what goes, asked once more. */
+  const startOver = (
+    <div className="rise flex flex-col gap-[8px] border-t border-rule/60 pt-[10px]">
+      <p className="m-0 text-small leading-[1.55] text-prose">
+        {settings?.shared ? 'Dann gehen' : 'Dann gilt die Sperre nicht mehr für das Konto, und'} die verschlüsselten Listen{settings?.shared ? '' : ' gehen'} in den Papierkorb von Drive, für 30 Tage. Ein Gerät, das die Sperre noch hat, legt seine Listen danach wieder dort ab. Hat keines sie mehr, bleibt nur, was hier steht.
+      </p>
+      <div className="flex flex-wrap gap-[8px]">
+        <Button variant="quiet" disabled={busy} onClick={() => void anew()}>
+          In Drive neu beginnen
+        </Button>
+        <Button variant="quiet" disabled={busy} onClick={() => setForgotten(false)}>
+          Abbrechen
+        </Button>
+      </div>
+    </div>
+  )
   const offer =
     share.state === 'offer' && share.record?.lock && step === 'main' ? (
       <div className="rise flex flex-col gap-[10px] rounded-card bg-panel-soft px-[16px] py-[14px]" data-pin-offer>
         <p className="m-0 text-body font-semibold text-ink">Ihr Konto hat eine Sperre für alle Geräte</p>
         <p className="m-0 text-small leading-[1.55] text-prose">
           Festgelegt{share.record.by ? ` auf „${share.record.by}“` : ''}. Geben Sie {account.it} hier einmal ein, dann entsperren Sie auch dieses Gerät damit
-          {settings ? ' — statt mit dem, was es jetzt hat' : ''}.
+          {settings ? ' — statt mit dem, was es jetzt hat' : ''}. {shut ? 'Ihre Listen in Drive sind damit verschlüsselt; danach gleicht auch dieses Gerät sie wieder ab.' : 'Ohne sie gleicht dieses Gerät verschlüsselte Listen in Drive nicht ab.'}
         </p>
         <div className="flex flex-wrap gap-[8px]">
           <Button onClick={() => (setNote(null), setStep('adopt'))}>{account.name} übernehmen</Button>
-          <Button variant="quiet" onClick={declineAccountPin}>
-            Nicht auf diesem Gerät
-          </Button>
+          {share.declined ? null : (
+            <Button variant="quiet" onClick={declineAccountPin}>
+              Nicht auf diesem Gerät
+            </Button>
+          )}
         </div>
         {forgotten ? (
-          <div className="rise flex flex-col gap-[8px] border-t border-rule/60 pt-[10px]">
-            <p className="m-0 text-small leading-[1.55] text-prose">
-              Dann gilt die Sperre nicht mehr für das Konto, und die verschlüsselten Listen gehen in den Papierkorb von Drive, für 30 Tage. Ein Gerät, das die Sperre noch hat, legt seine Listen danach wieder dort ab. Hat keines sie mehr, bleibt nur, was hier steht.
-            </p>
-            <div className="flex flex-wrap gap-[8px]">
-              <Button variant="quiet" disabled={busy} onClick={() => void anew()}>
-                In Drive neu beginnen
-              </Button>
-              <Button variant="quiet" disabled={busy} onClick={() => setForgotten(false)}>
-                Abbrechen
-              </Button>
-            </div>
-          </div>
+          startOver
         ) : (
           <button type="button" onClick={() => setForgotten(true)} className="press self-start text-small text-prose underline decoration-rule underline-offset-[3px] hover:text-ink">
             {account.name} vergessen?
           </button>
+        )}
+      </div>
+    ) : step === 'main' && shut ? (
+      // Sent here by „Sperre eingeben …“, and there is nothing to take over: never an empty page.
+      <div className="rise flex flex-col gap-[10px] rounded-card bg-panel-soft px-[16px] py-[14px]" data-pin-shut>
+        <p className="m-0 text-body font-semibold text-ink">Ihre Listen in Drive sind verschlüsselt</p>
+        {!driveOn ? (
+          <>
+            <p className="m-0 text-small leading-[1.55] text-prose">Die Sperre dazu liegt in Drive. Melden Sie sich dort an, dann können Sie sie hier eingeben.</p>
+            {driveIsLinked ? (
+              <Button className="self-start" onClick={() => void connectDrive()}>
+                Drive anmelden
+              </Button>
+            ) : null}
+          </>
+        ) : share.checking || share.at === null ? (
+          <p role="status" className="m-0 text-small text-prose">
+            Sucht in Drive nach der Sperre Ihres Kontos …
+          </p>
+        ) : share.problem ? (
+          <>
+            <p role="alert" className="m-0 text-small leading-[1.55] text-prose">
+              Die Sperre Ihres Kontos liess sich in Drive nicht lesen: {share.problem}
+            </p>
+            <Button variant="quiet" className="self-start" onClick={() => void checkAccountPin().then(fresh)}>
+              Noch einmal versuchen
+            </Button>
+          </>
+        ) : (
+          <>
+            <p className="m-0 text-small leading-[1.55] text-prose">
+              {settings?.shared ? 'Verschlüsselt sind sie noch mit einer früheren Sperre' : 'Die Sperre dazu gilt nicht mehr für Ihr Konto'}. Öffnen Sie Sondra auf dem Gerät, auf dem sie zuletzt galt, und entsperren Sie es dort: Es legt die Listen von selbst neu ab, und dieses Gerät gleicht wieder ab.
+            </p>
+            {forgotten ? (
+              startOver
+            ) : (
+              <button type="button" onClick={() => setForgotten(true)} className="press self-start text-small text-prose underline decoration-rule underline-offset-[3px] hover:text-ink">
+                Dieses Gerät gibt es nicht mehr?
+              </button>
+            )}
+          </>
         )}
       </div>
     ) : null

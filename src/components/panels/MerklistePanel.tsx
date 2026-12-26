@@ -41,7 +41,7 @@ import {
   syncMerklisteWithDrive,
   useDrive,
 } from '../../lib/googleDrive'
-import { DriveIcon, merkSyncProblemText } from '../GoogleDrive'
+import { DriveIcon, DriveSealedNote, merkSyncProblemText } from '../GoogleDrive'
 import { haptic } from '../../lib/haptics'
 import { getLanguageOrder, LANG_LABELS, upgradeWhere } from '../../lib/languages'
 import {
@@ -1811,6 +1811,8 @@ function Transfer({ items, link, onAnytype }: { items: SavedLinkItem[]; link: An
               ? 'Gleicht mit Google Drive ab …'
               : !driveConnected
                 ? 'Über Google Drive abgeglichen — dafür bei Google anmelden.'
+                : driveSync.problem?.code === 'sealed'
+                  ? 'Der Abgleich mit Google Drive wartet auf die Sperre.'
                 : driveSync.at
                   ? `Über Google Drive abgeglichen · ${clock(driveSync.at)}${driveSync.received ? ` · ${driveSync.received} von dort` : ''}`
                   : 'Über Google Drive abgeglichen.'}
@@ -1825,7 +1827,9 @@ function Transfer({ items, link, onAnytype }: { items: SavedLinkItem[]; link: An
           </span>
         </div>
       ) : null}
-      {driveOn && driveSync.problem && driveSync.problem.code !== 'expired' ? (
+      {driveOn && driveSync.problem?.code === 'sealed' ? (
+        <DriveSealedNote />
+      ) : driveOn && driveSync.problem && driveSync.problem.code !== 'expired' ? (
         <Notice tone="warn" title="Abgleich mit Google Drive">
           {merkSyncProblemText(driveSync.problem)}
         </Notice>

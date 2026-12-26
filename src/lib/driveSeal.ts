@@ -15,17 +15,29 @@
  *
  * What the person puts into Drive to open elsewhere — films, pictures, projects — stays as it is.
  */
+import { create } from 'zustand'
 import { openRaw, sealRaw } from './sealing'
 import { accountKey, accountKeysKnown, vaultOpen, vaultSettings } from './vault'
 
 const HEAD = new TextEncoder().encode('SondraDrive1\0\0\0\0')
 const ID = 8
 
+/** Said wherever a list in Drive stays shut; with a button to the place where one can (`DriveSealedNote`). */
+export const SEALED_TEXT = 'Ihre Listen in Drive sind mit der Sperre verschlüsselt, die auf Ihren anderen Geräten gilt. Geben Sie sie hier einmal ein, unter Einstellungen → Sperre. Dann gleicht auch dieses Gerät wieder ab.'
+
 export class DriveSealed extends Error {
   constructor() {
-    super('Ihre Listen in Drive sind mit der Sperre Ihres Kontos verschlüsselt. Übernehmen Sie die Sperre auf diesem Gerät, unter Einstellungen → Sperre.')
+    super(SEALED_TEXT)
     this.name = 'DriveSealed'
   }
+}
+
+/** Which of the lists in Drive this device could not open at its last look; „Sperre“ in the settings says what helps. */
+type SealedList = 'merkliste' | 'kalender' | 'weiter' | 'tagebuch' | 'profile'
+export const useDriveShut = create<{ shut: readonly SealedList[] }>(() => ({ shut: [] }))
+export function noteShut(list: SealedList, isShut: boolean): void {
+  const { shut } = useDriveShut.getState()
+  if (shut.includes(list) !== isShut) useDriveShut.setState({ shut: isShut ? [...shut, list] : shut.filter((entry) => entry !== list) })
 }
 
 const hex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
