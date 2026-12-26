@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { wordsOnDisk } from './disk.mjs'
-import { BASE, OUT, check, finish, harmless, launchProfile } from './lib.mjs'
+import { BASE, OUT, check, finish, harmless, launch, launchProfile } from './lib.mjs'
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sondra-update-'))
 const errors = []
@@ -235,7 +235,54 @@ await shown.first().waitFor({ timeout: 20_000 }).catch(() => undefined)
 check('Für immer weg: auf Wunsch beginnt Sondra hier neu', (await lost.count()) === 0 && (await shown.count()) === 1 && (await shown.getByText('Frieren').count()) === 0)
 check('… mit einem neuen Schlüssel', await page.evaluate(() => { localStorage.setItem('sondra:probe', 'x'); return /^§G/.test(localStorage['sondra:probe']) && localStorage.getItem('sondra:probe') === 'x' }))
 
-check('Keine Fehler in der Seite', errors.length === 0, errors.join(' | '))
 await close()
+
+/* -- The Android app: the page is new before the app is --------------------------------------------------------------- */
+// The page of the app is the website, so it meets an app of 1.3.12 first — which knows nothing of a device's key — and
+// the browser keeps it. Then the app is updated, and the phone's Keystore takes over (a stand-in here: it turns what
+// it is given). Nothing may be lost on the way, nor lie under the old key any longer.
+const browser = await launch()
+const app = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: 'block' })
+let keystore = false
+const asked = []
+await app.exposeFunction('__keystore', (action, value) => {
+  asked.push(action)
+  if (!keystore) return { ok: false, error: 'rejected' }
+  return { ok: true, value: action === 'wrap' ? `handy:${[...value].reverse().join('')}` : [...value.slice(6)].reverse().join('') }
+})
+await app.addInitScript(() => {
+  const port = {
+    onmessage: null,
+    async postMessage(raw) {
+      const m = JSON.parse(raw)
+      const answer = m.type === 'device-key' ? await window.__keystore(m.action, m.value) : m.type === 'opened' ? [] : { ok: false, error: 'rejected' }
+      setTimeout(() => port.onmessage?.({ data: JSON.stringify({ id: m.id, answer }) }), 5)
+    },
+  }
+  window.SondraNative = port
+})
+const phone = await app.newPage()
+phone.on('pageerror', (e) => {
+  if (!harmless(e)) errors.push(String(e))
+})
+const record = () => phone.evaluate(() => JSON.parse(localStorage['sondra:geraeteschluessel']))
+await phone.goto(BASE)
+await phone.evaluate(() => localStorage.setItem('sondra:saved_links', JSON.stringify([{ id: 'm1', title: 'Frieren', url: '', updatedAt: Date.now() }])))
+await phone.goto(`${BASE}#merkliste`)
+await phone.reload()
+const phonePanel = phone.locator('[role="tabpanel"]')
+await phonePanel.getByText('Frieren').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+check('Android-App von 1.3.12 mit neuer Seite: verschlüsselt, der Browser hält den Schlüssel', (await record()).kind === 'browser' && asked.includes('wrap') && (await phone.evaluate(() => /^§G/.test(localStorage['sondra:saved_links']))))
+keystore = true
+await phone.reload()
+await phonePanel.getByText('Frieren').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+check('App aktualisiert: das Handy übernimmt den Schlüssel, die Merkliste ist da', (await record()).kind === 'android' && (await phonePanel.getByText('Frieren').first().isVisible()))
+check('… und der Schlüssel des Browsers ist weg', !(await phone.evaluate(async () => (await indexedDB.databases()).some(({ name }) => name === 'sondra-geraeteschluessel'))))
+await phone.reload()
+await phonePanel.getByText('Frieren').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+check('… und beim nächsten Start auch', (await record()).kind === 'android' && (await phonePanel.getByText('Frieren').first().isVisible()))
+await browser.close()
+
+check('Keine Fehler in der Seite', errors.length === 0, errors.join(' | '))
 fs.rmSync(profile, { recursive: true, force: true })
 finish()
