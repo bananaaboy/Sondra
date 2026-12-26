@@ -5,9 +5,10 @@
  * old one lying there until the browser gets round to putting its files together, days or weeks later, and deleting a
  * database changes nothing about that. So after an update everything read as sealed, and the readable Merkliste of the
  * version before still stood in the profile's files. Filling a database that is thrown away again makes the browser put
- * them together now, in a third of a second. It takes thirty megabytes in one go, not a little many times: the old file
+ * them together now. It takes thirty megabytes in one go, not a little many times: the old file
  * soon lies two levels down, and the browser only works its way there once the level above holds more than ten (seen in
- * the directory of the database itself: six small rounds left it alone in three cases out of four).
+ * the directory of the database itself: six small rounds left it alone in three cases out of four). And it needs a
+ * moment for that before the noise is deleted, or the deleting empties the level above first.
  *
  * `localStorage` lies in files of the same kind, but there the browser writes at its own pace: about once a minute. So
  * 64 KB of noise go down at once and then once a minute, seven times over (`sweepValues`) — after the fourth the old
@@ -22,7 +23,10 @@ const FILLS = 6
 /** Under 64 KB each, or the browser lays them down as files of their own. */
 const PIECE = 58_000
 const PIECES = 90
+/** What the browser gets for its own part, which it does after it has answered. */
+const PAUSE = 2500
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const done = (request: IDBOpenDBRequest): Promise<IDBDatabase | undefined> =>
   new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)
@@ -42,13 +46,13 @@ async function round(): Promise<void> {
         tx.oncomplete = () => resolve()
         tx.onerror = tx.onabort = () => reject(tx.error)
       })
+    await wait(PAUSE)
   } finally {
     db.close()
     await done(indexedDB.deleteDatabase(DB))
   }
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const isChromium = () => typeof navigator !== 'undefined' && /Chrom(e|ium)\//.test(navigator.userAgent)
 
 let running: Promise<boolean> | null = null
@@ -59,8 +63,7 @@ export function sweepOldBytes(): Promise<boolean> {
     try {
       for (let i = 0; i < TIMES; i += 1) {
         await round()
-        // The browser puts its files together after it has answered.
-        await wait(1000)
+        await wait(PAUSE)
       }
       return true
     } catch {

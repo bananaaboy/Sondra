@@ -44,11 +44,14 @@ const readable = () =>
       else if (value && typeof value === 'object' && !(value instanceof CryptoKey)) for (const [name, inner] of Object.entries(value)) await walk(`${where}.${name}`, inner)
     }
     for (const { name } of await indexedDB.databases()) {
-      const db = await new Promise((resolve, reject) => {
+      const db = await new Promise((resolve) => {
         const request = indexedDB.open(name)
+        // Sondra may have deleted it since it was listed: looking must not make it again.
+        request.onupgradeneeded = () => request.transaction.abort()
         request.onsuccess = () => resolve(request.result)
-        request.onerror = () => reject(request.error)
+        request.onerror = () => resolve(null)
       })
+      if (!db) continue
       for (const store of db.objectStoreNames) {
         const all = await new Promise((resolve) => {
           const rows = []
