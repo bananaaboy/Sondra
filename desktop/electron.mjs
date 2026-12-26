@@ -814,6 +814,8 @@ async function open() {
 
   const root = siteRoot()
   const { url } = await startServer({ root, port: PORT, dataDir: app.getPath('userData'), webdav: webdavLink(), settings: downloadSettings(), onError: (message) => log(`Server: ${message}`) })
+  // Readable from before 1.3.13, and only opened by its own part once that is used: reading it is what seals it.
+  for (const name of ['anytype.json', 'push.json']) createJsonFile(path.join(app.getPath('userData'), name), sealer, log).read()
   const origin = url.replace(/\/$/, '')
   pageOrigin = origin
   log(`Server auf ${url}`)

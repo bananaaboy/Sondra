@@ -2053,9 +2053,12 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   leert ihr altes Protokoll einmal. Durchgespielt mit der echten 1.3.12 im selben Profil. **Überschrieben heisst nicht weg** (`lib/sweep.ts`): Chromium
   hängt an seine Datenbankdateien nur an, der alte Text stand nach dem Versiegeln noch wochenlang im Profil. Deshalb
   füllt und löscht Sondra danach sechsmal eine Wegwerf-Datenbank (0,2 s), worauf der Browser seine Dateien neu schreibt;
-  für `localStorage` schreibt es acht Minuten nach dem Start sechsmal 64 KB (der Browser gibt dort den Takt vor). Ebenso
-  nach jedem Festlegen, Ändern und Entfernen einer Sperre. Das Szenario „update“ liest dafür die Dateien selbst
-  (`scripts/e2e/disk.mjs`). Eingabefelder ohne eigene Angabe bekommen `autocomplete="off"` (`main.tsx`), sonst merkt sich
+  für `localStorage` schreibt es sofort und dann jede Minute 64 KB Rauschen, siebenmal (der Browser gibt dort den Takt
+  vor; nach rund fünf Minuten oder vier Starts ist das Alte weg). Ebenso nach jedem Festlegen, Ändern und Entfernen einer Sperre. Das Szenario „update“ liest dafür die Dateien selbst
+  (`scripts/e2e/disk.mjs`), und der Ablauf „Desktop“ installiert das veröffentlichte Setup von 1.3.12, benutzt es und
+  installiert das neue darüber (`scripts/desktop-update-test.mjs`; 1.3.12 ist dort festgelegt: die letzte, die lesbar
+  ablegte). `localStorage.clear()` lässt den eingewickelten Schlüssel stehen, sonst wäre alles in IndexedDB verloren.
+  Eingabefelder ohne eigene Angabe bekommen `autocomplete="off"` (`main.tsx`), sonst merkt sich
   der Browser getippte Serien lesbar. **Listen in Drive**
   (`lib/driveSeal.ts`, Kopf `SondraDrive1`): versiegelt, genau wenn die Sperre „auf allen Geräten“ gilt — sonst läge der
   Schlüssel daneben. Abgeleitet aus dem Datenschlüssel der Sperre (`accountKey`), mit Kennung (`kid`), damit ein Gerät
@@ -2085,8 +2088,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   jede Action ist auf einen Commit festgelegt, der Android-Schlüssel nur in dem Schritt, der signiert; „Sicherheit“
   (`security.yml`) prüft jede Woche Pakete und die Kopfzeilen der Website. **„Gemeinsam schauen“:** Änderungen, die sich
   kreuzten, liessen beide auseinanderlaufen (`CROSSING` in `lib/watchTogether.ts`). **Nicht gelaufen:** auf einem
-  Telefon, gegen echtes Google, in einer installierten Windows-App mit altem Bestand (nur der Bau im Ablauf „Desktop“
-  und die echte App unter Linux).
+  Telefon, gegen echtes Google.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

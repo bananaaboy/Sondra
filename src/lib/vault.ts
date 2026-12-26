@@ -471,7 +471,7 @@ export const sealedBy = (area: VaultArea): SealedBy | null => (seals(area) ? 'lo
 /* -- localStorage, guarded ------------------------------------------------------------------------------------ */
 
 const plainCache = new Map<string, string>()
-const raw = typeof Storage !== 'undefined' ? { get: Storage.prototype.getItem, set: Storage.prototype.setItem, remove: Storage.prototype.removeItem, key: Storage.prototype.key } : null
+const raw = typeof Storage !== 'undefined' ? { get: Storage.prototype.getItem, set: Storage.prototype.setItem, remove: Storage.prototype.removeItem, clear: Storage.prototype.clear, key: Storage.prototype.key } : null
 const isLocal = (store: Storage): boolean => {
   try {
     return store === window.localStorage
@@ -541,6 +541,15 @@ export function installVaultShim(): void {
       plainCache.delete(String(key))
     }
     return raw.remove.call(this, key)
+  }
+  // Everything goes but the way to the key: the pictures and copies in IndexedDB, which stay, are sealed with it too —
+  // and so is what this page writes a moment later.
+  Storage.prototype.clear = function (this: Storage) {
+    const record = isLocal(this) ? raw.get.call(this, DEVICE_RECORD) : null
+    raw.clear.call(this)
+    if (!isLocal(this)) return
+    plainCache.clear()
+    if (record !== null) raw.set.call(this, DEVICE_RECORD, record)
   }
 }
 

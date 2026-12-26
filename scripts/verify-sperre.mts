@@ -17,6 +17,9 @@ class MemoryStorage {
   removeItem(key: string) {
     this.#map.delete(key)
   }
+  clear() {
+    this.#map.clear()
+  }
 }
 const g = globalThis as Record<string, unknown>
 g.Storage = MemoryStorage
@@ -161,6 +164,11 @@ check('Anderer Computer: verloren wird gesagt', (await vault.startDeviceKey()) =
 check('… und nichts überschrieben', lying().map((key) => rawGet(key)).join() === was)
 locked = false
 check('… danach öffnet es wieder', (await vault.startDeviceKey()) === 'ready')
+// Emptied while Sondra is open: what IndexedDB holds is sealed with the same key, and so is what is written next.
+localStorage.clear()
+check('Speicher geleert: nur der Weg zum Schlüssel bleibt', lying().join() === 'sondra:geraeteschluessel' && localStorage.getItem('sondra:comick') === null, lying().join())
+localStorage.setItem('sondra:suche', 'danach')
+check('… und was danach geschrieben wird, öffnet der nächste Start', (await vault.startDeviceKey()) === 'ready' && localStorage.getItem('sondra:suche') === 'danach')
 
 /* -- The account's lists in Drive (`driveSeal.ts`) and a lock set anew elsewhere (1.3.13) -------------------- */
 {

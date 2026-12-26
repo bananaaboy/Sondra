@@ -8,10 +8,9 @@
  * them together now: six rounds of five megabytes, a fifth of a second (measured on the files themselves, with little
  * and with much in them).
  *
- * `localStorage` lies in files of the same kind, but there the browser writes at its own pace, so many bytes an hour.
- * That part waits until the page has been open a while and then writes 64 KB six times over (`sweepValues`). Closed
- * before, it begins again at the next start — and each start adds a file of its own, so after about four of them the
- * browser has put them together anyway.
+ * `localStorage` lies in files of the same kind, but there the browser writes at its own pace: about once a minute. So
+ * 64 KB of noise go down at once and then once a minute, seven times over (`sweepValues`) — after the fourth the old
+ * values are gone. Closed before, it begins again at the next start, and what the starts before wrote counts as well.
  *
  * Firefox and Safari keep theirs in SQLite, which uses the room of old records again.
  */
@@ -71,13 +70,12 @@ const CHARS = 32_768
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let filling: Promise<boolean> | null = null
-/** The same for `localStorage`, past the shim: noise written over noise. `after` and `gap` keep to the browser's pace. */
-export function sweepValues(store: { set(key: string, value: string): void; remove(key: string): void }, after = 8 * 60_000, gap = 8_000): Promise<boolean> {
+/** The same for `localStorage`, past the shim: noise written over noise, no faster than the browser takes it. */
+export function sweepValues(store: { set(key: string, value: string): void; remove(key: string): void }, gap = 65_000): Promise<boolean> {
   if (!isChromium()) return Promise.resolve(true)
   filling ??= (async () => {
     try {
-      await wait(after)
-      for (let i = 0; i < ROUNDS; i += 1) {
+      for (let i = 0; i <= ROUNDS; i += 1) {
         let text = ''
         for (const one of crypto.getRandomValues(new Uint16Array(CHARS))) text += String.fromCharCode(0x3400 + (one & 0x7fff))
         store.set(FILL, text)

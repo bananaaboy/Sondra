@@ -93,6 +93,23 @@ jobs:
           SONDRA_GOOGLE_READ_CLIENT_ID: ${{ vars.GOOGLE_READ_CLIENT_ID || secrets.GOOGLE_READ_CLIENT_ID }}
           SONDRA_GOOGLE_READ_CLIENT_SECRET: ${{ secrets.GOOGLE_READ_CLIENT_SECRET }}
 
+      # Everybody who has Sondra already gets this version over the one they have. 1.3.12 was the last that kept things
+      # readable, so its published setup goes on first and is used: a series, a file in the session, a picture, a
+      # sign-in, the settings files. The new setup then installs over it, as the app's own updater does.
+      - name: Install 1.3.12 and use it
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $before = Join-Path $env:RUNNER_TEMP 'davor'
+          gh release download v1.3.12 --repo ${{ github.repository }} --pattern 'Sondra-Setup${{ matrix.suffix }}.exe' --dir $before
+          if ($LASTEXITCODE) { throw 'Das Setup von 1.3.12 liess sich nicht laden.' }
+          Start-Process -FilePath (Join-Path $before 'Sondra-Setup${{ matrix.suffix }}.exe') -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 3
+          Get-Process Sondra -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          node scripts/desktop-update-test.mjs vorher (Join-Path $env:ProgramFiles 'Sondra\Sondra.exe') (Join-Path $env:APPDATA 'Sondra')
+
       - name: Install silently and start the installed app
         shell: pwsh
         run: |
@@ -179,6 +196,15 @@ jobs:
             if ($fuses -notlike "*$off*") { throw "Sondra.exe: '$off' fehlt." }
           }
           Write-Host 'Installiert, gestartet, Sondra im eigenen Fenster geladen.'
+
+      - name: What 1.3.12 kept is all there, and nothing of it readable any more
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:APPDATA 'Sondra'
+          node scripts/desktop-update-test.mjs nachher (Join-Path $env:ProgramFiles 'Sondra\Sondra.exe') $data
+          if ($LASTEXITCODE) { Get-Content (Join-Path $data 'sondra.log') -Tail 40 -ErrorAction SilentlyContinue; exit 1 }
+          # The steps after this one begin with an empty Sondra.
+          Remove-Item -LiteralPath $data -Recurse -Force
 
       # The portable build, started the way it is used: copied into a folder
       # of its own (a USB stick, say), run twice. Its data has to land beside
