@@ -14,8 +14,14 @@
  * 64 KB of noise go down at once and then once a minute, seven times over (`sweepValues`) — after the fourth the old
  * values are gone. Closed before, it begins again at the next start, and what the starts before wrote counts as well.
  *
+ * One thing the noise cannot reach: what was written there in one go of more than 64 KB while that part was still empty
+ * lies two levels down for good — the browser comes back to it only with ten megabytes on the level above. The Windows
+ * app has the storage written anew instead (`storageRewrite.ts`); a page in a browser has no way to ask for that.
+ *
  * Firefox and Safari keep theirs in SQLite, which uses the room of old records again.
  */
+import { rewriteAtNextStart } from './storageRewrite'
+
 const DB = 'sondra-fegen'
 const TIMES = 2
 /** Transactions of five megabytes each. */
@@ -85,6 +91,7 @@ export function sweepValues(store: { set(key: string, value: string): void; remo
   if (!isChromium()) return Promise.resolve(true)
   filling ??= (async () => {
     try {
+      if (await rewriteAtNextStart()) return true
       for (let i = 0; i < 7; i += 1) {
         let text = ''
         for (const one of crypto.getRandomValues(new Uint16Array(CHARS))) text += String.fromCharCode(0x3400 + (one & 0x7fff))

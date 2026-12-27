@@ -30,6 +30,7 @@ import { createPush } from './push.mjs'
 import { createWebdav } from './webdav.mjs'
 import { createComick } from './comick.mjs'
 import { createDurable } from './durable.mjs'
+import { createStorageRewrite } from './storage.mjs'
 import { createGoogleDrive, DRIVE_READ_SCOPE } from './googleDrive.mjs'
 import { discordRpc } from './discord.mjs'
 import { startDownloader } from './downloader.mjs'
@@ -348,6 +349,21 @@ page.handle('sondra:device-key', (_event, action, value) => {
     log(`Geräteschlüssel: ${action === 'wrap' ? 'nicht abgelegt' : 'nicht zu öffnen'} (${failure?.message ?? failure})`)
   }
   return { ok: false }
+})
+
+/** The page's small storage, written anew once and after a change of the lock: `storage.mjs`. */
+let storage = null
+page.handle('sondra:storage', (_event, action, value) => {
+  storage ??= createStorageRewrite({
+    dataDir: app.getPath('userData'),
+    origin: () => pageOrigin,
+    // Without an origin: only when all of it goes does the browser begin a new file. The sign-in window for Comick has a
+    // session of its own.
+    clear: () => session.defaultSession.clearStorageData({ storages: ['localstorage'] }),
+    flush: () => session.defaultSession.flushStorageData(),
+    log,
+  })
+  return storage.handle(String(action), value)
 })
 
 let durable = null

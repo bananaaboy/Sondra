@@ -42,6 +42,7 @@
 import { ANDROID_BRIDGE } from './android'
 import { DEVICE_RECORD, dropBrowserKey, markDone, openDeviceKey, type DeviceKeyKind, type Tidied } from './deviceKey'
 import { b64, dense, openRaw, random, sealRaw, unb64, undense } from './sealing'
+import { putValuesBack, rewriteIfDue, smallStorageClean } from './storageRewrite'
 import { FILL, sweepOldBytes, sweepValues } from './sweep'
 
 const META = 'sondra:sperre'
@@ -594,7 +595,12 @@ const rawStore = {
   get: (key: string) => (raw ? raw.get.call(localStorage, key) : null),
   set: (key: string, value: string) => void raw?.set.call(localStorage, key, value),
   remove: (key: string) => void raw?.remove.call(localStorage, key),
+  keys: () => storedKeys(() => true),
 }
+/** Before `startDeviceKey`: what the Windows app holds while the small storage is written anew (`storageRewrite.ts`). */
+export const settleSmallStorage = (): Promise<void> => putValuesBack(rawStore)
+/** After it: true when the page is about to load again. Only where everything is sealed — else it would begin readable. */
+export const rewriteSmallStorage = (): Promise<boolean> => (baseKey ? rewriteIfDue(rawStore, (key, value) => !isOwn(key) || markOf(value) !== null) : Promise.resolve(false))
 let tidied: Tidied | null = null
 /**
  * Once after an update from before 1.3.13: the copies beside `localStorage`, the pictures and the last session, sealed —
@@ -605,11 +611,11 @@ export async function sealOldCopies(): Promise<void> {
   const done = tidied
   tidied = null
   if (!done.moved) {
-    if (!(await resealCopies())) return
+    if (!(await resealCopies(undefined, false))) return
     markDone(rawStore, 'moved')
   }
   if (!done.swept && (await sweepOldBytes())) markDone(rawStore, 'swept')
-  if (!done.values && (await sweepValues(rawStore))) markDone(rawStore, 'values')
+  if (!done.values && (smallStorageClean() || (await sweepValues(rawStore)))) markDone(rawStore, 'values')
 }
 /** The device's key is gone for good: what it sealed goes, and Sondra starts anew (`LostKey.tsx`). */
 export async function startAnew(): Promise<void> {
@@ -958,7 +964,7 @@ let loadHolders: () => Promise<unknown> = async () => undefined
 export function setCopyHolders(load: () => Promise<unknown>): void {
   loadHolders = load
 }
-async function resealCopies(only?: Reseal): Promise<boolean> {
+async function resealCopies(only?: Reseal, sweep = !only): Promise<boolean> {
   let all = true
   await loadHolders().catch(() => (all = false))
   for (const [job, kind] of resealers)
@@ -968,7 +974,7 @@ async function resealCopies(only?: Reseal): Promise<boolean> {
         console.error('Sperre: eine Kopie liess sich nicht neu schreiben', error)
       })
   // What lay there before — readable, or under the key that no longer counts.
-  if (!only) void sweepOldBytes().then(() => sweepValues(rawStore))
+  if (sweep) void sweepOldBytes().then(() => sweepValues(rawStore))
   return all
 }
 

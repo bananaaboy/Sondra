@@ -2056,7 +2056,15 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   schreibt (viele kleine Runden reichten nicht: die alte Datei liegt bald zwei Ebenen tiefer, und dorthin räumt er erst,
   wenn darüber mehr als 10 MB liegen; und vor dem Löschen braucht er dafür 2,5 s);
   für `localStorage` schreibt es sofort und dann jede Minute 64 KB Rauschen, siebenmal (der Browser gibt dort den Takt
-  vor; nach rund fünf Minuten oder vier Starts ist das Alte weg). Ebenso nach jedem Festlegen, Ändern und Entfernen einer Sperre. Das Szenario „update“ liest dafür die Dateien selbst
+  vor; nach rund fünf Minuten oder vier Starts ist das Alte weg). Ebenso nach jedem Festlegen, Ändern und Entfernen einer Sperre.
+  **Einen Fall erreicht das Rauschen nicht** (gefunden am 27.12.2026, nach 1.3.15): was in `localStorage` einmal mit über
+  64 KB auf einmal ankam, liegt zwei Ebenen tief, und dorthin geht der Browser von selbst nie — der alte Text blieb für
+  immer. Die Windows-App lässt den Speicher deshalb neu schreiben (`desktop/storage.mjs`, `lib/storageRewrite.ts`): nur
+  `clearStorageData` für **alle** Herkünfte beginnt eine neue Datei (`clearData`, auch mit `excludeOrigins`, nicht). Beim
+  ersten Start danach gibt die Seite ihre versiegelten Werte der App (`speicher-umzug.json`), lädt neu und legt sie zurück,
+  bevor nach dem Geräteschlüssel gesehen wird; die Datei bleibt, bis der Browser sie geschrieben hat. Nach einer Änderung der
+  Sperre beim nächsten Start noch einmal. Nicht, wenn `port.json` da ist (dann gibt es einen zweiten Speicher). Eine Seite
+  im Browser und die Android-App haben keinen solchen Weg: dort bleibt es beim Rauschen. `verify:storage`. Das Szenario „update“ liest dafür die Dateien selbst
   (`scripts/e2e/disk.mjs`), und der Ablauf „Desktop“ installiert das veröffentlichte Setup von 1.3.12, benutzt es und
   installiert das neue darüber (`scripts/desktop-update-test.mjs`; 1.3.12 ist dort festgelegt: die letzte, die lesbar
   ablegte). `localStorage.clear()` lässt den eingewickelten Schlüssel stehen, sonst wäre alles in IndexedDB verloren.

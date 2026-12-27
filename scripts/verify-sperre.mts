@@ -51,7 +51,9 @@ check('… gelesen wird durch den Shim im Klartext', localStorage.getItem('sondr
 localStorage.setItem('sondra:lesen:stand', '{"a":1}')
 check('Neues wird gleich versiegelt', rawGet('sondra:lesen:stand')!.startsWith('§S') && localStorage.getItem('sondra:lesen:stand') === '{"a":1}')
 const meta = rawGet('sondra:sperre')!
-check('Weder der PIN noch ein Schlüssel stehen da', !meta.includes('1234') && JSON.parse(meta).rounds === 600_000)
+// Without the times in it: „1798351234…“ holds the PIN's digits by chance.
+const saysOf = JSON.stringify(JSON.parse(meta), (_, value) => (typeof value === 'number' && value > 1e12 ? 0 : value))
+check('Weder der PIN noch ein Schlüssel stehen da', !saysOf.includes('1234') && JSON.parse(meta).rounds === 600_000)
 const bytes = new Uint8Array([83, 81, 76, 105, 116, 101, 1, 2, 3])
 const sealed = vault.sealBytes(bytes)
 check('Bytes: versiegelt und zurück', sealed.length > bytes.length + 40 && vault.openBytes(sealed)?.join() === bytes.join())

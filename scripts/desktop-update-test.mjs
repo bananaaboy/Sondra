@@ -24,7 +24,7 @@ if (!['vorher', 'nachher'].includes(part) || !executable || !data) {
 }
 const PORT = 9334
 /** What a person would not want lying about readable, each word in one place only. */
-const WORDS = { Frieren: 'Merkliste', Urlaubsfilm: 'Sitzung', 'Mein Bild': 'Galerie', 'geheimes-token-comick': 'Anmeldung', 'handy-kanal-geheim': 'Meldungen aufs Handy', 'nas.example.test': 'WebDAV' }
+const WORDS = { 'Lange Reise': 'Lesestände', Frieren: 'Merkliste', Urlaubsfilm: 'Sitzung', 'Mein Bild': 'Galerie', 'geheimes-token-comick': 'Anmeldung', 'handy-kanal-geheim': 'Meldungen aufs Handy', 'nas.example.test': 'WebDAV' }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let failed = 0
@@ -82,6 +82,10 @@ const version = (page) => page.evaluate(() => document.body.innerText.match(/\b1
 if (part === 'vorher') {
   await using(async (page) => {
     console.log(`Davor: Sondra ${await version(page)}`)
+    // A shelf of more than 64 KB at one go, first of all: the browser lays that down where it never tidies by itself
+    // (`desktop/storage.mjs`). Written a few seconds later, and out of its memory with the next value.
+    await page.evaluate(() => localStorage.setItem('sondra:lesen:stand', JSON.stringify(Object.fromEntries(Array.from({ length: 1400 }, (_, i) => [`Lange Reise|kapitel ${i + 1}`, { page: 9, total: 10, at: 1, mt: 1_790_000_000_000 + i }])))))
+    await wait(8000)
     await go(page, 'merkliste')
     await panel(page).getByRole('button', { name: 'Eine Serie eintippen' }).or(panel(page).getByRole('button', { name: 'Serie hinzufügen' })).first().click()
     await page.locator('dialog[open] input').first().fill('Frieren')
@@ -122,21 +126,24 @@ if (part === 'vorher') {
     check('Meldungen aufs Handy sind eingerichtet wie zuvor', JSON.stringify(push).includes('handy-kanal-geheim'))
     const webdav = await page.evaluate(() => window.sondraApp.webdav('status'))
     check('Der WebDAV-Ordner auch', JSON.stringify(webdav).includes('nas.example.test'))
-    // Six seconds after the start the rest is sealed, then the old bytes go (`src/lib/sweep.ts`).
-    await wait(12_000)
+    // Six seconds after the start the rest is sealed, then the old bytes go (`src/lib/sweep.ts`); the browser takes up to
+    // ten more before it deletes a picture's old file.
+    await wait(22_000)
   })
   // Without a store of the system's own (a Linux without a keyring, where this can be tried out) the app keeps its
   // small files readable; on Windows there is always one.
   const inFiles = () => wordsOnDisk(data, Object.keys(WORDS)).filter((entry) => process.platform === 'win32' || !/^(push|webdav)\.json/.test(entry))
   const rest = inFiles().filter((entry) => !entry.startsWith('Local Storage'))
   check('In den Dateien der App steht nichts mehr lesbar', rest.length === 0, rest.join(' · ').slice(0, 600))
-  // The small storage takes the browser a few starts; whoever leaves Sondra open has it after five minutes.
-  let starts = 1
-  while (inFiles().length > 0 && starts < 8) {
-    await using(() => wait(14_000))
-    starts += 1
-  }
-  check(`Nach ${starts} Starts auch im kleinen Speicher nicht`, inFiles().length === 0, inFiles().join(' · ').slice(0, 600))
+  // The app has the small storage written anew at the first start (`desktop/storage.mjs`).
+  check('Auch im kleinen Speicher nicht', inFiles().length === 0, inFiles().join(' · ').slice(0, 600))
+  await using(async (page) => {
+    check('Beim nächsten Start ist alles noch da', await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:comick') ?? 'null')?.access === 'geheimes-token-comick' && Object.keys(JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}').s?.['Lange Reise'] ?? JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}')).length >= 1400))
+    // The values the app held meanwhile go once the browser has written them down.
+    await wait(22_000)
+    check('… und was die App dafür aufhob, ist weg', !fs.existsSync(path.join(data, 'speicher-umzug.json')) && fs.existsSync(path.join(data, 'speicher-neu-geschrieben')))
+  })
+  check('… und weiter nichts Lesbares', inFiles().length === 0, inFiles().join(' · ').slice(0, 600))
 }
 console.log(failed ? `${failed} gescheitert` : 'Alles grün.')
 process.exit(failed ? 1 : 0)

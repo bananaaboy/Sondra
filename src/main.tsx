@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import './styles/theme.css'
-import { installVaultShim, sealOldCopies, setCopyHolders, startDeviceKey, vaultOpen, vaultSettings } from './lib/vault'
+import { installVaultShim, rewriteSmallStorage, sealOldCopies, setCopyHolders, settleSmallStorage, startDeviceKey, vaultOpen, vaultSettings } from './lib/vault'
 import { painted, watchCover } from './lib/privacyCover'
 import { watchScrolling } from './lib/scrolling'
 
@@ -48,6 +48,7 @@ function sealTheRest(): void {
 }
 
 async function start(): Promise<void> {
+  await settleSmallStorage()
   // This device's key first (1.3.13): everything below reads what it seals.
   if ((await startDeviceKey()) === 'lost') {
     const { LostKey } = await import('./components/LostKey')
@@ -59,6 +60,7 @@ async function start(): Promise<void> {
     painted()
     return
   }
+  if (await rewriteSmallStorage()) return
   // Only „Alles sperren“ stands before the page; otherwise Sondra starts and the locked tabs ask themselves (`VaultGate`).
   if (vaultOpen() || vaultSettings()?.scope === 'tabs') {
     void boot().then(sealTheRest)

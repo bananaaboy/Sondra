@@ -181,6 +181,8 @@ export interface AppBridge {
   background?: (action: 'state' | 'set' | 'work', value?: unknown) => Promise<{ available: boolean; mode: 'ask' | 'keep' | 'quit' }>
   /** 1.3.13: this device's own key, wrapped by the system (`lib/deviceKey.ts`); `ok: false` in the portable app. */
   deviceKey?: (action: 'wrap' | 'unwrap', value: string) => Promise<{ ok: boolean; value?: string }>
+  /** The small storage written anew (desktop/storage.mjs, `lib/storageRewrite.ts`). */
+  storage?: (action: 'state' | 'rewrite' | 'back' | 'clean' | 'again', entries?: [string, string][]) => Promise<unknown>
   /** 1.3.9: the window stays unseen after minimising until the page has drawn (`lib/privacyCover.ts`). */
   privacy?: (action: 'armed' | 'painted', on?: boolean) => void
   updateState: () => Promise<UpdateState>
