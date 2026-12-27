@@ -24,6 +24,8 @@ import {
 import { Button, Notice, Reveal, Select, Toggle } from '../ui/primitives'
 import { MirrorView } from './phone/MirrorView'
 import { ToolHead } from '../PageHead'
+import { ShapeLoader, ShapeMark } from '../ShapeArt'
+import { shapePath, type ShapeName } from '../../lib/shapes'
 
 const SETTINGS_KEY = 'sondra:spiegeln'
 
@@ -98,24 +100,29 @@ const UNSUPPORTED_TEXT = {
 
 /** A computer and a phone, and the cable between them: what the page does, in one picture. */
 function Illustration() {
+  // Computer and phone each on their shape, the cable between them (redrawn in the shapes, 1.3.16).
   return (
-    <svg viewBox="0 0 320 170" className="h-auto w-full text-ink" fill="none" role="img" aria-label="Ein Computer, ein Handy und das Kabel dazwischen">
-      {/* the computer */}
-      <rect x="14" y="22" width="168" height="104" rx="10" stroke="currentColor" strokeWidth="1.6" />
-      <rect x="22" y="30" width="152" height="88" rx="5" fill="currentColor" opacity="0.07" />
-      <path d="M72 126h52M98 126v12M76 138h44" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      {/* the phone's picture, in the computer's window */}
-      <rect x="84" y="40" width="44" height="68" rx="6" stroke="currentColor" strokeWidth="1.4" fill="currentColor" fillOpacity="0.12" />
-      <path d="M96 48h20M92 62h28M92 72h28M92 82h18" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity="0.55" />
-      {/* the phone */}
-      <rect x="236" y="36" width="64" height="112" rx="12" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M258 44h20" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M252 62h32M252 74h32M252 86h22" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity="0.55" />
-      <circle cx="268" cy="132" r="4" stroke="currentColor" strokeWidth="1.4" />
-      {/* the cable */}
-      <path d="M268 148c0 18-46 14-96 6-14-2.5-24-6-30-12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeDasharray="1 5" />
-      <circle cx="268" cy="148" r="2.5" fill="currentColor" />
-    </svg>
+    <div role="img" aria-label="Ein Computer, ein Handy und das Kabel dazwischen" className="relative flex items-center justify-between py-[6px]">
+      <svg aria-hidden viewBox="0 0 100 40" preserveAspectRatio="none" className="absolute inset-x-[30%] top-1/2 h-[40px] w-[40%] -translate-y-1/2 text-ink" fill="none">
+        <path d="M0 14C30 14 24 34 50 34S72 12 100 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="1 7" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <span className="relative grid size-[150px] place-items-center">
+        <span className="absolute inset-0 rotate-[8deg] bg-canvas" style={{ clipPath: shapePath('clover') }} />
+        <span className="absolute size-[72%] rotate-[-10deg] bg-panel-strong" style={{ clipPath: shapePath('cookie9') }} />
+        <span className="absolute size-[52%] bg-ink" style={{ clipPath: shapePath('squircle') }} />
+        <svg viewBox="0 0 24 24" className="relative size-[24%] text-on-ink" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 5h18v11H3zM8.5 19.5h7M12 16v3.5" />
+        </svg>
+      </span>
+      <span className="relative grid size-[112px] place-items-center">
+        <span className="absolute inset-0 rotate-[-6deg] bg-canvas" style={{ clipPath: shapePath('gem') }} />
+        <span className="absolute size-[72%] rotate-[14deg] bg-panel-strong" style={{ clipPath: shapePath('burst') }} />
+        <span className="absolute size-[52%] bg-ink" style={{ clipPath: shapePath('cookie4') }} />
+        <svg viewBox="0 0 24 24" className="relative size-[26%] text-on-ink" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M7.5 3h9v18h-9zM11 18h2" />
+        </svg>
+      </span>
+    </div>
   )
 }
 
@@ -127,6 +134,8 @@ function Check() {
   )
 }
 
+const STEP_SHAPES: ShapeName[] = ['cookie9', 'clover', 'cookie5', 'gem', 'burst']
+
 function Steps({ done, active }: { done: number; active: number | null }) {
   return (
     <ol className="flex flex-col">
@@ -134,14 +143,17 @@ function Steps({ done, active }: { done: number; active: number | null }) {
         const finished = index < done
         const current = index === active
         return (
-          <li key={step.title} className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-[14px] border-t border-line py-[16px] first:border-t-0 first:pt-0">
+          <li key={step.title} className="grid grid-cols-[44px_minmax(0,1fr)] gap-x-[16px] border-t border-line py-[16px] first:border-t-0 first:pt-0">
             <span
               aria-hidden
-              className={`value grid h-[28px] w-[28px] place-items-center rounded-pill text-small transition-colors duration-[var(--dur-base)] ${
-                finished ? 'bg-ink text-on-ink' : current ? 'text-ink ring-2 ring-inset ring-ink' : 'text-prose ring-1 ring-inset ring-rule'
-              }`}
+              className={`value relative grid size-[44px] place-items-center text-body font-semibold transition-colors duration-[var(--dur-base)] ${finished || current ? 'text-on-ink' : 'text-ink'}`}
             >
-              {finished ? <Check /> : index + 1}
+              {/* Each step has its shape; the one it is at turns to ink, a finished one opens into a flower. */}
+              <span
+                className={`shape-morph absolute inset-0 ${finished || current ? 'bg-ink' : 'bg-panel-mid'} ${current ? 'rotate-[30deg] scale-[1.08]' : ''}`}
+                style={{ clipPath: shapePath(finished ? 'flower' : STEP_SHAPES[index % STEP_SHAPES.length]) }}
+              />
+              <span className="relative">{finished ? <Check /> : index + 1}</span>
             </span>
             <div className="min-w-0">
               <p className="flex flex-wrap items-baseline gap-x-[10px] text-body font-semibold leading-[1.35] text-ink">
@@ -322,7 +334,7 @@ export function PhoneMirrorPanel() {
               {running ? (
                 <div className="rounded-card bg-panel-soft p-[20px] ring-1 ring-inset ring-line/70">
                   <p className="flex items-center gap-[10px] text-body font-semibold text-ink" role="status">
-                    <span className="h-[10px] w-[10px] animate-pulse rounded-pill bg-ink" aria-hidden />
+                    <ShapeMark shape="flower" tint="bg-ink" className="size-[16px]" />
                     Verbunden mit {stage.name}
                   </p>
                   <p className="mt-[8px] max-w-[56ch] text-small leading-[1.55] text-prose">
@@ -382,7 +394,10 @@ export function PhoneMirrorPanel() {
                 </Button>
                 {working ? (
                   <div className="flex items-center justify-between gap-[12px]" role="status">
-                    <p className="min-w-0 text-small leading-[1.45] text-ink">{STEP_TEXT[stage.step]}</p>
+                    <p className="flex min-w-0 items-center gap-[12px] text-small leading-[1.45] text-ink">
+                      <ShapeLoader size={28} />
+                      {STEP_TEXT[stage.step]}
+                    </p>
                     <Button variant="ghost" size="sm" onClick={() => abortRef.current?.()}>
                       Abbrechen
                     </Button>

@@ -29,6 +29,7 @@ import { DriveButton } from './GoogleDrive'
 import { PanelTabs } from './PanelTabs'
 import { openSettings, SettingsButton } from './Settings'
 import { ThemeToggle } from './ThemeToggle'
+import { ShapeArt, ShapeMark } from './ShapeArt'
 import { Button } from './ui/primitives'
 
 /**
@@ -172,7 +173,7 @@ function LockButton() {
       title={`Jetzt sperren (${LOCK_SHORTCUT})`}
       aria-label="Jetzt sperren"
       data-lock-now
-      className="press grid h-[32px] w-[32px] shrink-0 place-items-center rounded-nav text-ink hover:bg-panel-soft"
+      className="press icon-shape grid h-[32px] w-[32px] shrink-0 place-items-center rounded-nav text-ink"
     >
       <svg viewBox="0 0 16 16" className="h-[16px] w-[16px]" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <rect x="3" y="7" width="10" height="7" rx="2" />
@@ -246,7 +247,9 @@ export function DropOverlay({ visible }: { visible: boolean }) {
       className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-canvas/85 backdrop-blur-sm"
     >
       <div className="pop elevate-lift rounded-card bg-raised px-[48px] py-[40px] text-center ring-2 ring-inset ring-ink">
-        <Mark className="mx-auto mb-[16px] h-[36px] w-[36px] text-ink" />
+        <span className="mx-auto mb-[16px] block w-max">
+          <ShapeArt shapes={['cookie9', 'squircle', 'flower']} className="size-[112px]" glyph={<path d="M12 15.5V4.5M7.5 9L12 4.5 16.5 9M4.5 15v3a2 2 0 002 2h11a2 2 0 002-2v-3" />} />
+        </span>
         <p className="display-sm">Loslassen zum Öffnen</p>
         <p className="mt-[8px] text-small text-muted">Die Datei bleibt auf diesem Gerät.</p>
       </div>
@@ -255,6 +258,22 @@ export function DropOverlay({ visible }: { visible: boolean }) {
 }
 
 /** Live reminder of what is currently held in memory, with a way to drop it. */
+
+/** The page ends as it began: Sondra's mark in its shape, and the family beside it. */
+function FooterShapes() {
+  return (
+    <span aria-hidden className="flex shrink-0 items-center gap-[4px]">
+      <ShapeMark shape="cookie9" tint="bg-ink" className="size-[34px] text-on-ink">
+        <Mark className="size-[16px]" />
+      </ShapeMark>
+      <span className="hidden items-center gap-[4px] sm:flex">
+        <ShapeMark shape="clover" tint="bg-panel-strong" className="size-[20px]" />
+        <ShapeMark shape="gem" tint="bg-panel-strong" className="size-[20px]" />
+        <ShapeMark shape="flower" tint="bg-panel-strong" className="size-[20px]" />
+      </span>
+    </span>
+  )
+}
 
 const footerLink = 'text-ink underline underline-offset-[3px] hover:no-underline'
 
@@ -283,9 +302,12 @@ export function Footer() {
   return (
     <footer className="shell mt-[36px] flex flex-col gap-[12px] border-t border-line py-[24px] text-small text-muted">
       <div className="flex flex-wrap items-center justify-between gap-[16px]">
-        <p className="max-w-[60ch] leading-[1.6]">
+        <p className="flex max-w-[64ch] items-center gap-[14px] leading-[1.6]">
+          <FooterShapes />
+          <span>
           Statisch ausgeliefert, lokal gerechnet. Quelloffene Bausteine: {ffmpegComponentLabel}, ONNX
           Runtime Web, Wavesurfer, Tone.js.
+          </span>
         </p>
         <p>
           v{APP_VERSION} · {ffmpegStatusBadge} · {drive ? 'Uploads nur in Ihr Google Drive' : 'Keine Uploads'} · keine Cookies · kein

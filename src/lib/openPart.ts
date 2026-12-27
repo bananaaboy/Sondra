@@ -1,5 +1,5 @@
 /**
- * An address that names a part of a tool (1.3.10, for the widgets of the Android app): `#merkliste/<id>` opens that
+ * An address that names a part of a tool (1.3.10, for the widgets of the Android app): `#serien/<id>` opens that
  * series, `#lesen/neu` the list of new chapters. Read by `usePanelRoute`, which then leaves only the tool in the address.
  */
 import { requestOpenSeries } from './merkliste'
@@ -27,7 +27,7 @@ export function splitHash(hash: string): { slug: string; part: string } {
 }
 
 export function openPart(slug: string, part: string): void {
-  if (slug === 'merkliste') requestOpenSeries(part)
+  if (slug === 'serien') requestOpenSeries(part)
   else if (slug === 'lesen' && part === 'neu') {
     newWanted = true
     window.dispatchEvent(new Event(OPEN_NEW_EVENT))

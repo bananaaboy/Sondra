@@ -63,11 +63,11 @@ import { onGalleryChange, syncGalleryWithDrive, useGallerySync } from '../../lib
 import { useSession } from '../../state/store'
 import { CoverTarget } from '../GalleryPicker'
 import { GalleryThumb, ratioOf, useObjectUrl } from '../GalleryThumb'
-import { SCENES } from '../StartArt'
 import { createZip } from '../../lib/zip'
 import { MenuItem, MoreMenu } from '../MerkParts'
 import { Button, Dialog, Select, TextInput } from '../ui/primitives'
-import { ToolHead } from '../PageHead'
+import { EmptyState, ToolHead } from '../PageHead'
+import { Loading } from '../ShapeArt'
 import { photoFacts, placeText, stripPhoto, type PhotoFacts } from '../../lib/photoPrivacy'
 import { later } from '../../lib/later'
 
@@ -1377,7 +1377,6 @@ export function GalleryPanel() {
   })
   const appCount = folders.filter((entry) => entry.kind === 'app').length
   const deviceCount = folders.length - appCount
-  const GalleryArt = SCENES.gallery
 
   return (
     <div
@@ -1574,15 +1573,9 @@ export function GalleryPanel() {
           </Button>
         </div>
       ) : items === null ? (
-        <p role="status" className="m-0 text-small text-prose">
-          Lädt …
-        </p>
+        <Loading>Lädt …</Loading>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-start gap-[14px] rounded-card bg-panel-soft p-[20px] sm:flex-row sm:items-center sm:gap-[24px] sm:p-[28px]">
-          <span className="h-[90px] w-[160px] shrink-0" aria-hidden>
-            <GalleryArt />
-          </span>
-          <div className="flex min-w-0 flex-col gap-[10px]">
+        <EmptyState shapes={['clover', 'gem', 'cookie5']} glyph={<path d="M4.5 17.5l4.5-5 3.5 3.5 2.5-2.5 4.5 4M5.5 5.5h13a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM15 9.5h.1" />}>
             <p className="m-0 max-w-[60ch] text-body text-prose">
               {folder?.id === SCREENSHOTS
                 ? 'Noch nichts aufgenommen. Im Leser nimmt „Bild“ einen Ausschnitt auf, „Ganze Seite“ die ganze Seite — beides landet hier. Mit „Ordner hinzufügen“ liest die Galerie auch Ordner dieses Geräts.'
@@ -1591,8 +1584,7 @@ export function GalleryPanel() {
                   : 'Dieser Ordner ist leer. „Bilder hinzufügen“ legt Bilder hier hinein, und aus dem Betrachter lassen sich Bilder hierher verschieben.'}
             </p>
             {folder?.kind === 'app' ? <p className="m-0 text-small text-prose">Oder ziehen Sie Bilder einfach auf diese Seite.</p> : null}
-          </div>
-        </div>
+        </EmptyState>
       ) : (
         <>
           {/* -- find, order, size, choose ---------------------------------------- */}

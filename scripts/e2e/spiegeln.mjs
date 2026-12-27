@@ -36,7 +36,7 @@ const hideUsb = () => Object.defineProperty(Navigator.prototype, 'usb', { get: (
   await page.waitForTimeout(700)
   const labels = await page.locator('[data-tab]').allInnerTexts()
   check('Reiter: zwölf Einträge, nichts hinter „Mehr“', labels.length === 12 && (await page.getByRole('button', { name: /^Mehr/ }).count()) === 0, labels.join(' | '))
-  check('Reiter: Geräte und Ordner (mit dem Tresor, 1.3.10) fassen je zwei Ansichten; Kalender, Galerie und Abspielen sind eigene Reiter', (await page.locator('[data-family]').count()) === 2 && ['Merkliste', 'Kalender', 'Galerie', 'Abspielen', 'Ordner'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
+  check('Reiter: Geräte und Ordner (mit dem Tresor, 1.3.10) fassen je zwei Ansichten; Kalender, Galerie und Abspielen sind eigene Reiter', (await page.locator('[data-family]').count()) === 2 && ['Serien', 'Kalender', 'Galerie', 'Abspielen', 'Ordner'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
   check('Reiter: Gruppen Bearbeiten, Ton, Aufnehmen', ['Bearbeiten', 'Ton', 'Aufnehmen'].every((name) => labels.some((label) => label.trim() === name)), labels.join(' | '))
 
   const group = page.locator('[data-group="ton"]')

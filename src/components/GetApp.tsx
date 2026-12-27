@@ -595,7 +595,7 @@ export function GetAppButton() {
                   facts="APK · ab Android 7"
                   points={[
                     'Lädt Videoportale direkt aufs Telefon, in voller Auflösung',
-                    'Merkliste, Lesen und Ordner kommen über Google Drive mit',
+                    'Serien, Lesen und Ordner kommen über Google Drive mit',
                     'Neue Fassungen meldet und installiert die App selbst',
                   ]}
                   href={ANDROID_APK}

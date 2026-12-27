@@ -10,7 +10,8 @@
  *   keys beneath for the mouse, which bounce as the keyboard types.
  *
  * Shapes come from `lib/shapes.ts` (polygons with the same points, so they morph); the motion is in `theme.css`
- * („the lock's shapes“) and stops under `prefers-reduced-motion`. A known length submits by itself at the last digit;
+ * („the lock's shapes“) and stops under `prefers-reduced-motion`. Sizes are `--pin-*` there (1.3.16): every row is a grid
+ * whose cells give way, so twelve digits, a small phone and a narrow dialog all fit. A known length submits by itself at the last digit;
  * without one (setting a PIN) there is „Weiter“. Digits, Backspace and Enter work from the keyboard in both.
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -133,10 +134,10 @@ export function PinPad({
 
   if (desk) {
     return (
-      <div className="flex flex-col items-center gap-[26px]" data-pin-pad data-pin-desk>
+      <div className="pin-pad flex w-full flex-col items-center" data-pin-pad data-pin-desk>
         {status}
-        <div className="flex flex-col items-center gap-[12px]">
-          <div className="grid grid-cols-6 gap-[8px]" role="group" aria-label="Zifferntasten">
+        <div className="flex w-full flex-col items-center gap-[12px]">
+          <div className="pin-rail" role="group" aria-label="Zifferntasten">
             {['1', '2', '3', '4', '5'].map((digit) => (
               <ShapeKey key={digit} size="rail" label={digit} own={KEY_SHAPES[digit]} disabled={off} pressed={flashed(digit)} onPress={() => press(digit)}>
                 {digit}
@@ -174,9 +175,9 @@ export function PinPad({
   }
 
   return (
-    <div className="flex flex-col items-center gap-[30px]" data-pin-pad>
+    <div className="pin-pad flex w-full flex-col items-center" data-pin-pad>
       {status}
-      <div className="grid grid-cols-3 gap-x-[20px] gap-y-[14px]" role="group" aria-label="Zifferntasten">
+      <div className="pin-keys" role="group" aria-label="Zifferntasten">
         {KEYS.map((digit) => (
           <ShapeKey key={digit} size="pad" label={digit} own={KEY_SHAPES[digit]} disabled={off} pressed={flashed(digit)} onPress={() => press(digit)}>
             {digit}
@@ -228,7 +229,7 @@ function Slots({
   shakes: number
   label: string
 }) {
-  const tile = count <= 6 ? 56 : count <= 8 ? 46 : 38
+  const share = count <= 6 ? 1 : count <= 8 ? 0.82 : 0.68
   return (
     <div
       key={shakes}
@@ -236,7 +237,8 @@ function Slots({
       aria-live="polite"
       aria-label={label}
       data-pin-slots
-      className={`flex items-center ${shakes > 0 ? 'pin-shake' : ''} ${tiles ? (count <= 6 ? 'gap-[12px]' : 'gap-[8px]') : 'h-[22px] gap-[14px]'}`}
+      className={`grid w-full items-center justify-center ${shakes > 0 ? 'pin-shake' : ''} ${tiles ? (count <= 6 ? 'gap-[12px]' : 'gap-[6px]') : count <= 8 ? 'h-[22px] gap-[14px]' : 'h-[22px] gap-[8px]'}`}
+      style={{ gridTemplateColumns: `repeat(${count}, minmax(0, ${tiles ? `calc(var(--pin-tile) * ${share})` : '22px'}))` }}
     >
       {Array.from({ length: count }, (_, index) => {
         const done = index < filled
@@ -245,8 +247,8 @@ function Slots({
             <span
               key={index}
               aria-hidden
-              className={`shape-morph relative grid place-items-center ${wrong ? 'bg-rule' : caret && index === filled ? 'bg-ink' : 'bg-line'}`}
-              style={{ width: tile, height: tile + 8, clipPath: shapePath('squircle') }}
+              className={`shape-morph relative grid aspect-[7/8] w-full place-items-center ${wrong ? 'bg-rule' : caret && index === filled ? 'bg-ink' : 'bg-line'}`}
+              style={{ clipPath: shapePath('squircle') }}
             >
               {/* The edge is the line around it (APCA ≥ 15 against the page in both themes; a tint alone measured 0 in the
                   dark one), the next slot's edge is ink. */}
@@ -257,8 +259,8 @@ function Slots({
               {done ? (
                 <span
                   key={`f${index}`}
-                  className={`shape-morph relative block bg-ink ${opening ? 'pin-open' : 'pin-in'}`}
-                  style={{ width: tile * 0.46, height: tile * 0.46, clipPath: shapePath(filledShape(index)), '--delay': `${index * 45}ms` } as CSSProperties}
+                  className={`shape-morph relative block aspect-square w-[46%] bg-ink ${opening ? 'pin-open' : 'pin-in'}`}
+                  style={{ clipPath: shapePath(filledShape(index)), '--delay': `${index * 45}ms` } as CSSProperties}
                 />
               ) : caret && index === filled ? (
                 <span className="pin-caret relative block h-[40%] w-[2px] rounded-pill bg-ink" />
@@ -267,15 +269,15 @@ function Slots({
           )
         }
         return (
-          <span key={index} aria-hidden className="grid size-[22px] place-items-center">
+          <span key={index} aria-hidden className="grid aspect-square w-full place-items-center">
             {done ? (
               <span
                 key={`f${index}`}
-                className={`shape-morph block size-[20px] bg-ink ${opening ? 'pin-open' : 'pin-in'}`}
+                className={`shape-morph block size-[90%] bg-ink ${opening ? 'pin-open' : 'pin-in'}`}
                 style={{ clipPath: shapePath(filledShape(index)), '--delay': `${index * 45}ms` } as CSSProperties}
               />
             ) : (
-              <span className={`shape-morph block size-[12px] ${wrong ? 'bg-ink' : 'bg-rule'}`} style={{ clipPath: shapePath(wrong ? 'gem' : 'squircle') }} />
+              <span className={`shape-morph block size-[55%] ${wrong ? 'bg-ink' : 'bg-rule'}`} style={{ clipPath: shapePath(wrong ? 'gem' : 'squircle') }} />
             )}
           </span>
         )
@@ -309,7 +311,7 @@ function ShapeKey({
   onPress: () => void
   children: ReactNode
 }) {
-  const box = size === 'pad' ? 'size-[74px] text-[28px] rounded-[26px]' : 'size-[52px] text-[20px] rounded-[18px]'
+  const box = size === 'pad' ? 'text-[length:calc(var(--pin-key)*0.38)]' : 'text-[length:calc(var(--pin-rail)*0.385)]'
   const vars = { '--rest': shapePath('squircle'), '--own': shapePath(own) } as CSSProperties
   return (
     <button
@@ -319,7 +321,7 @@ function ShapeKey({
       aria-label={label}
       title={/^\d$/.test(label) ? undefined : label}
       data-pressed={pressed ? '' : undefined}
-      className={`group relative grid place-items-center font-light leading-none text-ink transition-colors duration-[var(--dur-fast)] disabled:opacity-40 ${box}`}
+      className={`group relative grid aspect-square w-full min-w-0 place-items-center rounded-[34%] font-light leading-none text-ink transition-colors duration-[var(--dur-fast)] disabled:opacity-40 ${box}`}
       style={vars}
     >
       <span

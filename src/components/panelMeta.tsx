@@ -29,6 +29,8 @@ export interface PanelMeta {
    * redirect if a word turns out wrong.
    */
   slug: string
+  /** The slug it had before, for links, shortcuts and widgets that carry it: still opens the tool. */
+  formerSlug?: string
   label: string
   summary: string
   icon: ReactNode
@@ -44,9 +46,10 @@ export const PANELS: PanelMeta[] = [
   },
   {
     id: 'merkliste',
-    slug: 'merkliste',
-    label: 'Merkliste',
-    summary: 'Serien und Listen, die Sie schauen — Staffeln, Folgen, Fortschritt',
+    slug: 'serien',
+    formerSlug: 'merkliste',
+    label: 'Serien',
+    summary: 'Was Sie schauen — Staffeln, Folgen, wie weit Sie sind',
     icon: <path d="M4.2 2.4h7.6v11.2L8 10.9l-3.8 2.7zM6.2 5.6h3.6" />,
   },
   {

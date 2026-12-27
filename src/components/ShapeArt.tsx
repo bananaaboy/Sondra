@@ -4,8 +4,11 @@
  * They come in once (`shape-in`: `scale` and `opacity`, on the compositor) and then stand still — a page is looked at
  * for long, and a header that moves costs every frame (1.3.2: „langsamer … pass es an, damit es schneller ist“).
  */
-import type { CSSProperties, ReactNode } from 'react'
-import { shapePath, type ShapeName } from '../lib/shapes'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { ART_STEPS, shapePath, type ShapeName } from '../lib/shapes'
+
+/** Asked here and not of `lib/snow.ts`: the lock draws these before anything that reads the stored settings may load. */
+const lessMotion = (): boolean => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 
 const LAYERS = [
   { scale: 1, turn: 10, tint: 'bg-panel-soft' },
@@ -40,6 +43,77 @@ export function ShapeArt({ shapes, glyph, className = 'size-[56px] sm:size-[72px
         </svg>
       ) : null}
     </span>
+  )
+}
+
+/** Where the shapes of a field stand: from the right edge and the top or the bottom, in pixels; `from` hides one below that width. */
+type FieldSpot = { size: number; right: number; top?: number; bottom?: number; turn: number; tint: string; from?: string }
+const HEAD_FIELD: FieldSpot[] = [
+  { size: 300, right: -96, top: -128, turn: 8, tint: 'bg-panel-mid' },
+  { size: 168, right: 148, bottom: -96, turn: -12, tint: 'bg-panel-mid', from: 'hidden sm:block' },
+  { size: 86, right: 292, top: -26, turn: 18, tint: 'bg-canvas', from: 'hidden lg:block' },
+  { size: 58, right: 26, bottom: -16, turn: -8, tint: 'bg-panel-strong', from: 'hidden sm:block' },
+]
+
+/**
+ * Large still shapes running out of the right edge of a tinted block (1.3.16: „das neue Design viel mehr … nicht nur in
+ * einer Stelle, sondern überall“) — the head of every page wears its own three. Behind everything: the block needs
+ * `relative isolate overflow-hidden`. All tints are ones text was measured on, so a line that reaches over a shape
+ * stays readable (APCA: prose ≥ Lc 83, ink ≥ 72, muted ≥ 60 on all three).
+ */
+export function ShapeField({ shapes, spots = HEAD_FIELD }: { shapes: ShapeName[]; spots?: FieldSpot[] }) {
+  return (
+    <span aria-hidden data-shape-field className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
+      {spots.map((spot, index) => (
+        <span
+          key={index}
+          className={`shape-in absolute ${spot.tint} ${spot.from ?? ''}`}
+          style={{
+            width: spot.size,
+            height: spot.size,
+            right: spot.right,
+            top: spot.top,
+            bottom: spot.bottom,
+            rotate: `${spot.turn}deg`,
+            clipPath: shapePath(shapes[index % shapes.length]),
+            animationDelay: `${index * 50}ms`,
+          }}
+        />
+      ))}
+    </span>
+  )
+}
+
+/**
+ * Something is on its way: one shape turning into the next while it turns (1.3.16). The only shape that moves by
+ * itself, because here movement is the message. It comes in a moment late, so what is there at once never flashes it.
+ */
+export function ShapeLoader({ size = 40, className = '' }: { size?: number; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const node = ref.current
+    if (!node || lessMotion() || typeof node.animate !== 'function') return undefined
+    const steps = [...ART_STEPS, ART_STEPS[0]]
+    const running = node.animate(
+      steps.map((name, index) => ({ clipPath: shapePath(name), rotate: `${index * 40}deg`, easing: 'cubic-bezier(0.3, 0, 0.1, 1)' })),
+      { duration: 620 * (steps.length - 1), iterations: Infinity },
+    )
+    return () => running.cancel()
+  }, [])
+  return (
+    <span aria-hidden data-shape-loader className={`loader-in inline-grid shrink-0 place-items-center ${className}`} style={{ width: size, height: size }}>
+      <span ref={ref} className="size-full bg-ink" style={{ clipPath: shapePath('cookie9') }} />
+    </span>
+  )
+}
+
+/** The line that stands in the place of something loading: the turning shape and what is coming. */
+export function Loading({ children, className = 'py-[28px]' }: { children: ReactNode; className?: string }) {
+  return (
+    <p role="status" className={`m-0 flex max-w-none items-center gap-[14px] text-small text-prose ${className}`}>
+      <ShapeLoader size={34} />
+      {children}
+    </p>
   )
 }
 
@@ -97,9 +171,11 @@ export function TouchMark({
   size = 40,
   on = false,
   tint = 'bg-panel-mid',
+  className = '',
   children,
 }: {
   shape: ShapeName
+  className?: string
   rest?: ShapeName
   size?: number
   /** Chosen: in ink and its own shape already. */
@@ -109,7 +185,7 @@ export function TouchMark({
   children: ReactNode
 }) {
   return (
-    <span aria-hidden className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+    <span aria-hidden className={`relative grid shrink-0 place-items-center ${className}`} style={{ width: size, height: size }}>
       <span
         className={`shape-morph absolute inset-0 [clip-path:var(--mark-rest)] group-hover:[clip-path:var(--mark-hover)] group-hover:scale-[1.06] group-focus-visible:[clip-path:var(--mark-hover)] group-active:scale-90 ${on ? 'bg-ink' : `${tint} group-hover:bg-ink group-focus-visible:bg-ink`}`}
         style={{ '--mark-rest': shapePath(on ? shape : rest), '--mark-hover': shapePath(shape) } as CSSProperties}

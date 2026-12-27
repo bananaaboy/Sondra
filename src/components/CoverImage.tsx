@@ -9,6 +9,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { IN_DESKTOP_APP } from '../lib/desktop'
+import { cover } from '../lib/mangaCache'
 import { halve, pictureSize, type CoverFrame, type Picture } from '../lib/merkliste'
 
 
@@ -28,10 +30,35 @@ interface CoverSource {
 
 const coverSources = new Map<string, Promise<CoverSource>>()
 
+/** Hosts that do not let a page read their pictures; asked once per visit, then shown the ordinary way. */
+const unreadable = new Set<string>()
+
+/**
+ * A cover from another address is kept sealed beside the ones of „Lesen“ (1.3.16), and fetched past the browser's own
+ * cache, which would hold it readable: a row of covers says which series somebody watches. The Windows app fetches it
+ * through its own server (`desktop/pictures.mjs`), a browser where the host allows it. Otherwise the picture is asked
+ * for as it stands.
+ */
+function held(src: string): Promise<string> {
+  if (!src.startsWith('https://')) return Promise.resolve(src)
+  const { host } = new URL(src)
+  if (unreadable.has(host)) return Promise.resolve(src)
+  return cover(`adresse:${src}`, async () => {
+    const answer = await (IN_DESKTOP_APP
+      ? fetch(`/api/bild?u=${encodeURIComponent(src)}`, { cache: 'no-store' })
+      : fetch(src, { mode: 'cors', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' }).catch((failure) => {
+          unreadable.add(host)
+          throw failure
+        }))
+    if (!answer.ok) throw new Error(String(answer.status))
+    return answer.blob()
+  }).then((kept) => kept ?? src, () => src)
+}
+
 function loadCover(src: string): Promise<CoverSource> {
   const known = coverSources.get(src)
   if (known) return known
-  const loading = new Promise<CoverSource>((resolve, reject) => {
+  const loading = held(src).then((address) => new Promise<CoverSource>((resolve, reject) => {
     const image = new Image()
     image.decoding = 'async'
     image.onload = () =>
@@ -39,8 +66,8 @@ function loadCover(src: string): Promise<CoverSource> {
         ? resolve({ width: image.naturalWidth, height: image.naturalHeight, levels: [image] })
         : reject(new Error('empty'))
     image.onerror = () => reject(new Error('unreadable'))
-    image.src = src
-  })
+    image.src = address
+  }))
   // A cover that failed may answer later; it is not remembered as broken.
   loading.catch(() => coverSources.delete(src))
   coverSources.set(src, loading)

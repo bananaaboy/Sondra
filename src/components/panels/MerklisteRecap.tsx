@@ -28,7 +28,7 @@ export function MerklisteRecap({ items }: { items: SavedLinkItem[] }) {
           Rückblick
         </h3>
         <p className="max-w-[60ch] text-small leading-[1.55] text-prose">
-          Noch nichts mit Datum. Eine Folge, die Sie in der Merkliste abhaken oder im Player zu Ende schauen, erscheint hier — mit dem Tag, an dem es war.
+          Noch nichts mit Datum. Eine Folge, die Sie unter „Serien“ abhaken oder im Player zu Ende schauen, erscheint hier — mit dem Tag, an dem es war.
         </p>
       </section>
     )

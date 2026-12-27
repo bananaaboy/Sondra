@@ -129,7 +129,7 @@ export function BackupTools({ onImported }: { onImported: () => void }) {
   const [note, setNote] = useState<{ ok: boolean; text: string; undo?: () => void } | null>(null)
   const save = () => {
     saveBytes(exportBackup(), `Sondra-${new Date().toISOString().slice(0, 10)}.sqlite`, 'application/vnd.sqlite3')
-    setNote({ ok: true, text: 'Die Sicherung ist gespeichert — eine SQLite-Datenbank mit „Lesen“ und der Merkliste.' })
+    setNote({ ok: true, text: 'Die Sicherung ist gespeichert — eine SQLite-Datenbank mit „Lesen“ und „Serien“.' })
   }
   const load = async (file: File) => {
     try {
@@ -155,7 +155,7 @@ export function BackupTools({ onImported }: { onImported: () => void }) {
   return (
     <div className="flex flex-col gap-[14px]">
       <p className="m-0 max-w-[60ch] text-small leading-[1.55] text-prose">
-        Alles, was Sie hier eingestellt und gelesen haben — Stände, Bewertungen, Notizen, Schlagwörter, eigene Cover und Ansichten — in eine Datei, zum Aufheben oder für ein anderes Gerät. Beim Einlesen wird zusammengeführt wie in der Merkliste: je Stand und Serie gewinnt die spätere Änderung, was nur eine Seite hat, bleibt — und es lässt sich zurücknehmen. Die Datei ist eine SQLite-Datenbank (wie die der Merkliste); ältere Sicherungen als JSON lassen sich weiter einlesen. Sie verlässt dieses Gerät nur, wenn Sie sie selbst weitergeben.
+        Alles, was Sie hier eingestellt und gelesen haben — Stände, Bewertungen, Notizen, Schlagwörter, eigene Cover und Ansichten — in eine Datei, zum Aufheben oder für ein anderes Gerät. Beim Einlesen wird zusammengeführt wie bei „Serien“: je Stand und Serie gewinnt die spätere Änderung, was nur eine Seite hat, bleibt — und es lässt sich zurücknehmen. Die Datei ist eine SQLite-Datenbank (wie die der Serien); ältere Sicherungen als JSON lassen sich weiter einlesen. Sie verlässt dieses Gerät nur, wenn Sie sie selbst weitergeben.
       </p>
       <div className="flex flex-wrap items-center gap-[8px]">
         <Button onClick={save}>Sicherung speichern</Button>

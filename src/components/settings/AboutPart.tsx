@@ -111,7 +111,7 @@ function formatApplySummary(result: FullBackupApplyResult): string {
       result.merkliste.added ? `${result.merkliste.added} neu` : '',
       result.merkliste.updated ? `${result.merkliste.updated} aktualisiert` : '',
     ].filter(Boolean)
-    parts.push(`Merkliste (${sub.join(', ')})`)
+    parts.push(`Serien (${sub.join(', ')})`)
   }
   if (result.lesen.standsChanged > 0 || result.lesen.seriesChanged > 0 || result.lesen.extrasChanged > 0) {
     const sub = [
@@ -313,7 +313,7 @@ function FullBackupSection({ open, onThemeChange }: { open: boolean; onThemeChan
   return (
     <div className="flex flex-col gap-[12px]" data-full-backup>
       <p className="m-0 text-small leading-[1.55] text-prose">
-        Sichert Merkliste, „Lesen“, Profile, Kalender, Einstellungen und das Wrapped-Tagebuch in einer einzigen Datei — ohne Anmeldedaten, Tokens oder PINs. Beim Einlesen wird zusammengeführt statt überschrieben: Neueres auf diesem Gerät bleibt erhalten.
+        Sichert „Serien“, „Lesen“, Profile, Kalender, Einstellungen und das Wrapped-Tagebuch in einer einzigen Datei — ohne Anmeldedaten, Tokens oder PINs. Beim Einlesen wird zusammengeführt statt überschrieben: Neueres auf diesem Gerät bleibt erhalten.
       </p>
 
       <Toggle
@@ -472,7 +472,7 @@ function FullBackupSection({ open, onThemeChange }: { open: boolean; onThemeChan
           </div>
           <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-[20px] gap-y-[6px] border-t border-line/70 pt-[10px] text-small">
             <div className="contents">
-              <dt className="text-prose">Merkliste</dt>
+              <dt className="text-prose">Serien</dt>
               <dd className="value m-0 text-right font-semibold text-ink">{importPhase.summary.merklisteCount.toLocaleString('de-CH')}</dd>
             </div>
             <div className="contents">

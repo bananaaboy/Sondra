@@ -196,7 +196,7 @@ export const CATEGORY_ORDER: readonly SearchCategory[] = [
 ]
 
 export const CATEGORY_META: Record<SearchCategory, { label: string; quickLabel: string; shape: ShapeName }> = {
-  merkliste: { label: 'Merkliste', quickLabel: 'Weiter in der Merkliste', shape: 'cookie9' },
+  merkliste: { label: 'Serien', quickLabel: 'Weiterschauen', shape: 'cookie9' },
   lesen: { label: 'Lesen', quickLabel: 'Zuletzt gelesen', shape: 'burst' },
   galerie: { label: 'Galerie', quickLabel: 'Galerie', shape: 'clover' },
   einstellungen: { label: 'Einstellungen', quickLabel: 'Einstellungen', shape: 'flower' },
@@ -346,7 +346,7 @@ export const SETTINGS_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     part: 'profile',
     title: 'Profile',
-    subtitle: 'Was Merkliste und „Lesen“ zeigen, je Profil',
+    subtitle: 'Was „Serien“ und „Lesen“ zeigen, je Profil',
     shape: 'cookie9',
     keywords: [
       'profil',

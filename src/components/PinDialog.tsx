@@ -383,7 +383,7 @@ export function PinSettings({ open }: { open: boolean }) {
       </div>
       {settings?.shared ? (
         <p role="note" className="m-0 rounded-nav bg-panel-cool px-[12px] py-[10px] text-small leading-[1.55] text-ink ring-1 ring-inset ring-rule">
-          Auch Ihre Listen in Drive sind damit verschlüsselt: Merkliste, Lesestände, Kalender, Profile. Ohne diese Eingabe kann sie niemand mehr lesen, auch Sie nicht. Der Schlüssel liegt verschlüsselt daneben (Sondra/Sperre). Wer Ihr Drive lesen kann, kann Eingaben durchprobieren — ein langes Passwort schützt am besten.
+          Auch Ihre Listen in Drive sind damit verschlüsselt: Serien, Lesestände, Kalender, Profile. Ohne diese Eingabe kann sie niemand mehr lesen, auch Sie nicht. Der Schlüssel liegt verschlüsselt daneben (Sondra/Sperre). Wer Ihr Drive lesen kann, kann Eingaben durchprobieren — ein langes Passwort schützt am besten.
         </p>
       ) : (
         <p className="m-0 text-small text-prose">
@@ -415,7 +415,7 @@ export function PinSettings({ open }: { open: boolean }) {
         </Button>
       </form>
     ) : wayIn === 'pattern' ? (
-      <div className="flex flex-col items-center gap-[10px] py-[4px]">
+      <div className="flex w-full flex-col items-center gap-[10px] py-[4px]">
         <p className="m-0 text-body font-semibold text-ink">{label}</p>
         <PatternPad
           key={step}
@@ -433,7 +433,7 @@ export function PinSettings({ open }: { open: boolean }) {
         {hint ? <p className="m-0 max-w-[300px] text-center text-small text-prose">{hint}</p> : null}
       </div>
     ) : (
-      <div className="flex flex-col items-center gap-[12px] py-[4px]">
+      <div className="flex w-full flex-col items-center gap-[12px] py-[4px]">
         <p className="m-0 text-body font-semibold text-ink">{label}</p>
         <PinPad
           value={value}

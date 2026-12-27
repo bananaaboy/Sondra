@@ -8,7 +8,8 @@
  * (`lib/manga.ts`). The reader itself is `reader/MangaReader.tsx`.
  */
 
-import { PAGE_GLYPHS, ShapeArt } from '../ShapeArt'
+import { EmptyState } from '../PageHead'
+import { Loading, PAGE_GLYPHS, ShapeArt } from '../ShapeArt'
 import { useActiveProfile, useLesenShown, useLockedCount } from '../../lib/profiles'
 import { PinDialog } from '../PinDialog'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -189,7 +190,7 @@ export function LesenPanel() {
           }}
         />
       ) : (
-        <QuellenView waiting={<p className="text-body text-muted">Quellen werden geladen …</p>} onLibrary={() => (setPhoneAsk((n) => n + 1), setPart('library'))} />
+        <QuellenView waiting={<Loading className="py-[8px]">Quellen werden geladen …</Loading>} onLibrary={() => (setPhoneAsk((n) => n + 1), setPart('library'))} />
       )}
     </div>
   )
@@ -883,7 +884,8 @@ function LesenLibrary({
         <>
           <header className="flex flex-col gap-[16px]">
             <PageHead
-              art={<ShapeArt shapes={['burst', 'cookie4', 'gem']} glyph={PAGE_GLYPHS.lesen} onTint />}
+              art={<ShapeArt shapes={['burst', 'cookie4', 'gem']} glyph={PAGE_GLYPHS.lesen} onTint className="size-[68px] sm:size-[92px]" />}
+              field={['burst', 'cookie4', 'gem', 'clover']}
               title="Lesen"
               line={
                 root && library && library.series.length > 0 ? (
@@ -1004,9 +1006,7 @@ function LesenLibrary({
           ) : null}
 
           {choosing ? (
-            <div className="grid gap-[24px] border-t border-line pt-[20px] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <div className="flex flex-col gap-[12px]">
-                <p className="text-subheading text-ink">Was lesen Sie?</p>
+            <EmptyState shapes={['burst', 'cookie4', 'gem']} glyph={PAGE_GLYPHS.lesen} title="Was lesen Sie?">
                 <p className="max-w-[60ch] text-small leading-[1.55] text-prose">
                   Wählen Sie den Ordner mit Ihren Mangas und Büchern — CBZ- und EPUB-Dateien oder Ordner voller Bilder, etwa die Downloads von Mihon. Sondra öffnet ihn danach jedes Mal von selbst und merkt sich, was Sie
                   gelesen haben. Es gibt keine eingebauten Quellen, und nichts wird hochgeladen.
@@ -1037,21 +1037,18 @@ function LesenLibrary({
                     </Button>
                   ) : null}
                 </div>
-                <p className="text-micro leading-[1.5] text-muted">Auch Bücher: .epub ohne Kopierschutz. CB7 und 7z liest Sondra noch nicht.</p>
-              </div>
-            </div>
+                <p className="text-micro leading-[1.5] text-prose">Auch Bücher: .epub ohne Kopierschutz. CB7 und 7z liest Sondra noch nicht.</p>
+            </EmptyState>
           ) : null}
 
           {root && library && library.series.length === 0 && !busy && source === 'phone' ? (
-            <div className="flex max-w-[34em] flex-col gap-[8px] border-t border-line pt-[20px]">
-              <p className="text-subheading text-ink">Noch nichts auf diesem Handy.</p>
+            <EmptyState shapes={['cookie5', 'clover', 'gem']} glyph={PAGE_GLYPHS.herunterladen} title="Noch nichts auf diesem Handy.">
               <p className="text-small leading-[1.55] text-prose">Kapitel, die Sie unter „Quellen“ laden, stehen hier — in „Download/Sondra/Lesen“, so wie Mihon sie ablegt.</p>
-            </div>
+            </EmptyState>
           ) : null}
 
           {root && library && library.series.length === 0 && !busy && source !== 'phone' ? (
-            <div className="flex max-w-[34em] flex-col gap-[8px] border-t border-line pt-[20px]">
-              <p className="text-subheading text-ink">In „{root.name}“ liegen keine Kapitel.</p>
+            <EmptyState shapes={['cookie5', 'clover', 'gem']} glyph={PAGE_GLYPHS.lesen} title={`In „${root.name}“ liegen keine Kapitel.`}>
               <p className="text-small leading-[1.55] text-prose">
                 Gesucht werden .cbz-, .cbr-, .pdf- und .epub-Dateien (auch .zip und .rar) und Ordner mit Bildern. Bei Mihon wählen Sie den Ordner, der `downloads` und `local` enthält — oder einen dieser beiden selbst.
               </p>
@@ -1060,7 +1057,7 @@ function LesenLibrary({
                   {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} im Format CB7 oder 7z liest Sondra noch nicht.
                 </p>
               ) : null}
-            </div>
+            </EmptyState>
           ) : null}
 
           {root && library && library.series.length > 0 ? (

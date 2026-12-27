@@ -128,7 +128,9 @@ add({ id: 't2', name: 'Solo Leveling', mimeType: FOLDER, parent: 'src' })
 const requests: { method: string; url: string; range: string | null; auth: string | null }[] = []
 const stand = { range: 'ok' as 'ok' | 'ignored' | 'blocked', rejectToken: '', mediaBytes: 0, listPage: 3, lists: 0, parents: true }
 
+let cacheable = 0
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
+  if (init.cache !== 'no-store') cacheable += 1
   const url = new URL(String(input))
   const headers = (init.headers ?? {}) as Record<string, string>
   requests.push({ method: init.method ?? 'GET', url: url.pathname + url.search, range: headers.Range ?? null, auth: headers.Authorization ?? null })
@@ -298,6 +300,8 @@ check('ein Ordner, den es nicht gibt: 404 heisst „fehlt“', await (async () =
 })(), 'missing')
 
 useDriveRead.setState({ connected: false })
+
+check('Lesezugang: keine Antwort darf in den lesbaren Zwischenspeicher des Browsers', cacheable, 0)
 
 if (failures) {
   console.error(`\n${failures} Prüfung(en) fehlgeschlagen`)

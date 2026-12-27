@@ -1348,7 +1348,7 @@ export function readMerklisteFile(input: string | Uint8Array): SavedLinkItem[] {
   const sqliteBytes = coerceToSqliteBytes(input)
   if (sqliteBytes) {
     const snap = deserializeSondraSqlite(sqliteBytes)
-    if (snap.items.length === 0) throw new Error('Die Merkliste in der SQLite-Datei ist leer.')
+    if (snap.items.length === 0) throw new Error('In der SQLite-Datei stehen keine Serien.')
     if (snap.appState && Object.keys(snap.appState).length > 0) {
       appStateStore = { ...appStateStore, ...snap.appState }
     }
@@ -1365,7 +1365,7 @@ export function readMerklisteFile(input: string | Uint8Array): SavedLinkItem[] {
   try {
     parsed = JSON.parse(text)
   } catch {
-    throw new Error('Die Datei ist keine Merkliste — sie lässt sich weder als SQLite noch als JSON lesen.')
+    throw new Error('In der Datei stehen keine Serien von Sondra — sie lässt sich weder als SQLite noch als JSON lesen.')
   }
   if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>
@@ -1379,9 +1379,9 @@ export function readMerklisteFile(input: string | Uint8Array): SavedLinkItem[] {
     : parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)
       ? (parsed as { items: unknown[] }).items
       : null
-  if (!list) throw new Error('In der Datei steht keine Merkliste.')
+  if (!list) throw new Error('In der Datei stehen keine Serien von Sondra.')
   const entries = list.filter((entry): entry is Partial<SavedLinkItem> => Boolean(entry) && typeof entry === 'object')
-  if (entries.length === 0) throw new Error('Die Merkliste in der Datei ist leer.')
+  if (entries.length === 0) throw new Error('In der Datei stehen keine Serien.')
   return entries.map((entry) => normalize(entry))
 }
 

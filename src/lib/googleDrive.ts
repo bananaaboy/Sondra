@@ -1135,7 +1135,7 @@ async function sharedRound(quiet: boolean): Promise<void> {
     if (file && !remote) {
       if (merkOn) setSync({ running: false, problem: { code: 'unreadable' } })
       if (lesenOn) useLesenSync.setState({ running: false, problem: `„${file.name}“ in Google Drive ist keine Datenbank von Sondra — sie wird nicht überschrieben.` })
-      log(`${file.name} in Google Drive ist keine Merkliste — nicht überschrieben`, 'warn')
+      log(`${file.name} in Google Drive enthält keine Serien von Sondra — nicht überschrieben`, 'warn')
       return
     }
     if (started !== connection) return
@@ -1204,12 +1204,12 @@ async function sharedRound(quiet: boolean): Promise<void> {
       }
       if (started !== connection) return
       log(
-        `${[merkOn ? `Merkliste (${list.length} Einträge${received ? `, ${received} von dort` : ''})` : null, lesenOn ? `Lesen${lesenReceived ? ` (${lesenReceived} von dort)` : ''}` : null]
+        `${[merkOn ? `Serien (${list.length} Einträge${received ? `, ${received} von dort` : ''})` : null, lesenOn ? `Lesen${lesenReceived ? ` (${lesenReceived} von dort)` : ''}` : null]
           .filter(Boolean)
           .join(' und ')} in Google Drive abgeglichen`,
       )
     } else if (received > 0) {
-      log(`Merkliste aus Google Drive: ${received} ${received === 1 ? 'Serie' : 'Serien'} neu oder geändert`)
+      log(`Serien aus Google Drive: ${received} neu oder geändert`)
     }
     if (merkOn) inDrive = sharedKey(list, removed)
     const at = Date.now()

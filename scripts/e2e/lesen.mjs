@@ -214,7 +214,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
 
   /* -- Where one left (1.3.3): away to another tab and back, the series is open again -------------------------- */
   await page.evaluate(() => (location.hash = '#merkliste'))
-  await page.locator('[role="tabpanel"].panel-root').getByRole('heading', { name: 'Merkliste' }).first().waitFor({ timeout: 10_000 }).catch(() => undefined)
+  await page.locator('[role="tabpanel"].panel-root').getByRole('heading', { name: 'Serien', exact: true }).first().waitFor({ timeout: 10_000 }).catch(() => undefined)
   await page.evaluate(() => (location.hash = '#lesen'))
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).waitFor({ timeout: 10_000 }).catch(() => undefined)
   check('Zurück in „Lesen“: die Serie, die offen war, ist wieder offen', (await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).count()) === 1)
@@ -1601,7 +1601,7 @@ async function saveKeepsHeader(page, label) {
   await dialog(page).getByRole('button', { name: 'Als Cover verwenden …' }).click()
   const target = page.locator('dialog[open]')
   await target.getByRole('button', { name: /Berserk/ }).waitFor()
-  check('Als Cover: die Serie, aus der das Bild stammt, steht oben', /Bild stammt von hier/.test((await target.getByRole('button', { name: /Berserk/ }).textContent()) ?? '') && (await target.locator('section[aria-label="Merkliste"]').count()) === 1)
+  check('Als Cover: die Serie, aus der das Bild stammt, steht oben', /Bild stammt von hier/.test((await target.getByRole('button', { name: /Berserk/ }).textContent()) ?? '') && (await target.locator('section[aria-label="Serien"]').count()) === 1)
   await target.getByRole('button', { name: /Berserk/ }).click()
   await dialog(page).getByText(/Ist jetzt das Cover von „Berserk“/).waitFor({ timeout: 10_000 })
   check('Als Cover: der Betrachter sagt, wofür das Bild jetzt Cover ist', true)
@@ -2110,8 +2110,8 @@ async function saveKeepsHeader(page, label) {
   await dialog(page).waitFor({ state: 'detached' })
 
   // Global search: leave Lesen, search for „Solo Leveling“ via [data-open-search] and jump straight to its series page.
-  await page.locator('[data-tabrow]').getByRole('button', { name: 'Merkliste', exact: true }).click()
-  await page.waitForFunction(() => location.hash === '#merkliste', null, { timeout: 10_000 }).catch(() => undefined)
+  await page.locator('[data-tabrow]').getByRole('button', { name: 'Serien', exact: true }).click()
+  await page.waitForFunction(() => location.hash === '#serien', null, { timeout: 10_000 }).catch(() => undefined)
   await page.locator('[data-open-search]').click()
   const palette = page.locator('[data-command-palette][data-open="true"]')
   await palette.waitFor({ timeout: 5_000 })

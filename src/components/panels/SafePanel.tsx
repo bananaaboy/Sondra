@@ -10,7 +10,8 @@ import { formatBytes, formatDuration } from '../../lib/format'
 import { useVault } from '../../lib/useVault'
 import { closePrivate } from '../../lib/vault'
 import { useSession } from '../../state/store'
-import { Feature, Features, ToolHead } from '../PageHead'
+import { EmptyState, Feature, Features, ToolHead } from '../PageHead'
+import { Loading } from '../ShapeArt'
 import { ToolIcon } from '../panelMeta'
 import { openSettings } from '../Settings'
 import { PrivateEntry } from '../VaultGate'
@@ -191,15 +192,14 @@ function Open() {
       {note ? <Notice tone={note.failed ? 'error' : 'info'}>{note.text}</Notice> : null}
 
       {files === null ? (
-        <p role="status" className="m-0 text-small text-prose">Öffnet den Tresor …</p>
+        <Loading>Öffnet den Tresor …</Loading>
       ) : files.length === 0 ? (
         busy ? null : (
-          <div className="flex flex-col items-start gap-[10px] rounded-card bg-panel-soft p-[24px]">
-            <p className="m-0 text-body font-semibold text-ink">Noch leer.</p>
+          <EmptyState shapes={['cookie7', 'cookie4', 'gem']} glyph={<path d="M7.5 11V8.5a4.5 4.5 0 0 1 9 0V11M6 11h12v8.5H6zM12 14.5v2" />} title="Noch leer.">
             <p className="m-0 max-w-[60ch] text-small text-prose">
               Ziehen Sie Dateien hierher, wählen Sie welche aus oder schicken Sie sie aus dem Reiter „Ordner“. Der Tresor liegt nur auf diesem Gerät und ist keine Sicherung: Wer die Sperre vergisst oder die Browserdaten löscht, verliert ihn.
             </p>
-          </div>
+          </EmptyState>
         )
       ) : (
         <>

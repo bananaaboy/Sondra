@@ -304,7 +304,7 @@ const installResolveMock = async (page, tracker = { calendarCalls: 0, lazySeason
   await installResolveMock(page)
 
   await page.goto(`${BASE}#merkliste`)
-  await page.getByRole('heading', { name: 'Merkliste' }).waitFor({ timeout: 15_000 })
+  await page.getByRole('heading', { name: 'Serien', exact: true }).waitFor({ timeout: 15_000 })
   await page.getByRole('button', { name: /Serie hinzufügen|Hinzufügen/ }).first().click()
 
   const dialog = page.locator('dialog[open]')
@@ -312,7 +312,7 @@ const installResolveMock = async (page, tracker = { calendarCalls: 0, lazySeason
   await dialog.locator('#serie-name').fill('https://aniworld.to/anime/overgeared')
   // Wait for auto-fill metadata to complete (setMetaNote('Übernommen: ...'))
   await dialog.getByText(/Übernommen:/).first().waitFor({ timeout: 10_000 })
-  await dialog.getByRole('button', { name: 'Auf die Merkliste', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Hinzufügen', exact: true }).click()
   await page.waitForTimeout(500)
 
   const afterAdd = await savedList(page)

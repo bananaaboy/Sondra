@@ -90,11 +90,7 @@ function usePrefetchTools() {
 
 /** What stands in a tool's place for the moment its chunk is on its way. */
 function ToolLoading() {
-  return (
-    <p role="status" className="py-[24px] text-small text-muted">
-      Werkzeug wird geladen …
-    </p>
-  )
+  return <Loading>Werkzeug wird geladen …</Loading>
 }
 import { FileDrop } from './FileDrop'
 import { Home } from './Home'
@@ -102,6 +98,7 @@ import { FamilySwitch } from './FamilySwitch'
 import { RestoreOffer } from './RestoreOffer'
 import { PANELS } from './panelMeta'
 import { ToolHead } from './PageHead'
+import { Loading, ShapeMark } from './ShapeArt'
 import { VaultGate } from './VaultGate'
 import { Button } from './ui/primitives'
 
@@ -211,14 +208,14 @@ function MachineRow() {
       type="button"
       onClick={() => setOpen((value) => (value === id ? null : id))}
       aria-expanded={open === id}
-      className={`press flex items-center gap-[8px] px-[12px] py-[8px] text-small ${
+      className={`press flex items-center gap-[8px] rounded-pill px-[12px] py-[6px] text-small ${
         open === id ? 'bg-ink text-on-ink' : 'text-muted hover:bg-panel-soft hover:text-ink'
       }`}
     >
       {label}
       {count ? (
         <span
-          className={`value px-[8px] text-micro ${
+          className={`value rounded-pill px-[8px] text-micro ${
             open === id ? 'bg-on-ink/20' : 'bg-panel-mid text-ink'
           }`}
         >
@@ -231,7 +228,10 @@ function MachineRow() {
   return (
     <div className="mt-[4px]">
       <div className="flex flex-wrap items-center gap-[8px] border-t border-line pt-[12px]">
-        <span className="mr-[4px] text-small text-muted">Unter der Haube</span>
+        <span className="mr-[4px] flex items-center gap-[8px] text-small text-muted">
+          <ShapeMark shape="cookie7" tint="bg-panel-strong" />
+          Unter der Haube
+        </span>
         {tab('system', 'Dieses Gerät')}
         {tab('log', 'Protokoll', logs.length)}
         <span className="ml-auto text-small text-muted" title={boot.state === 'error' ? (boot.error ?? undefined) : undefined} data-ffmpeg-row>
@@ -428,7 +428,7 @@ export function Dashboard({ theme }: { theme: ResolvedTheme }) {
                 ) : null}
 
                 {panel === 'merkliste' ? (
-                  <VaultGate what="Die Merkliste">
+                  <VaultGate what="„Serien“">
                     <MerklistePanel waiting={<ToolLoading />} />
                   </VaultGate>
                 ) : null}

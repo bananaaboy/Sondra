@@ -54,7 +54,7 @@ export function LanguageOrder({ className = '' }: { className?: string }) {
         ))}
       </ol>
       <span className="text-small leading-[1.45] text-muted">
-        Eine Folge kommt in der ersten Fassung, die es gibt. Erscheint später eine bessere, bietet die Merkliste sie an — die geladene Datei bleibt, wo sie ist.
+        Eine Folge kommt in der ersten Fassung, die es gibt. Erscheint später eine bessere, bietet Sondra sie bei der Serie an — die geladene Datei bleibt, wo sie ist.
       </span>
     </div>
   )

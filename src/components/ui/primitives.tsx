@@ -20,10 +20,12 @@
  * and graphite.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { isValidElement, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, ChangeEvent, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { haptic } from '../../lib/haptics'
+import { shapeFor, shapePath, type ShapeName } from '../../lib/shapes'
+import { ShapeLoader, ShapeMark } from '../ShapeArt'
 
 type Tone = 'cream' | 'keylime' | 'sheet' | 'mint' | 'sage' | 'slate'
 
@@ -80,23 +82,33 @@ export function Card({
  * — and it is therefore the heading itself, set as one. The rule above it does
  * the separating, which is why it needs neither a box nor capital letters.
  */
+/** The shape of a heading, from its words (numbers in it aside: „Melodie · 12 Noten“ keeps its mark). */
+function shapeOfWords(words: ReactNode): ShapeName {
+  const read = (node: ReactNode): string =>
+    typeof node === 'string' || typeof node === 'number' ? String(node).replace(/\d/g, '') : Array.isArray(node) ? node.map(read).join('') : isValidElement<{ children?: ReactNode }>(node) ? read(node.props.children) : ''
+  return shapeFor(read(words))
+}
+
 export function SectionHead({
   children,
   className = '',
   rule = true,
+  shape,
 }: {
   children: ReactNode
   className?: string
+  shape?: ShapeName
   /** Off where the caller already drew a rule. */
   rule?: boolean
 }) {
   return (
     <p
-      className={`text-small font-semibold tracking-[-0.005em] text-ink ${
+      className={`flex items-center gap-[9px] text-small font-semibold tracking-[-0.005em] text-ink ${
         rule ? 'border-t border-line pt-[8px]' : ''
       } ${className}`}
     >
-      {children}
+      <ShapeMark shape={shape ?? shapeOfWords(children)} tint="bg-ink" className="size-[12px]" />
+      <span className="min-w-0">{children}</span>
     </p>
   )
 }
@@ -122,24 +134,28 @@ export function Mark({ state }: { state: 'blank' | 'measured' | 'warn' }) {
 }
 
 /**
- * Where one entry of a queue stands, in its margin: a point while it waits, a
- * filled one while it runs, a drawn tick when it is done, `!` when it failed.
+ * Where one entry of a queue stands, in its margin (shapes since 1.3.16): a small squircle while it waits, the turning
+ * shape while it runs, a flower with a tick when it is done, a burst with `!` when it failed.
  * Drawn, not typed — the tick and cross characters came out as emoji on some
  * systems, and the app has none.
  */
 export function RowMark({ state }: { state: 'pending' | 'running' | 'done' | 'error' }) {
   return (
-    <span aria-hidden className="inline-flex w-[14px] shrink-0 items-center justify-center self-center">
+    <span aria-hidden className="inline-flex w-[18px] shrink-0 items-center justify-center self-center">
       {state === 'done' ? (
-        <svg viewBox="0 0 12 12" className="size-[12px] text-ink" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M2.5 6.4 5 8.8l4.5-5.6" />
-        </svg>
+        <ShapeMark shape="flower" tint="bg-ink" className="size-[18px] text-on-ink">
+          <svg viewBox="0 0 12 12" className="size-[9px]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2.5 6.4 5 8.8l4.5-5.6" />
+          </svg>
+        </ShapeMark>
       ) : state === 'error' ? (
-        <span className="value text-small font-bold leading-none text-ink">!</span>
+        <ShapeMark shape="burst" tint="bg-ink" className="size-[18px] text-on-ink">
+          <span className="value text-micro font-bold leading-none">!</span>
+        </ShapeMark>
       ) : state === 'running' ? (
-        <span className="pulse-dot size-[7px] rounded-pill bg-ink" />
+        <ShapeLoader size={16} />
       ) : (
-        <span className="size-[5px] rounded-pill bg-faint" />
+        <ShapeMark shape="squircle" tint="bg-faint" className="size-[8px]" />
       )}
     </span>
   )
@@ -198,7 +214,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
  */
 export function Button({ variant = 'primary', size = 'md', className = '', ...props }: ButtonProps) {
   const base =
-    'press inline-flex items-center justify-center gap-[8px] rounded-nav font-sans font-medium disabled:cursor-not-allowed disabled:opacity-40'
+    'press inline-flex items-center justify-center gap-[8px] rounded-nav font-sans font-medium transition-[border-radius,background-color,transform] duration-[var(--dur-fast)] active:rounded-[18px] disabled:cursor-not-allowed disabled:opacity-40'
   const sizes = size === 'sm' ? 'px-[12px] py-[8px] text-small' : 'px-[16px] py-[12px] text-body'
   const variants = {
     primary: 'bg-ink text-on-ink hover:bg-ink-hover',
@@ -258,6 +274,71 @@ export function TextInput({ className = '', ...props }: InputHTMLAttributes<HTML
   return <input className={`${FIELD} value ${className}`} {...props} />
 }
 
+type DraftProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>
+
+/**
+ * A field for something that must never be empty: a name with a default, a number with a range. What is typed stands in
+ * the field as it is typed, also nothing at all; what is kept follows as soon as it makes sense, and leaving the field
+ * shows what is kept. Bound straight to the kept value, such a field could not be emptied: the old name came back with
+ * the last letter deleted (1.3.16).
+ */
+function useDraft<T>(value: T, onValue: (next: T) => void, read: (text: string) => T | null, settle: (text: string) => T | null) {
+  const [text, setText] = useState<string | null>(null)
+  return {
+    value: text ?? String(value),
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      setText(event.target.value)
+      const next = read(event.target.value)
+      if (next !== null && next !== value) onValue(next)
+    },
+    onBlur: () => {
+      const next = text === null ? null : settle(text)
+      if (next !== null && next !== value) onValue(next)
+      setText(null)
+    },
+  }
+}
+
+export function NameInput({ value, onValue, className = '', ...props }: DraftProps & { value: string; onValue: (name: string) => void }) {
+  const read = (text: string) => text.trim() || null
+  const draft = useDraft(value, onValue, read, read)
+  return (
+    <input
+      className={`${FIELD} font-sans ${className}`}
+      placeholder={value}
+      {...props}
+      {...draft}
+      onKeyDown={(event) => {
+        props.onKeyDown?.(event)
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
+}
+
+/** `bare`: only the behaviour, the look is the caller's. */
+export function NumberInput({ value, onValue, min, max, whole = false, bare = false, className = '', ...props }: DraftProps & { value: number; onValue: (value: number) => void; min: number; max: number; whole?: boolean; bare?: boolean }) {
+  const parse = (text: string) => {
+    if (!text.trim()) return null
+    const number = Number(text.replace(',', '.'))
+    return Number.isFinite(number) ? (whole ? Math.round(number) : number) : null
+  }
+  // A „1“ on the way to „120“ is not a number to keep yet; on leaving, the nearest allowed one is.
+  const draft = useDraft(
+    value,
+    onValue,
+    (text) => {
+      const number = parse(text)
+      return number !== null && number >= min && number <= max ? number : null
+    },
+    (text) => {
+      const number = parse(text)
+      return number === null ? null : Math.min(max, Math.max(min, number))
+    },
+  )
+  return <input type="number" min={min} max={max} className={bare ? className : `${FIELD} value ${className}`} {...props} {...draft} />
+}
+
 export function Slider({
   label,
   value,
@@ -304,14 +385,14 @@ export function Toggle({
       className="press group flex w-full items-start gap-[12px] text-left disabled:opacity-40"
     >
       <span
-        className={`mt-[2px] flex h-[16px] w-[28px] shrink-0 items-center rounded-pill p-[2px] transition-colors duration-[var(--dur-fast)] ${
+        className={`flex h-[20px] w-[34px] shrink-0 items-center rounded-pill p-[3px] transition-colors duration-[var(--dur-fast)] ${
           checked ? 'bg-ink' : 'bg-transparent ring-1 ring-inset ring-rule group-hover:ring-ink/60'
         }`}
       >
+        {/* Off a squircle, on a flower that turned as it rolled over (1.3.16). */}
         <span
-          className={`h-[12px] w-[12px] rounded-pill transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] ${
-            checked ? 'translate-x-[12px] bg-on-ink' : 'translate-x-0 bg-ink/55'
-          }`}
+          className={`shape-morph size-[14px] ${checked ? 'translate-x-[14px] rotate-[120deg] bg-on-ink' : 'translate-x-0 scale-[0.86] bg-ink/55'}`}
+          style={{ clipPath: shapePath(checked ? 'flower' : 'squircle') }}
         />
       </span>
       <span className="flex flex-col gap-[2px]">
@@ -333,18 +414,27 @@ export function Progress({ value, label }: { value: number | null; label?: strin
         </div>
       ) : null}
       <div
-        className="h-[4px] w-full overflow-hidden bg-ink/12"
+        className={`relative h-[6px] w-full rounded-pill bg-ink/12 ${percent === null ? 'overflow-hidden' : 'my-[4px]'}`}
         role="progressbar"
         aria-valuenow={percent ?? undefined}
         aria-valuemin={0}
         aria-valuemax={100}
       >
         <div
-          className={`h-full bg-ink transition-[width] duration-[var(--dur-base)] ease-[var(--ease-out)] ${
-            percent === null ? 'sondra-drift w-1/3' : ''
+          className={`relative h-full rounded-pill bg-ink transition-[width] duration-[var(--dur-base)] ease-[var(--ease-out)] ${
+            percent === null ? 'sondra-drift w-1/3' : 'min-w-[8px]'
           }`}
           style={percent === null ? undefined : { width: `${percent}%` }}
-        />
+        >
+          {/* The head of the bar rolls along with it: a cookie on the way, a flower when it is there (1.3.16). */}
+          {percent === null ? null : (
+            <span
+              aria-hidden
+              className="shape-morph absolute right-[-3px] top-1/2 mt-[-8px] size-[16px] bg-ink"
+              style={{ clipPath: shapePath(percent >= 100 ? 'flower' : 'cookie9'), rotate: `${percent * 7.2}deg` }}
+            />
+          )}
+        </div>
       </div>
     </div>
   )
@@ -402,7 +492,17 @@ export function Notice({
 }) {
   return (
     <div className="rise flex gap-[12px] border-t-2 border-rule pt-[12px] text-small leading-[1.55]">
-      <Mark state={tone === 'info' ? 'measured' : 'warn'} />
+      <span role="img" aria-label={tone === 'info' ? 'Hinweis' : 'Achtung'} className="shrink-0">
+        {tone === 'info' ? (
+          <ShapeMark shape="cookie9" className="mt-[-1px] size-[24px] text-ink">
+            <span className="text-small font-bold leading-none">i</span>
+          </ShapeMark>
+        ) : (
+          <ShapeMark shape="burst" tint="bg-ink" className="mt-[-1px] size-[24px] text-on-ink">
+            <span className="text-small font-bold leading-none">!</span>
+          </ShapeMark>
+        )}
+      </span>
       <div className="min-w-0 flex-1">
         {title ? <p className="mb-[4px] font-semibold text-ink">{title}</p> : null}
         <div className="text-prose">{children}</div>
@@ -439,7 +539,9 @@ export function Reveal({
       <summary className="press inline-flex cursor-pointer list-none items-center gap-[8px] py-[8px] text-small text-muted hover:text-ink">
         {/* A plus whose upright turns down into the bar: open is the same
             mark, folded, rather than a different glyph swapped in. */}
-        <svg viewBox="0 0 12 12" className="h-[10px] w-[10px] shrink-0 text-ink" fill="none" aria-hidden>
+        <span aria-hidden className="relative grid size-[22px] shrink-0 place-items-center">
+        <span className="shape-morph absolute inset-0 bg-panel-mid [clip-path:var(--shape-squircle)] group-open:rotate-90 group-open:[clip-path:var(--shape-flower)]" />
+        <svg viewBox="0 0 12 12" className="relative h-[10px] w-[10px] text-ink" fill="none" aria-hidden>
           <path d="M1.5 6h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           <path
             d="M6 1.5v9"
@@ -449,6 +551,7 @@ export function Reveal({
             className="origin-center transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] [transform-box:fill-box] group-open:rotate-90"
           />
         </svg>
+        </span>
         {label}
       </summary>
       <div className="rise pb-[8px]">{children}</div>
@@ -478,6 +581,7 @@ export function Dialog({
   title,
   children,
   size = 'lg',
+  shape,
 }: {
   open: boolean
   onClose: () => void
@@ -485,6 +589,8 @@ export function Dialog({
   children: ReactNode
   /** `md` for a short form, `lg` for a standard sheet, `xl` for widescreen dashboards. */
   size?: 'md' | 'lg' | 'xl'
+  /** The shape before the title; without one the title picks its own, always the same. */
+  shape?: ShapeName
 }) {
   const ref = useRef<HTMLDialogElement>(null)
 
@@ -515,21 +621,24 @@ export function Dialog({
           : 'w-[min(960px,calc(100vw-28px))]'
       } rounded-[20px] overflow-hidden bg-canvas p-0 text-prose shadow-2xl ring-1 ring-rule/70 backdrop:bg-veil`}
     >
-      <div className="flex max-h-[min(88vh,900px)] flex-col">
-        <div className="flex items-center justify-between gap-[12px] border-b border-rule/60 px-[26px] py-[18px]">
-          <p className="display-sm">{title}</p>
+      <div className="flex max-h-[min(88dvh,900px)] flex-col [@media(max-height:540px)]:max-h-[calc(100dvh-16px)]">
+        <div className="flex items-center justify-between gap-[12px] border-b border-rule/60 px-[clamp(16px,5vw,26px)] py-[18px] [@media(max-height:540px)]:py-[9px]">
+          <p className="display-sm flex min-w-0 items-center gap-[12px]">
+            <ShapeMark shape={shape ?? shapeOfWords(title)} tint="bg-ink" className="size-[18px]" />
+            <span className="min-w-0">{title}</span>
+          </p>
           <button
             type="button"
             onClick={onClose}
             aria-label="Schließen"
-            className="press rounded-nav p-[4px] text-muted transition-colors hover:text-ink"
+            className="press icon-shape grid size-[32px] shrink-0 place-items-center text-muted transition-colors hover:text-ink"
           >
             <svg viewBox="0 0 16 16" className="h-[16px] w-[16px]" fill="none" aria-hidden>
               <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-[24px] py-[20px]">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-[clamp(14px,4.6vw,24px)] py-[20px]">{children}</div>
       </div>
     </dialog>,
     document.body,

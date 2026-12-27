@@ -795,8 +795,8 @@ export function SettingsMenu({
             <Group>
               <Switch label="Automatisch weiter" hint="Nach dem Ende den nächsten Titel der Liste" on={settings.autoNext} onChange={(autoNext) => update({ autoNext })} />
               <Switch
-                label="In der Merkliste abhaken"
-                hint="Eine Folge, deren Dateiname auf der Merkliste steht, ab 90 % als gesehen"
+                label="Unter „Serien“ abhaken"
+                hint="Eine Folge, deren Dateiname zu einer Ihrer Serien gehört, ab 90 % als gesehen"
                 on={settings.merkliste}
                 onChange={(merkliste) => update({ merkliste })}
               />
@@ -855,7 +855,7 @@ export function SettingsMenu({
                 <Group title={intro.series ? `Am Ton erkennen — „${intro.series}“` : 'Am Ton erkennen'}>
                   <p className="px-[16px] pb-[6px] pt-[2px] text-small leading-[1.5] text-stage-muted" role="status">
                     {!intro.series
-                      ? 'Geht für Serien auf der Merkliste: Sondra vergleicht zwei Folgen und findet den Vorspann danach in jeder weiteren, auch nach einem Cold Open.'
+                      ? 'Geht für alles unter „Serien“: Sondra vergleicht zwei Folgen und findet den Vorspann danach in jeder weiteren, auch nach einem Cold Open.'
                       : intro.step
                         ? intro.step
                         : typeof intro.here === 'object'

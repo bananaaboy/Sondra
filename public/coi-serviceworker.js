@@ -217,7 +217,7 @@ async function driveMedia(request, url, clientId) {
     if (asked) headers.Range = `bytes=${start}-${end ?? ''}`
     let upstream
     try {
-      upstream = await fetch(`${DRIVE_API}${encodeURIComponent(id)}?alt=media`, { headers, signal: request.signal })
+      upstream = await fetch(`${DRIVE_API}${encodeURIComponent(id)}?alt=media`, { headers, signal: request.signal, cache: 'no-store' })
     } catch {
       return new Response('Google Drive nicht erreichbar', { status: 504 })
     }

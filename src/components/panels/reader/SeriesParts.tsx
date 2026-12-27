@@ -57,7 +57,7 @@ import { CoverWithFormat, Group, ratioOf } from '../../CoverField'
 import { CoverImage } from '../../CoverImage'
 import { ShapeMark, stateShape } from '../../ShapeArt'
 import { ChoiceRow } from '../../editor/EditorShell'
-import { Button, Select, TextInput } from '../../ui/primitives'
+import { Button, NameInput, Select, TextInput } from '../../ui/primitives'
 import { CompactEntry, ContinueCard, HeadNote, KachelFrame, LineEntry, MenuItem, MoreMenu, MoreRows, PosterTile, ProgressBar, Rating, SeriesHead, SortHead, Stars, StepButton, useGrowingRows, type SeriesFace } from '../../MerkParts'
 import { Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
@@ -482,10 +482,10 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
 
       <div className="flex min-w-0 flex-col gap-[18px]">
         <Group label="Name der Serie">
-          <TextInput
+          <NameInput
             value={prefs.name ?? series.title}
-            onChange={(event) => setSeriesPrefs(series.title, { name: event.target.value === series.title ? undefined : event.target.value })}
-            className="font-sans"
+            onValue={(name) => setSeriesPrefs(series.title, { name: name === series.title ? undefined : name })}
+            aria-label="Name der Serie"
           />
         </Group>
 

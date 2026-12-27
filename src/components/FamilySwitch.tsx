@@ -32,7 +32,9 @@ export function FamilySwitch() {
               on ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft font-medium text-prose ring-1 ring-inset ring-line hover:bg-panel-mid hover:text-ink'
             }`}
           >
-            <ToolIcon>{member.icon}</ToolIcon>
+            <span className="grid shrink-0 place-items-center">
+              <ToolIcon>{member.icon}</ToolIcon>
+            </span>
             {member.label}
           </button>
         )

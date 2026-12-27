@@ -479,7 +479,7 @@ jobs:
 
           **Aktualisieren:** Ab 1.0.7 sucht Sondra selbst nach neuen Fassungen, lädt sie im Hintergrund und fragt, ob sie jetzt neu starten soll.
 
-          **Android:** Sondra-Android.apk auf dem Telefon öffnen und installieren (ab Android 7). Android fragt beim ersten Mal, ob der Browser Apps installieren darf. Eine neue Fassung installiert sich über die alte; Merkliste und Ordner kommen über Google Drive mit.
+          **Android:** Sondra-Android.apk auf dem Telefon öffnen und installieren (ab Android 7). Android fragt beim ersten Mal, ob der Browser Apps installieren darf. Eine neue Fassung installiert sich über die alte; Serien und Ordner kommen über Google Drive mit.
 
           Setup und portable Fassung sind nicht signiert. Windows SmartScreen kann beim ersten Start warnen („Weitere Informationen“ → „Trotzdem ausführen“), und die intelligente App-Steuerung blockiert unsignierte Programme ganz.
 

@@ -115,6 +115,7 @@ async function fetchRangeChunk(
     try {
       const response = await fetch(url, {
         headers: { range: `bytes=${start}-${end}` },
+        cache: 'no-store',
         signal,
         ...(isProxy ? {} : { credentials: 'omit' as RequestCredentials }),
       })

@@ -2,6 +2,23 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.16",
+      "date": "2026-12-27",
+      "items": [
+        "Android: Herunterladen beendet die App nicht mehr. Der Absturz steckte in jeder bisherigen Version; bitte die App einmal aktualisieren. Geladen wird jetzt auch weiter, wenn das Handy weggelegt wird oder der Bildschirm aus ist.",
+        "„Merkliste“ heisst jetzt „Serien“, überall: im Reiter, in den Texten, auf den Widgets und im Startmenü des Handys. Ihre Daten bleiben, wie sie sind, und alte Links führen weiter dorthin.",
+        "Neue Startseite: ein Einstieg aus grossen Formen, Kacheln mit grossen Bildern, das Cover Ihrer nächsten Serie, und jede Werkzeuggruppe hat ihr eigenes Bild.",
+        "Das neue Design steht jetzt überall: grosse Formen hinter jedem Seitenkopf, leere Seiten mit Bild und nächstem Schritt, Schalter, Regler und Balken, deren Form sich beim Anfassen ändert, und Serien ohne Cover bekommen ihre eigene Form.",
+        "Die Sperre passt auf jeden Bildschirm: kleines Handy, Handy quer, Tablet, schmales Fenster und grosser Monitor. Nichts wird mehr abgeschnitten, und alle Tasten sind gross genug für den Finger.",
+        "Profile: Sie können den Namen ganz löschen und neu eintippen. Dasselbe gilt für Zahlenfelder wie Staffel, Folge oder Länge.",
+        "Android: Kapitel, die gerade geladen werden, und die Anmeldungen und Einstellungen Ihrer Quellen liegen auch im Zwischenspeicher verschlüsselt. Was frühere Versionen dort lesbar liessen, wird beim ersten Start entfernt.",
+        "Windows: Cover und Vorschaubilder aus dem Internet hinterlassen keine lesbaren Spuren mehr auf der Platte. Was davon noch da ist, räumt Sondra einmal auf.",
+        "Was aus Google Drive kommt, behält Ihr Browser nicht mehr lesbar. Cover liegen verschlüsselt auf dem Gerät und stehen deshalb auch ohne Internet da, wo der Anbieter des Bildes es erlaubt.",
+        "Leser: Lässt sich ein Kapitel nicht öffnen, sind Zoom, „Automatisch“, „Bild“ und „Merken“ ausgegraut, statt nichts zu tun.",
+        "Zerschneiden: Der letzte Block der Song-Kette lässt sich nicht mehr scheinbar löschen."
+      ]
+    },
+    {
       "version": "1.3.15",
       "date": "2026-12-27",
       "items": [

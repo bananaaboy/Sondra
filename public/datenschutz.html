@@ -108,14 +108,14 @@
           oder die App schliessen. Auf einem fremden oder geteilten Rechner sollten Sie das tun.
         </p>
         <p>
-          Was Sondra auf Ihrem Gerät behält, liegt dort verschlüsselt: Merkliste, „Lesen“, Kalender, Galerie, die letzte
+          Was Sondra auf Ihrem Gerät behält, liegt dort verschlüsselt: Serien, „Lesen“, Kalender, Galerie, die letzte
           Sitzung, Anmeldungen und Einstellungen. Den Schlüssel dazu verwahrt in der Windows-App Windows für Ihr
           Benutzerkonto, in der Android-App der Schlüsselspeicher des Handys, auf der Website Ihr Browser. Eine
           Kopie davon hat niemand, auch wir nicht. Lesbar bleiben nur das gewählte Aussehen, die Angaben der Schlüssel selbst
           und die Verweise auf Ordner, die Sie gewählt haben. Dateien, die Sie herunterladen oder in einen Ordner speichern,
           sind gewöhnliche Dateien.
         </p>
-        <p>Im Speicher Ihres Browsers (localStorage) legt Sondra ausserdem Ihre Merkliste und Einstellungen ab:</p>
+        <p>Im Speicher Ihres Browsers (localStorage) legt Sondra ausserdem Ihre Serien und Einstellungen ab:</p>
         <ul>
           <li><code>sondra:theme</code>: ob Sie das helle oder dunkle Aussehen gewählt haben.</li>
           <li>
@@ -128,7 +128,7 @@
           </li>
           <li><code>sondra:sitzung-behalten</code>: ob die Sitzung auf diesem Gerät behalten wird.</li>
           <li>
-            <code>sondra:saved_links</code>: Ihre Merkliste — Serien, was Sie gesehen haben, Notizen, Bewertungen
+            <code>sondra:saved_links</code>: Ihre Serien — was Sie gesehen haben, Notizen, Bewertungen
             und Covers, die Sie aus Dateien gewählt haben. <code>sondra:merkliste_removed</code>: wann Sie eine
             Serie entfernt haben, damit ein Abgleich mit Anytype sie nicht zurückbringt.
           </li>
@@ -138,7 +138,7 @@
             eingetragen haben (nur die Adressen und der Benutzername, nie ein Passwort).
           </li>
           <li>
-            Teilen Sie Ihre Merkliste, steht sie im Link selbst — oder in einer Datei „.sondra-liste“ oder einem QR-Code, den
+            Teilen Sie Ihre Serien, stehen sie im Link selbst — oder in einer Datei „.sondra-liste“ oder einem QR-Code, den
             Ihr Gerät zeichnet: die Einträge, die Sie gewählt haben, mit Titel, Stand, Bewertung und — wenn Sie es nicht
             abschalten — wie weit Sie sind, und wenn Sie es wünschen mit einem kleinen Bild des Covers (höchstens 96 × 144
             Pixel); nie die Adressen der Folgen und nie Notizen. Eine lange Liste kommt in mehreren Links; die Teile, die
@@ -150,7 +150,7 @@
           <li>
             <code>sondra:abspielen</code> und was damit beginnt: die Einstellungen des Players, wo Sie in einer Datei
             stehen geblieben sind, Ihre Lesezeichen und wo in einer Folge der Vorspann liegt — je Datei nach Name und
-            Grösse. Ein erkannter Vorspann selbst steht als kurzer Fingerabdruck des Tons bei der Serie in der Merkliste,
+            Grösse. Ein erkannter Vorspann selbst steht als kurzer Fingerabdruck des Tons bei der Serie,
             nicht als Ton.
           </li>
           <li>
@@ -158,7 +158,7 @@
             <code>sondra:ordner:quelle</code>: ob der Ordner zuletzt auf diesem Gerät oder in Google Drive lag. Den
             zuletzt gewählten Ordner selbst — nur den Verweis darauf, nicht seine Dateien — legt Sondra in der Datenbank
             Ihres Browsers ab (<code>sondra-ordner</code>), um ihn beim nächsten Mal anzubieten. Gelesen werden daraus nur
-            Namen, Grössen und Daten, und nur, solange der Browser es erlaubt: beim Öffnen der Merkliste von selbst, sonst
+            Namen, Grössen und Daten, und nur, solange der Browser es erlaubt: beim Öffnen von „Serien“ von selbst, sonst
             erst auf Ihren Klick.
           </li>
           <li>
@@ -185,7 +185,7 @@
         </p>
         <h3>Sperre und Tresor</h3>
         <p>
-          Legen Sie eine Sperre fest, sind Merkliste, „Lesen“, Kalender und die Bilder der Galerie, je nachdem, welche
+          Legen Sie eine Sperre fest, sind „Serien“, „Lesen“, Kalender und die Bilder der Galerie, je nachdem, welche
           Bereiche Sie gewählt haben, mit einem Schlüssel verschlüsselt, den nur Ihre Eingabe öffnet. Dateien in einem Ordner
           Ihres Geräts, die Sitzung und einzeln gesperrte Serien blendet die Sperre nur aus. Was Sie in den
           Tresor legen, liegt immer verschlüsselt und nur auf diesem Gerät. Ihr Geheimnis speichert Sondra nirgends:
@@ -199,7 +199,7 @@
         </p>
         <h3>„Geht es weiter?“</h3>
         <p>
-          Fragen Sie bei einer fertigen Serie der Merkliste, ob es eine Fortsetzung gibt, schickt Ihr Browser den Titel an
+          Fragen Sie bei einer fertigen Serie, ob es eine Fortsetzung gibt, schickt Ihr Browser den Titel an
           AniList (<code>graphql.anilist.co</code>, AniList LLC). AniList sieht dabei Ihre IP-Adresse. Das geschieht nur auf
           Ihren Klick.
         </p>
@@ -262,10 +262,10 @@
         <h2>Wenn Sie Google Drive verbinden</h2>
         <p>
           Auf Wunsch speichert Sondra in Ihrem eigenen Google Drive, in einem Ordner „Sondra“: Projekte,
-          Dateien der Sitzung, auf Wunsch jeden Download und die Merkliste. Das ist die eine
+          Dateien der Sitzung, auf Wunsch jeden Download und Ihre Serien. Das ist die eine
           Funktion, mit der Ihre Dateien Ihr Gerät verlassen, und sie tut es nur, nachdem Sie Google Drive
           verbunden haben, und nur für das, was Sie schicken oder mit den beiden Schaltern „Heruntergeladenes in
-          Drive speichern“ und „Merkliste über Drive abgleichen“ erlauben.
+          Drive speichern“ und „Serien über Drive abgleichen“ erlauben.
         </p>
         <ul>
           <li>
@@ -287,7 +287,7 @@
             Sondra den Schlüssel mit der Verschlüsselung von Windows in <code>%APPDATA%\Sondra</code>.
           </li>
           <li>
-            Mit „Merkliste über Drive abgleichen“ liegt die Merkliste als <code>Sondra-Merkliste.sqlite</code> im
+            Mit „Serien über Drive abgleichen“ liegt die Liste Ihrer Serien als <code>Sondra-Merkliste.sqlite</code> im
             Ordner „Sondra/Merkliste“. Jedes Gerät, das mit demselben Google-Konto verbunden ist, liest die Datei,
             führt sie mit seiner Liste zusammen und schreibt sie zurück, wenn sich etwas unterscheidet. Cover, die Sie
             aus einer Datei gewählt haben, bleiben auf ihrem Gerät. Ebenso gleicht Sondra dort, je mit eigenem Schalter,
@@ -303,7 +303,7 @@
             Auf der Seite „Ordner“ lässt sich der Ordner „Sondra“ in Ihrem Drive ansehen. Ein Film daraus spielt
             direkt aus Drive: der Service Worker dieser Seite holt die Stücke, die der Player braucht, mit Ihrer
             Anmeldung bei Google und hält diese, wie die Seite, nur im Arbeitsspeicher. Was Sie dort schauen, hakt die
-            Merkliste ab wie eine Datei auf Ihrem Gerät. Ordnen Sie Folgen dort einer Serie und Staffel zu, verschiebt
+            „Serien“ ab wie eine Datei auf Ihrem Gerät. Ordnen Sie Folgen dort einer Serie und Staffel zu, verschiebt
             Sondra sie in Ihrem Drive in „Sondra/Serien/&lt;Serie&gt;/Staffel …“ und vermerkt an der Datei — für andere
             Apps unsichtbar —, welche Folge sie ist.
           </li>
@@ -427,7 +427,7 @@
           Ihrem Browser statt in einem Fenster; Googles Antwort geht von dort direkt an die App zurück. Danach gilt,
           was oben für die Anmeldung auf der Website steht, mit dem Cookie in der App. Was Sie speichern, legt die App in „Downloads/Sondra“ ab; Dateien, die Sie mit
           Sondra teilen oder öffnen, liest sie nur, um sie in Sondra zu öffnen. Das Mikrofon fragt Android erst, wenn Sie
-          das Mikrofon-Werkzeug benutzen. Die Merkliste und den Ordner bringt die App über Ihr Google Drive mit Ihren
+          das Mikrofon-Werkzeug benutzen. Ihre Serien und den Ordner bringt die App über Ihr Google Drive mit Ihren
           anderen Geräten zusammen, wie oben beschrieben.
         </p>
         <ul>
@@ -439,7 +439,7 @@
           </li>
           <li>
             Für die Widgets auf dem Startbildschirm legt die App in ihrem eigenen Speicher ab, was darin steht: bis zu vier
-            Serien mit Folge und kleinem Bild und die neuen Kapitel dieser Woche. Gilt eine Sperre für Merkliste und „Lesen“,
+            Serien mit Folge und kleinem Bild und die neuen Kapitel dieser Woche. Gilt eine Sperre für „Serien“ und „Lesen“,
             stehen dort keine Titel. In Android-Sicherungen geht diese Datei nicht mit.
           </li>
           <li>
@@ -483,9 +483,9 @@
             es selbst jemandem geben.
           </li>
           <li>
-            Verbinden Sie die Merkliste mit Anytype, spricht die App mit der Anytype-App auf Ihrem Rechner
+            Verbinden Sie „Serien“ mit Anytype, spricht die App mit der Anytype-App auf Ihrem Rechner
             (<code>127.0.0.1:31009</code>) und legt dort im Space, den Sie wählen, die Seite „Sondra ·
-            Merkliste“ ab. Den Zugangsschlüssel, den Anytype dafür ausgibt, speichert die App mit der
+            Serien“ ab. Den Zugangsschlüssel, den Anytype dafür ausgibt, speichert die App mit der
             Verschlüsselung von Windows in <code>%APPDATA%\Sondra</code>; „Trennen“ löscht ihn. Was Anytype mit
             der Seite tut, etwa sie mit Ihren anderen Geräten abgleichen, richtet sich nach Anytype und Ihren
             Einstellungen dort. Covers aus Dateien gehen nicht mit.
@@ -499,10 +499,10 @@
             löschen Sie diesen Ordner, um alles zu entfernen.
           </li>
           <li>
-            Ist in der Merkliste „Neue Folgen melden“ an, fragt die App eine Minute nach dem Start und dann alle
+            Ist unter „Serien“ „Neue Folgen melden“ an, fragt die App eine Minute nach dem Start und dann alle
             drei Stunden für jede Serie „Am Schauen“ mit AniWorld-Adresse bei AniWorld nach, welche Folge die
             neueste ist — direkt von Ihrem Rechner aus; AniWorld sieht dabei Ihre IP-Adresse. Das Ergebnis bleibt
-            in der Merkliste auf Ihrem Gerät.
+            bei der Serie auf Ihrem Gerät.
           </li>
           <li>
             Die portable Fassung legt all das stattdessen im Ordner <code>Sondra-Daten</code> neben ihrer Datei
@@ -526,7 +526,7 @@
         <ul>
           <li>
             <strong>Was auf Ihrem Rechner liegt.</strong> In <code>%APPDATA%\Sondra\native</code> (die
-            portable Fassung: im Ordner <code>Sondra-Daten</code> neben ihrer Datei) legt es Ihre Merkliste, die
+            portable Fassung: im Ordner <code>Sondra-Daten</code> neben ihrer Datei) legt es Ihre Serien, die
             Einstellungen, die zuletzt benutzten Ordner, Stellen im Player und eine Protokolldatei
             (<code>dienst.log</code>, Startzeiten und Fehlermeldungen) ab. Die Dateiliste der letzten Sitzung
             speichert es nur, wenn Sie „Sitzung auf diesem Gerät behalten“ einschalten. Das Protokoll bleibt
@@ -572,7 +572,7 @@
           <li>
             <strong>Neue Folgen melden</strong> (aus, bis Sie es einschalten): eine Minute nach dem Start und dann
             alle drei Stunden fragt es für jede Serie „Am Schauen“ mit AniWorld-Adresse bei AniWorld nach der
-            neuesten Folge; AniWorld sieht dabei Ihre IP-Adresse. Das Ergebnis bleibt in der Merkliste auf Ihrem
+            neuesten Folge; AniWorld sieht dabei Ihre IP-Adresse. Das Ergebnis bleibt bei der Serie auf Ihrem
             Rechner. Die Meldung selbst zeigt Windows an; sie verlässt den Rechner nicht.
           </li>
           <li>
@@ -582,7 +582,7 @@
             Dauer der Verbindung dorthin gelegt.
           </li>
           <li>
-            <strong>Ordner und Merkliste teilen.</strong> Ordner liest es nur, wenn Sie sie wählen, und löscht
+            <strong>Ordner und Serien teilen.</strong> Ordner liest es nur, wenn Sie sie wählen, und löscht
             nur nach Rückfrage (zuerst in den „Sondra-Papierkorb“). Beim Teilen steht die Liste im Link oder in
             der Datei selbst; es lädt nichts hoch.
           </li>
@@ -601,7 +601,7 @@
           stützt sich auf die Garantien, die beide in ihren Auftragsverarbeitungsverträgen bieten
           (Standardvertragsklauseln). Hugging Face (ebenfalls USA) erhält nur beim ersten Laden des
           Untertitel-Modells Ihre IP-Adresse, wie jeder Server, von dem Ihr Browser oder Ihr Programm eine Datei abruft.
-          AniList erhält nur, was Sie in der Merkliste selbst suchen oder nach der Verbindung abhaken. Google
+          AniList erhält nur, was Sie unter „Serien“ selbst suchen oder nach der Verbindung abhaken. Google
           erhält nur, was Sie selbst in Ihr Google Drive schicken, und das in Ihr eigenes Konto — mit verbundenen
           Geräten dazu deren kleine Einträge und die Nachrichten, mit denen sie sich Übertragungen anbieten.
         </p>

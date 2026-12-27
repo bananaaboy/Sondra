@@ -30,7 +30,7 @@ const WORDS: Record<StoreId, Words> = {
   sitzung: { title: 'Letzte Sitzung', line: 'Die Dateien, die Sondra zum Wiederherstellen behält', shape: 'squircle', tint: 'bg-faint', clear: { label: 'Löschen', ask: 'Beim nächsten Start gibt es dann nichts wiederherzustellen. Was gerade offen ist, bleibt offen.' } },
   modelle: { title: 'Sprach- und Bildmodelle', line: 'Zum Erkennen und Vergrössern, einmal geladen', shape: 'cookie7', tint: 'bg-rule', clear: { label: 'Löschen', ask: 'Beim nächsten Gebrauch werden sie neu geladen.' } },
   cover: { title: 'Titelbilder und Kapitelnamen', line: 'Damit „Lesen“ sofort da ist', shape: 'cookie4', tint: 'bg-panel-strong', clear: { label: 'Leeren', ask: 'Das nächste Öffnen von „Lesen“ dauert länger; verloren geht nichts.' } },
-  daten: { title: 'Merkliste, Lesestände, Einstellungen', line: 'Bleibt immer', shape: 'cookie9', tint: 'bg-ink' },
+  daten: { title: 'Serien, Lesestände, Einstellungen', line: 'Bleibt immer', shape: 'cookie9', tint: 'bg-ink' },
   programm: { title: 'Sondra selbst', line: 'Damit es ohne Internet geht', shape: 'circle', tint: 'bg-panel-strong' },
 }
 
@@ -54,7 +54,7 @@ function Encryption() {
           : 'Dieser Browser kann keinen Schlüssel verwahren, etwa weil das Fenster privat ist. Was Sondra hier ablegt, ist deshalb lesbar; eine Sperre verschlüsselt es mit Ihrer Eingabe.'}
       </p>
       <p className="m-0 text-small leading-[1.55] text-prose">
-        Lesbar bleibt, was andere Programme öffnen sollen: Downloads, Dateien in Ihren Ordnern und auf dem Handy die geladenen Kapitel. Private Dateien gehören in den Tresor.
+        Lesbar bleibt, was andere Programme öffnen sollen: Downloads, Dateien in Ihren Ordnern und auf dem Handy die geladenen Kapitel. Private Dateien gehören in den Tresor.{IN_DESKTOP_APP ? '' : ' Ein Cover, dessen Anbieter das Auslesen verbietet, behält ausserdem Ihr Browser in seinem Zwischenspeicher.'}
       </p>
     </Group>
   )

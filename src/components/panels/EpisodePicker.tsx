@@ -200,7 +200,7 @@ export function EpisodePicker({
             </div>
             {merkSeason ? (
               <span className="flex items-center gap-[8px] text-small text-muted">
-                <span aria-hidden className="size-[12px] rounded-[3px] bg-panel-strong" /> gesehen laut Merkliste
+                <span aria-hidden className="size-[12px] rounded-[3px] bg-panel-strong" /> schon gesehen
               </span>
             ) : null}
           </div>

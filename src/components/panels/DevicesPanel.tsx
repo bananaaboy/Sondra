@@ -32,7 +32,8 @@ import { useSession } from '../../state/store'
 import { DeviceGlyph, TransferRow } from '../DeviceSend'
 import { Button, Card, Field, Notice, Reveal, SectionHead, TextInput } from '../ui/primitives'
 import { serverProblem, setServers, useServers } from '../../lib/deviceServers'
-import { ToolHead } from '../PageHead'
+import { EmptyState, ToolHead } from '../PageHead'
+import { Loading } from '../ShapeArt'
 import { RemoteButton, TrustedDevices } from '../DeviceLink'
 
 function seenLabel(device: DeviceRecord, now: number): string {
@@ -476,9 +477,8 @@ export function DevicesPanel() {
           Geräte finden sich über Google Drive, und in dieser Fassung ist Google Drive nicht eingerichtet.
         </Notice>
       ) : !enabled ? (
-        <section className="flex flex-col gap-[14px] rounded-card bg-panel-soft p-[20px]">
-          <p className="text-body font-semibold text-ink">Dieses Gerät verbinden</p>
-          <p className="text-small leading-[1.55] text-prose">
+        <EmptyState shapes={['clover', 'cookie9', 'cookie4']} glyph={<path d="M3.5 6.5h12v8.5h-12zM2 18h11M16 9.5h5.5v9H16zM18.2 16.3h1.1" />} title="Dieses Gerät verbinden">
+          <p className="m-0 text-small leading-[1.55] text-prose">
             In Ihrem Drive liegt dann je Gerät eine kleine Datei: Name, Art und wann es zuletzt offen war. Jede ist mit einem Schlüssel
             signiert, der dieses Gerät nie verlässt — kein anderes Gerät kann sie ändern oder sich als dieses ausgeben. Machen Sie dasselbe
             auf Ihren anderen Geräten, mit demselben Google-Konto.
@@ -494,7 +494,7 @@ export function DevicesPanel() {
               {linked ? 'Dieses Gerät verbinden' : 'Mit Google anmelden und verbinden'}
             </Button>
           </div>
-        </section>
+        </EmptyState>
       ) : (
         <>
           <section aria-labelledby="geraete-dieses" className="flex flex-col gap-[12px]">
@@ -509,7 +509,7 @@ export function DevicesPanel() {
                 </Button>
               </div>
             ) : status === 'joining' || (status !== 'ready' && status !== 'error') ? (
-              <p className="text-small text-prose">Verbindet …</p>
+              <Loading className="py-[4px]">Verbindet …</Loading>
             ) : status === 'error' ? (
               <div className="flex flex-wrap items-center gap-[12px]">
                 <p className="text-small text-ink">! Drive antwortete nicht wie erwartet{problem ? `: ${problem}` : ''}.</p>

@@ -4,7 +4,7 @@
  * poster that is only a name.
  */
 
-import { shapePath } from '../lib/shapes'
+import { shapeFor, shapePath } from '../lib/shapes'
 import { ShapeMark, stateShape } from './ShapeArt'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -178,8 +178,10 @@ export function MenuItem({ children, onClick, pressed }: { children: ReactNode; 
 /** A poster without a cover: the name itself, set on the tint, as large as the poster allows. */
 export function NamePoster({ title }: { title: string }) {
   return (
-    <span aria-hidden className="absolute inset-0 flex items-center justify-center p-[10%] text-center font-semibold leading-[1.2] text-ink/70 [container-type:inline-size]">
-      <span className="line-clamp-5 text-[length:clamp(11px,12cqi,26px)] [overflow-wrap:anywhere] hyphens-auto">{title}</span>
+    <span aria-hidden className="absolute inset-0 flex items-center justify-center overflow-hidden p-[10%] text-center font-semibold leading-[1.2] text-ink [container-type:inline-size]">
+      {/* Without a cover a series still has a face: its own shape, always the same one (1.3.16). */}
+      <span className="absolute inset-x-[-14%] top-1/2 aspect-square -translate-y-1/2 rotate-[-12deg] bg-panel-strong" style={{ clipPath: shapePath(shapeFor(title)) }} />
+      <span className="relative line-clamp-5 text-[length:clamp(11px,12cqi,26px)] [overflow-wrap:anywhere] hyphens-auto">{title}</span>
     </span>
   )
 }

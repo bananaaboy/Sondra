@@ -169,7 +169,7 @@ const TREE: { path: string; what: string }[] = [
   { path: 'Projekte', what: 'Projekte (.sondra)' },
   { path: 'Dateien/Ton · Video · Bilder · Andere', what: 'Dateien der Sitzung, nach Art' },
   { path: 'Heruntergeladen', what: 'Was Sie herunterladen, auf Wunsch von selbst' },
-  { path: 'Merkliste', what: 'Die Merkliste als Sicherung' },
+  { path: 'Merkliste', what: 'Ihre Serien, auf jedem Gerät dieselben' },
 ]
 
 function FolderTree() {
@@ -370,7 +370,7 @@ export function DriveSealedNote({ onLeave }: { onLeave?: () => void }) {
 
 const MERK_SYNC_PROBLEM: Record<'unreadable' | 'sealed', string> = {
   sealed: SEALED_TEXT,
-  unreadable: 'In Drive liegt unter diesem Namen eine Datei, die Sondra nicht als Merkliste lesen kann. Sie wird nicht überschrieben.',
+  unreadable: 'In Drive liegt unter diesem Namen eine Datei, in der Sondra keine Serien lesen kann. Sie wird nicht überschrieben.',
 }
 
 /** What a round with Drive said, in words. */
@@ -381,7 +381,7 @@ export function merkSyncProblemText(problem: NonNullable<MerkSync['problem']>): 
 /** Where the Merkliste stands with Drive: the last round, one running, or what stopped it. */
 function MerkSyncLine({ sync, count, busy, onSync }: { sync: MerkSync; count: number; busy: boolean; onSync: () => void }) {
   const { hidden } = useVault()
-  if (hidden) return <p className="m-0 pl-[40px] text-small text-prose">Gesperrt — abgeglichen wird, sobald Sie die Merkliste entsperren.</p>
+  if (hidden) return <p className="m-0 pl-[40px] text-small text-prose">Gesperrt — abgeglichen wird, sobald Sie „Serien“ entsperren.</p>
   return (
     // Under the switch's words, not under the switch.
     <div className="flex flex-col gap-[8px] pl-[40px]">
@@ -668,10 +668,10 @@ function DriveDialog({ onClose }: { onClose: () => void }) {
                   hint="Jeder fertige Download kommt auch nach Sondra/Heruntergeladen."
                 />
                 <Toggle
-                  label="Merkliste über Drive abgleichen"
+                  label="Serien über Drive abgleichen"
                   checked={drive.settings.merkliste}
                   onChange={(next) => setDriveSetting({ merkliste: next })}
-                  hint="Jedes Gerät mit diesem Google-Konto hat dieselbe Liste, auch die Website — statt Anytype oder daneben. Sie liegt als Sondra-Merkliste.json im Ordner Merkliste; Drive behält die älteren Fassungen."
+                  hint="Jedes Gerät mit diesem Google-Konto hat dieselbe Liste, auch die Website — statt Anytype oder daneben. Sie liegt als Sondra-Merkliste.sqlite im Ordner „Merkliste“; Drive behält die älteren Fassungen."
                 />
                 {drive.settings.merkliste ? (
                   <MerkSyncLine sync={drive.merkSync} count={items.length} busy={busy === 'merkliste'} onSync={() => void syncList()} />
@@ -680,7 +680,7 @@ function DriveDialog({ onClose }: { onClose: () => void }) {
                   label="„Lesen“ über Drive abgleichen"
                   checked={drive.settings.lesen}
                   onChange={(next) => setDriveSetting({ lesen: next })}
-                  hint="Gelesenes, Bewertungen, Notizen, Cover und die Einstellungen jeder Serie sind auf jedem Gerät mit diesem Google-Konto gleich — wie die Merkliste. Sie liegen als Sondra-Lesen.json im Ordner Lesen; die Seiten der Kapitel bleiben, wo sie sind."
+                  hint="Gelesenes, Bewertungen, Notizen, Cover und die Einstellungen jeder Serie sind auf jedem Gerät mit diesem Google-Konto gleich — wie Ihre Serien. Sie liegen als Sondra-Lesen.json im Ordner Lesen; die Seiten der Kapitel bleiben, wo sie sind."
                 />
                 {drive.settings.lesen ? <LesenSyncLine onSync={() => void act('lesen', async () => (await import('../lib/lesenDrive')).syncLesenNow((await import('../lib/lesenDriveIo')).driveIo))} /> : null}
                 <Toggle

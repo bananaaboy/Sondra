@@ -183,12 +183,17 @@ const aborted = (signal?: AbortSignal) => signal?.aborted === true
 
 export function createDriveClient({
   token,
-  fetch: send = (input, init) => fetch(input, init),
+  fetch: ask = (input, init) => fetch(input, init),
   endpoints = GOOGLE_API,
   chunk = DEFAULT_CHUNK,
   folders,
   wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }: DriveClientOptions) {
+  /**
+   * Past the browser's own cache, always: it keeps what comes from Drive readable on the disk — names, lists, whole
+   * films (1.3.16). What Sondra keeps it seals itself.
+   */
+  const send = (input: string, init: RequestInit = {}) => ask(input, { cache: 'no-store', ...init })
   /** One request with a token; once more with a new one when Drive refuses it. */
   async function call(url: string, init: RequestInit = {}): Promise<Response> {
     let refused = false

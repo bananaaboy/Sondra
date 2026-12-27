@@ -24,7 +24,7 @@ export function SecretEntry({ busy, wrong, onChange, onSubmit, submitLabel = 'We
     onSubmit(secret)
   }
   return (
-    <div className="flex flex-col items-center gap-[12px]" data-secret-entry={method}>
+    <div className="flex w-full flex-col items-center gap-[12px]" data-secret-entry={method}>
       <p className="m-0 text-small font-semibold text-ink">{words.enter}</p>
       {method === 'pattern' ? (
         <PatternPad value={value} onChange={change} onSubmit={submit} disabled={busy} wrong={wrong} label="Muster" />

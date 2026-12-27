@@ -349,7 +349,7 @@ export function WatchPlanner({ item, onSeason }: { item: SavedLinkItem; onSeason
           </Button>
         )}
         <span className="text-small text-prose">
-          {goalHere ? 'Steht auf der Merkliste bei dieser Serie.' : `${pointLabel(point)}${byDay ? ` bis ${dayLabel(byDay, today)}` : ''}`}
+          {goalHere ? 'Steht jetzt bei dieser Serie.' : `${pointLabel(point)}${byDay ? ` bis ${dayLabel(byDay, today)}` : ''}`}
         </span>
       </div>
     </section>

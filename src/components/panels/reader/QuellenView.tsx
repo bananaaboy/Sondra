@@ -18,6 +18,7 @@
  * keeps is in `lib/quellenLibrary.ts`.
  */
 
+import { Loading } from '../../ShapeArt'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { MoreMenu, MenuItem } from '../../MerkParts'
 import { useBulkPick } from '../../BulkEdit'
@@ -190,7 +191,7 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
       </section>
     )
   }
-  if (!status) return <p className="text-body text-muted">Quellen werden geladen …</p>
+  if (!status) return <Loading className="py-[8px]">Quellen werden geladen …</Loading>
 
   const sourceOf = (id: string): QSource | undefined => status.installed.flatMap((ext) => ext.sources).find((source) => source.id === id)
   const openBook = (book: QBook) => {
@@ -1089,7 +1090,7 @@ function Catalogue({ store, installed, onChanged, onOffers }: { store: QStore; i
           </button>
         </Notice>
       ) : !offers ? (
-        <p className="text-small text-muted">Der Store wird gelesen …</p>
+        <Loading className="py-[8px]">Der Store wird gelesen …</Loading>
       ) : (
         <>
           <Toggle
@@ -1280,7 +1281,7 @@ function SourcePage({
           </button>
         </Notice>
       ) : null}
-      {mangas.length === 0 && busy ? <p className="text-small text-muted">Titel werden geladen …</p> : null}
+      {mangas.length === 0 && busy ? <Loading className="py-[8px]">Titel werden geladen …</Loading> : null}
       {mangas.length === 0 && !busy && !problem ? <p className="text-body text-prose">{query ? 'Nichts gefunden.' : 'Diese Quelle nennt hier keine Titel.'}</p> : null}
 
       <ul className="rise-list grid grid-cols-2 gap-x-[12px] gap-y-[18px] sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6">
@@ -1850,7 +1851,7 @@ function MangaPage({
         </p>
       ) : null}
 
-      {!chapters && !problem ? <p className="text-small text-muted">Kapitel werden geladen …</p> : null}
+      {!chapters && !problem ? <Loading className="py-[8px]">Kapitel werden geladen …</Loading> : null}
 
       {chapters ? (
         <div className="flex flex-col gap-[12px]">

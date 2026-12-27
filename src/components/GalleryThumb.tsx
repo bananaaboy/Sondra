@@ -154,7 +154,7 @@ export function GalleryThumb({
         )}
         {selected ? (
           <span aria-hidden className="absolute inset-0 rounded-card ring-[3px] ring-inset ring-ink">
-            <span className="absolute right-[8px] top-[8px] grid size-[24px] place-items-center rounded-pill bg-ink text-on-ink">
+            <span className="absolute right-[8px] top-[8px] grid size-[28px] place-items-center bg-ink text-on-ink [clip-path:var(--shape-flower)]">
               <svg viewBox="0 0 16 16" className="size-[13px]" fill="none">
                 <path d="M4 8.4l2.6 2.6L12 5.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>

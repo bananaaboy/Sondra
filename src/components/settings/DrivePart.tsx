@@ -21,7 +21,7 @@ export function DrivePart({ onLeave }: { onLeave: () => void }) {
             ? 'Die Anmeldung bei Google ist offen. Danach geht es hier von selbst weiter.'
             : linked
               ? `Verbunden${account?.email ? ` als ${account.email}` : ''}. Sondra sieht dort nur, was es selbst ablegt.`
-              : 'Nicht verbunden. Mit Drive gleichen Merkliste, „Lesen“, die Galerie und — wenn Sie wollen — die Sperre alle Geräte desselben Google-Kontos ab.'}
+              : 'Nicht verbunden. Mit Drive gleichen „Serien“, „Lesen“, die Galerie und — wenn Sie wollen — die Sperre alle Geräte desselben Google-Kontos ab.'}
         </p>
         <div className="flex flex-wrap gap-[8px]">
           {linked ? (
@@ -57,7 +57,7 @@ export function DrivePart({ onLeave }: { onLeave: () => void }) {
       {linked ? (
         <Group title="Was abgeglichen wird">
           <Toggle label="Heruntergeladenes in Drive speichern" checked={drive.settings.autoDownloads} onChange={(next) => setDriveSetting({ autoDownloads: next })} />
-          <Toggle label="Merkliste über Drive abgleichen" checked={drive.settings.merkliste} onChange={(next) => setDriveSetting({ merkliste: next })} />
+          <Toggle label="Serien über Drive abgleichen" checked={drive.settings.merkliste} onChange={(next) => setDriveSetting({ merkliste: next })} />
           <Toggle label="„Lesen“ über Drive abgleichen" checked={drive.settings.lesen} onChange={(next) => setDriveSetting({ lesen: next })} />
           <Toggle label="Kalender über Drive abgleichen" checked={drive.settings.kalender} onChange={(next) => setDriveSetting({ kalender: next })} />
           <Toggle label="„Weiter bei“ über Drive abgleichen" checked={drive.settings.weiter} onChange={(next) => setDriveSetting({ weiter: next })} />

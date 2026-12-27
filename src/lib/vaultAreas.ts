@@ -13,7 +13,7 @@ export interface AreaWords {
 }
 
 export const AREA_WORDS: Record<VaultArea, AreaWords> = {
-  lists: { label: 'Merkliste, Kalender und „Lesen“', hint: 'Verschlüsselt, samt Titelbildern und Kapitelnamen.', what: 'Die Merkliste', state: 'Merkliste, „Lesen“ und Kalender liegen verschlüsselt auf diesem Gerät.' },
+  lists: { label: '„Serien“, Kalender und „Lesen“', hint: 'Verschlüsselt, samt Titelbildern und Kapitelnamen.', what: '„Serien“', state: '„Serien“, „Lesen“ und Kalender liegen verschlüsselt auf diesem Gerät.' },
   gallery: { label: 'Galerie', hint: 'Bilder, Vorschauen und Ordnernamen verschlüsselt. Ordner dieses Geräts werden nur ausgeblendet.', what: 'Die Galerie', state: 'Ihre Bilder liegen verschlüsselt auf diesem Gerät.' },
   folder: { label: 'Ordner', hint: 'Die Seite ist zu, auch „Zuletzt geöffnet“ und der Papierkorb. Die Dateien selbst bleiben im Dateimanager des Geräts sichtbar.', what: 'Der Ordner', state: 'Sondra zeigt nicht, welche Ordner Sie geöffnet haben und was darin liegt.' },
   devices: { label: 'Geräte', hint: 'Die Seite ist zu; eine Anfrage nennt weder Absender noch Dateien.', what: 'Die Seite „Geräte“', state: 'Sondra zeigt nicht, welche Geräte verbunden sind und was sie schicken.' },

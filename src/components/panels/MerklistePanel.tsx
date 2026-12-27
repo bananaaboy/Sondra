@@ -13,7 +13,7 @@
  * address is followed all the same, only without the loading.
  */
 
-import { PAGE_GLYPHS, ShapeArt, ShapeMark, stateShape } from '../ShapeArt'
+import { Loading, PAGE_GLYPHS, ShapeArt, ShapeMark, stateShape } from '../ShapeArt'
 import { MAIN, merkView, setShown, useActiveProfile, useCoversShown, useMerkView, useLockedCount } from '../../lib/profiles'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
@@ -169,7 +169,7 @@ import {
 } from '../MerkParts'
 import { archivedBy, useArchiveRules, REASON_TEXT, type ArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
-import { Button, Dialog, Notice, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
+import { Button, Dialog, NameInput, Notice, NumberInput, Reveal, RowMark, Select, TextInput, Toggle } from '../ui/primitives'
 import { leftLabel, standLabel, statusOf } from '../../lib/merkRows'
 import { goalState, parseDay } from '../../lib/watchPlan'
 import { CoverImage } from '../CoverImage'
@@ -486,17 +486,17 @@ function FolderPill() {
           </span>
         </button>
       ) : source === 'drive' ? (
-        <button type="button" onClick={() => void include()} className={pill} title="Folgen aus dem Ordner „Sondra“ in Google Drive direkt aus der Merkliste abspielen">
+        <button type="button" onClick={() => void include()} className={pill} title="Folgen aus dem Ordner „Sondra“ in Google Drive direkt aus „Serien“ abspielen">
           <DriveIcon className="size-[14px]" />
           <span>Google Drive einbeziehen</span>
         </button>
       ) : remembered ? (
-        <button type="button" onClick={() => void include()} className={pill} title="Folgen daraus direkt aus der Merkliste abspielen">
+        <button type="button" onClick={() => void include()} className={pill} title="Folgen daraus direkt aus „Serien“ abspielen">
           <FolderIcon />
           <span>„{remembered.name}“ einbeziehen</span>
         </button>
       ) : (
-        <button type="button" onClick={() => void choose()} className={pill} title="Folgen daraus direkt aus der Merkliste abspielen">
+        <button type="button" onClick={() => void choose()} className={pill} title="Folgen daraus direkt aus „Serien“ abspielen">
           <FolderIcon />
           <span>Ordner wählen</span>
         </button>
@@ -705,7 +705,7 @@ export function MerklistePanel() {
   useEffect(() => {
     if (openId) return
     updateDiscordPresence({
-      details: 'Merkliste',
+      details: 'Serien',
       state: `${items.length} ${items.length === 1 ? 'Serie' : 'Serien'} (${stats.watchingCount} aktiv)`,
       assets: {
         large_image: 'sondra',
@@ -855,8 +855,9 @@ export function MerklistePanel() {
     <div className="flex flex-col gap-[32px]">
       <header className="flex flex-col gap-[16px]">
         <PageHead
-          art={<ShapeArt shapes={['cookie9', 'squircle', 'flower']} glyph={PAGE_GLYPHS.merkliste} onTint />}
-          title="Merkliste"
+          art={<ShapeArt shapes={['cookie9', 'squircle', 'flower']} glyph={PAGE_GLYPHS.merkliste} onTint className="size-[68px] sm:size-[92px]" />}
+          field={['cookie9', 'squircle', 'flower', 'cookie5']}
+          title="Serien"
           line={items.length === 0 ? 'Serien, Staffeln und Listen, die Sie schauen — mit dem, was Sie schon gesehen haben.' : undefined}
           facts={
             items.length > 0
@@ -927,7 +928,7 @@ export function MerklistePanel() {
         {removedMany ? (
           <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
             <span>
-              {removedMany.length} {removedMany.length === 1 ? 'Serie ist' : 'Serien sind'} {removedMany[0]?.hid ? `nicht mehr in „${profile.name}“` : 'von der Merkliste'}.
+              {removedMany.length} {removedMany.length === 1 ? 'Serie ist' : 'Serien sind'} {removedMany[0]?.hid ? `nicht mehr in „${profile.name}“` : 'entfernt'}.
             </span>
             <button
               type="button"
@@ -945,7 +946,7 @@ export function MerklistePanel() {
         ) : null}
         {removed ? (
           <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
-            <span>„{removed.item.title}“ ist {removed.hid ? `nicht mehr in „${profile.name}“` : 'von der Merkliste'}.</span>
+            <span>„{removed.item.title}“ ist {removed.hid ? `nicht mehr in „${profile.name}“` : 'entfernt'}.</span>
             <button
               type="button"
               onClick={() => {
@@ -981,7 +982,7 @@ export function MerklistePanel() {
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Suchen"
-                  aria-label="In der Merkliste suchen"
+                  aria-label="In Ihren Serien suchen"
                   className="min-w-0 flex-1 basis-[180px] font-sans sm:w-[200px] sm:flex-none"
                 />
               ) : null}
@@ -991,7 +992,7 @@ export function MerklistePanel() {
               {items.length > 1 ? (
                 <MoreMenu pill label="Filter" active={onlyOpen || filterTag !== null}>
                   <MenuPart label="Ordnen nach">
-                    <Select value={sortBy} onChange={(event) => setSortBy(event.target.value as MerklisteSortOption)} aria-label="Merkliste sortieren" className="w-full! text-small font-sans">
+                    <Select value={sortBy} onChange={(event) => setSortBy(event.target.value as MerklisteSortOption)} aria-label="Serien sortieren" className="w-full! text-small font-sans">
                       {SORT_OPTIONS.map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}
@@ -1111,7 +1112,6 @@ export function MerklistePanel() {
           })
         }
         onRemove={removeChosen}
-        removeLabel="von der Merkliste nehmen"
         extra={
           <>
             <Button size="sm" variant="quiet" disabled={pick.chosen.size === 0} onClick={() => changeChosen(() => ({ archive: { state: filterStatus === 'archive' ? 'out' : 'in', at: Date.now() } }))}>
@@ -1234,7 +1234,7 @@ function AnytypeDialog({ link, count, onClose }: { link: AnytypeLink; count: num
   const [foundNotes, setFoundNotes] = useState<FoundNote[] | null>(null)
   const [noteId, setNoteId] = useState('')
   const [creatingNew, setCreatingNew] = useState(false)
-  const [newNoteName, setNewNoteName] = useState('Sondra · Merkliste (Gerät 2)')
+  const [newNoteName, setNewNoteName] = useState('Sondra · Serien (Gerät 2)')
   /** What „Aus Anytype laden“ replaced, to take it back in. */
   const [loaded, setLoaded] = useState<{ count: number; before: SavedLinkItem[] } | null>(null)
 
@@ -1368,7 +1368,7 @@ function AnytypeDialog({ link, count, onClose }: { link: AnytypeLink; count: num
 
   let body: ReactNode
   if (!status) {
-    body = <p className="text-small text-prose">Sondra fragt bei Anytype nach …</p>
+    body = <Loading className="py-[8px]">Sondra fragt bei Anytype nach …</Loading>
   } else if (!status.reachable) {
     body = (
       <div className="flex flex-col items-start gap-[12px]">
@@ -1434,14 +1434,14 @@ function AnytypeDialog({ link, count, onClose }: { link: AnytypeLink; count: num
           {otherSpace}
         </div>
       ) : (
-        <p className="text-small text-prose">Sondra sucht in „{selectedSpace.name || 'Ohne Namen'}“ nach einer Merkliste …</p>
+        <p className="text-small text-prose">Sondra sucht in „{selectedSpace.name || 'Ohne Namen'}“ nach Ihren Serien …</p>
       )
     } else if (note) {
       body = (
         <div className="flex flex-col items-start gap-[16px]">
           <div className="flex flex-col gap-[6px]">
             <p className="text-body text-ink">
-              In „{selectedSpace.name || 'Ohne Namen'}“ liegt schon eine Merkliste
+              In „{selectedSpace.name || 'Ohne Namen'}“ liegen schon Serien von Sondra
               {foundNotes.length === 1 ? (
                 <>
                   : <span className="font-semibold">„{note.name}“</span> mit {note.itemCount} {note.itemCount === 1 ? 'Serie' : 'Serien'}.
@@ -1469,7 +1469,7 @@ function AnytypeDialog({ link, count, onClose }: { link: AnytypeLink; count: num
           <p className="max-w-[60ch] text-small leading-[1.55] text-prose">
             {count > 0
               ? `„Aus Anytype laden“ ersetzt die ${count} ${count === 1 ? 'Serie' : 'Serien'} auf diesem Gerät durch die Liste aus Anytype; danach lässt sich die bisherige wieder dazunehmen. „Zusammenführen“ behält beide.`
-              : 'Auf diesem Gerät ist die Merkliste noch leer.'}
+              : 'Auf diesem Gerät stehen noch keine Serien.'}
           </p>
           <div className="flex w-full flex-col items-start gap-[10px] border-t border-line pt-[14px]">
             {creatingNew ? (
@@ -1503,11 +1503,11 @@ function AnytypeDialog({ link, count, onClose }: { link: AnytypeLink; count: num
       body = (
         <div className="flex flex-col items-start gap-[12px]">
           <p className="max-w-[60ch] text-small leading-[1.55] text-prose">
-            In „{selectedSpace.name || 'Ohne Namen'}“ gibt es noch keine Merkliste. Sondra legt die Seite „Sondra · Merkliste“ an
+            In „{selectedSpace.name || 'Ohne Namen'}“ liegen noch keine Serien von Sondra. Sondra legt die Seite „Sondra · Serien“ an
             {count > 0 ? ` — mit den ${count} ${count === 1 ? 'Serie' : 'Serien'} dieses Geräts` : ''}.
           </p>
           <div className="flex flex-wrap items-center gap-x-[18px] gap-y-[8px]">
-            <Button type="button" size="sm" disabled={busy} onClick={() => void createNote('Sondra · Merkliste')}>
+            <Button type="button" size="sm" disabled={busy} onClick={() => void createNote('Sondra · Serien')}>
               Anlegen und verbinden
             </Button>
             {otherSpace}
@@ -1518,14 +1518,14 @@ function AnytypeDialog({ link, count, onClose }: { link: AnytypeLink; count: num
   } else if (needsSpace) {
     body = (
       <div className="flex flex-col items-start gap-[12px]">
-        <p className="text-small text-prose">In welchem Space soll die Merkliste liegen?</p>
+        <p className="text-small text-prose">In welchem Space sollen Ihre Serien liegen?</p>
         {spaces === null ? (
           problem ? (
             <Button type="button" size="sm" variant="quiet" disabled={busy} onClick={() => void loadSpaces()}>
               Spaces erneut laden
             </Button>
           ) : (
-            <p className="text-small text-prose">Die Spaces werden geladen …</p>
+            <Loading className="py-[8px]">Die Spaces werden geladen …</Loading>
           )
         ) : spaces.length === 0 ? (
           <p className="max-w-[60ch] text-small leading-[1.55] text-prose">
@@ -1600,10 +1600,10 @@ function AnytypeDialog({ link, count, onClose }: { link: AnytypeLink; count: num
   }
 
   return (
-    <Dialog open onClose={onClose} title="Merkliste in Anytype" size="md">
+    <Dialog open onClose={onClose} title="Serien in Anytype" size="md">
       <div className="flex flex-col gap-[18px]">
         <p className="max-w-[60ch] text-small leading-[1.55] text-prose">
-          Sondra legt die Merkliste als Seite in Anytype ab und gleicht sie bei jeder Änderung ab — so haben Sie sie auf allen
+          Sondra legt Ihre Serien als Seite in Anytype ab und gleicht sie bei jeder Änderung ab — so haben Sie sie auf allen
           Geräten, auch auf dem Handy. Covers aus Dateien bleiben auf diesem Rechner.
         </p>
         <div className="border-t border-line pt-[16px]">{body}</div>
@@ -1628,7 +1628,7 @@ function Transfer({ items, link, onAnytype }: { items: SavedLinkItem[]; link: An
 
   const exportFile = () => {
     const day = new Date().toISOString().slice(0, 10)
-    saveBytes(exportMerklisteSqlite(items), `Sondra-Merkliste-${day}.sqlite`, 'application/vnd.sqlite3')
+    saveBytes(exportMerklisteSqlite(items), `Sondra-Serien-${day}.sqlite`, 'application/vnd.sqlite3')
   }
 
   const importFile = async (file: File) => {
@@ -2368,7 +2368,7 @@ function SeriesPage({
   // Discord Rich Presence update when viewing series
   useEffect(() => {
     updateDiscordPresence({
-      details: `Merkliste: ${item.title}`,
+      details: `Serien: ${item.title}`,
       state: item.season === 0 ? `Film ${item.episode ?? 1}` : `Staffel ${item.season} · Folge ${item.episode ?? 1}`,
       assets: {
         large_image: 'sondra',
@@ -2455,7 +2455,7 @@ function SeriesPage({
       ) : null}
 
       <SeriesHead
-        back="Merkliste"
+        back="Serien"
         onBack={onBack}
         poster={poster ? <CoverImage src={poster.src} frame={poster.frame} onError={() => setBroken(poster.src)} /> : null}
         ratio={ratioOf(item.tileFormat)}
@@ -2558,7 +2558,7 @@ function SeriesPage({
                   if (taken) updateMerkItem(item.id, taken)
                 }}
               >
-                Auf die Merkliste nehmen
+                Übernehmen
               </Button>
             }
           >
@@ -3676,7 +3676,7 @@ function StatsDialog({ items, onClose }: { items: SavedLinkItem[]; onClose: () =
     // Title
     ctx.fillStyle = '#0b4a22'
     ctx.font = 'bold 30px system-ui, -apple-system, sans-serif'
-    ctx.fillText('Sondra · Merkliste Statistik', 40, 70)
+    ctx.fillText('Sondra · Serien', 40, 70)
 
     // Subtitle / Date
     ctx.fillStyle = '#4e6355'
@@ -3759,13 +3759,13 @@ function StatsDialog({ items, onClose }: { items: SavedLinkItem[]; onClose: () =
     ctx.fillText('Erstellt mit Sondra · https://sondra.lizge.ch', 40, 430)
 
     canvas.toBlob((blob) => {
-      if (blob) saveBytes(blob, `Sondra-Merkliste-Statistik-${new Date().toISOString().slice(0, 10)}.png`, 'image/png')
+      if (blob) saveBytes(blob, `Sondra-Serien-Statistik-${new Date().toISOString().slice(0, 10)}.png`, 'image/png')
     }, 'image/png')
   }
 
   const copySummary = () => {
     const text = [
-      `**Meine Sondra Merkliste**:`,
+      `**Meine Serien in Sondra**:`,
       `• ${shares
         .filter((share) => share.count > 0)
         .map((share) => `${share.count} ${share.label.toLowerCase()}`)
@@ -3784,7 +3784,7 @@ function StatsDialog({ items, onClose }: { items: SavedLinkItem[]; onClose: () =
   }
 
   return (
-    <Dialog open onClose={onClose} title="Statistiken zur Merkliste" size="lg">
+    <Dialog open onClose={onClose} title="Statistiken zu Ihren Serien" size="lg">
       <div className="flex flex-col gap-[24px]">
         {/* 4 Hero Metric Cards - Wide, Clean & Modern */}
         <div className="grid grid-cols-2 gap-[12px] sm:grid-cols-4">
@@ -4109,19 +4109,7 @@ function DurationSettings({
         <Group label="Standard-Episodendauer">
           <div className="flex flex-wrap items-center justify-between gap-[10px]">
             <div className="flex items-center gap-[8px]">
-              <TextInput
-                type="number"
-                min={1}
-                max={600}
-                value={String(standardEp)}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10)
-                  if (!isNaN(val) && val > 0) {
-                    update({ episodeDuration: val })
-                  }
-                }}
-                className="w-[84px] font-sans"
-              />
+              <NumberInput min={1} max={600} whole aria-label="Minuten pro Folge" value={standardEp} onValue={(episodeDuration) => update({ episodeDuration })} className="w-[84px] font-sans" />
               <span className="text-small text-muted">Minuten pro Folge</span>
             </div>
             <div className="flex flex-wrap items-center gap-[6px]">
@@ -4148,19 +4136,7 @@ function DurationSettings({
           <Group label="Standard-Filmdauer">
             <div className="flex flex-wrap items-center justify-between gap-[10px]">
               <div className="flex items-center gap-[8px]">
-                <TextInput
-                  type="number"
-                  min={1}
-                  max={600}
-                  value={String(standardFilm)}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10)
-                    if (!isNaN(val) && val > 0) {
-                      update({ filmDuration: val })
-                    }
-                  }}
-                  className="w-[84px] font-sans"
-                />
+                <NumberInput min={1} max={600} whole aria-label="Minuten pro Film" value={standardFilm} onValue={(filmDuration) => update({ filmDuration })} className="w-[84px] font-sans" />
                 <span className="text-small text-muted">Minuten pro Film</span>
               </div>
               <div className="flex flex-wrap items-center gap-[6px]">
@@ -4512,7 +4488,7 @@ function SeriesDialog({ item, onClose, onRemove }: { item: SavedLinkItem; onClos
                 onClick={onRemove}
                 className="press inline-flex items-center gap-[6px] rounded-nav text-small font-semibold text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
               >
-                Von der Merkliste nehmen
+                Serie entfernen
               </button>
             </div>
           </div>
@@ -4521,12 +4497,7 @@ function SeriesDialog({ item, onClose, onRemove }: { item: SavedLinkItem; onClos
         {/* Rechte Spalte: Stammdaten, Notizen, Staffeln, Zeiten, Erscheinungsplan & Download */}
         <div className="flex flex-col gap-[18px] min-w-0">
           <Group label="Name der Serie">
-            <TextInput
-              aria-label="Name der Serie"
-              value={item.title}
-              onChange={(event) => update({ title: event.target.value })}
-              className="font-sans"
-            />
+            <NameInput aria-label="Name der Serie" value={item.title} onValue={(title) => update({ title })} />
           </Group>
 
           <Group label="Notiz">
@@ -5051,7 +5022,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                   Abbrechen
                 </Button>
                 <Button type="submit" size="sm" disabled={!title.trim() && !url.trim()}>
-                  Auf die Merkliste
+                  Hinzufügen
                 </Button>
               </span>
             </div>
@@ -5224,7 +5195,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                 Abbrechen
               </Button>
               <Button type="submit" size="sm" disabled={!title.trim() && !url.trim()}>
-                Auf die Merkliste
+                Hinzufügen
               </Button>
             </div>
           </div>

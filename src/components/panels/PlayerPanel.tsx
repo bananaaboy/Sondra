@@ -96,7 +96,7 @@ import { SettingsMenu, type ListeningState, type Page as MenuPage, type Quality,
 import { MerklisteTick } from '../player/MerklisteTick'
 import { ArrowRight, Button, Dialog, Select } from '../ui/primitives'
 import { ToolHead, Feature, Features } from '../PageHead'
-import { ShapeMark } from '../ShapeArt'
+import { DropArt, DropField } from '../FileDrop'
 import { syncShared, useShared } from '../../lib/driveShared'
 import { useVault } from '../../lib/useVault'
 import { Locked } from '../VaultGate'
@@ -612,8 +612,8 @@ function CoverPickerModal(props: { image: string; onClose: () => void }) {
   const { hidden } = useVault()
   if (!hidden) return <CoverPicker {...props} />
   return (
-    <Dialog open onClose={props.onClose} title="Standbild als Merkliste-Cover übernehmen" size="md">
-      <Locked what="Die Merkliste" />
+    <Dialog open onClose={props.onClose} title="Standbild als Cover einer Serie" size="md">
+      <Locked what="„Serien“" />
     </Dialog>
   )
 }
@@ -632,14 +632,14 @@ function CoverPicker({ image, onClose }: { image: string; onClose: () => void })
   }
 
   return (
-    <Dialog open onClose={onClose} title="Standbild als Merkliste-Cover übernehmen" size="md">
+    <Dialog open onClose={onClose} title="Standbild als Cover einer Serie" size="md">
       <div className="flex flex-col gap-[14px]">
         <div className="flex justify-center overflow-hidden rounded-card bg-panel-mid p-[4px]">
           <img src={image} alt="Vorschau" className="max-h-[180px] w-auto rounded object-contain" />
         </div>
         {list.length === 0 ? (
           <p className="py-[8px] text-center text-small text-muted">
-            Ihre Merkliste enthält noch keine Einträge.
+            Sie haben noch keine Serien.
           </p>
         ) : (
           <div className="flex flex-col gap-[6px]">
@@ -2723,18 +2723,15 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
                 setDragging(false)
                 if (event.dataTransfer.files.length) void addFiles(Array.from(event.dataTransfer.files), true)
               }}
-              className={`flex flex-col items-center justify-center gap-[14px] rounded-card p-[36px] text-center transition-colors duration-[var(--dur-fast)] min-h-[220px] ${
+              className={`relative isolate flex flex-col items-center justify-center gap-[14px] overflow-hidden rounded-card p-[36px] text-center transition-colors duration-[var(--dur-fast)] min-h-[220px] ${
                 dragging ? 'bg-panel-mid ring-2 ring-inset ring-ink' : 'bg-panel-soft'
               }`}
             >
-              <ShapeMark shape="cookie9" tint="bg-canvas" className="size-[52px] text-ink">
-                <svg viewBox="0 0 20 20" className="size-[22px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M4 3h12v14H4zM8 7l6 3-6 3V7z" />
-                </svg>
-              </ShapeMark>
+              <DropField hot={dragging} />
+              <DropArt hot={dragging} glyph={<path d="M9 6.5v11l9-5.5z" />} />
               <div>
                 <p className="text-body font-medium text-ink">Video oder Musik hierher ziehen</p>
-                <p className="mt-[2px] text-small text-muted">Mehrere Dateien werden automatisch zu einer Wiedergabeliste kombiniert.</p>
+                <p className="mt-[2px] text-small text-prose">Mehrere Dateien werden automatisch zu einer Wiedergabeliste kombiniert.</p>
               </div>
               <Button onClick={() => pickRef.current?.click()}>
                 Dateien auswählen

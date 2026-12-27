@@ -65,7 +65,7 @@ export function coverOfItem(item: SavedLinkItem): { src: string; frame?: CoverFr
 /** The pixels of a cover, from a picture stored with the entry or — where the server allows it — an address. */
 async function bitmapOf(src: string): Promise<ImageBitmap | null> {
   try {
-    const response = await fetch(src, src.startsWith('data:') ? undefined : { mode: 'cors', credentials: 'omit' })
+    const response = await fetch(src, src.startsWith('data:') ? undefined : { mode: 'cors', credentials: 'omit', cache: 'no-store' })
     if (!response.ok) return null
     return await createImageBitmap(await response.blob())
   } catch {

@@ -357,8 +357,8 @@ await a.page.waitForTimeout(300)
 // Global search: open via [data-open-search], search for folder „Ferien“ and jump directly into it.
 {
   await openTab(a.page, 'Screenshots')
-  await a.page.locator('[data-tabrow]').getByRole('button', { name: 'Merkliste', exact: true }).click()
-  await a.page.waitForFunction(() => location.hash === '#merkliste', null, { timeout: 10_000 }).catch(() => undefined)
+  await a.page.locator('[data-tabrow]').getByRole('button', { name: 'Serien', exact: true }).click()
+  await a.page.waitForFunction(() => location.hash === '#serien', null, { timeout: 10_000 }).catch(() => undefined)
   await a.page.locator('[data-open-search]').click()
   const palette = a.page.locator('[data-command-palette][data-open="true"]')
   await palette.waitFor({ timeout: 5_000 })

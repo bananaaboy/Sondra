@@ -361,7 +361,7 @@ export function scenesFor(data: Wrapped): Scene[] {
         shape(c, cycling(t, 4, 1.4), W / 2, H * 0.38, 220 * spring(span(t, 0, 1)), t * 0.4, p.line)
         rising(c, t, 0.4, 'Noch nichts', W / 2, H * 0.62, { size: 110, weight: 800, color: p.ink, align: 'center' })
         rising(c, t, 0.6, `gezählt für ${y}.`, W / 2, H * 0.62 + 110, { size: 64, weight: 600, color: p.ink, align: 'center' })
-        rising(c, t, 0.9, 'Was Sie in der Merkliste abhaken', W / 2, H * 0.62 + 230, { size: 40, weight: 500, color: p.muted, align: 'center' })
+        rising(c, t, 0.9, 'Was Sie unter „Serien“ abhaken', W / 2, H * 0.62 + 230, { size: 40, weight: 500, color: p.muted, align: 'center' })
         rising(c, t, 1.0, 'und in „Lesen“ fertig lesen, zählt hier.', W / 2, H * 0.62 + 286, { size: 40, weight: 500, color: p.muted, align: 'center' })
       },
     })

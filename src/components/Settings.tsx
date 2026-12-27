@@ -63,7 +63,7 @@ export function SettingsButton({ themeChoice, onThemeChange }: { themeChoice: Th
         aria-label="Einstellungen"
         aria-haspopup="dialog"
         data-settings-button
-        className="press flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-nav text-ink hover:bg-panel-soft sm:h-[32px] sm:w-[32px]"
+        className="press flex h-[36px] w-[36px] icon-shape shrink-0 items-center justify-center rounded-nav text-ink sm:h-[32px] sm:w-[32px]"
       >
         <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" />

@@ -75,7 +75,7 @@ check('„Neue Kapitel“: von dieser Woche, weder gelesen noch gesehen, je Seri
 /* -- A tap ---------------------------------------------------------------------------------------------------------- */
 await page.evaluate((hash) => (location.hash = hash), state.next[0].hash)
 await page.getByRole('heading', { name: 'Frieren' }).first().waitFor()
-check('Antippen öffnet genau diese Serie, auch mit einem Schrägstrich in der Kennung', (await page.evaluate(() => location.hash)) === '#merkliste')
+check('Antippen öffnet genau diese Serie, auch mit einem Schrägstrich in der Kennung', (await page.evaluate(() => location.hash)) === '#serien')
 await page.evaluate((hash) => (location.hash = hash), state.next[1].hash)
 await page.getByRole('heading', { name: 'Dungeon Meshi' }).first().waitFor()
 check('…und danach die andere, ohne den Reiter zu verlassen', true)
@@ -91,6 +91,7 @@ await page.keyboard.press('Escape')
 /* -- Watching on ------------------------------------------------------------------------------------------------------ */
 await page.evaluate(() => (location.hash = `#merkliste/${encodeURIComponent('A/1')}`))
 await page.getByRole('button', { name: /Folge 5 gesehen/ }).first().click()
+check('Ein Widget von vorher (#merkliste/…) öffnet dieselbe Serie', (await page.evaluate(() => location.hash)) === '#serien')
 await until(page, "state?.next[0]?.line === 'Weiter: Folge 6'")
 check('Eine Folge abgehakt: das Widget sagt die nächste', (await last(page)).next[0].title === 'Frieren')
 

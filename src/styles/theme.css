@@ -396,20 +396,27 @@ input[type='range']::-moz-range-track {
 input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -6.5px;
+  width: 18px;
+  height: 18px;
+  margin-top: -8.5px;
   background: var(--color-ink);
   border: none;
-  border-radius: 999px;
+  clip-path: var(--shape-squircle);
+  transition: clip-path 320ms var(--ease-spring);
+}
+input[type='range']:active::-webkit-slider-thumb {
+  clip-path: var(--shape-flower);
 }
 
 input[type='range']::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   border: none;
-  border-radius: 999px;
+  clip-path: var(--shape-squircle);
   background: var(--color-ink);
+}
+input[type='range']:active::-moz-range-thumb {
+  clip-path: var(--shape-flower);
 }
 
 input[type='range']:disabled {
@@ -972,6 +979,169 @@ table,
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+/* ---------------------------------------------------------------------------
+   The lock on every size (1.3.16: „die Lockscreens sind nicht überall
+   responsive“). Sizes are variables, and the cells of every row give way
+   (`minmax(0, …)`), so nothing is ever wider than its place: twelve digits
+   were 418 px of dots on a 320 px phone, and between 640 and 850 px the row
+   of keys ran out of its half.
+
+   `--pin-key`   a key of the phone's pad, from the height that is left
+   `--pin-rail`  a key of the desk's two rows    `--pin-tile` a digit's slot
+   --------------------------------------------------------------------------- */
+.pin-pad,
+.pin-pattern {
+  --pin-key: var(--lock-key, clamp(44px, calc((100dvh - 340px) / 4.3), 74px));
+  --pin-rail: var(--lock-rail, 52px);
+  --pin-tile: var(--lock-tile, 56px);
+}
+.pin-pad {
+  gap: var(--lock-gap, 24px);
+}
+.pin-keys,
+.pin-rail {
+  display: grid;
+  width: 100%;
+  justify-content: center;
+}
+.pin-keys {
+  grid-template-columns: repeat(3, minmax(0, var(--pin-key)));
+  gap: calc(var(--pin-key) * 0.16) calc(var(--pin-key) * 0.26);
+}
+.pin-rail {
+  grid-template-columns: repeat(6, minmax(0, var(--pin-rail)));
+  gap: 8px;
+}
+.pin-pattern {
+  width: min(100%, var(--lock-pattern, clamp(200px, calc(100dvh - 380px), 276px)));
+}
+.lock-art {
+  width: var(--lock-art, 72px);
+}
+
+.lock {
+  container: lock / inline-size;
+  display: grid;
+  align-items: center;
+}
+.lock:not(.lock-inline) {
+  min-height: 100dvh;
+}
+.lock-inline {
+  padding-block: clamp(12px, 5dvh, 64px);
+}
+/* Narrow: one under the other. `--lock-rest` is what everything but the keys needs. */
+.lock-sheet {
+  --lock-rest: 336px;
+  --lock-gap: clamp(10px, 2.6dvh, 28px);
+  --lock-art: clamp(44px, 10dvh, 112px);
+  --lock-key: clamp(44px, calc((100dvh - var(--lock-rest)) / 4.5), 78px);
+  --lock-pattern: clamp(190px, calc(100dvh - var(--lock-rest) - 60px), 320px);
+  display: flex;
+  width: 100%;
+  max-width: 420px;
+  margin-inline: auto;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lock-gap);
+  text-align: center;
+}
+.lock-inline .lock-sheet {
+  --lock-rest: 430px;
+}
+.lock-side,
+.lock-way,
+.lock-head,
+.lock-brand,
+.lock-entry,
+.lock-said {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+}
+.lock-side { gap: clamp(6px, 1.4dvh, 12px); }
+.lock-brand { gap: 10px; }
+.lock-way { width: 100%; gap: var(--lock-gap); }
+.lock-head { gap: 6px; }
+.lock-entry { width: 100%; }
+.lock-said { min-height: clamp(22px, 5dvh, 44px); gap: 6px; }
+.lock-mark { font-size: clamp(26px, 5dvh, 34px); }
+.lock-wide { display: none; }
+@media (max-height: 520px) {
+  .lock-side .lock-art { display: none; }
+}
+/* A tablet: the same, with more room for the hand. */
+@container lock (min-width: 600px) {
+  .lock-sheet {
+    --lock-art: clamp(64px, 13dvh, 168px);
+    --lock-key: clamp(44px, calc((100dvh - var(--lock-rest) - 60px) / 4.5), 92px);
+    max-width: 480px;
+  }
+}
+/* Wide: the picture and what is locked on the left, the entry on the right. */
+@container lock (min-width: 860px) {
+  .lock-sheet {
+    --lock-gap: clamp(12px, 3dvh, 32px);
+    --lock-art: clamp(120px, min(27cqw, 42dvh), 460px);
+    --lock-key: clamp(44px, calc((100dvh - 300px) / 4.5), 92px);
+    --lock-rail: clamp(52px, 3.1cqw, 72px);
+    --lock-tile: clamp(56px, 3.4cqw, 80px);
+    --lock-pattern: clamp(190px, calc(100dvh - 330px), 380px);
+    display: grid;
+    max-width: clamp(860px, 66cqw, 1500px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(28px, 6cqw, 120px);
+  }
+  .lock-side { align-items: flex-start; gap: clamp(16px, 4.4dvh, 48px); text-align: left; }
+  .lock-side .lock-art { display: grid; }
+  .lock-brand { align-items: flex-start; }
+  .lock-mark { font-size: clamp(36px, 3.4cqw, 60px); }
+  .lock-wide { display: block; }
+  .lock-narrow { display: none; }
+}
+/* Low — a phone held sideways, a flat window: the words on the left, the keys on the right. */
+@media (max-height: 540px) {
+  @container lock (min-width: 500px) {
+    .lock-sheet {
+      --lock-gap: clamp(8px, 2.4dvh, 14px);
+      --lock-art: clamp(48px, 24dvh, 120px);
+      --lock-key: clamp(40px, calc((100dvh - 96px) / 4.6), 74px);
+      --lock-rail: 52px;
+      --lock-tile: 56px;
+      --lock-pattern: clamp(178px, calc(100dvh - 110px), 300px);
+      display: grid;
+      max-width: 880px;
+      grid-template: 'side entry' auto 'head entry' auto 'said entry' auto 'forgot entry' auto / minmax(0, 1fr) minmax(0, 1fr);
+      align-content: center;
+      column-gap: clamp(16px, 5cqw, 72px);
+      row-gap: var(--lock-gap);
+      text-align: center;
+    }
+    .lock-inline .lock-sheet {
+      --lock-key: clamp(40px, calc((100dvh - 190px) / 4.6), 74px);
+      --lock-pattern: clamp(178px, calc(100dvh - 210px), 300px);
+    }
+    .lock-side { grid-area: side; align-items: center; gap: 8px; text-align: center; }
+    .lock-brand { align-items: center; }
+    .lock-way { display: contents; }
+    .lock-head { grid-area: head; }
+    .lock-entry { grid-area: entry; align-self: center; }
+    .lock-said { grid-area: said; min-height: 0; }
+    .lock-forgot { grid-area: forgot; justify-self: center; }
+    .lock-mark { font-size: 28px; }
+    .lock-wide { display: none; }
+    .lock-mark.lock-wide { display: none; }
+    .lock-narrow { display: block; }
+  }
+  @media (min-height: 400px) {
+    @container lock (min-width: 500px) {
+      .lock-side .lock-art { display: grid; }
+    }
+  }
+}
+
 /* While anything scrolls (`lib/scrolling.ts`): a tile passing under a resting pointer takes no hover, and no shape
    morphs — the morph repaints every frame and is the dearest thing on a page of tiles. `pointer-events` only on
    tiles (`hover-still`), never on a scroller, so the wheel keeps moving whatever it moved. */
@@ -1093,6 +1263,57 @@ table,
   opacity: calc(var(--fest-a, 0.65) * var(--fest-k));
 }
 
+/* Three shapes for what CSS draws itself — the thumb of a slider, the ground under an icon button. The same polygons as
+   `lib/shapes.ts` (60 points each, one decimal), so they turn into one another. */
+:root {
+  --shape-squircle: polygon(50% 0%, 55.2% 0%, 60.6% 0%, 66.2% 0%, 72.1% 0.2%, 78.3% 0.8%, 84.7% 2.2%, 90.5% 4.9%, 95% 9.4%, 97.8% 15.2%, 99.1% 21.6%, 99.7% 27.8%, 99.9% 33.7%, 99.9% 39.3%, 100% 44.7%, 100% 50%, 100% 55.2%, 99.9% 60.6%, 99.9% 66.2%, 99.7% 72.1%, 99.1% 78.3%, 97.8% 84.7%, 95% 90.5%, 90.5% 95%, 84.7% 97.8%, 78.3% 99.1%, 72.1% 99.7%, 66.2% 99.9%, 60.6% 99.9%, 55.2% 100%, 50% 100%, 44.7% 100%, 39.3% 99.9%, 33.7% 99.9%, 27.8% 99.7%, 21.6% 99.1%, 15.2% 97.8%, 9.4% 95%, 4.9% 90.5%, 2.2% 84.7%, 0.8% 78.3%, 0.2% 72.1%, 0% 66.2%, 0% 60.6%, 0% 55.2%, 0% 50%, 0% 44.7%, 0% 39.3%, 0% 33.7%, 0.2% 27.8%, 0.8% 21.6%, 2.2% 15.2%, 4.9% 9.4%, 9.4% 4.9%, 15.2% 2.2%, 21.6% 0.8%, 27.8% 0.2%, 33.7% 0%, 39.3% 0%, 44.7% 0%);
+  --shape-cookie9: polygon(50% 2.8%, 55.1% 0.8%, 60.3% 1.2%, 64.8% 4.3%, 68.5% 8.4%, 72.1% 11.6%, 76.7% 13.1%, 82.1% 14.3%, 87% 16.6%, 90% 20.9%, 90.8% 26.4%, 91% 31.7%, 92.3% 36.2%, 95.2% 40.3%, 98.5% 44.9%, 100% 50%, 98.5% 55.1%, 95.2% 59.6%, 92.3% 63.7%, 91% 68.2%, 90.8% 73.5%, 90% 79%, 87% 83.3%, 82.1% 85.7%, 76.7% 86.8%, 72.1% 88.4%, 68.5% 91.5%, 64.8% 95.6%, 60.3% 98.7%, 55.1% 99.1%, 50% 97.1%, 45.3% 94.6%, 40.7% 93.5%, 35.6% 94%, 30.1% 94.6%, 25% 93.3%, 21.3% 89.5%, 19% 84.4%, 16.9% 79.7%, 13.6% 76.3%, 9.1% 73.5%, 4.8% 70.1%, 2.5% 65.4%, 3% 59.9%, 4.7% 54.7%, 5.6% 50%, 4.7% 45.2%, 3% 40%, 2.5% 34.5%, 4.8% 29.8%, 9.1% 26.4%, 13.6% 23.6%, 16.9% 20.2%, 19% 15.6%, 21.3% 10.4%, 25% 6.7%, 30.1% 5.3%, 35.6% 5.9%, 40.7% 6.4%, 45.3% 5.3%);
+  --shape-flower: polygon(50% 11%, 54.6% 5.8%, 59.7% 4%, 65% 3.7%, 70.2% 4.6%, 75% 6.7%, 79.2% 9.8%, 82.5% 13.8%, 84.9% 18.5%, 85.9% 23.8%, 83.7% 30.5%, 90.6% 31.9%, 94.7% 35.4%, 97.6% 39.8%, 99.4% 44.8%, 100% 50%, 99.4% 55.1%, 97.6% 60.1%, 94.7% 64.5%, 90.6% 68%, 83.7% 69.5%, 85.9% 76.1%, 84.9% 81.4%, 82.5% 86.1%, 79.2% 90.1%, 75% 93.3%, 70.2% 95.3%, 65% 96.3%, 59.7% 95.9%, 54.6% 94.1%, 50% 89%, 45.3% 94.1%, 40.2% 95.9%, 34.9% 96.3%, 29.8% 95.3%, 25% 93.3%, 20.8% 90.1%, 17.4% 86.1%, 15% 81.4%, 14% 76.1%, 16.2% 69.5%, 9.4% 68%, 5.3% 64.5%, 2.3% 60.1%, 0.6% 55.1%, 0% 50%, 0.6% 44.8%, 2.3% 39.8%, 5.3% 35.4%, 9.4% 31.9%, 16.2% 30.5%, 14% 23.8%, 15% 18.5%, 17.4% 13.8%, 20.8% 9.8%, 25% 6.7%, 29.8% 4.6%, 34.9% 3.7%, 40.2% 4%, 45.3% 5.8%);
+}
+
+/* The ground of an icon button (1.3.16): nothing at rest; pointed at or focused, a squircle swells out from under the
+   sign and turns into a cookie. On a pseudo-element, so the focus ring of the button stays whole. */
+.icon-shape {
+  position: relative;
+  isolation: isolate;
+}
+.icon-shape::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--icon-ground, var(--color-panel-mid));
+  clip-path: var(--shape-squircle);
+  opacity: 0;
+  scale: 0.5;
+  transition:
+    clip-path 420ms var(--ease-spring),
+    scale 320ms var(--ease-spring),
+    opacity var(--dur-fast) var(--ease-out);
+}
+@media (hover: hover) {
+  .icon-shape:hover:not(:disabled)::before {
+    clip-path: var(--shape-cookie9);
+    opacity: 1;
+    scale: 1.08;
+  }
+}
+.icon-shape:focus-visible::before,
+.icon-shape[aria-expanded='true']::before {
+  clip-path: var(--shape-cookie9);
+  opacity: 1;
+  scale: 1;
+}
+.icon-shape:active:not(:disabled)::before {
+  opacity: 1;
+  scale: 0.9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon-shape::before {
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+}
+
 /* A shape arriving without turning (1.3.2): it swells into place. Uses `scale`, so a
    still `transform` (a fixed tilt) stays as it is. */
 @keyframes shape-in {
@@ -1103,6 +1324,17 @@ table,
 }
 .shape-in {
   animation: shape-in 320ms var(--ease-out) backwards;
+}
+
+/* `ShapeLoader`: what is there within a blink never shows it. */
+@keyframes loader-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+.loader-in {
+  animation: loader-in 260ms var(--ease-out) 140ms backwards;
 }
 
 /* A folded release in „Was ist neu“ is drawn only when it comes near the screen. */
@@ -1194,6 +1426,7 @@ table,
   .pin-in,
   .part-in,
   .shape-in,
+  .loader-in,
   .pin-out,
   .pin-shake,
   .pin-open,

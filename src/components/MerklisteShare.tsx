@@ -88,7 +88,7 @@ function QrView({ links }: { links: string[] }) {
         <svg
           viewBox={`-4 -4 ${code.size + 8} ${code.size + 8}`}
           role="img"
-          aria-label={links.length > 1 ? `QR-Code ${at + 1} von ${links.length}` : 'QR-Code der geteilten Merkliste'}
+          aria-label={links.length > 1 ? `QR-Code ${at + 1} von ${links.length}` : 'QR-Code der geteilten Serien'}
           shapeRendering="crispEdges"
           className="h-[min(78vw,340px)] w-[min(78vw,340px)] rounded-nav bg-white"
         >
@@ -247,7 +247,7 @@ export function ShareDialog({ items, preselect, onClose }: { items: SavedLinkIte
   const chars = links?.reduce((sum, link) => sum + link.length, 0) ?? 0
 
   return (
-    <Dialog open onClose={onClose} title={picked.length === 1 && preselect?.length === 1 ? `„${picked[0].title}“ empfehlen` : 'Merkliste teilen'} size="lg">
+    <Dialog open onClose={onClose} title={picked.length === 1 && preselect?.length === 1 ? `„${picked[0].title}“ empfehlen` : 'Serien teilen'} size="lg">
       <div className="flex flex-col gap-[20px]">
         <p className="max-w-[68ch] text-body leading-[1.55] text-prose">
           Der Link trägt die Liste selbst, nur zum Ansehen. Es wird nichts hochgeladen, und es lässt sich nicht zurückholen — wer ihn hat, sieht die gewählten Einträge.
@@ -477,14 +477,14 @@ export function SharedListDialog() {
   }
   const fresh = comparison?.fresh ?? []
   const taking = fresh.filter((item) => !skip.has(item.title))
-  const title = list?.name ? `Merkliste von ${list.name}` : 'Geteilte Merkliste'
+  const title = list?.name ? `Serien von ${list.name}` : 'Geteilte Serien'
   const who = list?.name ? list.name : 'der anderen Person'
 
   return (
     <Dialog open onClose={close} title={title} size="lg">
       <div className="flex flex-col gap-[16px]">
         {hidden ? (
-          <Locked what="Ihre Merkliste" />
+          <Locked what="„Serien“" />
         ) : reading === null ? (
           <p role="status" className="text-body text-prose">
             Liest die Liste …
@@ -611,7 +611,7 @@ export function SharedListDialog() {
                     setAdded(made.length)
                   }}
                 >
-                  {taking.length === 0 ? 'Nichts gewählt' : `${plural(taking.length, 'Eintrag', 'Einträge')} zu meiner Merkliste`}
+                  {taking.length === 0 ? 'Nichts gewählt' : `${plural(taking.length, 'Eintrag', 'Einträge')} zu meinen Serien`}
                 </Button>
               ) : (
                 <Button
@@ -621,7 +621,7 @@ export function SharedListDialog() {
                     setPanel('merkliste')
                   }}
                 >
-                  Zur Merkliste
+                  Zu meinen Serien
                 </Button>
               )}
               <Button type="button" variant="quiet" onClick={close}>

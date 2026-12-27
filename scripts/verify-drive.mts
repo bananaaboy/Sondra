@@ -142,8 +142,11 @@ function splitMultipart(bytes: Uint8Array, boundary: string) {
   return { meta: JSON.parse(head.body), content: new Uint8Array(Buffer.from(body.body, 'latin1')), type: /Content-Type: (.*)/i.exec(body.headers)?.[1] }
 }
 
+/** Requests that the browser would have kept readable in its own cache (1.3.16). */
+let cacheable = 0
 const standIn: typeof fetch = async (input, init = {}) => {
   seen.requests += 1
+  if (init.cache !== 'no-store') cacheable += 1
   const url = new URL(String(input))
   const method = (init.method ?? 'GET').toUpperCase()
   const headers = new Headers(init.headers as HeadersInit)
@@ -672,6 +675,8 @@ function makeApp() {
 }
 
 fs.rmSync(dataDir, { recursive: true, force: true })
+
+check('Keine Antwort von Drive darf in den lesbaren Zwischenspeicher des Browsers', [seen.requests > 0, cacheable], [true, 0])
 
 console.log(failures === 0 ? '\nAlles in Ordnung.' : `\n${failures} Prüfung(en) fehlgeschlagen.`)
 process.exit(failures === 0 ? 0 : 1)

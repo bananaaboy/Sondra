@@ -51,7 +51,7 @@ export function SequelOffer({ item }: { item: SavedLinkItem }) {
       const number = Math.max(0, ...seasons.map((season) => season.number)) + 1
       return { seasons: [...seasons, { number, episodes: sequel.title.episodes, watched: [] }], season: number, episode: 1, status: sequel.state === 'coming' ? 'later' : 'watching' }
     })
-    setState({ kind: 'taken', text: sequel.state === 'coming' ? 'Vorgemerkt unter „Später“.' : 'Steht jetzt auf der Merkliste.' })
+    setState({ kind: 'taken', text: sequel.state === 'coming' ? 'Vorgemerkt unter „Später“.' : 'Steht jetzt unter „Serien“.' })
   }
 
   return (

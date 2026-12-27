@@ -79,7 +79,7 @@ function Widgets() {
     <Group title="Auf dem Startbildschirm">
       <p className="m-0 max-w-none text-small text-prose">
         „Weiter“ zeigt, bei welcher Folge Sie stehen, „Neue Kapitel“, was diese Woche dazukam. Beide zeigen den Stand vom letzten Mal, als Sondra offen war.
-        {locked ? ' Weil die Sperre für Merkliste und Lesen gilt, nennen sie keine Titel.' : ''}
+        {locked ? ' Weil die Sperre für „Serien“ und „Lesen“ gilt, nennen sie keine Titel.' : ''}
       </p>
       {pin ? (
         <div className="flex flex-wrap gap-[8px]">

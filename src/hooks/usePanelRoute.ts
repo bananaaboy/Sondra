@@ -23,14 +23,26 @@ import { useSession, type PanelId } from '../state/store'
 
 const SLUG_OF = new Map<PanelId, string>(PANELS.map((panel) => [panel.id, panel.slug]))
 const PANEL_OF = new Map<string, PanelId>(PANELS.map((panel) => [panel.slug, panel.id]))
+/** `#merkliste` became `#serien` in 1.3.16; what was linked, pinned or put on a home screen before still opens. */
+const RENAMED = new Map<string, string>(PANELS.flatMap((panel) => (panel.formerSlug ? [[panel.formerSlug, panel.slug] as const] : [])))
+
+/** An address from before a tool was renamed, written the way it reads today. */
+function renameAddress(): void {
+  const { slug, part } = splitHash(window.location.hash)
+  const now = RENAMED.get(slug)
+  if (!now) return
+  const rest = part ? `/${encodeURIComponent(part)}` : ''
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#${now}${rest}`)
+}
 
 /** The panel a fragment names, or null when it names nothing we have. */
 function panelFromHash(): PanelId | null {
+  renameAddress()
   const { slug } = splitHash(window.location.hash)
   return slug ? (PANEL_OF.get(slug) ?? null) : null
 }
 
-/** `#merkliste/<id>`, `#lesen/neu`: opens that part, and leaves only the tool in the address. */
+/** `#serien/<id>`, `#lesen/neu`: opens that part, and leaves only the tool in the address. */
 function takePart(): void {
   const { slug, part } = splitHash(window.location.hash)
   if (!part || !PANEL_OF.has(slug)) return
@@ -71,7 +83,7 @@ export function usePanelRoute() {
       // Only a step that changes the tool is the URL's to answer for. Back
       // from a series to the Merkliste stays on the same tool: no effect
       // runs to clear the flag, and the next click on a tab then left the
-      // address on #merkliste — a reload opened the wrong tool.
+      // address on #serien — a reload opened the wrong tool.
       if (target === useSession.getState().panel) return
       fromUrl.current = true
       setPanel(target)

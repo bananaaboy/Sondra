@@ -16,7 +16,8 @@
  */
 
 import { countDownload } from '../../lib/wrapped'
-import { PAGE_GLYPHS, ShapeArt, ShapeMark } from '../ShapeArt'
+import { PAGE_GLYPHS, ShapeArt, ShapeField, ShapeMark, TouchMark } from '../ShapeArt'
+import type { ShapeName } from '../../lib/shapes'
 import { useMerkView } from '../../lib/profiles'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -739,7 +740,12 @@ function WayTile({
   action,
   onClick,
   pressed,
+  shapes,
+  icon,
 }: {
+  /** At rest and under the pointer. */
+  shapes: [ShapeName, ShapeName]
+  icon: ReactNode
   title: string
   hint: string
   action: string
@@ -751,10 +757,15 @@ function WayTile({
       type="button"
       onClick={onClick}
       aria-pressed={pressed}
-      className={`press group flex flex-col items-start gap-[4px] rounded-card px-[16px] py-[12px] text-left transition-colors duration-[var(--dur-fast)] ${
+      className={`press group hover-still flex flex-col items-start gap-[4px] rounded-card px-[18px] py-[16px] text-left transition-colors duration-[var(--dur-fast)] ${
         pressed ? 'bg-panel-strong' : 'bg-panel-mid hover:bg-panel-strong'
       }`}
     >
+      <TouchMark rest={shapes[0]} shape={shapes[1]} size={48} tint="bg-canvas" className="mb-[6px]">
+        <svg viewBox="0 0 16 16" className="size-[20px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          {icon}
+        </svg>
+      </TouchMark>
       <span className="text-body font-semibold text-ink">{title}</span>
       <span className="text-small leading-[1.5] text-prose">{hint}</span>
       <span className="mt-auto inline-flex items-center gap-[6px] pt-[4px] text-small font-semibold text-ink">
@@ -771,13 +782,13 @@ function progressLabel(progress: StreamProgress): string {
   return `${formatBytes(progress.loaded)}${progress.total ? ` von ${formatBytes(progress.total)}` : ''}`
 }
 
-function FlowIcon({ children }: { children: ReactNode }) {
+function FlowIcon({ shape, ink = false, children }: { shape: ShapeName; ink?: boolean; children: ReactNode }) {
   return (
-    <span className="relative z-[1] grid size-[34px] shrink-0 place-items-center rounded-pill bg-raised text-ink ring-1 ring-inset ring-line">
-      <svg viewBox="0 0 16 16" className="size-[16px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <ShapeMark shape={shape} tint={ink ? 'bg-ink' : 'bg-panel-strong'} className={`size-[44px] ${ink ? 'text-on-ink' : 'text-ink'}`}>
+      <svg viewBox="0 0 16 16" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         {children}
       </svg>
-    </span>
+    </ShapeMark>
   )
 }
 
@@ -787,6 +798,7 @@ function FlowIcon({ children }: { children: ReactNode }) {
  * `panel-cool` exactly when it does not run on this device — the one thing
  * that tint says. „Ändern" opens the settings at the choice of delivery.
  */
+const FLOW_SHAPES: ShapeName[] = ['cookie9', 'clover', 'flower']
 function DeliveryFlow({ mode, waiting, onChange }: { mode: DownloadDeliveryMode; waiting: boolean; onChange: () => void }) {
   const local = IN_DESKTOP_APP || PHONE_DOWNLOADS
   const via = IN_DESKTOP_APP
@@ -863,9 +875,9 @@ function DeliveryFlow({ mode, waiting, onChange }: { mode: DownloadDeliveryMode;
               </li>
             ) : null}
             <li
-              className={`flex max-w-none items-center gap-[12px] rounded-nav px-[10px] py-[8px] ${step.cool ? 'bg-panel-cool ring-1 ring-inset ring-rule' : 'bg-raised ring-1 ring-inset ring-line'}`}
+              className={`flex max-w-none items-center gap-[12px] rounded-card px-[12px] py-[10px] ${step.cool ? 'bg-panel-cool ring-1 ring-inset ring-rule' : 'bg-raised ring-1 ring-inset ring-line'}`}
             >
-              <FlowIcon>{step.icon}</FlowIcon>
+              <FlowIcon shape={FLOW_SHAPES[index % 3]} ink={step.key === 'target'}>{step.icon}</FlowIcon>
               <span className="flex min-w-0 flex-col">
                 <span className="text-small font-semibold text-ink">{step.title}</span>
                 <span className="text-small leading-[1.4] text-prose">{step.line}</span>
@@ -1476,7 +1488,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 }
               : item,
           )
-          log('holen', `Merkliste aktualisiert: ${existing.title} (S${seasonToSave}${episodeToSave ? ` E${episodeToSave}` : ' Alle'})`)
+          log('holen', `Serie aktualisiert: ${existing.title} (S${seasonToSave}${episodeToSave ? ` E${episodeToSave}` : ' Alle'})`)
           return updated
         }
 
@@ -1508,7 +1520,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           updatedAt: Date.now(),
         }
         const updated = [newItem, ...prev]
-        log('holen', `Auf die Merkliste gesetzt: ${newItem.title}`)
+        log('holen', `Zu den Serien hinzugefügt: ${newItem.title}`)
         window.setTimeout(() => noteMerkAdded([newItem.id]), 0)
         return updated
       })
@@ -1728,7 +1740,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
               activeOriginSeriesRef.current?.id || targets[0],
               found.canonicalUrl,
             )
-            if (repaired) log('holen', `Veralteter Merkliste-Link automatisch aktualisiert: ${found.canonicalUrl}`)
+            if (repaired) log('holen', `Veraltete Adresse einer Serie automatisch aktualisiert: ${found.canonicalUrl}`)
           }
           // Series/season page with expandable seasons & Filme tabs (AniWorld, SerienStream):
           // show clean accordion instead of firing upfront hoster probes for every episode.
@@ -1775,7 +1787,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
             activeOriginSeriesRef.current?.id || targets[0],
             liveCanonical,
           )
-          if (repaired) log('holen', `Veralteter Merkliste-Link automatisch aktualisiert: ${liveCanonical}`)
+          if (repaired) log('holen', `Veraltete Adresse einer Serie automatisch aktualisiert: ${liveCanonical}`)
         }
         if (!found.streams || found.streams.length === 0) {
           setError({
@@ -3111,10 +3123,11 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           then what was loaded last and the other ways in — one after the
           other, each as wide as the page. */}
       <div className={hidden ? 'hidden' : 'flex min-w-0 flex-col gap-[20px]'}>
-      <section aria-labelledby="download-title" className="rounded-card bg-panel-soft p-[16px] ring-1 ring-inset ring-line sm:p-[24px]">
+      <section aria-labelledby="download-title" className="relative isolate overflow-hidden rounded-card bg-panel-soft p-[16px] sm:p-[26px]">
+        <ShapeField shapes={['cookie7', 'clover', 'burst', 'gem']} />
         <div className="mb-[16px] flex flex-wrap items-center justify-between gap-[12px]">
           <div className="flex min-w-0 items-center gap-[16px]">
-            <ShapeArt shapes={['cookie7', 'clover', 'circle']} glyph={PAGE_GLYPHS.herunterladen} />
+            <ShapeArt shapes={['cookie7', 'clover', 'circle']} glyph={PAGE_GLYPHS.herunterladen} onTint className="size-[68px] sm:size-[92px]" />
             <div className="flex min-w-0 flex-col gap-[4px]">
               <h2 id="download-title" className="display-md">Ein Video oder Lied von einer Adresse</h2>
               <p className="text-small text-prose">Link einfügen, nachsehen, Fassung wählen — die Datei landet, wo Sie es eingestellt haben.</p>
@@ -3242,8 +3255,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   onClick={() => saveOrUpdateLink()}
                   title={
                     matchingSavedLink(url)
-                      ? 'Steht auf der Merkliste — ein Klick übernimmt den jetzigen Stand und die Einstellungen'
-                      : 'Auf die Merkliste setzen, mit Staffel, Folge und Einstellungen'
+                      ? 'Steht unter „Serien“ — ein Klick übernimmt den jetzigen Stand und die Einstellungen'
+                      : 'Zu „Serien“ hinzufügen, mit Staffel, Folge und Einstellungen'
                   }
                   className="h-[52px] shrink-0 py-0"
                 >
@@ -3301,14 +3314,14 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
               <p className="flex flex-wrap items-center gap-x-[12px] text-small text-prose">
                 <span className="flex items-center gap-[8px]">
                   <BookmarkIcon filled />
-                  Steht auf der Merkliste
+                  Steht unter „Serien“
                 </span>
                 <button
                   type="button"
                   onClick={() => setPanel('merkliste')}
                   className="press rounded-nav text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
                 >
-                  Zur Merkliste
+                  Ansehen
                 </button>
               </p>
             ) : null}
@@ -4472,7 +4485,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                     size="sm"
                     variant="ghost"
                     onClick={() => saveOrUpdateLink(item.url, item.title)}
-                    title="Auf die Merkliste setzen"
+                    title="Zu „Serien“ hinzufügen"
                   >
                     <BookmarkIcon filled={Boolean(matchingSavedLink(item.url))} />
                     Merken
@@ -4501,6 +4514,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         <div className={`grid gap-[8px] ${PHONE_DOWNLOADS ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
           <WayTile
             title="Datei oder Stream"
+            shapes={['cookie5', 'burst']}
+            icon={<path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3M8 7.5v4M6.3 9.9 8 11.6l1.7-1.7" />}
             hint="Eine Adresse, die direkt auf eine Datei oder eine HLS-Playlist (.m3u8) zeigt. Lädt im Browser, ohne Dienst."
             action={waysOpen ? 'Schliessen' : 'Öffnen'}
             pressed={waysOpen}
@@ -4510,6 +4525,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           {PHONE_DOWNLOADS ? null : (
             <WayTile
               title="YouTube in voller Auflösung"
+              shapes={['clover', 'cookie9']}
+              icon={<path d="M2.5 3.5h11v8h-11zM7 5.8v3.4l2.8-1.7zM5.5 13.5h5" />}
               hint={
                 IN_DESKTOP_APP
                   ? 'Läuft in dieser App über ihren eigenen Dienst — nichts einzurichten.'
@@ -4521,6 +4538,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           )}
           <WayTile
             title="Eigener Dienst"
+            shapes={['gem', 'flower']}
+            icon={<path d="M3 2.5h10V7H3zM3 9h10v4.5H3zM5.4 4.75h.01M5.4 11.25h.01" />}
             hint="Einen Server, einen Docker-Container oder eine Instanz verbinden, deren Adresse Sie haben."
             action="Verbinden"
             onClick={openSetup}

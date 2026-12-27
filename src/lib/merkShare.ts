@@ -490,7 +490,7 @@ export function onSharedFile(listener: (bytes: Uint8Array) => void): () => void 
   return () => listeners.delete(listener)
 }
 
-export const shareFileName = () => `Sondra-Merkliste-${new Date().toISOString().slice(0, 10)}${SHARE_FILE_EXT}`
+export const shareFileName = () => `Sondra-Serien-${new Date().toISOString().slice(0, 10)}${SHARE_FILE_EXT}`
 
 export async function shareFile(list: SharedList): Promise<Uint8Array> {
   return Uint8Array.from([...MAGIC, ...(await deflate(packList(list)))])
@@ -528,7 +528,7 @@ export function shareText(list: SharedList, links: string[] = []): string {
     const parts = [item.title, place, item.rating ? `${item.rating}/5` : '', item.status && item.status !== 'watching' ? STATUS_WORD[item.status] : '']
     return `• ${parts.filter(Boolean).join(' – ')}`
   })
-  const head = `${list.name ? `Merkliste von ${list.name}` : 'Merkliste'} (${list.items.length}):`
+  const head = `${list.name ? `Serien von ${list.name}` : 'Serien'} (${list.items.length}):`
   const tail =
     links.length === 0
       ? []

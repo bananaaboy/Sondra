@@ -107,7 +107,7 @@ export const ANYTYPE_PROBLEM: Record<AnytypeError, string> = {
     'Diesen Space hat Anytype für Sondra nicht freigegeben. Wählen Sie einen freigegebenen Space, oder verbinden Sie neu und geben Sie ihn beim Bestätigen in Anytype frei.',
   unreadable:
     'Der Datenblock auf der Seite in Anytype lässt sich nicht lesen. Sondra schreibt nicht darüber, damit dort nichts verloren geht. Wählen Sie unter „Anytype“ eine andere Notiz oder legen Sie eine neue an.',
-  locked: 'Die Merkliste ist gesperrt. Abgeglichen wird, sobald sie offen ist.',
+  locked: '„Serien“ ist gesperrt. Abgeglichen wird, sobald es offen ist.',
   failed: 'Der Abgleich mit Anytype ist gescheitert. Die Einzelheiten stehen in sondra.log.',
 }
 

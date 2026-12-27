@@ -70,7 +70,7 @@ import { ChoiceRow } from '../editor/EditorShell'
 import { requestNotificationPermission } from '../../lib/notifications'
 import { PushSettingsLink } from '../PushSettings'
 import { Button, Dialog, Field, Reveal, Select, TextInput } from '../ui/primitives'
-import { ToolHead } from '../PageHead'
+import { EmptyState, ToolHead } from '../PageHead'
 import { ShapeMark } from '../ShapeArt'
 import { driveLinked, useDrive } from '../../lib/googleDrive'
 
@@ -107,7 +107,7 @@ function formatClockTime(ts: number | undefined): string {
 }
 
 function feedModeSummary(feed: CalendarFeed): string {
-  if (feed.mode === 'merkliste') return 'Merkliste'
+  if (feed.mode === 'merkliste') return 'Meine Serien'
   if (feed.mode === 'all') return 'Alle'
   return `${feed.selectedSeries.length} gewählt`
 }
@@ -293,7 +293,7 @@ function EntryDialog({
             value={form.mode}
             options={[
               { value: 'event', label: 'Termin' },
-              { value: 'series', label: 'Serie, die jede Woche läuft', title: 'Eine Serie der Merkliste mit ihrem Sendetag' },
+              { value: 'series', label: 'Serie, die jede Woche läuft', title: 'Eine Ihrer Serien mit ihrem Sendetag' },
             ]}
             onChange={switchMode}
           />
@@ -338,7 +338,7 @@ function EntryDialog({
         ) : (
           <div className="flex flex-col gap-[8px]">
             <div className="grid grid-cols-1 gap-x-[32px] gap-y-[4px] sm:grid-cols-2">
-              <Field label="Serie" className="sm:col-span-2" hint={series.length === 0 ? 'Die Merkliste hat noch keine Serie.' : 'Sie erscheint jede Woche an diesem Tag, solange sie aktiv ist.'}>
+              <Field label="Serie" className="sm:col-span-2" hint={series.length === 0 ? 'Unter „Serien“ steht noch keine.' : 'Sie erscheint jede Woche an diesem Tag, solange sie aktiv ist.'}>
                 <Select disabled={editing} value={form.id} onChange={(e) => patch({ id: e.target.value })}>
                   {series.length === 0 ? <option value="">–</option> : null}
                   {series.map((s) => (
@@ -596,7 +596,7 @@ function CalendarImportDialog({
   const handleSave = () => {
     if (!preview) return
     if (mode === 'selected' && selectedSeries.length === 0) {
-      setError('Wählen Sie mindestens eine Serie aus oder wechseln Sie auf „Nur meine Merkliste“ bzw. „Alle“.')
+      setError('Wählen Sie mindestens eine Serie aus oder wechseln Sie auf „Nur meine Serien“ bzw. „Alle“.')
       return
     }
     saveCalendarFeed(
@@ -736,7 +736,7 @@ function CalendarImportDialog({
               <ChoiceRow
                 value={mode}
                 options={[
-                  { value: 'merkliste', label: 'Nur meine Merkliste', title: 'Zeigt automatisch alle Serien an, die auch in Ihrer Merkliste stehen' },
+                  { value: 'merkliste', label: 'Nur meine Serien', title: 'Zeigt automatisch, was auch unter „Serien“ steht' },
                   { value: 'selected', label: 'Auswahl', title: 'Bestimmte Serien aus diesem Kalender einzeln auswählen' },
                   { value: 'all', label: 'Alle', title: 'Alle Einträge dieses Kalenders anzeigen' },
                 ]}
@@ -762,7 +762,7 @@ function CalendarImportDialog({
                   </Button>
                   {merkliste.length > 0 ? (
                     <Button type="button" size="sm" variant="quiet" onClick={selectMerklisteSeries}>
-                      Aus Merkliste
+                      Aus „Serien“
                     </Button>
                   ) : null}
                   <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedSeries([])}>
@@ -945,7 +945,7 @@ function FeedEntryDialog({
                 onOpenSeries(matched.id)
               }}
             >
-              Zur Serie in der Merkliste
+              Zur Serie
             </Button>
           ) : (
             <Button
@@ -956,7 +956,7 @@ function FeedEntryDialog({
                 onClose()
               }}
             >
-              Auf die Merkliste
+              Zu meinen Serien
             </Button>
           )}
           {feed.fields.link && targetUrl ? (
@@ -1211,8 +1211,9 @@ export function CalendarPanel() {
           const isToday = ymd === today
           return (
             <section key={ymd} aria-label={dayLong(ymd)} className={`flex min-w-0 flex-col gap-[8px] border-t pt-[10px] ${isToday ? 'border-ink' : 'border-line'} md:min-h-[200px]`}>
-              <div className="flex items-baseline justify-between gap-[8px]">
-                <h3 className={`m-0 text-small ${isToday ? 'font-semibold text-ink' : 'font-medium text-prose'}`}>
+              <div className="flex items-center justify-between gap-[8px]">
+                <h3 className={`m-0 flex items-center text-small ${isToday ? 'font-semibold text-ink' : 'font-medium text-prose'}`}>
+                  {isToday ? <ShapeMark shape="cookie9" tint="bg-ink" className="mr-[7px] size-[14px]" /> : null}
                   {dayHeading(ymd)}
                   {isToday ? <span className="ml-[6px] text-micro font-normal text-muted">heute</span> : null}
                 </h3>
@@ -1220,7 +1221,7 @@ export function CalendarPanel() {
                   type="button"
                   aria-label={`Eintrag am ${dayLong(ymd)}`}
                   onClick={() => addOn(ymd)}
-                  className="press grid size-[24px] place-items-center rounded-nav text-muted transition-colors hover:bg-panel-soft hover:text-ink"
+                  className="press icon-shape grid size-[28px] place-items-center text-muted transition-colors hover:text-ink"
                 >
                   <svg viewBox="0 0 16 16" className="size-[14px]" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
                     <path d="M8 3.4v9.2M3.4 8h9.2" />
@@ -1238,8 +1239,7 @@ export function CalendarPanel() {
       </div>
 
       {total === 0 ? (
-        <div className="flex max-w-[36em] flex-col gap-[10px] rounded-card bg-panel-soft p-[16px]">
-          <p className="m-0 text-body font-semibold text-ink">Diese Woche ist leer.</p>
+        <EmptyState shapes={['squircle', 'cookie9', 'cookie4']} glyph={<path d="M5 7h14v12.5H5zM5 11h14M8.5 4.5V8M15.5 4.5V8M12 13.4v3.8M10.1 15.3h3.8" />} title="Diese Woche ist leer.">
           <p className="m-0 text-small leading-[1.55] text-prose">
             Tragen Sie einen Termin ein — mit Uhrzeit und, wenn Sie wollen, einer Erinnerung — geben Sie einer Serie ihren Sendetag oder importieren Sie einen Release-Kalender per Link.
           </p>
@@ -1256,7 +1256,7 @@ export function CalendarPanel() {
               Release-Kalender importieren
             </Button>
           </div>
-        </div>
+        </EmptyState>
       ) : null}
 
       <footer className="flex flex-col gap-[6px] border-t border-line pt-[12px]">

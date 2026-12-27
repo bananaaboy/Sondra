@@ -221,7 +221,7 @@ export function SeasonFilingDialog({
               {target?.episodes ? ` · ${target.episodes} Folgen` : ''}
               {target && seasonProgress(target).watched ? ` · ${seasonProgress(target).watched} gesehen` : ''}
             </p>
-            {title && !chosen ? <p className="text-small text-prose">Kommt neu auf die Merkliste.</p> : null}
+            {title && !chosen ? <p className="text-small text-prose">Kommt neu zu Ihren Serien.</p> : null}
             {chosen && !target ? <p className="text-small text-prose">Die Staffel kommt neu dazu.</p> : null}
           </div>
           {path ? <FolderTree path={path} count={picked.length} unit={picked.length === 1 ? unit : units} /> : null}
@@ -246,7 +246,7 @@ export function SeasonFilingDialog({
               disabled={locked}
             />
             {suggestions.length > 0 ? (
-              <div role="group" aria-label="Serien der Merkliste" className="flex flex-wrap gap-[8px]">
+              <div role="group" aria-label="Ihre Serien" className="flex flex-wrap gap-[8px]">
                 {suggestions.map((item) => {
                   const on = item.id === chosenId
                   return (

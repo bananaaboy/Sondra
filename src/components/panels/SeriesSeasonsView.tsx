@@ -19,7 +19,7 @@ import {
   type StudioPlaylistItem,
   type StudioSeasonTab,
 } from '../../lib/studio'
-import { ShapeMark } from '../ShapeArt'
+import { Loading, ShapeMark } from '../ShapeArt'
 import { Button, Card, Notice } from '../ui/primitives'
 import type { AniworldLanguagePref } from './DownloaderPanel'
 
@@ -255,11 +255,11 @@ export function SeriesSeasonsView({
         <div className="flex shrink-0 flex-wrap items-center gap-[8px]">
           {savedItem ? (
             <Button type="button" size="sm" variant="quiet" onClick={onOpenMerkliste}>
-              In Merkliste · Öffnen
+              In „Serien“ · Öffnen
             </Button>
           ) : (
             <Button type="button" size="sm" variant="quiet" onClick={onSaveToMerkliste}>
-              Auf Merkliste
+              Zu „Serien“
             </Button>
           )}
           <Button type="button" size="sm" variant="ghost" onClick={onClose} title="Serienansicht schliessen">
@@ -368,7 +368,7 @@ export function SeriesSeasonsView({
               {isOpen ? (
                 <div className="border-t border-line bg-panel-soft/60 px-[14px] py-[10px]">
                   {isLoading ? (
-                    <p className="py-[10px] text-small text-muted">Folgenliste wird geladen …</p>
+                    <Loading className="py-[8px]">Folgenliste wird geladen …</Loading>
                   ) : err ? (
                     <div className="flex flex-wrap items-center justify-between gap-[8px] py-[6px]">
                       <Notice tone="error" title="Konnte nicht geladen werden">

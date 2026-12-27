@@ -60,6 +60,7 @@ import {
   Toggle,
   TextInput,
   RowMark,
+  NumberInput,
 } from '../ui/primitives'
 import { ZipSave } from '../ZipSave'
 import { ToolHead } from '../PageHead'
@@ -1254,21 +1255,16 @@ export function ConverterPanel() {
                                 </button>
                               ))}
                             </div>
-                            <input
-                              type="number"
+                            <NumberInput
+                              bare
                               step="0.1"
                               min={0}
-                              max={duration}
+                              max={Math.max(0, Math.round(((settings.trimEndSeconds ?? duration) - 0.1) * 10) / 10)}
                               aria-label="Startzeit in Sekunden"
                               value={Math.round((settings.trimStartSeconds ?? 0) * 10) / 10}
-                              onChange={(e) => {
+                              onValue={(trimStartSeconds) => {
                                 stopAudition()
-                                const val = Number(e.target.value)
-                                if (!isNaN(val)) {
-                                  setConvert({
-                                    trimStartSeconds: Math.max(0, Math.min((settings.trimEndSeconds ?? duration) - 0.1, val)),
-                                  })
-                                }
+                                setConvert({ trimStartSeconds })
                               }}
                               className="w-[60px] rounded border border-line bg-canvas px-1 py-0.5 text-right font-mono text-micro text-ink"
                             />
@@ -1317,21 +1313,16 @@ export function ConverterPanel() {
                                 </button>
                               ))}
                             </div>
-                            <input
-                              type="number"
+                            <NumberInput
+                              bare
                               step="0.1"
-                              min={0}
+                              min={Math.round(((settings.trimStartSeconds ?? 0) + 0.1) * 10) / 10}
                               max={duration}
                               aria-label="Endzeit in Sekunden"
                               value={Math.round((settings.trimEndSeconds ?? duration) * 10) / 10}
-                              onChange={(e) => {
+                              onValue={(trimEndSeconds) => {
                                 stopAudition()
-                                const val = Number(e.target.value)
-                                if (!isNaN(val)) {
-                                  setConvert({
-                                    trimEndSeconds: Math.min(duration, Math.max((settings.trimStartSeconds ?? 0) + 0.1, val)),
-                                  })
-                                }
+                                setConvert({ trimEndSeconds })
                               }}
                               className="w-[60px] rounded border border-line bg-canvas px-1 py-0.5 text-right font-mono text-micro text-ink"
                             />

@@ -117,7 +117,7 @@ export function PatternPad({
   })
 
   return (
-    <div className="flex flex-col items-center gap-[14px]" data-pattern-pad>
+    <div className="flex w-full flex-col items-center gap-[14px]" data-pattern-pad>
       <div
         key={shakes}
         ref={pad}
@@ -128,7 +128,7 @@ export function PatternPad({
         onPointerUp={up}
         onPointerCancel={() => ((stroke.current = null), drawTail(null), onChange(''))}
         onContextMenu={(event) => event.preventDefault()}
-        className={`relative size-[276px] max-w-full select-none ${shakes ? 'pin-shake' : ''} ${off ? 'opacity-60' : ''}`}
+        className={`pin-pattern relative aspect-square select-none ${shakes ? 'pin-shake' : ''} ${off ? 'opacity-60' : ''}`}
         style={{ touchAction: 'none' }}
       >
         <svg viewBox="0 0 300 300" aria-hidden className="pointer-events-none absolute inset-0 size-full text-ink" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
@@ -149,12 +149,12 @@ export function PatternPad({
               data-dot={dot}
               // A press with a pointer is the pad's; this is a screen reader or the keyboard.
               onClick={(event) => event.detail === 0 && take(extendPattern(path.current, dot))}
-              className="absolute grid size-[64px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-nav"
+              className="absolute grid size-[23%] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-nav"
               style={{ left: `${place.x / 3}%`, top: `${place.y / 3}%` }}
             >
               <span
                 aria-hidden
-                className={`shape-morph block ${on ? `size-[34px] bg-ink ${opening ? 'pin-open' : ''}` : 'size-[20px] bg-faint'}`}
+                className={`shape-morph block ${on ? `size-[54%] bg-ink ${opening ? 'pin-open' : ''}` : 'size-[32%] bg-faint'}`}
                 style={{ clipPath: shapePath(on ? filledShape(index) : 'squircle') }}
               />
             </button>

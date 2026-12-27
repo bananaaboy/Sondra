@@ -33,6 +33,20 @@ wie Zahlen berichtet werden, nicht in die Wörter auf der Tür.**
 
 Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
 
+- **„Merkliste“ heisst seit dem 27.12.2026 überall „Serien“** (1.3.16, Wunsch: „merkliste heisst ab sofort serien“).
+  Jedes sichtbare Wort: Reiter, Texte, Meldungen, Widgets, Kurzbefehl, Setup, Anytype-Seite. **Innen bleibt der alte
+  Name** — `MerklistePanel`, `lib/merkliste.ts`, `sondra:saved_links`, `data-merk-…`, die Datei in Drive
+  (`Sondra/Merkliste/Sondra-Merkliste.sqlite`, sonst fänden sich ältere Geräte nicht), die Endung `.sondra-liste` — und in
+  dieser Datei steht er noch, wo sie das Innere beschreibt. Die Adresse ist `#serien`; `#merkliste` führt weiter dorthin
+  (`formerSlug` in `panelMeta.tsx`, `renameAddress` in `usePanelRoute.ts`). Ein neuer Text sagt nie „Merkliste“; das
+  Szenario „serien“ sucht danach.
+- **Nichts Lesbares auf der Platte** (stehende Ansage vom 27.12.2026: „ab jetzt jedes feature … so sicher wie möglich …
+  also keine rohe daten auf der festplatte, verschlüsselt“). Jede neue Funktion — Website, Windows, Android — fragt
+  zuerst: was legt sie ab, und wer kann es lesen? `localStorage` ist von selbst versiegelt; IndexedDB über
+  `sealJson`/`sealBytes`; in der Windows-App Dateien nur über `files.mjs`; in Android über `DeviceKey.write`,
+  Vergängliches über `Fleeting`, Einstellungen über `SealedPreferences`. **Auch der Zwischenspeicher des Browsers ist
+  Platte:** Fremdes, das etwas über die Person sagt, wird mit `cache: 'no-store'` geholt. Was seiner Natur nach lesbar
+  bleibt (eine Datei in Downloads, der Arbeitsordner von yt-dlp), sagt die Seite.
 - **Keine Karten, kein Schatten auf dem Blatt — aber gerundet.** Abschnitte
   trennt eine Linie und Luft. Rundung nur über die Tokens: `rounded-card`
   (16 px) für Blöcke, Kacheln, Popover; `rounded-nav` (10 px) für Knöpfe und
@@ -84,7 +98,10 @@ Das Wenige, was hier stehen muss, weil es jeden Edit betrifft:
   Kacheln je ein Bild aus drei Formen mit Symbol (`TileArt`, `MEDIA_SIGNS`), die
   Werkzeuge ein Zeichen je Gruppe (`TouchMark`, `GROUP_SHAPE`), das unter dem
   Zeiger seine Form annimmt; keine Ringe mehr, die Tönung gibt die Kante. Die
-  Studio-Szenen aus `StartArt.tsx` stehen nur noch in der Galerie (`SCENES`).
+  Studio-Szenen aus `StartArt.tsx` stehen nur noch in der Galerie (`SCENES`). **Seit dem 27.12.2026 (1.3.16) sind die
+  Formen die Seite** („das Startscreen schöner … überall beim Screen“; DESIGN.md, „Die Formen sind die Seite“): der
+  Einstieg auf einem Feld grosser Formen, die Kacheln mit halb so grossen Bildern, „Serien“ mit dem Cover der nächsten
+  Serie, jede Werkzeuggruppe mit ihrem Bild, der Rest als letzte Kachel (`data-more-tools`) statt einer Zeile.
 - **Die Seite nutzt die ganze Breite** (2.12.2026, 1.2.10: „überall 100 %
   width“): `shell` hat keine Obergrenze mehr, nur einen Rand, der mitwächst
   (`clamp(16px, 2.5vw, 48px)`). Die Breite gehört dem Inhalt, der sie tragen
@@ -2133,9 +2150,37 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   jetzt laden“ mit Fortschritt und Fehler und ein Satz statt stummer Knöpfe bei null Pads im Zerschneiden. Er
   scrollt den Knopf zuerst ins Bild und wartet, bis die Seite ruht: vorher meldete er Kacheln als verdeckt, die nur gerade
   rollten (`.hover-still`). Lässt sich ein Kapitel nicht öffnen, sind im Leser Zoom, „Automatisch“, „Bild“ und „Merken“
-  ausgegraut (`disabled={!pages}`), ebenso im Zerschneiden der letzte Block der Song-Kette, der nie weggeht (beides nach dem
-  Release, also erst auf der Website). Gedrückt wird nur, was obenauf liegt (`ON_TOP`: Fenster, Leser). **Nicht
+  ausgegraut (`disabled={!pages}`), ebenso im Zerschneiden der letzte Block der Song-Kette, der nie weggeht (seit 1.3.16). Gedrückt wird nur, was obenauf liegt (`ON_TOP`: Fenster, Leser). **Nicht
   gelaufen:** gegen das echte Comick (nur Nachbau nach Mihons Tracker), auf einem Telefon, gegen echtes Google.
+- **1.3.16** (27.12.2026; Szenarien „laden-handy“, „sperre-groessen“, „cover“, „serien“, „profile“; `verify:security`,
+  `verify:drive`, `verify:drive-read`; Wunsch: Sperre überall responsive, „Serien“, der Absturz beim Herunterladen auf
+  Android, nichts Lesbares auf der Platte, Namen von Profilen, die Startseite und das Design): **Der Absturz auf Android**
+  kam von R8: Python und FFmpeg werden mit commons-compress entpackt, das seine Zip-Klassen mit `newInstance()` baut; R8
+  sah niemanden die Konstruktoren rufen, nahm sie weg, und der erste Download beendete die App mit einem `Error`, den
+  niemand fing — in jeder Fassung bis 1.3.15. Die Keep-Regel steht in `proguard-rules.pro`, `YtDlp.java` fängt auch
+  `Throwable`, und **`LadeProbe` geht den ganzen Weg bei jedem Bau auf dem Emulator, mit der Release-APK**: entpacken,
+  nachsehen, laden, zu MP3 machen, ein HLS zusammensetzen, ablegen. Eine Prüfung ohne R8 hätte es nie gesehen. Geladen
+  wird in einem Vordergrunddienst (`LoadService`), sonst hält Android es an, sobald das Handy weggelegt wird; die Seite
+  zeigt nur, wie es steht (`lib/phoneDownload.ts`: die Aufträge gehören dem Modul, wer wartet, fragt auch nach, weil eine
+  Meldung verloren gehen kann). Die Seite der App ist die Website, also auch die einer alten App: vor 1.3.16 wird sie
+  nicht mehr nach yt-dlp gefragt (`PHONE_OUTDATED`), sondern sagt, dass sie zu aktualisieren ist.
+  **Die Sperre auf jeder Grösse** (`--lock-*` in `theme.css`, `PinPad`, `PatternPad`, `LockScreen`): gemessen an Breite
+  und Höhe, quer steht das Feld neben dem Text. **Namen und Zahlen lassen sich leeren** (`NameInput`, `NumberInput` in
+  `ui/primitives.tsx`, `useDraft`): das Feld hält, was getippt wird, auch nichts; gespeichert wird erst ein Name, und ein
+  leer verlassenes Feld zeigt wieder den alten. Nie `value={name || 'Vorgabe'}` an ein Feld. **Nichts Lesbares:** Android —
+  Seiten eines Kapitels, CBZ und Cover im Cache (`Fleeting`: AES-CTR mit einem Schlüssel, der nur im Speicher lebt, wahlfrei
+  lesbar für den Upload), Einstellungen der Quellen und ihrer Erweiterungen (`SondraApp.getSharedPreferences` →
+  `SealedPreferences`; Androids lesbare XML wird einmal übernommen und gelöscht), kein Netz-Cache auf der Platte mehr,
+  und lehnt der Keystore ab, bleibt etwas im Speicher statt lesbar in der Datei. `WidgetProbe` prüft es auf dem Emulator.
+  Windows — fremde Bilder gehen über den eigenen Server (`desktop/pictures.mjs`: `onBeforeRequest` lenkt jede
+  https-Bildanfrage auf `/api/bild` mit einem Schlüssel je Start, `no-store`; mit Electron 44 gemessen: vorher lag die
+  Adresse jedes Covers in `Cache_Data`, danach nichts); der alte Zwischenspeicher wird einmal geleert, in Android ebenso.
+  Überall — Antworten von Google Drive holt die Seite und der Service Worker mit `no-store` (gemessen in Chromium: ein
+  gewöhnliches `fetch` liegt lesbar auf der Platte, auch bei `max-age=0`), Cover von anderen Adressen ebenso und behalten
+  sie versiegelt neben denen von „Lesen“ (`held` in `CoverImage.tsx`), so stehen sie auch ohne Netz da. **Grenze:** ein
+  Rechner, der seine Bilder nicht lesen lässt (kein CORS), wird im Browser weiter als gewöhnliches Bild gezeigt, und das
+  behält der Browser. **Design:** DESIGN.md, „Die Formen sind die Seite“ (`ShapeField`, `EmptyState`, `ShapeLoader`,
+  `shapeFor`, `icon-shape`). **Nicht gelaufen:** auf einem Telefon, gegen echtes Google.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei
@@ -2328,7 +2373,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Pipe in Stücken liefert, werden gesammelt, bis sie ganz sind. Ausschalten
   schliesst die Pipe; Discord nimmt den Status dann selbst weg. `npm run
   verify:discord` spielt das gegen eine nachgebaute Pipe durch.
-- **Merkliste** (`#merkliste`, `MerklistePanel.tsx`, Daten in
+- **Serien** (bis 1.3.15 „Merkliste“; `#serien`, `MerklistePanel.tsx`, Daten in
   `lib/merkliste.ts`): ein Speicher für den Tab und „Merken“ im
   Herunterladen (`useMerkliste`, `localStorage` `sondra:saved_links`,
   Projektdatei unter `merkliste`). „Folge n laden“ legt den Eintrag mit

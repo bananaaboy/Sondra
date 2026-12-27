@@ -12,6 +12,10 @@
  * on what is locked; on the right the slots of `PinPad`. On a phone the same, stacked, with the picture small. The
  * right PIN spins the shapes open and lifts the screen away before Sondra loads behind it.
  *
+ * 1.3.16: laid out by the room it has, not by the kind of screen (`.lock*` in `theme.css`): stacked where it is narrow,
+ * picture and entry side by side where it is wide, words left and keys right on a phone held sideways — every size
+ * without a cut edge, down to 320 × 568 and up to a large desk.
+ *
  * 1.3.9: also in the place of a locked tab (`inline`, `VaultGate.tsx`), and for a pattern (`PatternPad`) or a face.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
@@ -27,7 +31,7 @@ import { Button } from './ui/primitives'
 function forgottenParts(settings: VaultSettings | null): string {
   const has = (area: VaultArea) => settings?.scope === 'all' || Boolean(settings?.areas.includes(area))
   return [
-    ...(has('lists') ? ['Merkliste, „Lesen“ und Kalender'] : []),
+    ...(has('lists') ? ['Ihre Serien, „Lesen“ und Kalender'] : []),
     ...(has('gallery') ? ['die Bilder der Galerie'] : ['einzeln gesperrte Ordner der Galerie']),
     ...(has('player') ? ['die Stellen im Player'] : []),
     ...(has('downloads') ? ['den Download-Verlauf'] : []),
@@ -144,38 +148,32 @@ export function LockScreen({ onOpen, inline = false, what, state, ask = true }: 
   const Heading = inline ? 'h2' : 'h1'
   return (
     <Frame
-      className={`grid place-items-center text-ink ${
+      className={`lock text-ink ${
         inline
-          ? 'py-[clamp(20px,6vh,64px)]'
-          : 'min-h-dvh bg-canvas pb-[max(32px,var(--edge-bottom))] pl-[max(20px,var(--edge-left))] pr-[max(20px,var(--edge-right))] pt-[max(32px,var(--edge-top))]'
+          ? 'lock-inline'
+          : 'bg-canvas pb-[max(20px,var(--edge-bottom))] pl-[max(16px,var(--edge-left))] pr-[max(16px,var(--edge-right))] pt-[max(20px,var(--edge-top))]'
       } ${opening ? 'lock-away' : ''}`}
       data-sperre={inline ? 'tabs' : 'all'}
       aria-label={inline ? `${what ?? 'Dieser Teil'} ist gesperrt` : undefined}
     >
-      <div className={desk ? 'grid w-full max-w-[920px] grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-[clamp(32px,6vw,96px)]' : 'flex w-full max-w-[360px] flex-col items-center gap-[28px] text-center'}>
-        {desk ? (
-          <div className="rise flex flex-col gap-[44px]">
-            <LockArt step={pin.length} opening={opening} wrong={wrong && !pin} size={260} />
-            <div className="flex flex-col gap-[10px]">
-              <p className="m-0 font-wordmark text-[44px] leading-none">Sondra</p>
-              <p className="m-0 max-w-[30ch] text-body text-prose">
-                {inline ? `${what ?? 'Dieser Teil'} ist gesperrt. ` : ''}{state ?? 'Was Sondra sich merkt, liegt verschlüsselt auf diesem Gerät.'} Erst {words.the} öffnet {inline ? 'alles Gesperrte' : 'Sondra'}.
-              </p>
-            </div>
+      <div className="lock-sheet">
+        <div className="lock-side rise">
+          <LockArt step={pin.length} opening={opening} wrong={wrong && !pin} />
+          <div className="lock-brand">
+            <p className={`lock-mark m-0 font-wordmark leading-none ${inline ? 'lock-wide' : ''}`}>Sondra</p>
+            {inline ? <p className="lock-narrow m-0 text-body text-prose">{what ?? 'Dieser Teil'} ist gesperrt.</p> : null}
+            <p className="lock-wide m-0 max-w-[30ch] text-body text-prose">
+              {inline ? `${what ?? 'Dieser Teil'} ist gesperrt. ` : ''}{state ?? 'Was Sondra sich merkt, liegt verschlüsselt auf diesem Gerät.'} Erst {words.the} öffnet {inline ? 'alles Gesperrte' : 'Sondra'}.
+            </p>
           </div>
-        ) : null}
+        </div>
 
-        <div className={desk ? 'flex flex-col items-center gap-[28px] text-center' : 'contents'}>
-          <div className="rise flex flex-col items-center gap-[10px]">
-            {desk ? null : (
-              <>
-                <LockArt step={pin.length} opening={opening} wrong={wrong && !pin} size={72} />
-                {inline ? <p className="m-0 text-body text-prose">{what ?? 'Dieser Teil'} ist gesperrt.</p> : <p className="m-0 font-wordmark text-[34px] leading-none">Sondra</p>}
-              </>
-            )}
+        <div className="lock-way">
+          <div className="lock-head rise">
             <Heading className="m-0 text-subheading font-semibold">{heading}</Heading>
             {desk && digits && !forgetting ? <p className="m-0 text-small text-prose">Tippen Sie einfach los.</p> : null}
           </div>
+          <div className="lock-entry">
         {forgetting ? (
           <div className="rise flex flex-col gap-[14px] text-left">
             <p className="m-0 text-body text-prose">
@@ -197,7 +195,7 @@ export function LockScreen({ onOpen, inline = false, what, state, ask = true }: 
             </div>
           </div>
         ) : method === 'pattern' ? (
-          <div className="flex flex-col items-center gap-[10px]">
+          <div className="flex w-full flex-col items-center gap-[10px]">
             <PatternPad
               value={pin}
               onChange={(next) => {
@@ -239,7 +237,7 @@ export function LockScreen({ onOpen, inline = false, what, state, ask = true }: 
               event.preventDefault()
               void tryPin(pin)
             }}
-            className="flex w-full flex-col gap-[12px]"
+            className="flex w-full max-w-[380px] flex-col gap-[12px]"
           >
             <input
               ref={field}
@@ -263,9 +261,10 @@ export function LockScreen({ onOpen, inline = false, what, state, ask = true }: 
             ) : null}
           </form>
         )}
+          </div>
 
         {!forgetting ? (
-          <div className="flex min-h-[44px] flex-col items-center gap-[6px]">
+          <div className="lock-said">
             {problem ? (
               <p role="alert" className="rise m-0 text-small font-semibold text-ink">
                 {problem}
@@ -278,7 +277,7 @@ export function LockScreen({ onOpen, inline = false, what, state, ask = true }: 
         ) : null}
 
         {!forgetting ? (
-          <button type="button" onClick={() => setForgetting(true)} className="press text-small text-prose underline underline-offset-[3px] hover:text-ink">
+          <button type="button" onClick={() => setForgetting(true)} className="lock-forgot press text-small text-prose underline underline-offset-[3px] hover:text-ink">
             {words.forgot}
           </button>
         ) : null}
@@ -293,14 +292,14 @@ export function LockScreen({ onOpen, inline = false, what, state, ask = true }: 
  * step and its own turn, so they never line up — with the lock in the middle. Wrong: they pull into gems for a moment;
  * right: they spin open.
  */
-export function LockArt({ step, opening, wrong, size }: { step: number; opening: boolean; wrong: boolean; size: number }) {
+export function LockArt({ step, opening, wrong, size }: { step: number; opening: boolean; wrong: boolean; /** Pixels; without it as large as the lock around it wants (`--lock-art`). */ size?: number }) {
   const layers = [
     { scale: 1, offset: 0, turn: 18, tint: 'bg-panel-soft' },
     { scale: 0.74, offset: 3, turn: -27, tint: 'bg-panel-mid' },
     { scale: 0.46, offset: 6, turn: 41, tint: 'bg-ink' },
   ]
   return (
-    <span aria-hidden className="relative grid place-items-center" style={{ width: size, height: size }}>
+    <span aria-hidden className="lock-art relative grid aspect-square shrink-0 place-items-center" style={size === undefined ? undefined : { width: size }}>
       {layers.map((layer, index) => {
         const shape = wrong ? 'gem' : ART_STEPS[(step + layer.offset) % ART_STEPS.length]
         const turn = opening ? layer.turn * step + 180 * (index % 2 ? -1 : 1) : layer.turn * step
@@ -310,8 +309,8 @@ export function LockArt({ step, opening, wrong, size }: { step: number; opening:
             className={`shape-morph absolute ${layer.tint}`}
             style={
               {
-                width: size * layer.scale,
-                height: size * layer.scale,
+                width: `${layer.scale * 100}%`,
+                height: `${layer.scale * 100}%`,
                 clipPath: shapePath(shape),
                 transform: `rotate(${turn}deg) scale(${opening ? 1.12 : 1})`,
               } as CSSProperties
@@ -321,14 +320,12 @@ export function LockArt({ step, opening, wrong, size }: { step: number; opening:
       })}
       <svg
         viewBox="0 0 24 24"
-        width={Math.max(14, Math.round(size * 0.13))}
-        height={Math.max(14, Math.round(size * 0.13))}
         fill="none"
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="relative text-on-ink"
+        className="relative w-[max(13%,14px)] text-on-ink"
       >
         <rect x="5" y="10.5" width="14" height="10" rx="3" />
         <path d={opening ? 'M8.5 10.5V7a3.5 3.5 0 0 1 7 0' : 'M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5'} />

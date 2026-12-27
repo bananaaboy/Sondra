@@ -147,7 +147,7 @@ export function CoverTarget({ item, open, onClose, onDone }: { item: GalleryItem
       const cover = await coverFromGallery(item)
       if (target.kind === 'lesen') setSeriesPrefs(target.title, { cover, coverFrame: undefined })
       else updateMerkItem(target.id, { cover, coverFrame: undefined })
-      onDone(`Ist jetzt das Cover von „${target.name}“ (${target.kind === 'lesen' ? 'Lesen' : 'Merkliste'}).`)
+      onDone(`Ist jetzt das Cover von „${target.name}“ (${target.kind === 'lesen' ? 'Lesen' : 'Serien'}).`)
       onClose()
     } catch {
       setProblem('Dieses Bild liess sich nicht als Cover übernehmen.')
@@ -184,10 +184,10 @@ export function CoverTarget({ item, open, onClose, onDone }: { item: GalleryItem
             </ul>
           )}
         </section>
-        <section aria-label="Merkliste" className="flex flex-col gap-[4px] border-t border-line pt-[10px]">
-          <h3 className="m-0 text-small font-semibold text-prose">Merkliste</h3>
+        <section aria-label="Serien" className="flex flex-col gap-[4px] border-t border-line pt-[10px]">
+          <h3 className="m-0 text-small font-semibold text-prose">Serien</h3>
           {merkShown.length === 0 ? (
-            <p className="m-0 text-small text-prose">{merk.length === 0 ? 'Die Merkliste ist leer.' : 'Nichts gefunden.'}</p>
+            <p className="m-0 text-small text-prose">{merk.length === 0 ? 'Noch keine Serien.' : 'Nichts gefunden.'}</p>
           ) : (
             <ul className="m-0 flex max-h-[30vh] list-none flex-col overflow-y-auto p-0">
               {merkShown.map((entry) => (

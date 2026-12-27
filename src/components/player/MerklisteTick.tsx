@@ -104,7 +104,7 @@ export function MerklisteTick({
   const mine = ticked?.key === key
   return (
     <p role="status" className="flex flex-wrap items-baseline gap-x-[10px] gap-y-[4px] text-small text-prose">
-      <span className="font-semibold text-ink">Merkliste</span>
+      <span className="font-semibold text-ink">Serien</span>
       <button type="button" onClick={open} className={linkClass}>
         {match.item.title}
       </button>

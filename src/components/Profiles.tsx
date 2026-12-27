@@ -29,7 +29,7 @@ import { shapePath, type ShapeName } from '../lib/shapes'
 import { unlock, vaultSet, privateHidden } from '../lib/vault'
 import { MenuItem, MoreMenu } from './MerkParts'
 import { openSettings } from './Settings'
-import { Button, Dialog, TextInput, Toggle } from './ui/primitives'
+import { Button, Dialog, NameInput, TextInput, Toggle } from './ui/primitives'
 import { useVault } from '../lib/useVault'
 import { Locked } from './VaultGate'
 import { SecretEntry } from './SecretEntry'
@@ -272,12 +272,12 @@ function SeriesPicker({ profile, part, onClose }: { profile: Profile; part: Prof
       return next
     })
   return (
-    <Dialog open onClose={onClose} title={`${part === 'merk' ? 'Merkliste' : '„Lesen“'} in „${profile.name}“`} size="md">
+    <Dialog open onClose={onClose} title={`${part === 'merk' ? '„Serien“' : '„Lesen“'} in „${profile.name}“`} size="md">
       <div className="flex flex-col gap-[12px]" data-profile-picker={part}>
         <p className="m-0 text-small text-prose">
           {all.length === 0
             ? part === 'merk'
-              ? 'Die Merkliste ist noch leer.'
+              ? 'Sie haben noch keine Serien.'
               : 'Öffnen Sie „Lesen“ einmal, dann stehen die Serien hier.'
             : 'Angehakt heisst: in diesem Profil zu sehen. Mehrere auf einmal, dann „Übernehmen“.'}
         </p>
@@ -336,7 +336,7 @@ function SeriesPicker({ profile, part, onClose }: { profile: Profile; part: Prof
 function PartEditor({ profile, part }: { profile: Profile; part: ProfilePart }) {
   const [picking, setPicking] = useState(false)
   const scope = profile[part]
-  const title = part === 'merk' ? 'Merkliste' : 'Lesen'
+  const title = part === 'merk' ? 'Serien' : 'Lesen'
   const total = part === 'merk' ? merkItems().length : new Set(lesenTitles()).size
   const count =
     scope.mode === 'all'
@@ -428,7 +428,7 @@ function ProfileParts() {
     <div className="flex flex-col gap-[18px]" data-profile-settings>
       <div className="flex flex-col gap-[12px]">
         <p className="m-0 text-small text-prose">
-          Ein Profil zeigt in Merkliste und „Lesen“ nur, was Sie ihm geben — etwa „Schule“ ohne die Serien, die dort niemand sehen soll. Die Profile reisen mit Google Drive auf Ihre anderen Geräte;
+          Ein Profil zeigt in „Serien“ und „Lesen“ nur, was Sie ihm geben — etwa „Schule“ ohne das, was dort niemand sehen soll. Die Profile reisen mit Google Drive auf Ihre anderen Geräte;
           welches gilt, wählt jedes Gerät selbst.
         </p>
         <ul className="m-0 flex list-none flex-col gap-[2px] p-0" aria-label="Profile">
@@ -445,7 +445,7 @@ function ProfileParts() {
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-small font-semibold text-ink">{entry.name}</span>
                   <span className="truncate text-small text-prose">
-                    {entry.id === MAIN ? 'Hauptprofil · zeigt alles' : `${MODES.find((mode) => mode.value === entry.merk.mode)?.label} in der Merkliste · ${MODES.find((mode) => mode.value === entry.lesen.mode)?.label} in „Lesen“`}
+                    {entry.id === MAIN ? 'Hauptprofil · zeigt alles' : `${MODES.find((mode) => mode.value === entry.merk.mode)?.label} in „Serien“ · ${MODES.find((mode) => mode.value === entry.lesen.mode)?.label} in „Lesen“`}
                     {entry.id === active.id ? ' · auf diesem Gerät' : ''}
                   </span>
                 </span>
@@ -475,11 +475,12 @@ function ProfileParts() {
       <div className="flex flex-col gap-[14px] border-t border-rule/60 pt-[16px]" data-profile-edit={profile.id}>
         <div className="flex flex-wrap items-center gap-[10px]">
           <ProfileMark shape={profile.shape} on size={34} />
-          <TextInput
+          <NameInput
+            key={profile.id}
             value={profile.name}
-            onChange={(event) => updateProfile(profile.id, { name: event.target.value })}
+            onValue={(name) => updateProfile(profile.id, { name })}
             aria-label="Name des Profils"
-            className="min-w-0 flex-1 font-sans sm:max-w-[280px]"
+            className="min-w-0 flex-1 sm:max-w-[280px]"
             maxLength={40}
           />
           {profile.id === active.id ? (

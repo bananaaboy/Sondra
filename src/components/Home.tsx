@@ -20,17 +20,24 @@
  * every tile carries its sign in a shape that slides into its own when touched
  * (`TouchMark`), the groups their shape before the heading. Still until
  * touched — nothing on this page moves on its own.
+ *
+ * 1.3.16 („das Startscreen schöner … das neue Design viel viel mehr … nicht nur in einer Stelle, sondern überall“): the
+ * shapes are the page now, not a sign on it. The way in stands on a field of large ones that run out of its edge; each
+ * of the six tiles has its three shapes the size of half the tile, hanging out of its corner; every group of tools
+ * begins with its own picture — beside its tiles at a desk, above them on a phone — and every tool wears its group's
+ * shape. What a group still holds is a tile like the others, with the number in the shape.
  */
 
 import { later } from '../lib/later'
 import { WrappedBanner } from './wrapped/WrappedHost'
-import { useMerkView } from '../lib/profiles'
+import { useCoversShown, useMerkView } from '../lib/profiles'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { haptic } from '../lib/haptics'
 import { lessMotion } from '../lib/snow'
 import { ART_STEPS, shapePath, type ShapeName } from '../lib/shapes'
-import { ShapeMark, TouchMark } from './ShapeArt'
+import { ShapeField, ShapeMark, TouchMark } from './ShapeArt'
+import { CoverImage } from './CoverImage'
 import { Mark } from './AppShell'
 import { useShallow } from 'zustand/shallow'
 
@@ -38,7 +45,7 @@ import { useFilePicker, useIngestFiles, useProjectPicker } from '../hooks/useIng
 import { GROUP_LABEL, START_FILTERS as FILTERS, actionsFor, searchActions, startGroups, type ToolAction, type ToolGroup } from '../lib/actions'
 import { itemsOn, todayYmd, useCalendar } from '../lib/calendar'
 import { formatBytes, formatDuration } from '../lib/format'
-import { requestOpenSeries } from '../lib/merkliste'
+import { requestOpenSeries, type CoverFrame } from '../lib/merkliste'
 import { stagger } from '../lib/motion'
 import { saveProjectFile } from '../lib/project'
 import { KIND_LABEL, useActiveAsset, useSession, type PanelId } from '../state/store'
@@ -68,6 +75,30 @@ const GROUP_SHAPE: Record<ToolGroup, ShapeName> = {
   video: 'cookie9',
   bild: 'clover',
   musik: 'burst',
+}
+
+/** The sign in the middle of a group's picture, and one line on what is in it. */
+const GROUP_FACE: Record<ToolGroup, { glyph: ReactNode; line: string; outer: ShapeName }> = {
+  holen: { outer: 'cookie7', line: 'Von einer Adresse, aus einem Ordner', glyph: <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" /> },
+  ton: { outer: 'cookie7', line: 'Schneiden, säubern, mischen, abschreiben', glyph: <path d="M4 12h2l2.2-5.5L12 18l3-9 2 3h3" /> },
+  video: { outer: 'clover', line: 'Ansehen, aufnehmen, schneiden, beschriften', glyph: <path d="M4.5 7h9.5a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H4.5A1.5 1.5 0 0 1 3 15.5v-7A1.5 1.5 0 0 1 4.5 7zM15.5 11l5-2.8v7.6l-5-2.8" /> },
+  bild: { outer: 'cookie5', line: 'Grösse, Format, Ausschnitt und Farbe', glyph: <path d="M4.5 17.5l4.5-5 3.5 3.5 2.5-2.5 4.5 4M5.5 5.5h13a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM15 9.5h.1" /> },
+  musik: { outer: 'gem', line: 'Tonart, Tempo, Spuren und Beats', glyph: <path d="M9.5 17.5V6.5l9-2v11M9.5 17.5a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0zM18.5 15.5a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0z" /> },
+}
+
+/** A group's picture: its shape large behind, once more in ink with the sign. Two sizes: above the tiles, beside them. */
+function GroupArt({ group }: { group: ToolGroup }) {
+  const face = GROUP_FACE[group]
+  return (
+    <span aria-hidden className="relative grid size-[64px] shrink-0 place-items-center lg:size-[148px]">
+      <span className="shape-in absolute inset-0 rotate-[8deg] bg-panel-soft" style={{ clipPath: shapePath(face.outer) }} />
+      <span className="shape-in absolute size-[74%] rotate-[-12deg] bg-panel-strong [animation-delay:60ms]" style={{ clipPath: shapePath(GROUP_SHAPE[group]) }} />
+      <span className="shape-in absolute size-[46%] rotate-[14deg] bg-ink [animation-delay:120ms]" style={{ clipPath: shapePath(GROUP_SHAPE[group]) }} />
+      <svg viewBox="0 0 24 24" className="relative size-[24%] text-on-ink" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        {face.glyph}
+      </svg>
+    </span>
+  )
 }
 
 /**
@@ -107,16 +138,16 @@ function Tool({
       <span className="flex items-center gap-[10px]">
         {/* A tool that needs a kind of file the session does not hold says so
             through its sign only; fading the whole tile cost legibility. The
-            sign's shape slides into its group's when the tile is touched. */}
+            sign wears its group's shape and slides on when the tile is touched. */}
         {dimmed ? (
-          <span aria-hidden className="relative grid size-[32px] shrink-0 place-items-center text-faint">
-            <span className="absolute inset-0 bg-canvas" style={{ clipPath: shapePath('squircle') }} />
+          <span aria-hidden className="relative grid size-[42px] shrink-0 place-items-center text-faint">
+            <span className="absolute inset-0 bg-canvas" style={{ clipPath: shapePath(GROUP_SHAPE[action.group]) }} />
             <span className="relative">
               <ToolIcon>{iconFor(action)}</ToolIcon>
             </span>
           </span>
         ) : (
-          <TouchMark shape={GROUP_SHAPE[action.group]} size={32} tint="bg-canvas">
+          <TouchMark rest={GROUP_SHAPE[action.group]} shape={GROUP_FACE[action.group].outer} size={42} tint="bg-canvas">
             <ToolIcon>{iconFor(action)}</ToolIcon>
           </TouchMark>
         )}
@@ -127,28 +158,45 @@ function Tool({
   )
 }
 
-function Grid({ children }: { children: ReactNode }) {
-  // More desk means more tiles visible at once, not wider ones.
-  return <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">{children}</div>
+/** What a group still holds, as its last tile: the number in the group's shape. */
+function MoreTile({ group, rest, onClick }: { group: ToolGroup; rest: number; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rise press group hover-still flex flex-col gap-[8px] rounded-card p-[12px] text-left ring-1 ring-inset ring-line transition-colors duration-[var(--dur-fast)] hover:bg-panel-soft sm:p-[14px]"
+      data-more-tools={group}
+    >
+      <span className="flex items-center gap-[10px]">
+        <TouchMark rest={GROUP_SHAPE[group]} shape={GROUP_FACE[group].outer} size={42}>
+          <span className="value text-small font-semibold">+{rest}</span>
+        </TouchMark>
+        <span className="text-small font-semibold leading-[1.25] text-ink">{rest === 1 ? 'Noch ein Werkzeug' : `Noch ${rest} Werkzeuge`}</span>
+      </span>
+      <span className="text-small leading-[1.4] text-prose">für {GROUP_LABEL[group].replace(/^Für /, '')}</span>
+    </button>
+  )
 }
 
-/** How many tiles stand in a row of `Grid` at this width — two rows of a group are shown. */
+/** `wide`: across the page (the search); else beside a group's picture, which takes a column's room at a desk. */
+function Grid({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+  // More desk means more tiles visible at once, not wider ones.
+  return (
+    <div className={`grid grid-cols-2 gap-[10px] sm:grid-cols-3 ${wide ? 'lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6' : 'xl:grid-cols-4 2xl:grid-cols-5'}`}>{children}</div>
+  )
+}
+
+/** How many tiles stand in a row of a group at this width — two rows of a group are shown. */
+const WIDTHS: [string, number][] = [
+  ['(min-width: 1536px)', 5],
+  ['(min-width: 1280px)', 4],
+  ['(min-width: 640px)', 3],
+]
 function useColumns(): number {
-  const read = () =>
-    typeof window === 'undefined'
-      ? 5
-      : window.matchMedia('(min-width: 1536px)').matches
-        ? 6
-        : window.matchMedia('(min-width: 1280px)').matches
-        ? 5
-        : window.matchMedia('(min-width: 1024px)').matches
-          ? 4
-          : window.matchMedia('(min-width: 640px)').matches
-            ? 3
-            : 2
+  const read = () => (typeof window === 'undefined' ? 4 : (WIDTHS.find(([query]) => window.matchMedia(query).matches)?.[1] ?? 2))
   const [columns, setColumns] = useState(read)
   useEffect(() => {
-    const queries = ['(min-width: 640px)', '(min-width: 1024px)', '(min-width: 1280px)', '(min-width: 1536px)'].map((q) => window.matchMedia(q))
+    const queries = WIDTHS.map(([query]) => window.matchMedia(query))
     const update = () => setColumns(read())
     queries.forEach((query) => query.addEventListener('change', update))
     return () => queries.forEach((query) => query.removeEventListener('change', update))
@@ -173,26 +221,29 @@ function UploadTrayIcon() {
 }
 
 /** The three kinds of file Sondra works on, as small shapes around the picture. */
-const SATELLITES: { shape: ShapeName; at: CSSProperties; depth: number; glyph: ReactNode; size: string }[] = [
+const SATELLITES: { shape: ShapeName; at: CSSProperties; depth: number; glyph: ReactNode; size: string; tint: string }[] = [
   {
     shape: 'gem',
     at: { left: '2%', top: '8%' },
     depth: 22,
-    size: 'size-[22%]',
+    size: 'size-[24%]',
+    tint: 'bg-ink text-on-ink',
     glyph: <path d="M9.5 17.5V6.5l9-2v11M9.5 17.5a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0zM18.5 15.5a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 0 1 4.6 0z" />,
   },
   {
     shape: 'cookie5',
     at: { right: '0%', top: '30%' },
     depth: 28,
-    size: 'size-[19%]',
+    size: 'size-[21%]',
+    tint: 'bg-panel-strong text-ink',
     glyph: <path d="M9 7.5v9l7.5-4.5z" />,
   },
   {
     shape: 'clover',
     at: { left: '10%', bottom: '2%' },
     depth: 18,
-    size: 'size-[20%]',
+    size: 'size-[23%]',
+    tint: 'bg-panel-strong text-ink',
     glyph: <path d="M4.5 17.5l4.5-5 3.5 3.5 2.5-2.5 4.5 4M5.5 5.5h13a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM15 9.5h.1" />,
   },
 ]
@@ -253,7 +304,7 @@ function WayInArt({ area, hot, small = false }: { area: RefObject<HTMLElement | 
   const squeeze = pressed ? 0.9 : hot ? 1.06 : 1
   const layers = [
     { scale: 1, depth: 4, tint: 'bg-canvas', turn: 8 },
-    { scale: 0.7, depth: 9, tint: 'bg-panel-mid', turn: -12 },
+    { scale: 0.7, depth: 9, tint: 'bg-panel-strong', turn: -12 },
     { scale: 0.44, depth: 15, tint: 'bg-ink', turn: 18 },
   ]
   return (
@@ -308,8 +359,8 @@ function WayInArt({ area, hot, small = false }: { area: RefObject<HTMLElement | 
             className="grid size-full place-items-center transition-transform duration-500 ease-[var(--ease-spring)] motion-reduce:transition-none"
             style={{ transform: `translate(calc(var(--lean-x) * ${satellite.depth}px), calc(var(--lean-y) * ${satellite.depth}px)) scale(${hot ? 1.12 : 1})` }}
           >
-            <span className="shape-morph absolute inset-0 bg-panel-mid" style={{ clipPath: shapePath(hot ? 'squircle' : satellite.shape) }} />
-            <svg viewBox="0 0 24 24" className="relative size-[46%] text-ink" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+            <span className={`shape-morph absolute inset-0 ${satellite.tint}`} style={{ clipPath: shapePath(hot ? 'squircle' : satellite.shape) }} />
+            <svg viewBox="0 0 24 24" className={`relative size-[46%] ${satellite.tint.split(' ')[1]}`} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
               {satellite.glyph}
             </svg>
           </span>
@@ -318,6 +369,17 @@ function WayInArt({ area, hot, small = false }: { area: RefObject<HTMLElement | 
     </span>
   )
 }
+
+/** The field behind the way in: large shapes out of its right edge, smaller ones between them and the words. */
+const START_FIELD = [
+  { size: 760, right: -190, top: -230, turn: 10, tint: 'bg-panel-mid', from: 'hidden sm:block' },
+  { size: 300, right: -120, top: -130, turn: 10, tint: 'bg-panel-mid', from: 'sm:hidden' },
+  { size: 250, right: 520, bottom: -150, turn: -14, tint: 'bg-panel-mid', from: 'hidden lg:block' },
+  { size: 96, right: 610, top: -34, turn: 20, tint: 'bg-canvas', from: 'hidden xl:block' },
+  { size: 74, right: 30, bottom: -22, turn: -10, tint: 'bg-panel-strong' },
+  { size: 34, right: 700, bottom: 84, turn: 12, tint: 'bg-canvas', from: 'hidden xl:block' },
+]
+const START_SHAPES: ShapeName[] = ['cookie9', 'cookie9', 'clover', 'gem', 'flower', 'cookie5']
 
 /**
  * Without a file: one block that says what Sondra does and opens a file —
@@ -369,15 +431,16 @@ function WayIn({
         setDragging(false)
         if (event.dataTransfer.files.length) void ingest(event.dataTransfer.files, 'hierher gezogen')
       }}
-      className={`grid grid-cols-[minmax(0,1fr)] items-center gap-[20px] overflow-hidden rounded-card p-[20px] transition-colors duration-[var(--dur-fast)] sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] sm:p-[28px] lg:gap-[48px] lg:py-[36px] xl:px-[48px] ${
+      className={`relative isolate grid grid-cols-[minmax(0,1fr)] items-center gap-[20px] overflow-hidden rounded-card p-[20px] transition-colors duration-[var(--dur-fast)] sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] sm:p-[28px] lg:gap-[48px] lg:py-[30px] xl:px-[56px] ${
         dragging ? 'bg-panel-mid ring-2 ring-inset ring-ink' : 'bg-panel-soft'
       }`}
     >
-      <div className="flex min-w-0 flex-col gap-[18px]">
+      <ShapeField shapes={START_SHAPES} spots={START_FIELD} />
+      <div className="flex min-w-0 flex-col gap-[20px]">
         <div className="flex flex-col gap-[10px]">
           {/* On a phone the picture stands small beside the heading; the block keeps its height. */}
           <div className="flex items-center gap-[14px]">
-            <span className="w-[76px] shrink-0 sm:hidden">
+            <span className="w-[92px] shrink-0 sm:hidden">
               <WayInArt area={block} hot={dragging} small />
             </span>
             <h2 className="display-md sm:display-lg max-w-[14em]">{dragging ? 'Loslassen zum Öffnen' : 'Ton, Video und Bilder bearbeiten'}</h2>
@@ -431,28 +494,36 @@ const MEDIA_SIGNS: Record<MediaId, { shape: ShapeName; rest: ShapeName; outer: S
 }
 
 /**
- * The picture of a tile: three shapes like the head of a part in the settings, the sign in the ink core. Touched
- * (the tile is the `group`), the layers give way on the spring — the outer turns one way, the middle the other, the
- * core slides into the tile's own shape. Still until then.
+ * The picture of a tile: three shapes hanging out of its corner, half the tile's size (1.3.16), the sign in the ink
+ * core — or, for the series one is watching, its own cover in the shape, the sign small on its edge. Touched (the tile
+ * is the `group`), the layers give way on the spring: the outer turns one way, the middle the other, the core slides
+ * into the tile's own shape. Still until then.
  */
-function TileArt({ sign }: { sign: { shape: ShapeName; rest: ShapeName; outer: ShapeName; glyph: ReactNode } }) {
+function TileArt({ sign, cover }: { sign: { shape: ShapeName; rest: ShapeName; outer: ShapeName; glyph: ReactNode }; cover?: { src: string; frame?: CoverFrame } }) {
   return (
-    <span aria-hidden className="relative grid size-[72px] shrink-0 place-items-center sm:size-[84px]">
+    <span aria-hidden className="absolute right-[-26px] top-[-26px] grid size-[150px] place-items-center sm:right-[-30px] sm:top-[-34px] sm:size-[196px]">
       <span
-        className="shape-morph absolute inset-0 rotate-[8deg] bg-canvas group-hover:rotate-[-6deg] group-hover:scale-[1.06]"
+        className="shape-morph absolute inset-0 rotate-[8deg] bg-panel-mid group-hover:rotate-[-6deg] group-hover:scale-[1.06]"
         style={{ clipPath: shapePath(sign.outer) }}
       />
       <span
-        className="shape-morph absolute size-[72%] rotate-[-12deg] bg-panel-mid group-hover:rotate-[16deg] group-hover:scale-[1.05]"
+        className="shape-morph absolute size-[70%] rotate-[-12deg] bg-canvas group-hover:rotate-[16deg] group-hover:scale-[1.05]"
         style={{ clipPath: shapePath(sign.rest), transitionDelay: '30ms' }}
       />
-      <span
-        className="shape-morph absolute size-[44%] bg-ink [clip-path:var(--core-rest)] group-hover:scale-[1.1] group-hover:[clip-path:var(--core-hover)] group-active:scale-90"
-        style={{ '--core-rest': shapePath('squircle'), '--core-hover': shapePath(sign.shape), transitionDelay: '60ms' } as CSSProperties}
-      />
-      <svg viewBox="0 0 24 24" className="relative size-[22%] text-on-ink transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-110 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-        {sign.glyph}
-      </svg>
+      {cover ? (
+        <span data-cover-tile className="shape-morph absolute size-[62%] group-hover:scale-[1.05]" style={{ clipPath: shapePath(sign.rest) }}>
+          <CoverImage src={cover.src} frame={cover.frame} />
+        </span>
+      ) : null}
+      <span className={`absolute grid place-items-center ${cover ? 'bottom-[16%] left-[10%] size-[27%]' : 'size-[42%]'}`}>
+        <span
+          className="shape-morph absolute inset-0 bg-ink [clip-path:var(--core-rest)] group-hover:scale-[1.1] group-hover:[clip-path:var(--core-hover)] group-active:scale-90"
+          style={{ '--core-rest': shapePath(sign.shape), '--core-hover': shapePath(sign.outer), transitionDelay: '60ms' } as CSSProperties}
+        />
+        <svg viewBox="0 0 24 24" className="relative size-[46%] text-on-ink transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-110 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          {sign.glyph}
+        </svg>
+      </span>
     </span>
   )
 }
@@ -474,17 +545,20 @@ function MediaTiles() {
   const calendarLine = hidden ? 'Gesperrt' : todays.length
     ? `Heute: ${todays[0].time ? `${todays[0].time} ` : ''}${todays[0].title}${todays.length > 1 ? ` und ${todays.length - 1} weitere` : ''}`
     : 'Sendetage und eigene Termine'
+  // Only a picture this device holds: a cover that lives at an address would be asked for on every start of the page.
+  const covers = useCoversShown()
+  const cover = !hidden && covers && next?.cover?.startsWith('data:') ? { src: next.cover, frame: next.coverFrame } : undefined
   const tiles: { id: MediaId & PanelId; label: string; line: string }[] = [
     {
       id: 'merkliste',
-      label: 'Merkliste',
+      label: 'Serien',
       line: hidden
         ? shut
         : next
         ? `Weiter: ${next.title} · ${positionLabel(next.season, next.episode)}`
         : list.length
           ? `${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}`
-          : 'Serien und Filme, mit Staffeln und Stand',
+          : 'Was Sie schauen, mit Staffeln und Stand',
     },
     { id: 'reader', label: 'Lesen', line: hidden ? shut : 'Manga, Manhwa und Comics aus Ihrem Ordner' },
     { id: 'player', label: 'Abspielen', line: closed.has('player') ? shut : 'Filme und Musik, mit Untertiteln' },
@@ -495,7 +569,7 @@ function MediaTiles() {
   return (
     <section aria-labelledby="start-filme" className="flex flex-col gap-[12px]">
       <h2 id="start-filme" className="flex items-center gap-[10px] text-subheading text-ink">
-        <ShapeMark shape="cookie9" tint="bg-ink" className="size-[15px]" />
+        <ShapeMark shape="cookie9" tint="bg-ink" className="size-[20px]" />
         Filme, Serien und Manga
       </h2>
       <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-3 xl:grid-cols-6">
@@ -512,17 +586,17 @@ function MediaTiles() {
                 setPanel(tile.id)
               }}
               style={stagger(index)}
-              className="rise press group hover-still relative flex min-w-0 flex-col gap-[12px] rounded-card bg-panel-soft p-[14px] text-left transition-colors duration-[var(--dur-fast)] hover:bg-panel-mid sm:p-[16px]"
+              className="rise press group hover-still relative isolate flex min-h-[190px] min-w-0 flex-col justify-end overflow-hidden rounded-card bg-panel-soft p-[14px] text-left transition-colors duration-[var(--dur-fast)] sm:min-h-[248px] sm:p-[18px]"
             >
-              <span className="relative flex items-start justify-between gap-[8px]">
-                <TileArt sign={sign} />
-                <span className="mt-[4px] text-prose opacity-0 transition-[opacity,transform] duration-[var(--dur-fast)] group-hover:translate-x-[2px] group-hover:opacity-100 group-focus-visible:opacity-100">
-                  <ArrowRight />
-                </span>
-              </span>
+              <TileArt sign={sign} cover={tile.id === 'merkliste' ? cover : undefined} />
               <span className="relative flex min-w-0 flex-col gap-[2px]">
-                <span className="text-body font-semibold leading-[1.25] text-ink">{tile.label}</span>
-                <span className="line-clamp-2 text-small leading-[1.4] text-prose" title={tile.line}>
+                <span className="flex items-center gap-[8px] text-subheading font-semibold leading-[1.25] text-ink">
+                  {tile.label}
+                  <span className="opacity-0 transition-[opacity,transform] duration-[var(--dur-fast)] group-hover:translate-x-[3px] group-hover:opacity-100 group-focus-visible:opacity-100">
+                    <ArrowRight />
+                  </span>
+                </span>
+                <span className="line-clamp-2 min-h-[2.8em] text-small leading-[1.4] text-prose" title={tile.line}>
                   {tile.line}
                 </span>
               </span>
@@ -545,7 +619,8 @@ function FileCard({ onOpen, onOpenProject }: { onOpen: () => void; onOpenProject
   const fits = actionsFor(active.kind).slice(0, 4)
 
   return (
-    <div className="flex flex-col gap-[12px] rounded-card bg-panel-soft p-[16px] sm:p-[20px]">
+    <div className="relative isolate flex flex-col gap-[12px] overflow-hidden rounded-card bg-panel-soft p-[16px] sm:p-[20px]">
+      <ShapeField shapes={['clover', 'cookie9', 'gem', 'flower']} />
       <p className="text-small text-prose">Weiter mit</p>
       {fits.length > 0 ? (
         <div className="grid gap-[8px] sm:grid-cols-2">
@@ -557,7 +632,7 @@ function FileCard({ onOpen, onOpenProject }: { onOpen: () => void; onOpenProject
               className="press group hover-still flex items-center justify-between gap-[8px] rounded-card bg-canvas px-[10px] py-[8px] text-left text-small font-medium text-ink hover:bg-panel-mid"
             >
               <span className="flex min-w-0 items-center gap-[10px]">
-                <TouchMark shape={GROUP_SHAPE[action.group]} size={32}>
+                <TouchMark rest={GROUP_SHAPE[action.group]} shape={GROUP_FACE[action.group].outer} size={38}>
                   <ToolIcon>{iconFor(action)}</ToolIcon>
                 </TouchMark>
                 <span className="truncate">{action.label}</span>
@@ -644,6 +719,10 @@ export function Home() {
       {/* -- the way in ----------------------------------------------------- */}
       {active ? (
         <section className="grid items-center gap-[24px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-[48px]">
+          <div className="flex min-w-0 items-center gap-[18px]">
+            <span className="hidden sm:block">
+              <GroupArt group={active.kind === 'image' ? 'bild' : active.kind === 'video' ? 'video' : 'ton'} />
+            </span>
           <div className="flex min-w-0 flex-col gap-[8px]">
             <h2 className="display-md">Was soll mit der Datei passieren?</h2>
             <p className="value truncate text-body text-ink">{active.name}</p>
@@ -655,6 +734,7 @@ export function Home() {
                 </>
               ) : null}
             </p>
+          </div>
           </div>
           <FileCard onOpen={picker.open} onOpenProject={projectPicker.open} />
         </section>
@@ -670,7 +750,7 @@ export function Home() {
       <section aria-labelledby="start-werkzeuge" className="flex flex-col gap-[16px]">
         <div className="flex flex-col gap-[12px] border-b border-line pb-[14px] md:flex-row md:items-center md:justify-between">
           <h2 id="start-werkzeuge" className="flex items-center gap-[10px] text-subheading text-ink">
-            <ShapeMark shape="clover" tint="bg-ink" className="size-[15px]" />
+            <ShapeMark shape="clover" tint="bg-ink" className="size-[20px]" />
             Werkzeuge
           </h2>
           <div className="flex flex-col-reverse gap-[10px] md:flex-row md:items-center">
@@ -695,7 +775,7 @@ export function Home() {
                       on ? 'bg-ink font-semibold text-on-ink' : 'bg-panel-soft text-ink hover:bg-panel-mid'
                     }`}
                   >
-                    {group === 'alle' ? null : <ShapeMark shape={GROUP_SHAPE[group]} tint={on ? 'bg-on-ink' : 'bg-ink'} className="size-[10px]" />}
+                    {group === 'alle' ? null : <ShapeMark shape={GROUP_SHAPE[group]} tint={on ? 'bg-on-ink' : 'bg-ink'} className="size-[13px]" />}
                     {group === 'alle' ? 'Alle' : GROUP_LABEL[group]}
                   </button>
                 )
@@ -735,33 +815,36 @@ export function Home() {
               „webp“, „gif“) oder mit dem, was herauskommen soll.
             </p>
           ) : (
-            <Grid>{matches.map(tile)}</Grid>
+            <Grid wide>{matches.map(tile)}</Grid>
           )
         ) : (
           groups
             .filter(({ group }) => filter === 'alle' || filter === group)
             .map(({ group, actions }) => {
-              // Two rows of each group; a chosen group, or one opened, whole.
-              const whole = filter === group || unfolded.has(group)
-              const shown = whole ? actions : actions.slice(0, columns * 2)
+              // Two rows of each group, the last place for what is left; a chosen group, or one opened, whole.
+              const whole = filter === group || unfolded.has(group) || actions.length <= columns * 2
+              const shown = whole ? actions : actions.slice(0, columns * 2 - 1)
               const rest = actions.length - shown.length
               return (
-                <section key={group} aria-labelledby={`start-${group}`} className="flex flex-col gap-[10px]">
-                  <h3 id={`start-${group}`} className="flex items-center gap-[8px] text-body font-semibold text-ink">
-                    <ShapeMark shape={GROUP_SHAPE[group]} tint="bg-ink" className="size-[12px]" />
-                    {GROUP_LABEL[group]}
-                    <span className="value text-small font-normal text-prose">{actions.length}</span>
-                  </h3>
-                  <Grid>{shown.map(tile)}</Grid>
-                  {rest > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setUnfolded((current) => new Set(current).add(group))}
-                      className="press self-start text-small text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
-                    >
-                      {rest === 1 ? 'Noch ein Werkzeug' : `Noch ${rest} Werkzeuge`} für {GROUP_LABEL[group]}
-                    </button>
-                  ) : null}
+                <section
+                  key={group}
+                  aria-labelledby={`start-${group}`}
+                  className="mt-[6px] grid grid-cols-[minmax(0,1fr)] gap-[14px] sm:mt-[14px] lg:grid-cols-[196px_minmax(0,1fr)] lg:gap-[28px]"
+                >
+                  <div className="flex items-center gap-[14px] lg:flex-col lg:items-start lg:gap-[12px]">
+                    <GroupArt group={group} />
+                    <div className="flex min-w-0 flex-col gap-[2px]">
+                      <h3 id={`start-${group}`} className="m-0 flex items-baseline gap-[8px] text-subheading font-semibold text-ink">
+                        {GROUP_LABEL[group]}
+                        <span className="value text-small font-normal text-prose">{actions.length}</span>
+                      </h3>
+                      <p className="m-0 text-small leading-[1.45] text-prose">{GROUP_FACE[group].line}</p>
+                    </div>
+                  </div>
+                  <Grid>
+                    {shown.map(tile)}
+                    {rest > 0 ? <MoreTile group={group} rest={rest} onClick={() => setUnfolded((current) => new Set(current).add(group))} /> : null}
+                  </Grid>
                 </section>
               )
             })

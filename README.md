@@ -19,9 +19,9 @@ der Navigationsleiste:
 
 | Werkzeug | Adresse | |
 |---|---|---|
-| **Ordner** | `#ordner` | Lokale Ordner oder Google Drive durchsuchen; Kachel- und Listenansicht, Weiterschauen der Merkliste, Duplikate-Finder, Löschen (in Drive in den Papierkorb) |
+| **Ordner** | `#ordner` | Lokale Ordner oder Google Drive durchsuchen; Kachel- und Listenansicht, Weiterschauen der Serien, Duplikate-Finder, Löschen (in Drive in den Papierkorb) |
 | **Herunterladen** | `#herunterladen` | Videos und Musik von Adressen holen; Hintergrund-Downloads mit Floating-Minibar, Zero-RAM Direct-to-Disk, Sofort-Abspielen, Wake-Lock und Fertigstellungs-Gong; in der Android-App mit yt-dlp auf dem Telefon in voller Auflösung |
-| **Merkliste** | `#merkliste` | Serien und Filme verfolgen; Staffeln, Folgen, Rechner „Bis wohin?“, Ziel-Planung, Wochenziel, „Geht es weiter?“ (AniList, auf Klick), AniList/MAL-Sync, Anytype- und Google-Drive-Abgleich |
+| **Serien** (bis 1.3.15 „Merkliste“) | `#serien` | Serien und Filme verfolgen; Staffeln, Folgen, Rechner „Bis wohin?“, Ziel-Planung, Wochenziel, „Geht es weiter?“ (AniList, auf Klick), AniList/MAL-Sync, Anytype- und Google-Drive-Abgleich |
 | **Lesen** | `#lesen` | Manga, Manhwa, Comics (CBZ, CBR, PDF, Bilderordner) und Bücher (EPUB) aus einem Ordner oder Google Drive; Stand, Sterne, Lesezeichen auf jedem Gerät |
 | **Galerie** | `#galerie` | Bilder in Ordnern, Screenshots aus dem Leser, Diashow, Text in Bildern lesen |
 | **Tresor** | `#tresor` | Dateien, die wirklich verschlüsselt in Sondra liegen; Filme und Musik spielen direkt daraus |
@@ -79,7 +79,7 @@ baut einmal und startet `npm run dev:service`.
    Netzwerk-Tab bleibt nach dem Laden still.
 2. **Medien im Arbeitsspeicher & SQLite 3.** Dateien liegen standardmässig
    ausschliesslich im Heap des Tabs oder werden per Stream direkt auf die Festplatte
-   geschrieben. Merkliste, Einstellungen, Schau-Historie und gelöschte Einträge
+   geschrieben. Serien, Einstellungen, Schau-Historie und gelöschte Einträge
    lagern transaktionssicher in einer vollwertigen lokalen SQLite-3-Binärdatenbank
    (`sondra.db`). Tab schliessen ohne Speichern ist die Löschtaste.
 3. **Die Ausnahme steht, wo sie passiert.** Das Herunterladen ist das einzige
@@ -216,12 +216,12 @@ Der Ordner-Tab bietet einen vollwertigen lokalen Medien-Explorer:
 - **Untertitel:** Eine `.srt` neben dem Film geht beim Abspielen von selbst mit;
   „Untertitel erzeugen“ hört Dateien mit dem Sprachmodell im Browser ab und schreibt
   `Name.srt` daneben. Keine Online-Suche, der Ton bleibt auf dem Gerät.
-- **Weiterschauen:** Erkennt Folgen von Serien aus der Merkliste im Ordner und
+- **Weiterschauen:** Erkennt Folgen Ihrer Serien im Ordner und
   bietet die nächste ungesehene Episode mit einem Klick an.
 - **Doppelte finden:** Identifiziert Dateikopien anhand von SHA-256-Prüfungen
   (bis 32 MB ganz, darüber an 32 Stellen) und behält die Originale.
 
-## Merkliste & Serienbibliothek (`#merkliste`)
+## Serien (`#serien`, bis 1.3.15 „Merkliste“)
 
 Eine private Mediathek zum Verfolgen von Anime, Serien und Filmen:
 
@@ -286,7 +286,7 @@ Rechner, auch zwischen Website, Windows-App und Android-App.
 - **Wiedererkannt nach Update und Neuinstallation:** die Windows-App bleibt
   auf ihrem Port (127.0.0.1:47199; ist er belegt, wartet sie und nimmt dann
   einen gemerkten Ersatz statt eines zufälligen) — der Port gehört zur
-  Herkunft, und mit ihm verschwanden Schlüssel und Merkliste. Nach einer
+  Herkunft, und mit ihm verschwanden Schlüssel und Serien. Nach einer
   Neuinstallation oder gelöschten Daten ist der alte Schlüssel weg; „Geräte“
   fragt dann „Neu installiert?“, und „Das war dieses Gerät“ übernimmt Namen
   und Platz des alten Eintrags. Ein Gerät, das nicht mehr offen ist, lässt
@@ -326,7 +326,7 @@ Ein hochperformanter Media Player für Filme und Musik:
 - **Timeline-Vorschaubilder & Kapitel:** Hover-Vorschaubilder beim Bewegen
   über die Zeitleiste; Kapitelmarker für Intro, Hauptteil und Abspann.
 - **Automatisches Abhaken:** Erkennt Serie, Staffel und Folge aus dem
-  Dateinamen; ab 90 % Laufzeit wird die Episode in der Merkliste als
+  Dateinamen; ab 90 % Laufzeit wird die Episode unter „Serien“ als
   „gesehen“ markiert.
 - **Akustische Vorspann-Erkennung:** Haitsma/Kalker-Audio-Fingerprinting
   erkennt gemeinsame Intros über zwei Folgen hinweg und bietet
@@ -461,9 +461,9 @@ dort nicht kann, macht die App: die Anmeldung bei Google Drive (die der
 Website, im Browser geöffnet), Speichern nach Downloads/Sondra, „Teilen“ und
 „Öffnen mit“ für Videos und Ton (sie laufen dann im Player), die
 Dateiauswahl (auch ganze Ordner), Vollbild-Video und das Mikrofon. Eigenes
-Symbol, Startbild, Kurzbefehle (Merkliste, Ordner, Abspielen); sie startet
+Symbol, Startbild, Kurzbefehle (Serien, Ordner, Abspielen); sie startet
 auf der Startseite. Statt Anytype (das nur die Windows-App erreicht) bringt
-Google Drive die Merkliste und den Ordner mit den anderen Geräten zusammen.
+Google Drive die Serien und den Ordner mit den anderen Geräten zusammen.
 
 - **Herunterladen wie in der Windows-App:** youtubedl-android bringt yt-dlp
   samt Python und FFmpeg mit; Portal-Adressen lädt das Telefon selbst, in

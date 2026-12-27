@@ -476,7 +476,8 @@ export async function disconnectRead(): Promise<void> {
 async function authed(url: string, init: RequestInit = {}): Promise<Response> {
   const send = async (refused: boolean) => {
     const token = await readToken(refused)
-    return fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` } })
+    // Never into the browser's readable cache (see `driveClient.ts`).
+    return fetch(url, { cache: 'no-store', ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` } })
   }
   let response: Response
   try {

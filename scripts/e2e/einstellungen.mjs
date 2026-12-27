@@ -500,7 +500,7 @@ const seriesHeading = sbPage.getByRole('heading', { name: 'Frieren: Nach dem End
 await seriesHeading.waitFor({ state: 'visible', timeout: 10_000 })
 check(
   'Klick auf den Merkliste-Treffer öffnet die Serie direkt',
-  sbPage.url().includes('#merkliste') &&
+  sbPage.url().includes('#serien') &&
     (await seriesHeading.isVisible()) &&
     (await sbPage.getByText(/Staffel 1, Folge 4/).isVisible()),
   sbPage.url(),
@@ -598,7 +598,7 @@ await preview.waitFor({ state: 'visible', timeout: 15_000 })
 const previewText = (await preview.innerText()).replace(/\s+/g, ' ')
 check(
   'Richtiges Passwort öffnet die Vorschau mit Zählern',
-  /verschlüsselt/i.test(previewText) && /Merkliste\s+1\b/.test(previewText) && /Einstellungen\s+enthalten/.test(previewText),
+  /verschlüsselt/i.test(previewText) && /Serien\s+1\b/.test(previewText) && /Einstellungen\s+enthalten/.test(previewText),
   previewText,
 )
 
@@ -610,7 +610,7 @@ const restoredRaw = await sbPage.evaluate(() => localStorage.getItem('sondra:sav
 check(
   'Zusammenführen stellt die Sicherung wieder her und zeigt die Erfolgszeile',
   /Zusammengeführt:/.test(resultText) &&
-    /Merkliste \(1 neu\)/.test(resultText) &&
+    /Serien \(1 neu\)/.test(resultText) &&
     restoredRaw.includes('Frieren: Nach dem Ende der Reise'),
   resultText,
 )

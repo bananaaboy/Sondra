@@ -23,6 +23,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { useSession } from '../state/store'
+import { pageField } from './PageHead'
+import { TouchMark } from './ShapeArt'
 import { TAB_ENTRIES, ToolIcon, entryOf, membersOf, type PanelMeta, type TabEntry } from './panelMeta'
 
 const TAB = 'press relative shrink-0 whitespace-nowrap px-[12px] pb-[10px] pt-[8px] text-small transition-colors duration-[var(--dur-fast)]'
@@ -83,11 +85,11 @@ function Item({ panel, current, onPick }: { panel: PanelMeta; current: boolean; 
       role="menuitem"
       aria-current={current ? 'page' : undefined}
       onClick={() => onPick(panel)}
-      className="press flex min-w-0 items-start gap-[12px] rounded-nav px-[12px] py-[10px] text-left text-ink hover:bg-panel-soft focus-visible:bg-panel-soft"
+      className="press group flex min-w-0 items-center gap-[12px] rounded-card px-[10px] py-[8px] text-left text-ink hover:bg-panel-soft focus-visible:bg-panel-soft"
     >
-      <span className="mt-[2px] text-ink">
+      <TouchMark rest={pageField(panel.id)[0]} shape={pageField(panel.id)[2]} size={38} on={current}>
         <ToolIcon>{panel.icon}</ToolIcon>
-      </span>
+      </TouchMark>
       <span className="flex min-w-0 flex-col gap-[2px]">
         <span className={`text-small ${current ? 'font-semibold' : 'font-medium'}`}>{panel.label}</span>
         <span className="text-micro leading-[1.4] text-prose">{panel.summary}</span>

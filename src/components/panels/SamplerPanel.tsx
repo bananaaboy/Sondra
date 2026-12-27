@@ -54,7 +54,7 @@ import { AudioPreview } from '../AudioPreview'
 import { FileDrop } from '../FileDrop'
 import { ChoiceRow, IconButton } from '../editor/EditorShell'
 import { IconPause, IconPlay, IconStop, IconZoomIn, IconZoomOut } from '../editor/icons'
-import { ArrowRight, Button, Card, Progress, Slider, Toggle } from '../ui/primitives'
+import { ArrowRight, Button, Card, NumberInput, Progress, Slider, Toggle } from '../ui/primitives'
 import { ZipSave } from '../ZipSave'
 import { ToolHead, Feature, Features } from '../PageHead'
 
@@ -1531,15 +1531,15 @@ export function SamplerPanel(_props: { theme: ResolvedTheme }) {
                 >
                   ÷2
                 </button>
-                <input
-                  type="number"
+                <NumberInput
+                  bare
                   value={bpm}
                   min={30}
                   max={300}
                   step={0.1}
                   aria-label="Tempo in BPM"
-                  onChange={(event) => {
-                    setBpm(Number(event.target.value) || 120)
+                  onValue={(next) => {
+                    setBpm(next)
                     setPlanShown(true)
                   }}
                   className="value w-[6ch] min-w-0 bg-transparent text-center text-small text-ink outline-none"

@@ -87,7 +87,7 @@ const PARTS: PartInfo[] = [
   {
     id: 'profile',
     title: 'Profile',
-    line: 'Was Merkliste und „Lesen“ zeigen, je Profil',
+    line: 'Was „Serien“ und „Lesen“ zeigen, je Profil',
     shapes: ['cookie9', 'circle', 'clover'],
     glyph: (
       <g {...stroke}>
@@ -508,14 +508,11 @@ export default function SettingsDialog({
 
   return (
       <div ref={body} className="pb-[max(0px,var(--edge-bottom))]" data-settings>
-        {wide ? (
-          <div className="grid min-h-[min(520px,70vh)] grid-cols-[220px_minmax(0,1fr)] items-start gap-[28px]">
-            {nav}
-            {shown}
-          </div>
-        ) : (
-          (shown ?? nav)
-        )}
+        {/* The same tree in both layouts: a phone turned sideways in the middle of a new PIN lost what was typed. */}
+        <div className={wide ? 'grid min-h-[min(520px,70vh)] grid-cols-[220px_minmax(0,1fr)] items-start gap-[28px]' : undefined}>
+          {wide || !shown ? nav : null}
+          {shown}
+        </div>
       </div>
   )
 }

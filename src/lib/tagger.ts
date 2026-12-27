@@ -32,7 +32,7 @@ export async function tagAudioFile(
   let cover = tags.coverBytes ?? null
   if (!cover && tags.coverUrl) {
     try {
-      const resp = await fetch(tags.coverUrl, { signal: AbortSignal.timeout(4000) })
+      const resp = await fetch(tags.coverUrl, { cache: 'no-store', signal: AbortSignal.timeout(4000) })
       if (resp.ok) {
         cover = new Uint8Array(await resp.arrayBuffer())
       }

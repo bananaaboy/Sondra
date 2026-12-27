@@ -866,7 +866,7 @@ console.log('--- Testing Merkliste Mega Features ---')
 
   // As text anybody reads.
   const text = shareText(shareableList([a, b], 'Mia'), ['https://sondra.lizge.ch/#geteilt=XYZ'])
-  assert.strictEqual(text, 'Merkliste von Mia (2):\n• Frieren – S1E1 – 5/5 – Fertig\n• Nana – S2E4\n\nIn Sondra öffnen: https://sondra.lizge.ch/#geteilt=XYZ')
+  assert.strictEqual(text, 'Serien von Mia (2):\n• Frieren – S1E1 – 5/5 – Fertig\n• Nana – S2E4\n\nIn Sondra öffnen: https://sondra.lizge.ch/#geteilt=XYZ')
   assert.ok(shareText(shareableList([a], ''), ['https://x/#geteilt=1.1.2.A', 'https://x/#geteilt=1.2.2.B']).includes('alle 2 Links'), 'mehrere Links werden als Folge genannt')
   assert.strictEqual(shareText(shareableList([a], '', { progress: false })).split('\n')[1], '• Frieren – Fertig', 'ohne Fortschritt nur Titel und Stand')
 

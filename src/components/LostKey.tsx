@@ -34,7 +34,7 @@ export function LostKey() {
         {asking ? (
           <div role="group" aria-label="Neu anfangen" className="flex flex-col gap-[14px]">
             <p className="m-0 text-body text-prose">
-              Gelöscht wird, was Sondra auf diesem Gerät gespeichert hat: Merkliste, „Lesen“, Kalender, Galerie, Einstellungen, Anmeldungen und die letzte Sitzung. Ihre eigenen Dateien bleiben. Was in Google Drive
+              Gelöscht wird, was Sondra auf diesem Gerät gespeichert hat: Serien, „Lesen“, Kalender, Galerie, Einstellungen, Anmeldungen und die letzte Sitzung. Ihre eigenen Dateien bleiben. Was in Google Drive
               oder in einer Sicherung liegt, holen Sie danach von dort zurück.
             </p>
             <div className="flex flex-wrap gap-[8px]">

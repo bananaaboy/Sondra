@@ -73,7 +73,7 @@ export function widgetState(): { state: WidgetState; items: SavedLinkItem[] } {
   return {
     state: {
       locked: false,
-      next: items.map((item) => ({ title: item.title, line: nextLine(item), hash: `#merkliste/${encodeURIComponent(item.id)}` })),
+      next: items.map((item) => ({ title: item.title, line: nextLine(item), hash: `#serien/${encodeURIComponent(item.id)}` })),
       fresh: { count: fresh.length, rows: [...bySeries].slice(0, ROWS).map(([series, entries]) => ({ title: series, line: chaptersLine(entries), hash: '#lesen/neu' })) },
     },
     items,

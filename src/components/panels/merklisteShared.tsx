@@ -8,6 +8,7 @@
 
 import type { SavedLinkStatus } from '../../lib/merkliste'
 import type { AniworldLanguagePref, AudioFilePref, VideoFilePref } from './DownloaderPanel'
+import { NumberInput } from '../ui/primitives'
 
 /* -------------------------------------------------------------------------- */
 /* Shared pieces                                                               */
@@ -43,16 +44,14 @@ export function Stepper({
       >
         −
       </button>
-      <input
-        type="number"
+      <NumberInput
+        bare
+        whole
         min={min}
         max={max}
         aria-label={label}
         value={value}
-        onChange={(event) => {
-          const next = parseInt(event.target.value, 10)
-          if (!Number.isNaN(next)) onChange(clamp(next))
-        }}
+        onValue={onChange}
         className="value h-[32px] w-[42px] border-0 bg-transparent text-center text-small text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <button

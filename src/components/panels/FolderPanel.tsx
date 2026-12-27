@@ -75,7 +75,7 @@ import { useIngestFiles } from '../../hooks/useIngest'
 import { KIND_LABEL, useSession } from '../../state/store'
 import { Button, Dialog, Notice } from '../ui/primitives'
 import { haptic } from '../../lib/haptics'
-import { ToolHead } from '../PageHead'
+import { EmptyState, ToolHead } from '../PageHead'
 import { useVault } from '../../lib/useVault'
 import { waitForSafe } from '../../lib/tresor'
 
@@ -224,7 +224,7 @@ function EpisodeMark({ episode }: { episode: FolderEpisode }) {
       className={`value inline-flex items-center gap-[4px] rounded-pill px-[7px] py-[2px] text-micro ${
         episode.seen ? 'bg-raised text-prose ring-1 ring-inset ring-line' : 'bg-ink text-on-ink'
       }`}
-      title={episode.seen ? 'In der Merkliste als gesehen abgehakt' : 'Noch nicht gesehen'}
+      title={episode.seen ? 'In „Serien“ als gesehen abgehakt' : 'Noch nicht gesehen'}
     >
       S{episode.season} · F{episode.episode}
       {episode.seen ? ' ✓' : ''}
@@ -524,7 +524,7 @@ function SeriesHeader({ group, list }: { group: SeriesGroup; list: boolean }) {
               requestOpenSeries(group.item.id)
               setPanel('merkliste')
             }}
-            title={`„${group.item.title}“ in der Merkliste öffnen`}
+            title={`„${group.item.title}“ in „Serien“ öffnen`}
             className="press text-left decoration-rule underline-offset-[3px] hover:underline"
           >
             {group.item.title}
@@ -715,11 +715,11 @@ function NewSeriesOffer({ files }: { files: FolderFile[] }) {
             </h3>
             {found.length > 1 ? (
               <Button type="button" size="sm" onClick={() => add(found)}>
-                Alle auf die Merkliste
+                Alle zu meinen Serien
               </Button>
             ) : null}
           </div>
-          <p className="m-0 text-small text-prose">An den Dateinamen erkannt. Auf der Merkliste weiss Sondra, wie weit Sie sind, und spielt die nächste Folge.</p>
+          <p className="m-0 text-small text-prose">An den Dateinamen erkannt. Unter „Serien“ weiss Sondra, wie weit Sie sind, und spielt die nächste Folge.</p>
           <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
             {found.map((series) => (
               <li key={series.key} className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[6px] py-[8px] first:pt-0 last:pb-0">
@@ -732,7 +732,7 @@ function NewSeriesOffer({ files }: { files: FolderFile[] }) {
                     Nicht fragen
                   </button>
                   <Button type="button" size="sm" variant={found.length > 1 ? 'quiet' : 'primary'} onClick={() => add([series])}>
-                    Auf die Merkliste
+                    Zu meinen Serien
                   </Button>
                 </span>
               </li>
@@ -742,7 +742,7 @@ function NewSeriesOffer({ files }: { files: FolderFile[] }) {
       ) : null}
       {added.length > 0 ? (
         <p role="status" className="rise m-0 flex flex-wrap items-center gap-x-[12px] text-small text-prose">
-          <span>{added.length === 1 ? `„${added[0].title}“ steht jetzt auf der Merkliste.` : `${added.length} Serien stehen jetzt auf der Merkliste.`}</span>
+          <span>{added.length === 1 ? `„${added[0].title}“ steht jetzt unter „Serien“.` : `${added.length} Serien hinzugefügt.`}</span>
           <button
             type="button"
             onClick={() => {
@@ -850,7 +850,7 @@ function ContinueRow({ files, onPlay }: { files: FolderFile[]; onPlay: (queue: F
                     requestOpenSeries(entry.item.id)
                     setPanel('merkliste')
                   }}
-                  title={`„${entry.item.title}“ in der Merkliste öffnen`}
+                  title={`„${entry.item.title}“ in „Serien“ öffnen`}
                   className="press truncate text-left text-body font-semibold text-ink decoration-rule underline-offset-[3px] hover:underline"
                 >
                   {entry.item.title}
@@ -1445,13 +1445,13 @@ export function FolderPanel() {
       <div className="flex flex-col gap-[20px]">
         {fallbackInput}
         <ToolHead panel="folder" title="Ordner" line="Ihre Dateien, aus einem Ordner auf diesem Gerät oder aus Google Drive — ansehen, auswählen, weiterschauen." />
-        <div className="flex max-w-[640px] flex-col items-start gap-[14px]">
-          <p className="text-body leading-[1.55] text-prose">
+        <EmptyState shapes={['cookie5', 'flower', 'clover']} glyph={<path d="M3.5 18.5v-12h6l2 2.5h9v9.5zM3.5 11.5h17" />} title="Womit fangen wir an?">
+          <p className="m-0 text-body leading-[1.55] text-prose">
             Wählen Sie einen Ordner auf diesem Gerät. Sondra zeigt, was darin liegt — Filme und Fotos mit Vorschaubild, Folgen Ihrer
-            Merkliste mit Staffel und Folge — und Sie wählen aus, was abgespielt, bearbeitet oder gespeichert wird. Gelesen wird nur, was Sie
+            Serien mit Staffel und Folge — und Sie wählen aus, was abgespielt, bearbeitet oder gespeichert wird. Gelesen wird nur, was Sie
             ansehen; gesendet wird nichts.
             {driveConfigured
-              ? ' Oder den Ordner „Sondra“ in Ihrem Google Drive: von dort abspielen, und was Sie schauen, hakt die Merkliste ab.'
+              ? ' Oder den Ordner „Sondra“ in Ihrem Google Drive: von dort abspielen, und was Sie schauen, wird unter „Serien“ abgehakt.'
               : ''}
           </p>
           {scanning ? (
@@ -1501,7 +1501,7 @@ export function FolderPanel() {
               {problem}
             </Notice>
           ) : null}
-        </div>
+        </EmptyState>
       </div>
     )
   }
@@ -1652,7 +1652,7 @@ export function FolderPanel() {
           type="button"
           aria-pressed={onlyUnseen}
           onClick={() => setOnlyUnseen((value) => !value)}
-          title="Was die Merkliste als gesehen abgehakt hat, ausblenden"
+          title="Was unter „Serien“ als gesehen abgehakt ist, ausblenden"
           className={pill(onlyUnseen)}
         >
           Ungesehen <span className="value">{view.files.length - seenHere}</span>
@@ -1757,7 +1757,7 @@ export function FolderPanel() {
           <span className={noteOpen ? '' : 'hidden sm:inline'}>
             {' '}
             Sondra sieht dort nur, was es selbst abgelegt hat — Heruntergeladenes, Dateien, Projekte. Filme spielen direkt aus Drive; was Sie zu
-            Ende schauen, hakt die Merkliste ab. Gelöschtes landet im Papierkorb von Drive.
+            Ende schauen, wird unter „Serien“ abgehakt. Gelöschtes landet im Papierkorb von Drive.
           </span>
           <button type="button" aria-expanded={noteOpen} onClick={() => setNoteOpen((value) => !value)} className={`${linkClass} ml-[8px] text-small sm:hidden`}>
             {noteOpen ? 'Weniger' : 'Mehr'}

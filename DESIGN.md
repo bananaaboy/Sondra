@@ -624,6 +624,43 @@ Flächen der Seite (Blöcke, Kacheln, Knöpfe) bleiben bei
 Einstellungen wechseln ihre Teile ohne Drehung (`part-in`: einblenden, 8 px
 hoch; am 10.12.2026 „mega unprofessionell“ genannt).
 
+**Die Formen sind die Seite, nicht ein Zeichen darauf** (27.12.2026, 1.3.16: „das
+Startscreen schöner … das neue Design viel viel viel mehr … nicht nur in einer Stelle,
+sondern überall beim Screen“). Vorher sass auf jeder Seite ein kleines Bild links oben im
+Kopf, der Rest war getönte Leere. Seither gilt, und das geht der Regel „Formen sind
+Zeichen, nie Behälter“ vor, wo beide etwas sagen:
+
+- **Grosse Formen im Rücken eines getönten Blocks** (`ShapeField` in `ShapeArt.tsx`):
+  vier stille Flächen, die rechts aus dem Block laufen, in `panel-mid`, `panel-strong`
+  und `canvas`; jede Seite hat ihre eigenen (`pageField`). Der Block braucht `relative
+  isolate overflow-hidden`. Auf dem Handy bleibt die eine grosse. Text darf darüber
+  stehen: `prose` und `ink` messen auf allen Tönungen ≥ Lc 72, `muted` ≥ 60,9.
+- **Eine leere Seite ist ein Bild mit einem Weg nach vorn** (`EmptyState` in
+  `PageHead.tsx`): grosses `ShapeArt`, Titel, ein bis zwei Sätze, Knöpfe — Galerie,
+  Tresor, Lesen, Ordner, Kalender, Geräte. Nie mehr ein Satz auf leerem Blatt.
+- **Bedienelemente:** der Knauf des Schalters rollt hinüber und wird vom Squircle zur
+  Blume; der Griff eines Reglers ist ein Squircle und wird beim Ziehen zur Blume; am
+  Kopf eines Balkens rollt ein Keks mit und ist am Ziel eine Blume; das Plus eines
+  aufklappbaren Abschnitts steht auf einer Form; ein Hinweis trägt „i“ im Keks oder „!“
+  im Stern; Häkchen und Fehler einer Warteschlange ebenso; Symbolknöpfe bekommen unter
+  dem Zeiger einen Keks als Grund (`icon-shape`); was gewählt ist, trägt sein Häkchen in
+  einer Blume. Ein Fenster und ein Abschnitt tragen eine Form vor dem Titel, gewählt aus
+  seinen Wörtern (`shapeFor`) — immer dieselbe.
+- **Warten ist eine Form, die sich dreht** (`ShapeLoader`, `Loading`): die eine Form, die
+  sich von selbst bewegt, weil Bewegung hier die Aussage ist. Sie kommt 140 ms verspätet,
+  damit nichts aufblitzt, was gleich da ist; bei ruhiger Bewegung steht sie.
+- **Eine Serie ohne Cover hat trotzdem ein Gesicht:** ihre eigene Form hinter dem Namen.
+- **Die Startseite:** der Einstieg steht auf einem Feld grosser Formen; jede der sechs
+  Kacheln hat ihr Bild in halber Kachelgrösse, oben rechts aus der Ecke hängend, Text
+  unten; die Kachel „Serien“ zeigt das Cover der nächsten Serie, in die Form geschnitten
+  (nur, wenn es auf dem Gerät liegt, nie hinter der Sperre und nie, wenn das Profil keine
+  Cover zeigt). Jede Werkzeuggruppe beginnt mit ihrem Bild — am Schreibtisch als Spalte
+  neben den Kacheln, am Handy darüber —, jedes Werkzeug trägt die Form seiner Gruppe,
+  und der Rest ist die letzte Kachel („+10 · Noch 10 Werkzeuge“) statt einer Textzeile.
+- **Was bleibt:** Zeitflächen eckig; Tinte höchstens ein Zehntel; **still, bis man
+  anfasst** — ein stehender `clip-path` kostet beim Rollen nichts, ein gleitender jedes
+  Bild. Blöcke, Kacheln und Knöpfe behalten ihre Radien.
+
 **Der Kopf einer Liste** (11.12.2026, 1.3.3: „Merkliste und Lesen sehen nicht wie das
 neue Design vom Lockscreen und den Releasenotes aus und sind sehr cluttered“;
 `PageHead`, `StatePills`, `TagPills` in `components/MerkParts.tsx`): ein getönter
@@ -719,10 +756,10 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
   darunter der Hinweis in gedämpft. Unter 640 px stapeln Beschriftung und Feld,
   weil eine deutsche Beschriftung und ein Bedienelement nebeneinander in
   340 px für keines von beiden Platz lassen.
-- **Slider:** die Spur ist eine gedruckte Linie von 1 px, der Griff ein
-  rechteckiger Reiter von 3 × 14 px in Tinte — keine OS-Chrome. Der Wert steht
+- **Slider:** die Spur ist eine gedruckte Linie, der Griff ein Squircle von
+  18 px in Tinte, der beim Ziehen zur Blume wird (seit 1.3.16) — keine OS-Chrome. Der Wert steht
   rechts in der Wertschrift.
-- **Toggle:** eckiger Körper von 28 × 16 px, runder Knauf von 12 px. Der
+- **Toggle:** Körper von 34 × 20 px, Knauf von 14 px (seit 1.3.16 eine Form: Squircle, an eine Blume). Der
   Schalter ist der eine physische Gegenstand auf einem Blatt Papier und deshalb
   das eine, was eine Rundung haben darf.
 
@@ -1337,6 +1374,10 @@ mehr Herkunft. Jede Bewegung hat genau eine Bedeutung:
 
 - **Das Muster der Sperre** (1.3.9, `PatternPad`) — neun Punkte, die Linie folgt dem Finger; sie zeigt, wo er war,
   und verschwindet nach dem Prüfen. Unter `tabs` steht dieselbe Sperre im Reiter statt vor der ganzen Seite.
+- **Die Sperre auf jeder Grösse** (27.12.2026, 1.3.16: „die Lockscreens sind nicht überall responsive“): Tasten,
+  Punkte und Felder messen sich an Breite **und** Höhe (`--lock-*` in `theme.css`), nie an einer allein; quer und niedrig
+  steht das Feld neben dem Text; nichts rollt aus dem Bild oder unter eine Aussparung, und kein Ziel ist kleiner als
+  40 px. Szenario „sperre-groessen“ misst das von 320 × 480 bis 2560 × 1440.
 - **Die Sperre** (1.3.0) — die eine Stelle mit Feder (`--ease-spring`):
   eine Form wird zur anderen (`shape-morph`), eine Ziffer dreht sich an ihren
   Platz (`pin-in`), ein falscher PIN schüttelt die Reihe (`pin-shake`), der

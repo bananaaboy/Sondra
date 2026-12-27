@@ -101,3 +101,7 @@ export const filledShape = (index: number): ShapeName => FILLED[index % FILLED.l
 
 /** The lock's large picture: one step along this for every digit. */
 export const ART_STEPS: ShapeName[] = ['squircle', 'cookie9', 'flower', 'cookie4', 'burst', 'clover', 'cookie7', 'gem', 'cookie5']
+
+const MARK_SHAPES: ShapeName[] = ['cookie9', 'flower', 'clover', 'gem', 'burst', 'cookie5', 'cookie4', 'cookie7']
+/** A shape for a name or a heading: the same words always get the same one, so it is known again on the next visit. */
+export const shapeFor = (words: string): ShapeName => MARK_SHAPES[[...words].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7) % MARK_SHAPES.length]

@@ -72,7 +72,7 @@ Zwei Dinge zusammen, die ein Nachbarprodukt nicht beide ehrlich behaupten kann:
 Dazu der Teil, den allgemeine Konverter oder Mediaplayer nicht haben:
 Spuren trennen, Lautheit nach EBU R128 messen und angleichen, Tonart, Tempo,
 Akkorde und Melodie als MIDI, in Schnipsel zerlegen und auf Tasten legen,
-intelligente Serien-Merkliste mit Schauzeit-Rechner („Bis wohin?“),
+Serien-Verwaltung mit Schauzeit-Rechner („Bis wohin?“),
 Direct-Streaming mit Smart Prefetch, Hintergrund-Downloads mit Floating-Minibar
 und KI-Sprachverbesserung direkt auf der Aufnahme.
 
@@ -83,7 +83,7 @@ und KI-Sprachverbesserung direkt auf der Aufnahme.
   Sitzung übernommen. Die Sitzung überdauert das Schliessen und ein Update auf
   dem Gerät, auf ausdrücklichen Wunsch — mit einem Schalter „Sitzung auf
   diesem Gerät behalten“ für geteilte Rechner, der auch löscht.
-- **Transaktionssichere SQLite 3 Datenbank:** Merkliste, Schau-Historie und
+- **Transaktionssichere SQLite 3 Datenbank:** Serien, Schau-Historie und
   Status lagern in einer lokalen SQLite-3-Binärdatei (`sondra.db`), die
   Rechtecks- und B-Tree-Strukturen direkt im Browser verwaltet.
 - **Hintergrund-Downloads (v1.1.19):** Downloads brechen beim Verlassen des
