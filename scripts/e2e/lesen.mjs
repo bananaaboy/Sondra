@@ -444,6 +444,9 @@ async function saveKeepsHeader(page, label) {
   await page.keyboard.press('Escape')
   const side = dialog(page).locator('[data-side-band]')
   await side.waitFor({ timeout: 5_000 })
+  // Measured once it stands: it grows while it arrives, and a press three pixels inside the first frame's edge lands
+  // above the slider a moment later.
+  await side.evaluate((node) => Promise.all(node.parentElement.getAnimations().map((one) => one.finished)))
   const sideBox = await side.boundingBox()
   const standing = dialog(page).getByRole('slider', { name: 'Seite wählen' })
   check('Handy: „Rechts“ stellt die Seitenleiste an den rechten Rand, stehend', sideBox !== null && sideBox.x + sideBox.width > 390 - 40 && sideBox.height > 300 && (await standing.getAttribute('aria-orientation')) === 'vertical', JSON.stringify(sideBox))
