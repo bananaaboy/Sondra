@@ -1,5 +1,5 @@
 // Presses every button of every tool, each in a page of its own, and what a press opened once more: which one throws,
-// which one does nothing at all, which one lies under something else. Some 1 500 presses, a quarter of an hour — no
+// which one does nothing at all, which one lies under something else. Some 1 500 presses, three quarters of an hour — no
 // part of `verify:e2e`, but the quickest way to learn what is broken (1.3.15: a click that went through a tile while
 // the page rolled, a load without a word, export buttons for no pads).
 //
