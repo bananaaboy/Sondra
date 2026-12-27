@@ -57,6 +57,8 @@ const library = new Map<string, { status: number; progress: { number: string } |
 const sent: { method: string; path: string; body: unknown; auth: string | null }[] = []
 const tokens = { access: 'acc-1', refresh: 'ref-1', challenge: '', version: 1, expired: false, limit: false, forbidScope: false }
 
+/** Titles this stand-in refuses to touch. */
+const refused = new Set<string>()
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const url = new URL(String(input))
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -95,6 +97,7 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
     const entry = /\/me\/library\/([^/]+)$/.exec(url.pathname)
     if (entry) {
       const hid = decodeURIComponent(entry[1])
+      if (refused.has(hid)) return json({ error: 'no such title' }, 422)
       if (init.method === 'PUT') {
         if (body.progress && body.progress.number === null) return json({ error: 'bad' }, 400)
         library.set(hid, { status: body.status, progress: body.progress ? { number: String(body.progress.number) } : null, rating: null })
@@ -178,7 +181,7 @@ check('die Verknüpfung gilt für Schreibweisen des Titels', comick.comickLinkOf
 
 sent.length = 0
 check('neuer Eintrag: „added“', await comick.syncSeries(series as never, stands), 'added')
-check('… per PUT, Status Lese ich, Kapitel als Zahl', sent.find((r) => r.method === 'PUT')?.body, { status: 1, progress: { number: 2 } })
+check('… per PUT, Status Lese ich, Kapitel als Text wie bei Mihon', sent.find((r) => r.method === 'PUT')?.body, { status: 1, progress: { number: '2' } })
 check('jede Anfrage trägt das Token', sent.every((r) => r.auth === 'Bearer acc-1'), true)
 check('derselbe Stand wird nicht noch einmal gesendet', await comick.syncSeries(series as never, stands), 'already')
 
@@ -209,7 +212,7 @@ check('Sterne als zehn Punkte', [comick.comickRating(4), comick.comickRating(5),
 check('Stände wie bei Mihon: Später ist „Plan to read“', comick.COMICK_STATUS, { reading: 1, later: 5, paused: 3, done: 2, dropped: 4 })
 {
   const shelf = { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] }
-  check('ohne Angabe: nichts gelesen heisst „Plan to read“, ohne Sterne', comick.comickMeta(shelf as never, {}), { status: 5, rating: undefined })
+  check('ohne Angabe: nichts gelesen heisst „Plan to read“, ohne Sterne', comick.comickMeta(shelf as never, {}), { status: 5, rating: undefined, guessed: true })
   setSeriesPrefs('Solo Leveling', { status: 'paused', rating: 4 })
   check('der gesetzte Stand und die Sterne gehen mit', comick.comickMeta(shelf as never, {}), { status: 3, rating: 8 })
 
@@ -229,11 +232,17 @@ check('Stände wie bei Mihon: Später ist „Plan to read“', comick.COMICK_STA
 
   // After the person changes the stars or the stand: one request once they rest.
   sent.length = 0
-  setSeriesPrefs('Solo Leveling', { rating: 5 })
+  setSeriesPrefs('Solo Leveling', { rating: 2 })
   comick.pushComickMeta(shelf as never, {})
   comick.pushComickMeta(shelf as never, {})
   await new Promise((resolve) => setTimeout(resolve, 150))
-  check('Sterne geändert: eine Anfrage (nicht eine je Klick), Wertung 10, Stand „On hold“', [sent.filter((r) => r.method === 'PATCH').length, library.get('AbCd1234')?.rating, library.get('AbCd1234')?.status], [1, 10, 3])
+  check('Sterne geändert: eine Anfrage (nicht eine je Klick), Wertung 4, Stand „On hold“', [sent.filter((r) => r.method === 'PATCH').length, library.get('AbCd1234')?.rating, library.get('AbCd1234')?.status], [1, 4, 3])
+  // 1.3.15: what Comick has already is not sent, and „8.5“ given there is not flattened to 8.
+  library.set('AbCd1234', { status: 3, progress: { number: '7' }, rating: 4.5 })
+  sent.length = 0
+  comick.pushComickMeta(shelf as never, {})
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  check('dieselben Sterne: nichts wird geschrieben', [sent.filter((r) => r.method !== 'GET').length, library.get('AbCd1234')?.rating], [0, 4.5])
 
   comick.setComickMeta(false)
   sent.length = 0
@@ -380,19 +389,19 @@ check('Verknüpfung lösen', comick.comickLinkOf('Solo Leveling'), null)
   comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
   library.set('AbCd1234', { status: 1, progress: { number: '2' }, rating: 8 })
   sent.length = 0
-  check('geholt: die Kapitel bis zu dem, was Comick als gelesen hat', [await comick.pullProgress(series as never), finished()], [2, ['Chapter 1', 'Chapter 2']])
+  check('geholt: die Kapitel bis zu dem, was Comick als gelesen hat', [(await comick.pullProgress(series as never)).marked, finished()], [2, ['Chapter 1', 'Chapter 2']])
   check('… ohne etwas zu senden', sent.filter((r) => r.method !== 'GET').length, 0)
   check('… von Hand Markiertes bekommt das Datum 1, nichts Echtes wird verdrängt', manga.readStands()['solo leveling|chapter 1']?.at, 1)
   check('… die Sterne kommen mit, wo hier keine gesetzt sind (8 Punkte = 4 Sterne)', (await import('../src/lib/mangaSeries')).prefsOf('Solo Leveling').rating, 4)
   check('… und es gilt als schon gemeldet', comick.comickLinkOf('Solo Leveling')?.reported, 2)
-  check('ein zweites Mal ist nichts neu', await comick.pullProgress(series as never), 0)
+  check('ein zweites Mal ist nichts neu', (await comick.pullProgress(series as never)).marked, 0)
   library.set('AbCd1234', { status: 1, progress: { number: '1' }, rating: 10 })
-  check('nie rückwärts: Comick steht weiter hinten, nichts wird ungelesen', [await comick.pullProgress(series as never), finished()], [0, ['Chapter 1', 'Chapter 2']])
+  check('nie rückwärts: Comick steht weiter hinten, nichts wird ungelesen', [(await comick.pullProgress(series as never)).marked, finished()], [0, ['Chapter 1', 'Chapter 2']])
   check('eine Bewertung, die hier schon da ist, bleibt', (await import('../src/lib/mangaSeries')).prefsOf('Solo Leveling').rating, 4)
   library.set('AbCd1234', { status: 1, progress: { number: '10' }, rating: null })
-  check('ein Kapitel ohne Nummer („Extra“) wird nie geraten', [await comick.pullProgress(series as never), finished()], [1, ['Chapter 1', 'Chapter 2', 'Chapter 10']])
+  check('ein Kapitel ohne Nummer („Extra“) wird nie geraten', [(await comick.pullProgress(series as never)).marked, finished()], [1, ['Chapter 1', 'Chapter 2', 'Chapter 10']])
   library.delete('AbCd1234')
-  check('nicht bei Comick: nichts geholt', await comick.pullProgress(series as never), 0)
+  check('nicht bei Comick: nichts geholt, und die Antwort sagt es', await comick.pullProgress(series as never), { entry: null, marked: 0, upTo: 0, held: 0, unnumbered: 0, within: 0 })
 
   // In the sync: before the push, and only when switched on.
   wipe()
@@ -415,8 +424,8 @@ check('Verknüpfung lösen', comick.comickLinkOf('Solo Leveling'), null)
   manga.saveStands({ 'solo leveling|chapter 1': { page: 0, total: 1, at: 1 } })
   manga.markChapters(series as never, series.chapters.filter((chapter) => chapter.title === 'Chapter 1') as never, false)
   library.set('AbCd1234', { status: 1, progress: { number: '2' }, rating: null })
-  await comick.pullProgress(series as never)
-  check('was in der Datenbank „ungelesen“ gemacht wurde, bringt Comick nicht zurück', finished(), ['Chapter 2'])
+  const held = await comick.pullProgress(series as never)
+  check('was in der Datenbank „ungelesen“ gemacht wurde, bringt Comick nicht zurück', [finished(), held.held], [['Chapter 2'], 1])
   check('… und was nur Comick weiss, weicht jedem echten Stand (ältester Stempel)', manga.readStands()['solo leveling|chapter 2']?.mt, 1)
   comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
   wipe()
@@ -434,6 +443,113 @@ check('Verknüpfung lösen', comick.comickLinkOf('Solo Leveling'), null)
   setSeriesPrefs('Solo Leveling', { rating: undefined, status: undefined })
   comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
   wipe()
+}
+
+/* -- 1.3.15: what went missing on the way ------------------------------------------------------------------------- */
+{
+  const manga = await import('../src/lib/manga')
+  const { prefsOf } = await import('../src/lib/mangaSeries')
+  const wait = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms))
+  const read = (one: { title: string; chapters: { title: string }[] }) => one.chapters.filter((chapter) => manga.isFinished(manga.readStands()[manga.standKey(one.title, chapter.title)])).length
+  const long = { title: 'Lange Serie', chapters: Array.from({ length: 60 }, (_, i) => ({ title: `Chapter ${i + 1}` })) }
+  const writes = () => sent.filter((r) => r.method !== 'GET')
+
+  // A shelf with far more read than 1.3.14 kept (5 000).
+  store.delete('sondra:lesen:stand')
+  store.delete('sondra:lesen:entfernt')
+  manga.saveStands(Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`andere ${i % 40}|chapter ${i}`, { page: 9, total: 10, at: 1_000_000 + i }])))
+  comick.linkComick('Lange Serie', { hid: 'Lang0001', title: 'Lange Serie' })
+  library.set('Lang0001', { status: 1, progress: { number: '40' }, rating: null })
+  check('„Von Comick holen“ bei mehr als 5 000 gelesenen Kapiteln: alle vierzig bleiben gelesen', [(await comick.pullProgress(long as never, { asked: true })).marked, read(long)], [40, 40])
+
+  // „Gelesen bis Kapitel 10“ used to leave a mark on every chapter behind it.
+  store.delete('sondra:lesen:stand')
+  store.delete('sondra:lesen:entfernt')
+  comick.linkComick('Lange Serie', { hid: 'Lang0001', title: 'Lange Serie' })
+  manga.markChapters(long as never, long.chapters.slice(0, 10) as never, true)
+  check('ungelesen machen, was nie gelesen war, hinterlässt nichts', [manga.markChapters(long as never, long.chapters.slice(10) as never, false).count, Object.keys(manga.readRemovedStands()).length], [0, 0])
+  check('… und Comick bringt danach alles bis Kapitel 40', [(await comick.pullProgress(long as never)).marked, read(long)], [30, 40])
+
+  // Made unread here on purpose.
+  const undone = manga.markChapters(long as never, long.chapters.slice(4) as never, false)
+  check('ungelesen gemacht: 36 Kapitel, und von selbst kommt keines zurück', [undone.count, (await comick.pullProgress(long as never)).marked, read(long)], [36, 0, 4])
+  library.set('Lang0001', { status: 1, progress: { number: '42' }, rating: null })
+  check('bei Comick weitergelesen: das Neue kommt, das Alte bleibt ungelesen', [(await comick.pullProgress(long as never)).marked, read(long)], [2, 6])
+  const asked = await comick.pullProgress(long as never, { asked: true })
+  check('der Knopf „Von Comick holen“ gilt auch für von Hand Ungelesenes', [asked.marked, read(long)], [36, 42])
+  check('… mit neuerem Stempel als die Entfernung, sonst nähme ihn der nächste Abgleich zurück', (manga.readStands()['lange serie|chapter 20']?.mt ?? 0) > (manga.readRemovedStands()['lange serie|chapter 20'] ?? 0), true)
+
+  // Numbers.
+  library.set('Halb0001', { status: 1, progress: { number: '12' }, rating: null })
+  check('Kapitel 12,5 wird nicht zu 12', [await comick.reportProgress('Halb0001', 12.5), library.get('Halb0001')?.progress], ['updated', { number: '12.5' }])
+  await comick.reportProgress('Halb0002', 3.1000000001)
+  check('… auch bei einem neuen Eintrag, höchstens zwei Stellen', library.get('Halb0002')?.progress, { number: '3.1' })
+  const volumes = { title: 'Bände', chapters: [{ title: 'Band 1' }, { title: 'Vol. 2' }] }
+  comick.linkComick('Bände', { hid: 'Band0001', title: 'Bände' })
+  library.set('Band0001', { status: 1, progress: { number: '50' }, rating: null })
+  const fromVolumes = await comick.pullProgress(volumes as never, { asked: true })
+  check('ein ganzer Band ist kein Kapitel: nicht geholt, nicht gemeldet', [fromVolumes.marked, fromVolumes.unnumbered, comick.lastFinished(volumes as never, { 'bände|band 1': { page: 0, total: 1, at: 1 } })], [0, 2, null])
+
+  // Comick's own state.
+  const paused = { title: 'Pausiert dort', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] }
+  comick.linkComick('Pausiert dort', { hid: 'Paus0001', title: 'Pausiert dort' })
+  library.set('Paus0001', { status: 3, progress: { number: '1' }, rating: null })
+  manga.saveStands({ 'pausiert dort|chapter 1': { page: 0, total: 1, at: 1 } })
+  sent.length = 0
+  await comick.syncSeries(paused as never, manga.readStands())
+  check('Sondras Schätzung überschreibt „Pausiert“ bei Comick nicht', [library.get('Paus0001')?.status, writes().length], [3, 0])
+  await comick.pullProgress(paused as never)
+  check('… und beim Holen gilt es hier auch', prefsOf('Pausiert dort').status, 'paused')
+  setSeriesPrefs('Pausiert dort', { status: 'dropped' })
+  await comick.syncSeries(paused as never, manga.readStands())
+  check('Ein selbst gesetzter Stand geht hin', library.get('Paus0001')?.status, 4)
+
+  // One series that is refused does not stop the rest.
+  const shelf = [
+    { title: 'Weg', chapters: [{ title: 'Chapter 1' }] },
+    { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }] },
+  ]
+  comick.linkComick('Weg', { hid: 'Weg00001', title: 'Weg' })
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+  library.delete('AbCd1234')
+  refused.add('Weg00001')
+  manga.saveStands({ 'weg|chapter 1': { page: 0, total: 1, at: 1 }, 'solo leveling|chapter 1': { page: 0, total: 1, at: 1 } })
+  await comick.syncComickLibrary(shelf as never, manga.readStands(), { force: true })
+  const run = comick.useComick.getState().sync
+  check('eine Serie, die Comick ablehnt, hält die anderen nicht auf', [run.done, run.failed, library.get('AbCd1234')?.progress], [2, ['Weg'], { number: '1' }])
+  refused.clear()
+
+  // The entry read for the pull is the one the report goes by.
+  library.set('AbCd1234', { status: 1, progress: { number: '1' }, rating: null })
+  comick.linkComick('Solo Leveling', { hid: 'AbCd1234', title: 'Solo Leveling' })
+  manga.saveStands({ 'solo leveling|chapter 2': { page: 0, total: 1, at: 1 } })
+  sent.length = 0
+  await comick.syncComickLibrary([{ title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }] }] as never, manga.readStands(), { force: true })
+  check('holen und melden: ein GET und ein PATCH', sent.map((r) => r.method), ['GET', 'PATCH'])
+
+  // Ticked by hand: told without a reader, a folder or a round.
+  sent.length = 0
+  const ticked = { title: 'Solo Leveling', chapters: [{ title: 'Chapter 1' }, { title: 'Chapter 2' }, { title: 'Chapter 7' }] }
+  manga.markChapters(ticked as never, ticked.chapters as never, true)
+  comick.reportMarked(ticked as never)
+  comick.reportMarked(ticked as never)
+  await wait()
+  check('„bis hier“ geht an Comick, einmal', [library.get('AbCd1234')?.progress, writes().length], [{ number: '7' }, 1])
+
+  // A profile with its own progress reads for itself.
+  manga.setStandPrefix(() => '@p1@')
+  sent.length = 0
+  manga.markChapters(ticked as never, [{ title: 'Chapter 9' }] as never, true)
+  comick.reportMarked({ title: 'Solo Leveling', chapters: [{ title: 'Chapter 9' }] } as never)
+  await comick.reportFinished('Solo Leveling', 'Chapter 9')
+  await wait()
+  check('ein Profil mit eigenem Stand meldet nichts', sent.length, 0)
+  manga.setStandPrefix(() => '')
+
+  const hit = (title: string) => ({ hid: title, title, year: null, country: null, cover: null })
+  check('Schreibweisen: Akzente, Apostroph und „&“ trennen einen Titel nicht', [comick.pickHit('Pokemon Adventures', [hit('Pokémon Adventures')])?.title, comick.pickHit('Dont Mess Up', [hit('Don’t Mess Up')])?.title, comick.pickHit('Blood & Ash', [hit('Blood and Ash')])?.title], ['Pokémon Adventures', 'Don’t Mess Up', 'Blood and Ash'])
+  check('… der genaue Name geht vor', comick.pickHit('Dont', [hit('Don’t'), hit('Dont')])?.title, 'Dont')
+  check('… ein anderer Titel bleibt ein anderer', comick.pickHit('Frieren', [hit('Frieren Side Story')]), null)
 }
 
 /* -- What the app lets through ----------------------------------------------------------------------------------------- */

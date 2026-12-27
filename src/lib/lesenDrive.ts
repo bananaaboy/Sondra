@@ -20,6 +20,7 @@
 import { getLesen, lesenTime, onLesenChange, setLesen } from './lesenStore'
 import { emptyLesen, lesenKey, mergeLesen, type LesenFile } from './lesenMerge'
 import { useLesenSync } from './lesenSyncState'
+import { patience, removedText, standsText } from './placesText'
 import { vaultWritable } from './vault'
 
 export interface LesenIo {
@@ -51,8 +52,8 @@ function parse<T>(key: string, fallback: T): T {
 /** This device's copy, as the file would hold it. */
 export function localLesen(): LesenFile {
   const file = emptyLesen()
-  file.stands = parse(KEYS.stands, {})
-  file.removed = parse(KEYS.removed, {})
+  file.stands = standsText.read(getLesen(KEYS.stands))
+  file.removed = removedText.read(getLesen(KEYS.removed))
   file.series = parse(KEYS.series, {})
   const settings = getLesen(KEYS.settings)
   file.settings = settings === null ? null : { value: settings, at: lesenTime(KEYS.settings) }
@@ -79,8 +80,8 @@ function apply(file: LesenFile): boolean {
   }
   applying = true
   try {
-    put(KEYS.stands, JSON.stringify(file.stands))
-    put(KEYS.removed, JSON.stringify(file.removed))
+    put(KEYS.stands, standsText.write(file.stands))
+    put(KEYS.removed, removedText.write(file.removed))
     put(KEYS.series, JSON.stringify(file.series))
     put(KEYS.settings, file.settings ? file.settings.value : null)
     put(KEYS.links, JSON.stringify(file.comickLinks))
@@ -170,7 +171,7 @@ export function watchLesen(io: LesenIo): () => void {
     timer = setTimeout(() => {
       timer = null
       void syncLesen(io, { quiet: true })
-    }, DELAY)
+    }, DELAY * patience(getLesen(KEYS.stands)))
   })
   return () => {
     stop()

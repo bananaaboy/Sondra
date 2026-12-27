@@ -26,10 +26,11 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
   const prefsMap = useSeriesPrefs((state) => state.map)
   const lesenShows = useLesenShown()
   // Read once per render of the list: what was read to the end, by title.
+  const stands = readStands()
+  const prefix = currentStandPrefix()
   const readBy = useMemo(() => {
     const counts = new Map<string, number>()
-    const prefix = currentStandPrefix()
-    for (const [whole, stand] of Object.entries(readStands())) {
+    for (const [whole, stand] of Object.entries(stands)) {
       // Only the stands of the profile in use (its own, or the shared ones).
       if (!isFinished(stand) || !whole.startsWith(prefix) || (!prefix && whole.startsWith('@'))) continue
       const key = whole.slice(prefix.length)
@@ -37,9 +38,7 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
       counts.set(title, (counts.get(title) ?? 0) + 1)
     }
     return counts
-    // Fresh whenever the list or the settings change; a stand changes with the reader, which re-renders the page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [books, prefsMap])
+  }, [stands, prefix])
   const needle = query.trim().toLowerCase()
   const shown = books
     .filter((book) => !exclude.has(seriesKey(book.title)) && lesenShows(seriesKey(book.title)))

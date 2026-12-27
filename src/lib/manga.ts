@@ -20,6 +20,7 @@ import { EpubError, openEpub } from './epub'
 import { blobSource, openZip, type ByteSource, type OpenedZip, type ZipEntryInfo } from './zipRead'
 import type { DirectoryHandle } from './folder'
 import { getLesen, setLesen } from './lesenStore'
+import { removedText, standsText } from './placesText'
 
 export const IMAGE_EXT = /\.(jpe?g|jfif|png|webp|gif|avif|bmp)$/i
 export const ARCHIVE_EXT = /\.(cbz|zip|cbr|rar|pdf)$/i
@@ -104,17 +105,55 @@ export const skippedTop = (name: string) => /^(autobackup|cache)$/i.test(name)
 
 const COVER_NAME = /^(cover|folder|poster|front)\.[a-z0-9]+$/i
 
-/** A chapter's number from its name: „Chapter 12“, „Ch. 12.5“, „Kapitel 3“, „Band 2“, else the last number. */
+/** Extension and the underscores some downloaders put between words are not part of the number. */
+const bareName = (name: string) => name.replace(/\.(cbz|zip|cbr|rar|pdf)$/i, '').replace(/_/g, ' ')
+const NUM = '0*(\\d+(?:[.,]\\d+)?)'
+/** A keyword on its own — „Chapter 12“, „Ch.12.5“, „Kapitel 0007“, „chapter-3“ — never a stretch of a longer word („Deep 5“). */
+const KEYWORD = new RegExp(`(?:^|[^\\p{L}])(?:kapitel|chapter|chap|ch|kap|episode|ep)\\.?\\s*[-:#]?\\s*${NUM}`, 'iu')
+/** „c012“ as scanlation groups write it, and „#12“. */
+const SHORT = new RegExp(`(?:^|[^\\p{L}])c${NUM}`, 'iu')
+const HASH = new RegExp(`#\\s*${NUM}`)
+const VOLUME = new RegExp(`(?:^|[^\\p{L}])(?:vol(?:ume)?|band|bd|v)\\.?\\s*${NUM}`, 'iu')
+/** „012v2“: a second version of chapter 12, not volume 2. */
+const VERSION = new RegExp(`^\\s*${NUM}\\s*v\\d+(?!\\p{L})`, 'iu')
+/** „005 - The 100 Girls“, „12. Der Anfang“: a number set apart at the front is the chapter's, whatever its title counts. */
+const LEADING = new RegExp(`^\\s*${NUM}(?:\\s*[-–—:)]|\\.)\\s`)
+const LAST = /(\d+(?:\.\d+)?)(?!.*\d)/
+
+/** A chapter's number from its name: „Chapter 12“, „Ch. 12.5“, „Kapitel 3“, „Band 2“, „12 - …“, else the last number. */
 export function chapterNumber(name: string): number | null {
-  // The extension and the underscores some downloaders put between words are not part of the number.
-  const text = name.replace(/\.(cbz|zip|cbr|rar|pdf)$/i, '').replace(/_/g, ' ')
-  const num = '0*(\\d+(?:[.,]\\d+)?)'
-  // A keyword on its own — „Chapter 12“, „Ch.12.5“, „Kapitel 0007“, „chapter-3“ — never a stretch of a longer word („Deep 5“).
-  const keyword = new RegExp(`(?:^|[^\\p{L}])(?:kapitel|chapter|chap|ch|kap|episode|ep)\\.?\\s*[-:#]?\\s*${num}`, 'iu').exec(text)
-  // „c012“ as scanlation groups write it, and „#12“.
-  const short = keyword ?? new RegExp(`(?:^|[^\\p{L}])c${num}`, 'iu').exec(text) ?? new RegExp(`#\\s*${num}`).exec(text)
-  const match = short ?? new RegExp(`(?:^|[^\\p{L}])(?:vol(?:ume)?|band|bd|v)\\.?\\s*${num}`, 'iu').exec(text) ?? /(\d+(?:\.\d+)?)(?!.*\d)/.exec(text)
+  const text = bareName(name)
+  const match = KEYWORD.exec(text) ?? SHORT.exec(text) ?? HASH.exec(text) ?? VERSION.exec(text) ?? VOLUME.exec(text) ?? LEADING.exec(text) ?? LAST.exec(text)
   return match ? Number(match[1].replace(',', '.')) : null
+}
+
+/** The same, with the series' own title in front left out: „86 - 12“ in „86“ is chapter 12. */
+function numberIn(seriesTitle: string, name: string): number | null {
+  const own = seriesTitle.trim().toLowerCase()
+  const rest = own && name.toLowerCase().startsWith(own) ? name.slice(own.length) : ''
+  // Only where something but a longer number is left („86“ is no part of „860“).
+  return (/^[^\p{L}\p{N}].*\d/u.test(rest) ? chapterNumber(rest.replace(/^[\s_\-–—:.]+/, '')) : null) ?? chapterNumber(name)
+}
+
+/** A whole volume („Band 3“, „Vol. 3“): its number counts volumes, and one holds several chapters. */
+function isVolume(name: string): boolean {
+  const text = bareName(name)
+  return VOLUME.test(text) && !KEYWORD.test(text) && !SHORT.test(text) && !HASH.test(text) && !VERSION.test(text)
+}
+
+/** The number a tracker counts by — a chapter's, never a volume's; null where the name gives none. */
+export const trackedNumber = (chapter: Pick<Chapter, 'title' | 'number'>): number | null => (isVolume(chapter.title) ? null : (chapter.number ?? chapterNumber(chapter.title)))
+
+/**
+ * The number of a chapter known only by its key (`chapterKey`: no punctuation left), or null where the name leaves room
+ * for doubt. What is reported to Comick from it only ever goes forward, so a „100“ out of a title must not get there.
+ */
+export function certainNumber(normed: string): number | null {
+  const match = KEYWORD.exec(normed) ?? SHORT.exec(normed)
+  if (match) return Number(match[1])
+  if (VOLUME.test(normed)) return null
+  const all = normed.match(/\d+/g)
+  return all?.length === 1 ? Number(all[0]) : null
 }
 
 /** A chapter's title as shown: the extension and Mihon's „Scanlator_“ prefix go. */
@@ -255,13 +294,15 @@ export function buildLibrary(paths: string[], rootName = 'Ordner'): Library {
     for (const name of info.archives) {
       const title = chapterTitle(name)
       const path = dir ? `${dir}/${name}` : name
-      ensure(dir).chapters.push({ id: path, title, number: chapterNumber(name), path, type: /\.(cbr|rar)$/i.test(name) ? 'cbr' : /\.pdf$/i.test(name) ? 'pdf' : 'cbz' })
+      const entry = ensure(dir)
+      entry.chapters.push({ id: path, title, number: numberIn(entry.title, name), path, type: /\.(cbr|rar)$/i.test(name) ? 'cbr' : /\.pdf$/i.test(name) ? 'pdf' : 'cbz' })
     }
     if (isChapterDir(dir)) {
       const parent = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : ''
       const name = dir.includes('/') ? dir.slice(dir.lastIndexOf('/') + 1) : dir
       const title = chapterTitle(name)
-      ensure(parent).chapters.push({ id: dir, title, number: chapterNumber(dir.slice(dir.lastIndexOf('/') + 1)), path: dir, type: 'folder' })
+      const entry = ensure(parent)
+      entry.chapters.push({ id: dir, title, number: numberIn(entry.title, name), path: dir, type: 'folder' })
     }
   }
 
@@ -457,8 +498,11 @@ export function mangaFromFileList(list: ArrayLike<File>): MangaRoot {
 /* -------------------------------------------------------------------------- */
 
 const STAND_KEY = 'sondra:lesen:stand'
-/** Enough for a Mihon backup's worth of read chapters; a stand is a few dozen bytes. */
-export const STANDS_KEPT = 5000
+/**
+ * How many places are kept — a shelf of several hundred long series read to the end. Until 1.3.14 it was 5 000, and
+ * beyond that every chapter ticked by hand, taken over from Comick or from a Mihon backup was gone as it was written.
+ */
+export const STANDS_KEPT = 60_000
 
 export interface ReadStand {
   /** The page last shown, from 0. */
@@ -470,11 +514,20 @@ export interface ReadStand {
 }
 
 /** The same chapter read from `G:\` today and from Drive tomorrow keeps its place: by title, not by path. */
-const norm = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
+const normed = new Map<string, string>()
+function norm(text: string): string {
+  // Asked for every chapter of the shelf each time it is drawn, and always the same few thousand names.
+  let known = normed.get(text)
+  if (known === undefined) {
+    known = text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+    if (normed.size > 200_000) normed.clear()
+    normed.set(text, known)
+  }
+  return known
+}
 /** The chapter itself, whoever reads it: the same in every profile (Comick, „Neue Kapitel“). */
 export const chapterKey = (seriesTitle: string, chapterTitle: string) => `${norm(seriesTitle)}|${norm(chapterTitle)}`
 /**
@@ -491,14 +544,8 @@ export const currentStandPrefix = (): string => standPrefix()
 /** The shared stand key of a profile's own one, or null when it is not one. */
 export const profileOfStand = (key: string): string | null => (key.startsWith('@') ? key.slice(1, key.indexOf('@', 1)) : null)
 
-export function readStands(): Record<string, ReadStand> {
-  try {
-    const parsed: unknown = JSON.parse(getLesen(STAND_KEY) ?? '{}')
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, ReadStand>) : {}
-  } catch {
-    return {}
-  }
-}
+/** Every place kept. The same object until one of them changes: not to be written into. */
+export const readStands = (): Record<string, ReadStand> => standsText.read(getLesen(STAND_KEY))
 
 export function saveStand(key: string, stand: ReadStand): void {
   // Read to the last page just now (only the reader saves one place at a time): a line in Wrapped's journal, which
@@ -511,80 +558,127 @@ export function saveStand(key: string, stand: ReadStand): void {
 
 /** Several places at once (a backup taken over): one read, one write. */
 export function saveStands(batch: Record<string, ReadStand>): void {
-  try {
-    const now = Date.now()
-    const stamped = Object.fromEntries(Object.entries(batch).map(([key, stand]) => [key, { ...stand, mt: stand.mt ?? now }]))
-    const all = { ...readStands(), ...stamped }
-    const kept = Object.entries(all)
-      .sort((a, b) => b[1].at - a[1].at)
-      .slice(0, STANDS_KEPT)
-    setLesen(STAND_KEY, JSON.stringify(Object.fromEntries(kept)))
-  } catch {
-    // Without it the chapter opens at its start next time.
-  }
+  const now = Date.now()
+  const all = { ...readStands() }
+  const removed = readRemovedStands()
+  // Written after what is known, also where another device's clock runs ahead: else the next round took its word for later.
+  for (const [key, stand] of Object.entries(batch)) all[key] = { ...stand, mt: stand.mt ?? Math.max(now, (all[key]?.mt ?? 0) + 1, (removed[key] ?? 0) + 1) }
+  const keys = Object.keys(all)
+  if (keys.length <= STANDS_KEPT) return void setLesen(STAND_KEY, standsText.write(all))
+  // Full: the oldest go — never one of those being written, they are what was just asked for.
+  const kept = keys
+    .sort((a, b) => Number(b in batch) - Number(a in batch) || all[b].at - all[a].at || (all[b].mt ?? 0) - (all[a].mt ?? 0))
+    .slice(0, STANDS_KEPT)
+  setLesen(STAND_KEY, standsText.write(Object.fromEntries(kept.map((key) => [key, all[key]]))))
 }
 
 /** When a place was taken away (a chapter marked unread), per key: another device must not bring it back. */
 const REMOVED_KEY = 'sondra:lesen:entfernt'
-const REMOVED_KEPT = 2000
-export function readRemovedStands(): Record<string, number> {
-  try {
-    const parsed: unknown = JSON.parse(getLesen(REMOVED_KEY) ?? '{}')
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {}
-  } catch {
-    return {}
+export const readRemovedStands = (): Record<string, number> => removedText.read(getLesen(REMOVED_KEY))
+
+/**
+ * Places taken away again (a chapter marked unread). Only a chapter that had one leaves a mark: „Gelesen bis Kapitel
+ * 10“ used to note all that follow as made unread, and what Comick then knew of them was never taken over.
+ */
+export function removeStands(keys: string[]): void {
+  const have = readStands()
+  const gone = keys.filter((key) => key in have)
+  if (gone.length === 0) return
+  const all = { ...have }
+  const removed = { ...readRemovedStands() }
+  const now = Date.now()
+  for (const key of gone) {
+    removed[key] = Math.max(now, (all[key].mt ?? all[key].at) + 1)
+    delete all[key]
   }
+  setLesen(STAND_KEY, standsText.write(all))
+  const marks = Object.keys(removed)
+  if (marks.length > STANDS_KEPT) for (const key of marks.sort((a, b) => removed[a] - removed[b]).slice(0, marks.length - STANDS_KEPT)) delete removed[key]
+  setLesen(REMOVED_KEY, removedText.write(removed))
 }
 
-/** Places taken away again (a chapter marked unread). */
-export function removeStands(keys: string[]): void {
-  if (keys.length === 0) return
-  try {
-    const all = readStands()
-    const now = Date.now()
-    const removed = readRemovedStands()
-    for (const key of keys) {
-      delete all[key]
-      removed[key] = now
-    }
-    setLesen(STAND_KEY, JSON.stringify(all))
-    const newest = Object.entries(removed)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, REMOVED_KEPT)
-    setLesen(REMOVED_KEY, JSON.stringify(Object.fromEntries(newest)))
-  } catch {
-    // Stays as it was.
-  }
+/** What a marking by hand changed: how many chapters, and the way back. */
+export interface Marked {
+  count: number
+  undo(): void
 }
 
 /**
  * Chapters marked read or unread by hand. Read ones get the oldest date a place
- * can have (1), so a bulk mark never outranks what was really read last and
- * goes first if the list is ever trimmed; a chapter that has a real place
- * keeps it when marked read (its date is what „zuletzt gelesen“ goes by).
+ * can have (1), so a bulk mark never outranks what was really read last; a
+ * chapter that has a real place keeps it when marked read (its date is what
+ * „zuletzt gelesen“ goes by).
  */
-export function markChapters(series: Pick<Series, 'title'>, chapters: Pick<Chapter, 'title'>[], read: boolean): void {
-  const keys = chapters.map((chapter) => standKey(series.title, chapter.title))
-  if (!read) return removeStands(keys)
-  const have = readStands()
-  const batch: Record<string, ReadStand> = {}
-  for (const key of keys) {
-    const stand = have[key]
-    batch[key] = stand ? { page: Math.max(0, stand.total - 1), total: Math.max(1, stand.total), at: stand.at } : { page: 0, total: 1, at: 1 }
+export const markChapters = (series: Pick<Series, 'title'>, chapters: Pick<Chapter, 'title'>[], read: boolean): Marked => markMany([{ title: series.title, chapters }], read)
+
+/** The same for several series at once: written once. */
+export function markMany(list: { title: string; chapters: Pick<Chapter, 'title'>[] }[], read: boolean): Marked {
+  const before = readStands()
+  const named = new Map<string, string>()
+  for (const { title, chapters } of list) for (const chapter of chapters) named.set(standKey(title, chapter.title), title)
+  const changed = [...named.keys()].filter((key) => (read ? !isFinished(before[key]) : key in before))
+  if (changed.length === 0) return { count: 0, undo: () => undefined }
+  if (read) {
+    const batch: Record<string, ReadStand> = {}
+    for (const key of changed) {
+      const stand = before[key]
+      batch[key] = stand ? { page: Math.max(0, stand.total - 1), total: Math.max(1, stand.total), at: stand.at } : { page: 0, total: 1, at: 1 }
+    }
+    // A chapter or three ticked by hand were read now; a whole run ticked at once is catching up (`CATCH_UP`).
+    if (changed.length <= CATCH_UP) {
+      const now = Date.now()
+      note(changed.map((key) => ({ id: chapterId(key), t: now, k: 'ch' as const, ref: key, n: before[key]?.total || undefined, s: named.get(key) })))
+    }
+    saveStands(batch)
+  } else removeStands(changed)
+  return {
+    count: changed.length,
+    undo() {
+      const back: Record<string, ReadStand> = {}
+      const gone: string[] = []
+      for (const key of changed) {
+        const stand = before[key]
+        // Stamped anew: the way back is the later change on every device.
+        if (stand) back[key] = { page: stand.page, total: stand.total, at: stand.at }
+        else gone.push(key)
+      }
+      if (Object.keys(back).length > 0) saveStands(back)
+      removeStands(gone)
+    },
   }
-  // A chapter or three ticked by hand were read now; a whole run ticked at once is catching up (`CATCH_UP`).
-  const fresh = keys.filter((key) => !isFinished(have[key]))
-  if (fresh.length > 0 && fresh.length <= CATCH_UP) {
-    const now = Date.now()
-    note(fresh.map((key) => ({ id: chapterId(key), t: now, k: 'ch' as const, ref: key, n: have[key]?.total || undefined, s: series.title })))
+}
+
+/** What the reading of one series amounts to, asked for a dozen times on every page that shows it. */
+export interface SeriesProgress {
+  /** Chapters not read to the end. */
+  unread: number
+  /** Any chapter opened or ticked. */
+  begun: boolean
+  /** When a chapter was last read (1: only ticked by hand, 0: never). */
+  lastAt: number
+}
+/** Counted once per series and set of places: `readStands` hands out the same object until a place changes. */
+const counted = new WeakMap<object, WeakMap<object, { prefix: string; title: string; progress: SeriesProgress }>>()
+export function progressOf(series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): SeriesProgress {
+  const prefix = standPrefix()
+  let of = counted.get(stands)
+  if (!of) counted.set(stands, (of = new WeakMap()))
+  const known = of.get(series.chapters)
+  if (known && known.prefix === prefix && known.title === series.title) return known.progress
+  const progress: SeriesProgress = { unread: 0, begun: false, lastAt: 0 }
+  for (const chapter of series.chapters) {
+    const stand = stands[standKey(series.title, chapter.title)]
+    if (!isFinished(stand)) progress.unread += 1
+    if (!stand) continue
+    progress.begun = true
+    if (stand.at > progress.lastAt) progress.lastAt = stand.at
   }
-  saveStands(batch)
+  of.set(series.chapters, { prefix, title: series.title, progress })
+  return progress
 }
 
 /** How many chapters of a series are not read to the end. */
-export function unreadCount(series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): number {
-  return series.chapters.filter((chapter) => !isFinished(stands[standKey(series.title, chapter.title)])).length
-}
+export const unreadCount = (series: Pick<Series, 'title' | 'chapters'>, stands: Record<string, ReadStand>): number => progressOf(series, stands).unread
 
 /** A series' title as the places and the per-series settings are filed under. */
 export const seriesKey = (title: string) => norm(title)

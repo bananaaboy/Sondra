@@ -12,6 +12,7 @@ const comick = { entries: new Map([['hid-solo', { status: 1, progress: { number:
 async function device(name, store, { withComick = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
   await context.route('https://www.googleapis.com/**', fakeDrive)
+  await context.route(/^https:\/\/comick\.dev\//, (route) => route.abort())
   await context.route('https://api.comick.dev/**', async (route) => {
     const request = route.request()
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }

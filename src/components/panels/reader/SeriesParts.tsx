@@ -28,6 +28,7 @@ import {
   type Series,
   isBook,
   partsOf,
+  progressOf,
 } from '../../../lib/manga'
 import {
   activeBookmarks,
@@ -60,9 +61,10 @@ import { Button, Select, TextInput } from '../../ui/primitives'
 import { CompactEntry, ContinueCard, HeadNote, KachelFrame, LineEntry, MenuItem, MoreMenu, MoreRows, PosterTile, ProgressBar, Rating, SeriesHead, SortHead, Stars, StepButton, useGrowingRows, type SeriesFace } from '../../MerkParts'
 import { Dialog, RowMark } from '../../ui/primitives'
 import { whenLabel } from '../merklisteShared'
-import { linkKey, pushComickMeta, useComick } from '../../../lib/comick'
+import { linkKey, pushComickMeta, reportMarked, useComick } from '../../../lib/comick'
 import { cover, coverNow } from '../../../lib/mangaCache'
 import { SeriesTracking } from './ComickTracking'
+import { MarkedDock, useMarking } from './MarkedDock'
 import { LockItem } from '../../VaultGate'
 
 /**
@@ -245,7 +247,7 @@ export function SeriesKachel({
   const name = displayName(series.title, prefs)
   const fraction = total ? read / total : 0
   const done = unread === 0
-  const begun = series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)])
+  const begun = progressOf(series, stands).begun
   const status = statusFor(prefs, unread, total, begun)
   const stateLabel = READ_STATUS_OPTIONS.find((option) => option.value === status)?.label ?? 'Später'
   const stateLine = done ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
@@ -412,7 +414,7 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
     prefs,
     unread,
     series.chapters.length,
-    series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
+    progressOf(series, stands).begun,
   )
   // Rebuilt from the stored tags, a comma vanished the moment it was typed; the field keeps what was typed.
   const [tagText, setTagText] = useState((prefs.tags ?? []).join(', '))
@@ -517,6 +519,7 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
               const index = Number(event.target.value)
               markChapters(series, series.chapters.slice(0, index + 1), true)
               markChapters(series, series.chapters.slice(index + 1), false)
+              reportMarked(series)
               onStands()
             }}
             className="font-sans"
@@ -661,19 +664,19 @@ export function SeriesPage({
   const unread = unreadCount(series, stands)
   const read = series.chapters.length - unread
   const name = displayName(series.title, prefs)
-  const last = whenLabel(Math.max(0, ...series.chapters.map((chapter) => ((stands[standKey(series.title, chapter.title)]?.at ?? 0) > 1 ? stands[standKey(series.title, chapter.title)].at : 0))))
-  const mark = (chapters: Chapter[], value: boolean) => {
-    markChapters(series, chapters, value)
-    onStands()
-  }
+  const last = whenLabel(progressOf(series, stands).lastAt > 1 ? progressOf(series, stands).lastAt : 0)
+  const marking = useMarking(series, onStands)
+  const { mark } = marking
+  /** „bis hier“ is offered where something before is still unread; on the rows behind it is one more word for nothing. */
+  const firstUnread = series.chapters.findIndex((chapter) => !isFinished(stands[standKey(series.title, chapter.title)]))
   const status = statusFor(
     prefs,
     unread,
     series.chapters.length,
-    series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
+    progressOf(series, stands).begun,
   )
   const archiveRules = useArchiveRules((state) => state.lesen)
-  const lastRead = Math.max(0, ...series.chapters.map((chapter) => stands[standKey(series.title, chapter.title)]?.at ?? 0))
+  const lastRead = progressOf(series, stands).lastAt
   const archived = archivedBy({ status, activity: Math.max(lastRead, prefs.updatedAt ?? 0), mark: prefs.archive }, archiveRules)
 
   return (
@@ -832,15 +835,17 @@ export function SeriesPage({
                     </span>
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => mark(series.chapters.slice(0, index + 1), true)}
-                  aria-label={`Alles bis ${label} als gelesen markieren`}
-                  title="Alles bis hierher als gelesen markieren"
-                  className="press shrink-0 rounded-nav px-[7px] py-[6px] text-micro text-prose opacity-0 hover:text-ink hover:underline focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100"
-                >
-                  bis hier
-                </button>
+                {firstUnread >= 0 && index >= firstUnread ? (
+                  <button
+                    type="button"
+                    onClick={() => mark(series.chapters.slice(0, index + 1), true, true)}
+                    aria-label={`Alles bis ${label} als gelesen markieren`}
+                    title="Alles bis hierher als gelesen markieren"
+                    className="press shrink-0 self-stretch rounded-nav px-[7px] text-micro text-prose underline decoration-transparent underline-offset-[3px] hover:text-ink hover:decoration-ink"
+                  >
+                    bis hier
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => mark([chapter], !finished)}
@@ -855,6 +860,7 @@ export function SeriesPage({
             )
           })}
         </ol>
+        <MarkedDock marking={marking} />
       </section>
 
       <Dialog open={editing} onClose={() => setEditing(false)} title={name} size="lg">
@@ -939,9 +945,9 @@ function LesenTableRow({ root, series, stands, chosen, onOpen }: { root: MangaRo
   const name = displayName(series.title, prefs)
   const nextLabel = next ? chapterLabel(next, nextIndex).label : ''
   const stateLine = unread === 0 ? 'Alles gelesen' : stand && !isFinished(stand) ? `${nextLabel}, Seite ${stand.page + 1}` : nextLabel
-  const status = statusFor(prefs, unread, series.chapters.length, series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]))
+  const status = statusFor(prefs, unread, series.chapters.length, progressOf(series, stands).begun)
   const statusLabel = READ_STATUS_OPTIONS.find((option) => option.value === status)?.label ?? ''
-  const last = Math.max(0, ...series.chapters.map((chapter) => stands[standKey(series.title, chapter.title)]?.at ?? 0))
+  const last = progressOf(series, stands).lastAt
   return (
     <tr
       data-pick={series.id}

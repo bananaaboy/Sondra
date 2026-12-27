@@ -16,14 +16,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { haptic } from '../../lib/haptics'
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { keepLesenPlace, lastReadIndex, lesenPlace, type LesenPlace } from '../../lib/lesenPlace'
-import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, seriesKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../lib/manga'
+import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, markMany, progressOf, seriesKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../lib/manga'
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
 import { ActiveFilter, CompactShelf, MenuItem, MenuPart, MoreMenu, PageHead, ShelfHead, Shelves, StatePills, TagPills, ViewChoice } from '../MerkParts'
 import { archivedBy, useArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
-import { comickConnected, pushComickMeta, reloadComickLinks, syncComickLibrary, useComick, watchComickDatabase } from '../../lib/comick'
+import { comickConnected, pushComickMeta, reloadComickLinks, reportMarked, syncComickLibrary, useComick, watchComickDatabase } from '../../lib/comick'
 import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
 import { ProfileBulk, ProfileSwitch } from '../Profiles'
 import { openSettings } from '../Settings'
@@ -710,7 +710,7 @@ function LesenLibrary({
     }
   }, [])
   const needle = query.trim().toLowerCase()
-  const lastAt = (series: Series) => Math.max(0, ...series.chapters.map((chapter) => stands[standKey(series.title, chapter.title)]?.at ?? 0))
+  const lastAt = (series: Series) => progressOf(series, stands).lastAt
   const named = (series: Series) => displayName(series.title, prefsMap[seriesKey(series.title)] ?? {})
   const prefsOf = (series: Series) => prefsMap[seriesKey(series.title)] ?? {}
   /** Where a series stands: what was set for it, else what its reading says. */
@@ -719,7 +719,7 @@ function LesenLibrary({
       prefsOf(series),
       unreadCount(series, stands),
       series.chapters.length,
-      series.chapters.some((chapter) => stands[standKey(series.title, chapter.title)]),
+      progressOf(series, stands).begun,
     )
   const ordered = (list: Series[]) =>
     [...list].sort((a, b) => {
@@ -799,6 +799,7 @@ function LesenLibrary({
   const markNext = (series: Series, chapter: Chapter) => {
     haptic('tick')
     markChapters(series, [chapter], true)
+    reportMarked(series)
     setStands(readStands())
   }
   const tile = (series: Series, dense: boolean) =>
@@ -1244,7 +1245,8 @@ function LesenLibrary({
                       onChange={(event) => {
                         const read = event.target.value === 'read'
                         if (!event.target.value) return
-                        for (const series of chosenSeries) markChapters(series, series.chapters, read)
+                        markMany(chosenSeries, read)
+                        if (read) chosenSeries.forEach(reportMarked)
                         setStands(readStands())
                       }}
                       className="w-auto! py-[7px] text-small"

@@ -29,4 +29,32 @@ export function watchScrolling(): void {
   }
   // Capture: nested scrollers (lists, the reader's strip) count too.
   window.addEventListener('scroll', moved, { passive: true, capture: true })
+
+  // A press in those 160 ms is meant for the tile under it and went through it: a quick hand on the wheel and the
+  // button pressed a tile that did nothing (1.3.15). The tile is looked up again and gets the click.
+  let through: HTMLElement | null = null
+  window.addEventListener(
+    'pointerdown',
+    (event) => {
+      through = null
+      if (!on || event.button !== 0) return
+      window.clearTimeout(timer)
+      settle()
+      const under = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('button, a[href]')
+      if (under?.closest('.hover-still') && !under.contains(event.target as Node | null)) through = under
+    },
+    { passive: true, capture: true },
+  )
+  window.addEventListener(
+    'click',
+    (event) => {
+      const tile = through
+      through = null
+      if (!tile || !event.isTrusted || tile.contains(event.target as Node | null)) return
+      const box = tile.getBoundingClientRect()
+      // Let go somewhere else: as with any button, nothing is pressed.
+      if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) tile.click()
+    },
+    { capture: true },
+  )
 }

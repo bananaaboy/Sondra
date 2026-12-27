@@ -615,6 +615,8 @@ async function saveKeepsHeader(page, label) {
   const { context, page } = await open()
   const comick = { puts: [], patches: [], tokenForm: null, entry: null }
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+  // What is not answered below never leaves for the real one.
+  await context.route(/^https:\/\/([a-z]+\.)?comick\.dev\//, (route) => route.abort())
   await context.route('https://comick.dev/api/auth/oauth2/authorize*', (route) => {
     const url = new URL(route.request().url())
     comick.authorize = url
@@ -694,7 +696,7 @@ async function saveKeepsHeader(page, label) {
   check('Comick: ein Kapitel, das nur begonnen ist, wird nicht gemeldet', comick.puts.length === 0)
   await page.keyboard.press('End')
   await page.waitForTimeout(2800)
-  check('Comick: das fertig gelesene Kapitel 1 wird gemeldet (neuer Eintrag: Lese ich, Kapitel 1)', JSON.stringify(comick.puts) === JSON.stringify([{ status: 1, progress: { number: 1 } }]), JSON.stringify(comick.puts))
+  check('Comick: das fertig gelesene Kapitel 1 wird gemeldet (neuer Eintrag: Lese ich, Kapitel 1)', JSON.stringify(comick.puts) === JSON.stringify([{ status: 1, progress: { number: '1' } }]), JSON.stringify(comick.puts))
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
 
@@ -757,8 +759,8 @@ async function saveKeepsHeader(page, label) {
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
   await page.locator('main').getByRole('button', { name: 'Tracking', exact: true }).click()
   await page.getByRole('button', { name: 'Von Comick holen' }).click()
-  await page.getByText(/Kapitel von Comick übernommen|nichts weiter als gelesen/).waitFor({ timeout: 15_000 })
-  check('Von Comick geholt: Kapitel 2 ist hier als gelesen markiert', /Kapitel von Comick übernommen/.test((await page.getByRole('dialog').textContent()) ?? ''))
+  await page.getByText(/Comick steht auf Kapitel 2/).waitFor({ timeout: 15_000 })
+  check('Von Comick geholt: Kapitel 2 ist hier als gelesen markiert', /Ein Kapitel ist jetzt als gelesen markiert/.test((await page.getByRole('dialog').textContent()) ?? ''))
   await page.keyboard.press('Escape')
   await dialogsClosed(page)
   check('… und die Serienseite zeigt es', (await page.getByRole('button', { name: 'Kapitel 2 als ungelesen markieren' }).count()) === 1)
@@ -1516,6 +1518,8 @@ async function saveKeepsHeader(page, label) {
   await page.getByRole('button', { name: 'Ordner löschen …' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Endgültig löschen' }).click()
   await dialogsClosed(page)
+  // The pictures of the folder that is shown now are read after the window has closed.
+  await grid.first().waitFor({ timeout: 5_000 }).catch(() => undefined)
   check('Galerie: ein eigener Ordner lässt sich löschen, danach ist „Screenshots“ gewählt', (await tabs.getByRole('tab').count()) === 1 && (await grid.count()) === 1)
 
   // Pictures added by hand go into the folder shown.

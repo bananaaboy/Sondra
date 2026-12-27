@@ -8,7 +8,8 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ErrorBoundary } from './ErrorBoundary'
 import { detectCapabilities, hasWebGpuAdapter, suggestedThreads } from '../lib/capabilities'
 import { onServiceConnection, serviceConnection, type ServiceConnection } from '../lib/serviceState'
-import { loadFfmpeg, onFfmpegStatus, type FfmpegStatus } from '../lib/ffmpegClient'
+import { ffmpegBoot, loadFfmpeg, onFfmpegBoot, onFfmpegStatus, type FfmpegBoot, type FfmpegStatus } from '../lib/ffmpegClient'
+import { formatBytes } from '../lib/format'
 import type { ResolvedTheme } from '../lib/theme'
 import { FETCH_LIGHT } from '../lib/desktop'
 import { usePlans } from '../lib/downloadPlan'
@@ -121,6 +122,7 @@ function MachineRow() {
   const [webgpu, setWebgpu] = useState<boolean | null>(null)
   const [service, setService] = useState<ServiceConnection>(serviceConnection)
   const [ffmpeg, setFfmpeg] = useState<FfmpegStatus>({ loaded: false, multiThreaded: false, threads: 1 })
+  const [boot, setBoot] = useState<FfmpegBoot>(ffmpegBoot)
   const logs = useSession((state) => state.logs)
   const clearLogs = useSession((state) => state.clearLogs)
   const caps = detectCapabilities()
@@ -130,6 +132,8 @@ function MachineRow() {
   }, [])
   // The core can be loaded from any panel, so the row listens rather than polls.
   useEffect(() => onFfmpegStatus(setFfmpeg), [])
+  // Thirty megabytes: the row says how far they are, and when they did not come.
+  useEffect(() => onFfmpegBoot(setBoot), [])
   // Same for the extraction service: answered here, on every tab, rather than
   // only inside the panel that happens to own the connection.
   useEffect(() => onServiceConnection(setService), [])
@@ -196,7 +200,11 @@ function MachineRow() {
       ? ffmpeg.multiThreaded
         ? `FFmpeg: WebAssembly (mehrfädig · ${ffmpeg.threads} Threads)`
         : 'FFmpeg: WebAssembly (einfädig)'
-      : 'FFmpeg: WebAssembly (Bereitschaft)'
+      : boot.state === 'loading'
+        ? `FFmpeg wird geladen${boot.receivedBytes > 0 ? ` · ${formatBytes(boot.receivedBytes)}${boot.totalBytes ? ` von ${formatBytes(boot.totalBytes)}` : ''}` : ''} …`
+        : boot.state === 'error'
+          ? 'FFmpeg liess sich nicht laden'
+          : 'FFmpeg: WebAssembly (Bereitschaft)'
 
   const tab = (id: 'system' | 'log', label: string, count?: number) => (
     <button
@@ -226,10 +234,13 @@ function MachineRow() {
         <span className="mr-[4px] text-small text-muted">Unter der Haube</span>
         {tab('system', 'Dieses Gerät')}
         {tab('log', 'Protokoll', logs.length)}
-        <span className="ml-auto text-small text-muted">{ffmpegBarText}</span>
-        {!ffmpeg.loaded && !ffmpeg.native ? (
-          <Button size="sm" variant="ghost" onClick={() => void loadFfmpeg()}>
-            FFmpeg jetzt laden
+        <span className="ml-auto text-small text-muted" title={boot.state === 'error' ? (boot.error ?? undefined) : undefined} data-ffmpeg-row>
+          {ffmpegBarText}
+        </span>
+        {!ffmpeg.loaded && !ffmpeg.native && boot.state !== 'loading' ? (
+          // What went wrong stands in the row beside it (`boot`).
+          <Button size="sm" variant="ghost" onClick={() => void loadFfmpeg().catch(() => undefined)}>
+            {boot.state === 'error' ? 'Erneut versuchen' : 'FFmpeg jetzt laden'}
           </Button>
         ) : null}
       </div>

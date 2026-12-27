@@ -21,8 +21,9 @@ import { create } from 'zustand'
 
 import { lesenStep, localLesen } from './lesenDrive'
 import { emptyLesen, lesenFromTables, lesenToTables, type LesenFile } from './lesenMerge'
-import { hydrateLesen, LESEN_KEYS, lesenCopies, onLesenChange } from './lesenStore'
+import { getLesen, hydrateLesen, LESEN_KEYS, lesenCopies, onLesenChange } from './lesenStore'
 import { reloadSeriesPrefs } from './mangaSeries'
+import { patience, removedText, standsText } from './placesText'
 import { adoptRemovals, merkItems, merkRemovals, onMerkliste, setMerkItems, sqliteAppState, type SavedLinkItem } from './merkliste'
 import { coerceToSqliteBytes, deserializeSondraSqlite, serializeSondraSqlite, type SqliteMerklisteSnapshot } from './sqlite'
 import { onReseal, onVaultOpen, openBytes, sealBytes, vaultWritable } from './vault'
@@ -174,7 +175,7 @@ function schedule(): void {
   timer = setTimeout(() => {
     timer = null
     void saveSondraDb()
-  }, DELAY)
+  }, DELAY * patience(getLesen('sondra:lesen:stand')))
 }
 
 function flush(): void {
@@ -258,8 +259,8 @@ function fileOfEntries(entries: Record<string, { value: string; at: number }>): 
       return null
     }
   }
-  const stands = parse('sondra:lesen:stand')
-  const removed = parse('sondra:lesen:entfernt')
+  const stands = entries['sondra:lesen:stand'] ? standsText.read(entries['sondra:lesen:stand'].value) : null
+  const removed = entries['sondra:lesen:entfernt'] ? removedText.read(entries['sondra:lesen:entfernt'].value) : null
   const series = parse('sondra:lesen:serien')
   const links = parse('sondra:comick:links')
   if (!stands && !removed && !series && !links) return null

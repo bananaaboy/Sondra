@@ -980,6 +980,12 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
     Poster. **Kapitel** in „Lesen“ sind Kacheln ab 264 px nebeneinander:
     Ungelesenes getönt, Gelesenes ohne Fläche, das angefangene mit einer Linie
     am Fuss, der Haken rechts.
+    **„bis hier“** steht vom ersten ungelesenen Kapitel an neben dem Haken,
+    ohne Darüberfahren (1.3.15): auf einem Handy gibt es kein Darüberfahren.
+    Was ein Druck markierte, sagt eine kleine Leiste am Fuss der Liste
+    (`MarkedDock`: „55 Kapitel als gelesen markiert. Rückgängig“, neun
+    Sekunden, schwebend wie die übrigen Leisten unten) — das meiste davon
+    liegt ausserhalb des Bildes, und ohne Antwort drückt man noch einmal.
   - **Ungesehenes in einem Balken** ist `rule/80`, nicht `panel-strong`: auf
     `panel-soft` mass der alte Grund im dunklen Thema Lc 0 — man sah, was
     gesehen ist, aber nicht, wie viel fehlt.

@@ -907,7 +907,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Fensters und werden weit dahinter losgelassen (`URL.revokeObjectURL`), ein
   Kapitel mit 200 Seiten hält nur eine Handvoll. **Der Stand** gehört dem Titel
   und dem Kapitelnamen, nicht dem Pfad (`standKey`): dasselbe Kapitel, einmal von
-  `G:\` und später aus Drive gelesen, behält seine Stelle; höchstens 800.
+  `G:\` und später aus Drive gelesen, behält seine Stelle; höchstens 60 000
+  (`STANDS_KEPT`, 1.3.15).
   Auf dem Handy beginnt die Leiste verborgen. `npm run verify:reader`, Szenario
   „lesen“ (Ordner im Speicher, echte PNG und CBZ). **Drive als zweite Quelle**
   (30.11.2026, `lib/driveRead.ts`, `reader/DriveSource.tsx`): ein **eigener, nur
@@ -939,8 +940,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   ignoriert `autobackup` weiter), gzip-Protobuf mit eigenem Leser — Felder
   `BackupManga` 1/2/3/16, `BackupChapter` 2/4/6/9 — und übernimmt **nur fertig
   gelesene Kapitel** (Serie nach Titel, Kapitel nach Name oder Nummer; vorhandene
-  Stände bleiben; Datum 1, damit nichts Echtes verdrängt wird; `STANDS_KEPT`
-  5000). **Das Format ist aus Mihons Quelltext, nicht an einer echten Sicherung
+  Stände bleiben; Datum 1, damit nichts Echtes verdrängt wird). **Das Format ist aus Mihons Quelltext, nicht an einer echten Sicherung
   geprüft;** die Seite sagt es. `verify:mihon`.
   **Comick** (`lib/comick.ts`, `reader/ComickTracking.tsx`, `public/comick.html`):
   Gelesenes nach Comick melden, einseitig, nach Mihons Tracker
@@ -1069,8 +1069,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Prozent und „n von m gelesen“). Die Serienseite: Kopf mit Poster, grossem Namen,
   Stand, Balken, **Weiterlesen**, **Bearbeiten** (Dialog: Name, Art, Ansicht,
   Favorit, Cover) und **Mehr** (alles gelesen/ungelesen, Comick); darunter
-  „Kapitel“ mit einer Zeile je Kapitel (✓/↺, „bis hier“ nur beim Darüberfahren
-  oder mit dem Finger). **Drive, Mihon und Comick sind Dialoge, keine Blöcke auf
+  „Kapitel“ mit einer Zeile je Kapitel (✓/↺, „bis hier“ vom ersten
+  ungelesenen Kapitel an, immer sichtbar). **Drive, Mihon und Comick sind Dialoge, keine Blöcke auf
   der Seite**; es gibt keine „Weiterlesen“-Reihe mehr — „Am Lesen“, nach zuletzt
   gelesen geordnet, ist sie. Ordnung (Zuletzt gelesen, Name, Meiste ungelesen)
   und Filter merkt `sondra:lesen:ansicht`. **Vollständig wie die Merkliste** (1.12.2026: „sehr
@@ -2096,6 +2096,32 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   (`security.yml`) prüft jede Woche Pakete und die Kopfzeilen der Website. **„Gemeinsam schauen“:** Änderungen, die sich
   kreuzten, liessen beide auseinanderlaufen (`CROSSING` in `lib/watchTogether.ts`). **Nicht gelaufen:** auf einem
   Telefon, gegen echtes Google.
+- **1.3.15** (27.12.2026; Szenarien „comick“, „quellen“, „lesen“; `verify:comick`, `verify:reader`,
+  `verify:lesen-drive`, `verify:merkliste`; Meldung: „ich kann sache nicht richtig übertragen von comick, bis hier lesen
+  und als gelesen markieren … gehen nicht“): **Die Ursache war eine Obergrenze.** `STANDS_KEPT` hielt 5 000 Stände,
+  geordnet nach dem Lesetag — von Hand, aus Comick und aus Mihon Markiertes trägt das Datum 1 und fiel auf einem vollen
+  Regal im selben Schreiben wieder weg, ohne ein Wort. Jetzt 60 000 (`MAX_STANDS` beim Zusammenführen 100 000), und was
+  gerade geschrieben wird, fällt nie weg. **Wer etwas begrenzt, wirft nie das weg, was eben verlangt wurde.** Damit das in
+  den Browser passt, liegt eine lange Liste gepackt da (`lib/placesText.ts`: `{v:2, s:{serie:{kapitel:…}}}` ab 1 500
+  Einträgen, darunter wie bisher; gelesen wird beides); `readStands` gibt dasselbe Objekt, bis sich etwas ändert — **nie
+  hineinschreiben**, sondern `saveStands`/`removeStands`. `patience` lässt grosse Listen länger ruhen, bevor die Datenbank
+  geschrieben wird (60 000: 0,6 s). **Markieren sagt, was geschah** (`reader/MarkedDock.tsx`, `useMarking`): „55 Kapitel als
+  gelesen markiert. Rückgängig“, bei einem einzelnen Haken weiter hinten „Auch alles davor“; in der Bibliothek, auf der
+  Serienseite und in „Quellen“ (Haken je Zeile, „Bis hier gelesen“ in der Auswahlleiste, „Tracking (Comick) …“ unter
+  „Mehr“). Eine Entfernung merkt sich nur, was einen Stand hatte: „Gelesen bis Kapitel 10“ notierte vorher alle späteren
+  als ungelesen gemacht, und Comick durfte sie danach nie mehr melden. **Kapitelnummern**: „012v2“, „005 - The 100 Girls“,
+  eine Zahl im Serientitel („86 - 12“); ein ganzer Band hat für Comick keine Nummer (`trackedNumber`). **Comick**
+  (`lib/comick.ts`): Nummern gehen als Text mit bis zu zwei Stellen (12.5 kam als 12 an); was Sondra nur schätzt, überschreibt
+  keinen Stand dort (`ComickMeta.guessed`), 8,5 Punkte bleiben 8,5; der Abgleich läuft nach einem Fehler weiter und nennt die
+  Serien, bei denen es nicht ging; Markiertes geht von selbst hinüber, auch ohne Drive (`reportMarked`); „Von Comick holen“
+  übernimmt auch, was hier ungelesen gemacht wurde (`asked`), dazu Pausiert und Abgebrochen, und sagt immer, wo Comick steht
+  und warum nichts dazukam. In einem Profil mit eigenem Stand läuft der Abgleich nicht von selbst. Ein gemerkter
+  oder verknüpfter Titel in „Quellen“ gleicht beim Öffnen einmal ab, ein nur angesehener nie. **Merkliste bei vollem
+  Speicher:** die SQLite-Kopie neben dem JSON weicht, statt dass die Änderung abgelehnt wird (`writeJson`). **Kacheln und Rollen:** `.hover-still` nimmt 160 ms nach dem
+  Scrollen keinen Zeiger an, und ein Klick in dieser Zeit ging durch die Kachel hindurch; `lib/scrolling.ts` sucht sie beim
+  Druck neu und klickt sie (Szenario „bewegung“). Gefunden hat das ein Durchlauf, der in jedem Werkzeug jeden Knopf einzeln
+  drückt und meldet, was wirft oder nichts tut — daher auch „FFmpeg jetzt laden“ mit Fortschritt und Fehler. **Nicht
+  gelaufen:** gegen das echte Comick (nur Nachbau nach Mihons Tracker), auf einem Telefon, gegen echtes Google.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

@@ -884,4 +884,42 @@ console.log('--- Testing Merkliste Mega Features ---')
   console.log('✓ Merkliste teilen: Link, Teile, Datei, Text, Vergleich, Prüfung, Obergrenzen')
 }
 
+// --- 1.3.15: a full storage — the copy gives way, not the change ---
+{
+  const store = new Map<string, string>()
+  let room = 0
+  const size = () => [...store].reduce((sum, [key, value]) => sum + key.length + value.length, 0)
+  const g = globalThis as { localStorage?: unknown }
+  const before = g.localStorage
+  g.localStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      const had = store.get(key)
+      store.set(key, value)
+      if (size() <= room) return
+      if (had === undefined) store.delete(key)
+      else store.set(key, had)
+      throw new Error('QuotaExceededError')
+    },
+    removeItem: (key: string) => void store.delete(key),
+  }
+  const covered = (n: number) => Array.from({ length: n }, (_, i) => createMerkItem({ title: `Serie ${i}`, cover: `data:image/webp;base64,${'A'.repeat(20_000)}` }))
+  room = 1_000_000
+  assert.strictEqual(setMerkItems(covered(15)), true)
+  setSqliteAppState('probe', 1) // writes the SQLite copy now
+  assert.ok(store.has('sondra:sqlite_db') && store.get('sondra:sqlite_db_stale') === undefined, 'beide Fassungen liegen da')
+  // 30 covers are 600 KB as JSON: they fit, but not beside a copy.
+  assert.strictEqual(setMerkItems([...covered(29), createMerkItem({ title: 'Zuletzt' })]), true, 'die Änderung wird gespeichert, obwohl die Kopie den Platz belegte')
+  assert.ok((JSON.parse(store.get('sondra:saved_links') ?? '[]') as { title: string }[]).some((item) => item.title === 'Zuletzt'), '… und steht wirklich da')
+  assert.strictEqual(store.get('sondra:sqlite_db_stale'), '1', '… der nächste Start liest das JSON')
+  setSqliteAppState('probe', 2)
+  assert.ok((JSON.parse(store.get('sondra:saved_links') ?? '[]') as { title: string }[]).some((item) => item.title === 'Zuletzt') && store.get('sondra:sqlite_db_stale') === '1', 'auch nachdem die Kopie noch einmal versucht wurde')
+  room = 100_000
+  store.clear()
+  assert.strictEqual(setMerkItems(covered(15)), false, 'was gar nicht passt, wird gesagt')
+  setMerkItems([])
+  g.localStorage = before
+  console.log('✓ Voller Speicher: die Kopie weicht, nicht die Änderung')
+}
+
 console.log('--- All Merkliste Feature Tests Passed! ---')

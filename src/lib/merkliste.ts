@@ -478,6 +478,31 @@ function tellProject(): void {
   if (vaultWritable()) setProjectToolState(PROJECT_KEY, items)
 }
 
+/**
+ * The list as JSON, which is what a restart reads. The SQLite copy beside it takes as much room again: where the
+ * browser's storage is full — covers from files, mostly — the copy gives way, not the change (1.3.15; until then the
+ * change was refused with half of the room taken by a copy of the list from before it).
+ */
+function writeJson(): boolean {
+  const put = () => {
+    localStorage.setItem(SQLITE_STALE_KEY, '1')
+    localStorage.setItem(KEY, JSON.stringify(items))
+    localStorage.setItem(REMOVED_KEY, JSON.stringify(removals))
+  }
+  try {
+    put()
+    return true
+  } catch {
+    try {
+      localStorage.removeItem(SQLITE_KEY)
+      put()
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
 function persistSqliteSnapshot(): void {
   // Locked (`vault.ts`): the list was not read, so nothing is written over it; what is added meanwhile joins it on opening.
   if (!vaultWritable()) return
@@ -494,13 +519,7 @@ function persistSqliteSnapshot(): void {
       localStorage.removeItem(SQLITE_STALE_KEY)
       lastSaveOk = true
     } catch {
-      try {
-        localStorage.setItem(KEY, JSON.stringify(items))
-        localStorage.setItem(REMOVED_KEY, JSON.stringify(removals))
-        lastSaveOk = true
-      } catch {
-        lastSaveOk = false
-      }
+      lastSaveOk = writeJson()
     }
   } else {
     lastSaveOk = true
@@ -541,14 +560,7 @@ function persist(): void {
     lastSaveOk = true
     return
   }
-  try {
-    localStorage.setItem(SQLITE_STALE_KEY, '1')
-    localStorage.setItem(KEY, JSON.stringify(items))
-    localStorage.setItem(REMOVED_KEY, JSON.stringify(removals))
-    lastSaveOk = true
-  } catch {
-    lastSaveOk = false
-  }
+  lastSaveOk = writeJson()
   tellProject()
   if (sqliteTimer !== null) clearTimeout(sqliteTimer)
   sqliteTimer = setTimeout(() => {

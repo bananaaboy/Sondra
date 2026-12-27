@@ -79,7 +79,7 @@ export const useGallerySync = create<GallerySync>(() => ({ running: false, at: n
 function removedHere(): string[] {
   try {
     const list = JSON.parse(localStorage.getItem(REMOVED_KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string').slice(-500) : []
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string').slice(-5000) : []
   } catch {
     return []
   }
@@ -87,7 +87,7 @@ function removedHere(): string[] {
 function keepRemoved(ids: string[]) {
   try {
     if (ids.length === 0) localStorage.removeItem(REMOVED_KEY)
-    else localStorage.setItem(REMOVED_KEY, JSON.stringify(ids.slice(-500)))
+    else localStorage.setItem(REMOVED_KEY, JSON.stringify(ids.slice(-5000)))
   } catch {
     /* a full storage only means the bin waits for the next removal */
   }

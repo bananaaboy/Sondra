@@ -133,7 +133,7 @@ export function setSeriesPrefs(title: string, patch: Partial<SeriesPrefs>): void
   const map = { ...useSeriesPrefs.getState().map }
   delete next.updatedAt
   // Emptied, it stays as a stamp: a device that still holds the old settings must not bring them back.
-  map[key] = { ...next, updatedAt: Date.now() }
+  map[key] = { ...next, updatedAt: Math.max(Date.now(), (map[key]?.updatedAt ?? 0) + 1) }
   write(map)
 }
 
@@ -160,7 +160,7 @@ export function setManySeriesPrefs(titles: string[], patch: (prefs: SeriesPrefs)
       }
     }
     delete next.updatedAt
-    map[key] = { ...next, updatedAt: now }
+    map[key] = { ...next, updatedAt: Math.max(now, (map[key]?.updatedAt ?? 0) + 1) }
     changed = true
   }
   if (changed) write(map)

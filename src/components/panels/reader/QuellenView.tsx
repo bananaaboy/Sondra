@@ -24,7 +24,10 @@ import { useBulkPick } from '../../BulkEdit'
 import { MangaReader } from './MangaReader'
 import { driveLinked, driveReadable, useDrive } from '../../../lib/googleDrive'
 import { checkChapter, checkKept, checkText, deleteChapters } from '../../../lib/quellenCheck'
-import { markChapters, type MangaRoot, type Series } from '../../../lib/manga'
+import { readStands, type MangaRoot, type Series } from '../../../lib/manga'
+import { MarkedDock, useMarking } from './MarkedDock'
+import { SeriesTracking } from './ComickTracking'
+import { comickConnected, comickLinkOf, syncComickLibrary, useComick } from '../../../lib/comick'
 import { directToDrive, feedAppDrive, onSentToDrive, phoneToDriveOn, quellenSettings, sendPhoneChaptersToDrive, setPhoneToDrive, setQuellenSettings, settingsChanged } from '../../../lib/mihonDrive'
 import { lesenReady } from '../../../lib/sondraDb'
 import { Button, Dialog, Notice, TextInput, Toggle } from '../../ui/primitives'
@@ -48,6 +51,7 @@ import {
   type QStore,
 } from '../../../lib/quellen'
 import {
+  asSeries,
   baseLang,
   checkBooks,
   useBookCheck,
@@ -1598,6 +1602,7 @@ function MangaPage({
   const [checking, setChecking] = useState<string | null>(null)
   const [checkNote, setCheckNote] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<QChapter[] | null>(null)
+  const [tracking, setTracking] = useState(false)
   const autoChecked = useRef(false)
   const book = useBooks((state) => findBook(source.id, manga.url, state.books))
   const label = sourceLabel(source)
@@ -1703,10 +1708,27 @@ function MangaPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openChapter, chapters])
 
-  const mark = (list: QChapter[], value: boolean) => {
-    markChapters({ title: details.title }, list.map((chapter) => ({ title: chapter.name })), value)
-    if (chapters) setReadSet(readChapters(details.title, chapters))
+  // The title as „Lesen“ knows a series: what is marked here goes to Comick under the same name.
+  const series = useMemo(() => asSeries(source, label, details, chapters ?? []), [source, label, details, chapters])
+  const refreshRead = () => chapters && setReadSet(readChapters(details.title, chapters))
+  const marking = useMarking(series, refreshRead)
+  const mark = (list: QChapter[], value: boolean, upTo = false) => {
+    const wanted = new Set(list.map((chapter) => chapter.url))
+    marking.mark(series.chapters.filter((chapter) => wanted.has(chapter.id)), value, upTo)
   }
+  // A linked title takes over what Comick knows by itself, and one that is kept is looked for there — as the library does
+  // for its series. One only looked at stays out of it: nothing browsed lands in anybody's list.
+  const comickOn = useComick((state) => comickConnected(state.settings))
+  const comickAsked = useRef(false)
+  useEffect(() => {
+    if (!comickOn || comickAsked.current || series.chapters.length === 0 || !(book || comickLinkOf(series.title))) return
+    comickAsked.current = true
+    void syncComickLibrary([series], readStands()).then(refreshRead)
+    // `refreshRead` is this render's; once per visit is all this does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comickOn, series, book])
+  /** Everything up to a chapter, oldest first — as „bis hier“ on a series' page. */
+  const markUpTo = (chapter: QChapter) => mark(oldestFirst.slice(0, oldestFirst.indexOf(chapter) + 1), true, true)
 
   const toggleKeep = () => {
     if (book) dropBook(source.id, manga.url)
@@ -1796,6 +1818,7 @@ function MangaPage({
             {!chapters ? 'Alle laden' : missing.length > 0 ? `Alle laden (${missing.length})` : chapters.every(isKept) ? 'Alle geladen' : 'Wird geladen …'}
           </Button>
           <MoreMenu align="left" size="md">
+            <MenuItem onClick={() => setTracking(true)}>Tracking (Comick) …</MenuItem>
             <MenuItem onClick={() => onMigrate(migrateFrom())}>Migrieren …</MenuItem>
             {nextFive.length > 0 ? <MenuItem onClick={() => void download(nextFive)}>Nächste {nextFive.length} laden</MenuItem> : null}
             {unreadMissing.length > 0 && unreadMissing.length !== missing.length ? <MenuItem onClick={() => void download(unreadMissing)}>Ungelesene laden ({unreadMissing.length})</MenuItem> : null}
@@ -1859,18 +1882,25 @@ function MangaPage({
                   data-pick={chapter.url}
                   data-chosen={picked ? '' : undefined}
                 >
-                  <button type="button" disabled={opening} onClick={() => void read(chapter)} className="press flex min-w-0 flex-1 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft">
+                  {pick.active ? null : (
+                    <button
+                      type="button"
+                      onClick={() => mark([chapter], !done)}
+                      aria-label={done ? `${chapter.name} als ungelesen markieren` : `${chapter.name} als gelesen markieren`}
+                      title={done ? 'Als ungelesen markieren' : 'Als gelesen markieren'}
+                      className="press group/tick -mr-[8px] grid h-[44px] w-[36px] shrink-0 place-items-center"
+                    >
+                      <span className={`grid size-[20px] place-items-center rounded-pill ${done ? 'bg-ink text-on-ink' : 'text-transparent ring-1 ring-inset ring-rule group-hover/tick:text-ink'}`}>
+                        <TickIcon />
+                      </span>
+                    </button>
+                  )}
+                  <button type="button" disabled={opening} onClick={() => void read(chapter)} className="press flex min-w-0 flex-1 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft" data-read-chapter>
                     {pick.active ? (
                       <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ${picked ? 'bg-ink text-on-ink' : 'ring-1 ring-inset ring-rule'}`}>
-                        {picked ? (
-                          <svg viewBox="0 0 16 16" className="size-[12px]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M3.5 8.5l3 3 6-7" />
-                          </svg>
-                        ) : null}
+                        {picked ? <TickIcon /> : null}
                       </span>
-                    ) : (
-                      <span className={`size-[8px] shrink-0 rounded-pill ${done ? 'bg-ink' : 'ring-1 ring-inset ring-rule'}`} aria-hidden />
-                    )}
+                    ) : null}
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className={`truncate text-small ${done ? 'text-muted' : 'font-medium text-ink'}`}>{chapter.name}</span>
                       <span className="truncate text-micro text-muted">
@@ -1936,6 +1966,11 @@ function MangaPage({
                     <Button size="sm" variant="quiet" disabled={chosen.length === 0} onClick={() => mark(chosen, true)}>
                       Gelesen
                     </Button>
+                    {chosen.length === 1 ? (
+                      <Button size="sm" variant="quiet" onClick={() => (markUpTo(chosen[0]), pick.stop())}>
+                        Bis hier gelesen
+                      </Button>
+                    ) : null}
                     <Button size="sm" variant="quiet" disabled={chosen.length === 0} onClick={() => mark(chosen, false)}>
                       Ungelesen
                     </Button>
@@ -1953,9 +1988,15 @@ function MangaPage({
                 </Button>
               </span>
             </div>
-          ) : null}
+          ) : (
+            <MarkedDock marking={marking} />
+          )}
         </div>
       ) : null}
+
+      <Dialog open={tracking} onClose={() => setTracking(false)} title="Tracking" size="md">
+        {tracking ? <SeriesTracking series={series} onChanged={refreshRead} /> : null}
+      </Dialog>
 
       {deleting ? (
         <DeleteChapters
@@ -1985,6 +2026,12 @@ function MangaPage({
     </section>
   )
 }
+
+const TickIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden className="size-[12px]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3.5 8.5l3 3 6-7" />
+  </svg>
+)
 
 /** Where a kept chapter lies, in words. */
 function keptText(chapter: QChapter): string {

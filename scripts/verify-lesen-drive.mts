@@ -237,6 +237,35 @@ await new Promise((resolve) => setTimeout(resolve, 3000))
 check('… und keine Schleife: was die Runde selbst einsetzt, löst keine neue aus', drive.writes, wrote)
 stop()
 
+/* -- 1.3.15: more places than were kept until then ----------------------------------------------------------------- */
+{
+  reset()
+  drive.bytes = null
+  const { markChapters, standKey, isFinished } = await import('../src/lib/manga')
+  saveStands(Object.fromEntries(Array.from({ length: 9_000 }, (_, i) => [`regal ${i % 50}|chapter ${i}`, { page: 9, total: 10, at: 1_000 + i }])))
+  const manga = { title: 'Zuletzt dazu', chapters: Array.from({ length: 80 }, (_, i) => ({ title: `Chapter ${i + 1}` })) }
+  markChapters(manga, manga.chapters, true)
+  await syncLesen(io)
+  const there = Object.keys(remoteFile().stands).length
+  await syncLesen(io)
+  const finished = manga.chapters.filter((chapter) => isFinished(readStands()[standKey(manga.title, chapter.title)])).length
+  check('9 080 Stände: alle in Drive, alle hier, auch die von Hand gesetzten', [there, Object.keys(readStands()).length, finished], [9_080, 9_080, 80])
+  const writes = drive.writes
+  await syncLesen(io)
+  check('… und danach herrscht Ruhe (nichts wird hin und her geschrieben)', drive.writes, writes)
+
+  // A clock that runs ahead on another device must not win over what is ticked here now.
+  const ahead = remoteFile()
+  delete ahead.stands['zuletzt dazu|chapter 7']
+  ahead.removed['zuletzt dazu|chapter 7'] = Date.now() + 3_600_000
+  drive.bytes = fileOf(ahead)
+  await syncLesen(io)
+  check('anderswo ungelesen gemacht, mit vorgehender Uhr: hier auch', isFinished(readStands()['zuletzt dazu|chapter 7']), false)
+  markChapters(manga, [manga.chapters[6]], true)
+  await syncLesen(io)
+  check('… und danach hier wieder abgehakt: es bleibt abgehakt', [isFinished(readStands()['zuletzt dazu|chapter 7']), isFinished(remoteFile().stands['zuletzt dazu|chapter 7'])], [true, true])
+}
+
 /* -- 1.3.3: what a Merkliste entry has without a column of its own travels in `extra_json` ------------------- */
 {
   const archived = { ...MERK_ITEM, archive: { state: 'in', at: 12 }, airing: { weekday: 3, time: '18:00' } }

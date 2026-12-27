@@ -16,6 +16,7 @@
 
 import { create } from 'zustand'
 import { getLesen, setLesen } from './lesenStore'
+import { comickLinkOf, linkComick } from './comick'
 import { chapterKey, markChapters, readStands, seriesKey, standKey, isFinished, type Chapter, type MangaRoot, type Series } from './manga'
 import { prefsOf, setSeriesPrefs } from './mangaSeries'
 import { onlinePageUrl, phoneRoot, quellen, QuellenError, type QChapter, type QInstalled, type QManga, type QSource } from './quellen'
@@ -568,6 +569,9 @@ export function migrate(from: MigrateFrom, to: { source: QSource; sourceName: st
     // Only what the new one does not have yet: nothing set there is overwritten.
     const patch = Object.fromEntries(Object.entries(old).filter(([field, value]) => field !== 'updatedAt' && value !== undefined && (mine as Record<string, unknown>)[field] === undefined))
     if (Object.keys(patch).length > 0) setSeriesPrefs(to.manga.title, patch)
+    // The Comick title goes along, as Mihon takes its trackers: the work is the same, only its name here is another.
+    const link = comickLinkOf(from.title)
+    if (link && !comickLinkOf(to.manga.title)) linkComick(to.manga.title, link)
   }
   keepBook(to.source, to.sourceName, to.manga, to.chapters.length)
   if (from.book && !options.keepOld && !(from.book.source === to.source.id && from.book.url === to.manga.url)) dropBook(from.book.source, from.book.url)

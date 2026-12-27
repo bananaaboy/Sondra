@@ -19,6 +19,7 @@ const store = new Map<string, string>()
 
 import {
   buildLibrary,
+  certainNumber,
   chapterNumber,
   chapterTitle,
   isFinished,
@@ -26,10 +27,12 @@ import {
   naturalCompare,
   nextChapter,
   openChapter,
+  readRemovedStands,
   readStands,
   saveStand,
   saveStands,
   markChapters,
+  markMany,
   unreadCount,
   chapterLabel,
   seriesKey,
@@ -37,6 +40,7 @@ import {
   standKey,
   type Chapter,
 } from '../src/lib/manga'
+import { getLesen, setLesen } from '../src/lib/lesenStore'
 import { splitNew, weekStart, type NewChapter } from '../src/lib/newChapters'
 import { displayName, parseTags, prefsOf, readerFor, setSeriesPrefs, setSeriesReader, statusFor } from '../src/lib/mangaSeries'
 import { exportBackup, importBackup, readingLog, readingStats } from '../src/lib/mangaLog'
@@ -219,6 +223,11 @@ check('Nummer: Kapitel 003', chapterNumber('Kapitel 003'), 3)
 check('Nummer: Band 2', chapterNumber('Band 2'), 2)
 check('Nummer: nur die letzte Zahl', chapterNumber('Berserk 41'), 41)
 check('Nummer: keine', chapterNumber('Prolog'), null)
+// 1.3.15: a number out of the title is not the chapter's.
+check('Nummer: vorn mit Strich oder Punkt gilt vor einer Zahl im Titel', [chapterNumber('005 - The 100 Girls'), chapterNumber('12. Der 3. Tag'), chapterNumber('007 – Folge der 2')], [5, 12, 7])
+check('Nummer: „012v2“ ist die zweite Fassung von Kapitel 12', [chapterNumber('012v2.cbz'), chapterNumber('c012v3')], [12, 12])
+check('Nummer: ein Titel, der mit einer Zahl beginnt, zählt nicht mit', buildLibrary(['86/86 - 12.cbz', '86/86 - 13.cbz', '7 Seeds/7 Seeds 041.cbz', '100/1001.cbz']).series.map((one) => [one.title, one.chapters.map((chapter) => chapter.number)]), [['7 Seeds', [41]], ['86', [12, 13]], ['100', [1001]]])
+check('Nummer aus dem Schlüssel: nur wo sie sicher ist', [certainNumber('chapter 12 5'), certainNumber('005 the 100 girls'), certainNumber('41'), certainNumber('band 3'), certainNumber('prolog')], [12, null, 41, null, null])
 check('Titel: Mihons Scanlator-Vorsatz fällt weg', chapterTitle('Asura Scans_Chapter 12'), 'Chapter 12')
 check('Titel: .cbz fällt weg', chapterTitle('Chapter 3.cbz'), 'Chapter 3')
 check('Titel: ein Unterstrich ohne Zahl bleibt', chapterTitle('Ohne_Zahl'), 'Ohne_Zahl')
@@ -331,6 +340,47 @@ check('Weitermachen: ein angefangenes Kapitel geht vor', nextChapter(berserk, re
 check('Stand: mittendrin ist nicht fertig', isFinished(readStands()[standKey('Berserk', 'Chapter 2.5')]), false)
 saveStands(Object.fromEntries(Array.from({ length: STANDS_KEPT + 100 }, (_, i) => [`k${i}`, { page: 0, total: 1, at: 100 + i }])))
 check('Stand: höchstens so viele werden behalten, die neuesten', [Object.keys(readStands()).length, `k${STANDS_KEPT + 99}` in readStands(), 'k0' in readStands()], [STANDS_KEPT, true, false])
+
+
+// 1.3.15: a shelf far larger than the 5 000 places kept until then. A chapter ticked by hand carries the oldest date,
+// was cut off as it was written, and stood there unread: „bis hier“ and „als gelesen markieren“ did nothing.
+{
+  const reset = () => {
+    setLesen('sondra:lesen:stand', '{}')
+    setLesen('sondra:lesen:entfernt', '{}')
+  }
+  reset()
+  saveStands(Object.fromEntries(Array.from({ length: 12_000 }, (_, i) => [standKey(`Serie ${i % 60}`, `Chapter ${i}`), { page: 9, total: 10, at: 1_000_000 + i }])))
+  const manga = { title: 'Neu hier', chapters: Array.from({ length: 200 }, (_, i) => ({ title: `Chapter ${i + 1}` })) }
+  const finished = () => manga.chapters.filter((chapter) => isFinished(readStands()[standKey(manga.title, chapter.title)])).length
+  const upTo = markChapters(manga, manga.chapters.slice(0, 120), true)
+  check('grosse Bibliothek: „bis hier“ markiert alle 120 Kapitel', [upTo.count, finished(), Object.keys(readStands()).length], [120, 120, 12_120])
+  check('… ein einzelnes Kapitel auch', [markChapters(manga, [manga.chapters[150]], true).count, finished()], [1, 121])
+  check('… und noch einmal ist nichts zu tun', markChapters(manga, manga.chapters.slice(0, 120), true).count, 0)
+  upTo.undo()
+  check('„Rückgängig“: nur das eine bleibt', finished(), 1)
+  saveStand(standKey(manga.title, 'Chapter 3'), { page: 4, total: 20, at: 5_000 })
+  const all = markChapters(manga, manga.chapters, true)
+  all.undo()
+  check('„Rückgängig“ gibt eine angefangene Seite zurück', [readStands()[standKey(manga.title, 'Chapter 3')]?.page, finished()], [4, 1])
+
+  // As written on the device: by series, and read back the same — also beside lines of an older version.
+  const text = getLesen('sondra:lesen:stand') ?? ''
+  const before = readStands()
+  check('viele Stände stehen je Serie da, knapp', [text.startsWith('{"v":2'), text.length < 700_000], [true, true])
+  setLesen('sondra:lesen:stand', `${text} `)
+  check('… und kommen genau so zurück', JSON.stringify(Object.entries(readStands()).sort()) === JSON.stringify(Object.entries(before).sort()), true)
+  setLesen('sondra:lesen:stand', `${text.slice(0, -1)},"alt|chapter 1":{"page":2,"total":9,"at":77}}`)
+  check('… auch mit Zeilen einer älteren Fassung daneben', [readStands()['alt|chapter 1']?.page, Object.keys(readStands()).length], [2, Object.keys(before).length + 1])
+
+  // The two series at once, written once.
+  reset()
+  const both = markMany([manga, { title: 'Zweite', chapters: [{ title: 'Chapter 1' }] }], true)
+  check('mehrere Serien auf einmal', [both.count, isFinished(readStands()[standKey('Zweite', 'Chapter 1')])], [201, true])
+  markChapters(manga, manga.chapters.slice(0, 10), false)
+  check('ungelesen: zehn weg, je mit einem Vermerk', [finished(), Object.keys(readRemovedStands()).length], [190, 10])
+  reset()
+}
 
 // Downloaded chapters: one path form for the app's list, /__app/mihon/ and „Sondra/Lesen“ in Drive.
 check('Pfad der App: bleibt wie er ist', keptPath('downloads/MangaDex (EN)/Titel/Ch. 1.cbz'), 'downloads/MangaDex (EN)/Titel/Ch. 1.cbz')

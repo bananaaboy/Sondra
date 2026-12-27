@@ -69,5 +69,34 @@ for (const [label, viewport, reduced] of [['desktop', { width: 1440, height: 900
   check(`${label}: keine Fehler`, errors.length === 0, errors.join(' | '))
   await context.close()
 }
+
+// 1.3.15: the page still scrolls and the mouse already presses — the tile under it opens, it is not pressed through.
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+  const page = await context.newPage()
+  await page.goto(BASE)
+  const tile = page.locator('#v-audio-pitch')
+  await tile.waitFor()
+  await page.waitForTimeout(800)
+  await tile.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+  await page.waitForTimeout(400)
+  const box = await tile.boundingBox()
+  await page.evaluate(() => {
+    let step = 1
+    window.__rolling = setInterval(() => window.scrollBy(0, (step = -step)), 20)
+  })
+  await page.waitForFunction(() => document.documentElement.dataset.scrolling !== undefined)
+  // Pressed elsewhere and let go over the tile: no click on it.
+  await page.mouse.move(box.x + box.width / 2, box.y - 40)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.up()
+  await page.waitForTimeout(200)
+  const before = await page.evaluate(() => location.hash)
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await page.waitForFunction(() => location.hash !== '', null, { timeout: 5_000 }).catch(() => undefined)
+  check('Ein Klick, während die Seite noch rollt, trifft die Kachel', before === '' && (await page.evaluate(() => location.hash)) !== '', `${before} → ${await page.evaluate(() => location.hash)}`)
+  await context.close()
+}
 await browser.close()
 finish()

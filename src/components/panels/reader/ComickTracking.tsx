@@ -36,7 +36,9 @@ import {
   trackSeries,
   unlinkComick,
   useComick,
+  comickLinkOf,
   type ComickHit,
+  type ComickPull,
 } from '../../../lib/comick'
 import { readStands, type Series } from '../../../lib/manga'
 import { displayName, prefsOf } from '../../../lib/mangaSeries'
@@ -165,7 +167,11 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
               Abgeglichen: {sync.total} {sync.total === 1 ? 'Serie' : 'Serien'}
               {sync.added > 0 ? `, ${sync.added} neu bei Comick eingetragen` : ''}
               {sync.pulled > 0 ? `, ${sync.pulled} Kapitel von Comick übernommen` : ''}
-              {sync.unmatched.length > 0 ? `, ${sync.unmatched.length} ohne Treffer — die lassen sich auf der Seite der Serie von Hand zuordnen` : ''}.
+              {sync.unmatched.length > 0 ? `, ${sync.unmatched.length} ohne Treffer — die lassen sich auf der Seite der Serie von Hand zuordnen` : ''}
+              {sync.failed.length > 0 ? `, ${sync.failed.length} hat Comick nicht angenommen (${sync.failed.slice(0, 3).join(', ')}${sync.failed.length > 3 ? ' …' : ''})` : ''}.
+              {sync.held > 0
+                ? ` ${sync.held === 1 ? 'Ein Kapitel ist' : `${sync.held} Kapitel sind`} bei Comick gelesen, hier aber als ungelesen markiert — das blieb so. „Von Comick holen“ unter „Tracking“ auf der Seite der Serie übernimmt es doch.`
+                : ''}
             </p>
           ) : null}
           {sync.unmatched.length > 0 && !sync.running ? (
@@ -242,6 +248,18 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
   )
 }
 
+const said = (number: number) => String(Math.round(number * 100) / 100).replace('.', ',')
+
+/** What „Von Comick holen“ did — or, when nothing came, what Comick has and why that changes nothing here. */
+function pulledText(got: ComickPull, title: string): string {
+  if (!got.entry) return `„${title}“ steht noch nicht in Ihrer Comick-Bibliothek — dort gibt es nichts zu holen. „Jetzt übertragen“ trägt den Titel ein.`
+  if (got.upTo === 0) return 'Bei Comick ist für diesen Titel noch kein Kapitel als gelesen eingetragen.'
+  const at = `Comick steht auf Kapitel ${said(got.upTo)}.`
+  const nameless = got.unnumbered > 0 ? ` ${got.unnumbered === 1 ? 'Ein Kapitel nennt' : `${got.unnumbered} Kapitel nennen`} im Namen keine Kapitelnummer und ${got.unnumbered === 1 ? 'blieb, wie es war' : 'blieben, wie sie waren'}.` : ''
+  if (got.marked > 0) return `${got.marked === 1 ? 'Ein Kapitel ist' : `${got.marked} Kapitel sind`} jetzt als gelesen markiert. ${at}${nameless}`
+  return `${at} ${got.within > 0 ? 'Bis dahin ist hier schon alles gelesen.' : 'Von den Kapiteln, die hier liegen, reicht keines bis dahin zurück.'}${nameless}`
+}
+
 const COUNTRY: Record<string, string> = { jp: 'Manga', kr: 'Manhwa', cn: 'Manhua' }
 const hitFacts = (hit: ComickHit) => [COUNTRY[hit.country ?? ''] ?? hit.country?.toUpperCase(), hit.year].filter(Boolean).join(' · ')
 
@@ -292,7 +310,11 @@ export function SeriesTracking({ series, onChanged }: { series: Series; onChange
       const result = await syncSeries(series, stands)
       const number = lastFinished(series, stands)
       setNote(
-        result === 'nothing' ? 'Noch kein Kapitel ist fertig gelesen.' : result === 'already' ? `Comick steht schon auf Kapitel ${number} oder weiter.` : `Kapitel ${number} ist bei Comick gemeldet.`,
+        result === 'nothing' || number === null
+          ? 'Der Titel steht in Ihrer Comick-Bibliothek. Ein fertig gelesenes Kapitel mit Nummer gibt es hier noch nicht.'
+          : result === 'already'
+            ? `Comick steht schon auf Kapitel ${said(number)} oder weiter.`
+            : `Kapitel ${said(number)} ist bei Comick gemeldet.`,
       )
     } catch (error) {
       setFailure(comickProblem(error))
@@ -305,9 +327,9 @@ export function SeriesTracking({ series, onChanged }: { series: Series; onChange
     setFailure(null)
     setNote(null)
     try {
-      const marked = await pullProgress(series)
+      const got = await pullProgress(series, { asked: true })
       onChanged?.()
-      setNote(marked > 0 ? `${marked} ${marked === 1 ? 'Kapitel' : 'Kapitel'} von Comick übernommen.` : 'Bei Comick steht nichts weiter als gelesen.')
+      setNote(pulledText(got, comickLinkOf(series.title)?.title ?? series.title))
     } catch (error) {
       setFailure(comickProblem(error))
     } finally {
@@ -322,10 +344,10 @@ export function SeriesTracking({ series, onChanged }: { series: Series; onChange
     setNote(null)
     try {
       // What Comick already holds for this title comes first; then this series is entered.
-      const marked = settings.pull ? await pullProgress(series) : 0
-      if (marked > 0) onChanged?.()
-      await trackSeries(series, readStands())
-      setNote(`„${hit.title}“ ist verknüpft und steht in Ihrer Comick-Bibliothek.${marked > 0 ? ` ${marked} Kapitel hat Comick schon als gelesen — sie sind hier übernommen.` : ''}`)
+      const got = settings.pull ? await pullProgress(series, { asked: true }) : null
+      if (got?.entry) onChanged?.()
+      await trackSeries(series, readStands(), got ? got.entry : undefined)
+      setNote(`„${hit.title}“ ist verknüpft und steht in Ihrer Comick-Bibliothek.${got && got.marked > 0 ? ` ${pulledText(got, hit.title)}` : ''}`)
     } catch (error) {
       setFailure(comickProblem(error))
     } finally {
@@ -348,7 +370,7 @@ export function SeriesTracking({ series, onChanged }: { series: Series; onChange
         <div className="flex flex-col gap-[10px]">
           <p className="m-0 text-body text-prose">
             Verknüpft mit <span className="font-medium text-ink">{link.title}</span>
-            {link.reported ? ` · gemeldet bis Kapitel ${link.reported}` : ''}
+            {link.reported ? ` · gemeldet bis Kapitel ${said(link.reported)}` : ''}
           </p>
           <div className="flex flex-wrap items-center gap-[8px]">
             <Button size="sm" disabled={busy} onClick={() => void send()}>

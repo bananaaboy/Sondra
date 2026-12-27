@@ -32,7 +32,7 @@ export interface LesenFile {
 
 export const emptyLesen = (): LesenFile => ({ kind: 'sondra-lesen', version: 1, savedAt: 0, stands: {}, removed: {}, series: {}, settings: null, comickLinks: {} })
 
-const MAX_STANDS = 5000
+const MAX_STANDS = 100_000
 const MAX_SERIES = 3000
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)

@@ -2,6 +2,22 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.15",
+      "date": "2026-12-27",
+      "items": [
+        "„Als gelesen markieren“ und „bis hier“ halten jetzt auch bei einem grossen Regal. Bisher behielt Sondra höchstens 5 000 gelesene Kapitel, und was Sie darüber hinaus von Hand abhakten, aus Comick holten oder aus Mihon übernahmen, war im selben Moment wieder weg. Jetzt sind es 60 000.",
+        "Nach dem Markieren steht unten, wie viele Kapitel es waren, mit „Rückgängig“. Haken Sie ein einzelnes Kapitel weiter hinten ab, können Sie mit einem Klick auch alles davor mitnehmen. „bis hier“ ist immer zu sehen, auch auf dem Handy.",
+        "In „Quellen“ hat jetzt jedes Kapitel einen Haken, dazu „Bis hier gelesen“ in der Auswahl und „Tracking (Comick) …“ unter „Mehr“. Gemerkte Titel holen sich ihren Stand bei Comick von selbst.",
+        "Comick: Was Sie abhaken, geht von selbst hinüber, auch ohne Google Drive. „Von Comick holen“ übernimmt alles, was dort als gelesen steht, auch Pausiertes und Abgebrochenes, und sagt danach, bei welchem Kapitel Comick steht oder warum nichts dazukam.",
+        "Comick: Kapitel wie 12.5 kommen richtig an, Ihre Bewertung und Ihr Stand dort werden nicht mehr überschrieben, und ein Fehler bei einer Serie hält den Abgleich der übrigen nicht mehr an.",
+        "Kapitelnummern werden besser erkannt, etwa „012v2“, „005 - The 100 Girls“ oder eine Serie, deren Name selbst eine Zahl ist.",
+        "Merkliste: Ist der Speicher des Browsers voll, wird eine Änderung nicht mehr abgelehnt, solange die Liste selbst noch hineinpasst.",
+        "Galerie: Löschen Sie ohne Verbindung zu Google Drive viele Bilder auf einmal, kommen sie beim nächsten Abgleich nicht mehr zurück.",
+        "Startseite: Wer mit der Maus klickte, während die Seite noch rollte, traf die Kachel nicht. Jetzt öffnet sie sich.",
+        "„FFmpeg jetzt laden“ ganz unten zeigt, wie weit das Laden ist, und sagt es, wenn es nicht klappt."
+      ]
+    },
+    {
       "version": "1.3.14",
       "date": "2026-12-26",
       "items": [

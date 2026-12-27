@@ -621,6 +621,26 @@ const setUp = async (options) => {
   await page.screenshot({ path: `${OUT}quellen-online.png` })
   await page.keyboard.press('Escape')
   await page.locator('img[data-shot]').first().waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  // 1.3.15: a tick on the row, what lies before it, „Bis hier gelesen“ for one chosen chapter — and the way back.
+  const readRows = () => panel.locator('[data-chapter]').evaluateAll((all) => all.filter((row) => /gelesen/.test(row.textContent ?? '')).map((row) => row.getAttribute('data-chapter')).sort().join('|'))
+  await panel.getByRole('button', { name: 'Kapitel 2 als gelesen markieren' }).click()
+  check('Ein Haken an der Zeile: Kapitel 2 ist gelesen', (await readRows()) === 'Kapitel 2', await readRows())
+  await panel.locator('[data-marked]').getByRole('button', { name: 'Auch alles davor' }).click()
+  check('… „Auch alles davor“ nimmt Kapitel 1 mit', (await readRows()) === 'Kapitel 1|Kapitel 2', await readRows())
+  await panel.locator('[data-marked]').getByRole('button', { name: 'Rückgängig' }).click()
+  await panel.getByRole('button', { name: 'Kapitel 2 als ungelesen markieren' }).click()
+  check('… und zurück', (await readRows()) === '', await readRows())
+  await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Kapitel auswählen' }).click()
+  await panel.locator('[data-chapter="Kapitel 3"] [data-read-chapter]').click()
+  await panel.locator('[data-bulk-dock]').getByRole('button', { name: 'Bis hier gelesen' }).click()
+  check('Ein Kapitel ausgewählt: „Bis hier gelesen“ markiert alle drei', (await readRows()) === 'Kapitel 1|Kapitel 2|Kapitel 3' && (await panel.locator('[data-bulk-dock]').count()) === 0, await readRows())
+  await panel.locator('[data-marked]').getByRole('button', { name: 'Rückgängig' }).click()
+  await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
+  await page.getByRole('button', { name: 'Tracking (Comick) …' }).click()
+  check('„Tracking“ gibt es auch in „Quellen“ (ohne Anmeldung führt es zu ihr)', /Melden Sie sich bei Comick an/.test((await page.locator('dialog[open]').textContent()) ?? ''))
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'))
   await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('button', { name: 'Alle als gelesen markieren' }).click()
   await page.waitForTimeout(200)
@@ -688,7 +708,7 @@ const setUp = async (options) => {
   // A downloaded chapter, opened on its title's page, is read from the phone — not from the source again.
   const onlineBefore = online.length
   const rangesBefore = ranges.length
-  await panel.locator('[data-chapter="Kapitel 2"] button').first().click()
+  await panel.locator('[data-chapter="Kapitel 2"] [data-read-chapter]').click()
   await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
   check('Ein geladenes Kapitel liest die Titelseite vom Handy (CBZ mit Range)', ranges.length > rangesBefore && online.length === onlineBefore, `${ranges.length - rangesBefore} Range, ${online.length - onlineBefore} online`)
   await page.keyboard.press('Escape')
@@ -783,7 +803,7 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
   await panel.locator('[data-chapter="Kapitel 2"]').getByText('✓ In Drive').waitFor({ timeout: 8_000 }).catch(() => undefined)
   check('Die Titelseite sagt „✓ In Drive“', (await panel.getByText('✓ In Drive').count()) === 3)
   const servedBefore = served.filter((p) => p.endsWith('.cbz')).length
-  await panel.locator('[data-chapter="Kapitel 2"] button').first().click()
+  await panel.locator('[data-chapter="Kapitel 2"] [data-read-chapter]').click()
   await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
   check(
     'Ein Kapitel nur in Drive öffnet im Leser — aus Drive, nicht vom Handy',
@@ -902,7 +922,7 @@ const cbzInDrive = () => [...driveFiles.values()].filter((file) => file.name.end
   await panel.locator('[data-manga="Sternenpfad"]').click()
   await panel.locator('[data-chapter="Kapitel 2"]').getByText('✓ In Drive').waitFor({ timeout: 8_000 }).catch(() => undefined)
   check('Die Titelseite sagt „✓ In Drive“', (await panel.getByText('✓ In Drive').count()) === 3)
-  await panel.locator('[data-chapter="Kapitel 2"] button').first().click()
+  await panel.locator('[data-chapter="Kapitel 2"] [data-read-chapter]').click()
   await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
   check('… und liest es aus Drive', (await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 300))) && !served.some((p) => p.endsWith('.cbz')))
   await page.keyboard.press('Escape')
@@ -1397,7 +1417,7 @@ for (const version of [undefined, '1.2.16']) {
   check('… und nicht, die App kenne Quellen nicht', (await panel.getByText(/kennt Quellen noch nicht/).count()) === 0)
   await panel.locator('[data-chapter="Kapitel 1"]').getByRole('button', { name: 'Laden' }).click()
   await panel.locator('[data-chapter="Kapitel 1"]').getByText('✓ Auf dem Handy').waitFor({ timeout: 8_000 })
-  await panel.locator('[data-chapter="Kapitel 1"] button').first().click()
+  await panel.locator('[data-chapter="Kapitel 1"] [data-read-chapter]').click()
   await page.waitForFunction(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.complete && img.naturalWidth === 300), null, { timeout: 10_000 }).catch(() => undefined)
   check('App 1.2.12: ein geladenes Kapitel öffnet trotzdem (vom Handy, ohne `path`)', ranges.length > 0 && (await page.evaluate(() => [...document.querySelectorAll('img[data-shot]')].some((img) => img.naturalWidth === 300))))
   await context.close()
@@ -1427,6 +1447,42 @@ for (const version of [undefined, '1.2.16']) {
   await page.locator('[role="tabpanel"]').getByRole('heading', { name: 'Lesen' }).waitFor({ timeout: 15_000 })
   check('Auf der Website: kein Umschalter, keine Quellen', (await page.locator('[data-lesen-switch]').count()) === 0)
   check('… und gemerkte Titel stehen nicht in der Bibliothek', (await page.locator('[data-lesen-gemerkt]').count()) === 0)
+  await context.close()
+}
+
+/* -- 1.3.15: a kept title and Comick — linked and taken over by itself, a tick goes there; one only looked at stays out ---- */
+for (const kept of [true, false]) {
+  const { context, page } = await setUp({ ready: true })
+  const asked = []
+  const entry = { status: 1, progress: { number: '2' }, rating: null }
+  await context.route((url) => /(^|\.)comick\.dev$/.test(url.hostname), (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' }
+    if (url.hostname !== 'api.comick.dev') return route.abort()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    asked.push(`${request.method()} ${url.pathname}`)
+    if (url.pathname.endsWith('/titles')) return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: [{ hid: 'hid-stern', title: 'Sternenpfad', year: 2021, country: 'kr' }] }) })
+    if (request.method() !== 'GET') Object.assign(entry, request.postDataJSON())
+    return route.fulfill({ status: 200, headers, body: JSON.stringify({ data: { hid: 'hid-stern', ...entry } }) })
+  })
+  await context.addInitScript((kept) => {
+    localStorage.setItem('sondra:comick', JSON.stringify({ clientId: 'c', access: 'a', refresh: 'r', expiresAt: Date.now() + 3600_000, user: 'leser' }))
+    if (kept) localStorage.setItem('sondra:lesen:quellen', JSON.stringify([{ source: 'ext.de.beispiel.de', sourceName: 'Beispielquelle (DE)', lang: 'de', url: '/m/1', title: 'Sternenpfad', thumbnail: null, added: 1, chapters: 3, checked: Date.now() }]))
+  }, kept)
+  const panel = await toTitle(page)
+  const read = panel.locator('[data-chapter]').filter({ hasText: 'gelesen' })
+  if (kept) {
+    const came = await page.waitForFunction(() => [...document.querySelectorAll('[data-chapter]')].filter((row) => /gelesen/.test(row.textContent ?? '')).length === 2, null, { timeout: 15_000 }).then(() => true, () => false)
+    check('Ein gemerkter Titel holt sich von selbst, was bei Comick gelesen ist', came, `${await read.count()} · ${asked.join(', ')}`)
+    await panel.getByRole('button', { name: 'Kapitel 3 als gelesen markieren' }).click()
+    const until = Date.now() + 15_000
+    while (entry.progress?.number !== '3' && Date.now() < until) await page.waitForTimeout(200)
+    check('… und ein Haken hier kommt dort an', entry.progress?.number === '3', JSON.stringify(entry))
+  } else {
+    await page.waitForTimeout(3_000)
+    check('Ein nur angesehener Titel fragt Comick nichts', asked.length === 0 && (await read.count()) === 0, asked.join(', '))
+  }
   await context.close()
 }
 
