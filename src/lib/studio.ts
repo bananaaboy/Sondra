@@ -111,6 +111,8 @@ export interface StudioStream {
   sound?: StudioStream
   /** The picture alone, as it was before `sound` came to it. */
   picture?: StudioStream
+  /** In the Android app: yt-dlp on the phone fetches it (`lib/phoneDownload.ts`); the page never holds the bytes. */
+  phone?: { url: string; height: number }
 }
 
 export interface StudioResult {
@@ -522,6 +524,7 @@ export async function downloadStream(
   options: { onProgress?: (progress: StreamProgress) => void; signal?: AbortSignal } = {},
 ): Promise<Uint8Array> {
   const { onProgress, signal } = options
+  if (stream.phone) throw new StudioError('phone', 'Diese Datei lädt die App, nicht die Seite.')
 
   // A service tunnel is fetched straight from the browser: it sent the header
   // that permits it, and routing it through this site's proxy would add a hop

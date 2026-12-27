@@ -150,17 +150,24 @@ export interface YtdlpInfo {
   video: boolean
   /** The heights the video comes in, highest first. */
   heights: number[]
+  /** A playlist: its titles, each with an address of its own (1.3.16); then nothing else but `title` is there. */
+  entries?: { url: string; title: string }[]
 }
 
 /** How a download on the phone goes. */
 export interface YtdlpEvent {
   job: string
   status: 'running' | 'done' | 'error' | 'cancelled'
+  /** What is being downloaded, as the app was told. */
+  title?: string
   progress?: number
   /** Seconds left, -1 when unknown. */
   eta?: number
   name?: string
   savedPath?: string
+  bytes?: number
+  /** Where the page may fetch the finished file once, when it asked for that (`offer`). */
+  offeredUrl?: string
   error?: string
 }
 
@@ -220,9 +227,19 @@ export interface AndroidBridge {
     mode: 'video' | 'audio'
     /** Highest height wanted; 0 for the best there is. */
     height: number
-    audioFormat: 'm4a' | 'mp3' | 'opus'
+    audioFormat: 'm4a' | 'mp3' | 'opus' | 'flac' | 'wav'
     title?: string
+    /** The name of the file, instead of the title yt-dlp reads; its ending is the one the file really has. */
+    name?: string
+    /** Below Downloads/Sondra, „Serie/Staffel 1“. */
+    subFolder?: string
+    /** false: no copy in Downloads, only `offeredUrl`. */
+    keep?: boolean
+    /** The page wants to fetch the finished file (`offeredUrl`). */
+    offer?: boolean
   }) => Promise<{ ok: boolean; job?: string; error?: string }>
+  /** How the downloads of this run of the app stand, or the one named (1.3.16); an event can get lost. */
+  ytdlpState: (job?: string) => Promise<YtdlpEvent[]>
   ytdlpCancel: (job: string) => Promise<void>
   onYtdlp: (callback: (event: YtdlpEvent) => void) => () => void
   /** „Quellen“ (`lib/quellen.ts`); an app before 1.2.12 answers `{ ok: false, error: 'rejected' }`. */
@@ -345,6 +362,7 @@ export const ANDROID_BRIDGE: AndroidBridge | null = port
         return answer as unknown as ({ ok: true } & YtdlpInfo) | { ok: false; error: string }
       },
       ytdlpDownload: (options) => ask<{ ok: boolean; job?: string; error?: string }>('ytdlp-download', options),
+      ytdlpState: (job) => ask<{ ok: boolean; jobs?: YtdlpEvent[] }>('ytdlp-state', job ? { job } : {}).then((r) => r.jobs ?? []),
       ytdlpCancel: (job) => ask<Answer>('ytdlp-cancel', { job }).then(() => undefined),
       onYtdlp: (callback) => {
         ytdlpListeners.add(callback)

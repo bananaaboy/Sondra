@@ -23,7 +23,8 @@ import type { ReactNode } from 'react'
 
 import { APP_BRIDGE, FETCH_LIGHT, IN_ANDROID_APP, IN_DESKTOP_APP } from '../../lib/desktop'
 import { ANDROID_BRIDGE, type YtdlpInfo } from '../../lib/android'
-import { DeviceDownload, DeviceJobs, forDevice } from './DeviceDownload'
+import { DeviceDownload, DeviceJobs } from './DeviceDownload'
+import { PAGE_LIMIT, PHONE_DOWNLOADS, PHONE_OUTDATED, downloadOnPhone, forDevice, phoneResult } from '../../lib/phoneDownload'
 import { sendStreamToPlayer } from '../../lib/player'
 import { sendAppNotification } from '../../lib/notifications'
 import {
@@ -39,6 +40,8 @@ import {
   buildUrlWithEpisode,
   deriveLinkTitle,
   extractAddresses,
+  HLS_ENCRYPTED,
+  hlsIsEncrypted,
   isAniworldUrl,
   isHlsPlaylistText,
   isPortalUrl,
@@ -47,6 +50,7 @@ import {
   saveBytes,
 } from '../../lib/download'
 import { formatBytes, formatDuration } from '../../lib/format'
+import { progressShare } from '../../lib/multipart'
 import { offerDownloadToDrive, saveResultToDrive, useDrive, type DriveSeriesFilingHint } from '../../lib/googleDrive'
 import { episodeFolder, type FolderScheme } from '../../lib/storageLayout'
 import { putBytesToWebdav, refreshWebdav, useWebdav, WEBDAV_SUPPORTED, webdavAnswerProblem, webdavReady } from '../../lib/webdav'
@@ -658,6 +662,8 @@ interface BatchItem {
   error?: string
   progress?: StreamProgress | null
   taken?: { name: string; bytes: Uint8Array; mime: string }
+  /** Where a file went that never lay in the page: a folder on this device, WebDAV, Drive. */
+  savedTo?: string
   groupId?: string
   groupTitle?: string
   /** The title the list itself gave this entry (a feed's episode title). */
@@ -759,6 +765,12 @@ function WayTile({
   )
 }
 
+/** „12 MB von 80 MB“, or „34 %“ where only the share is known (a download in the Android app). */
+function progressLabel(progress: StreamProgress): string {
+  if (progress.fraction !== undefined) return progress.fraction > 0 ? `${Math.round(progress.fraction * 100)} %` : 'Lädt …'
+  return `${formatBytes(progress.loaded)}${progress.total ? ` von ${formatBytes(progress.total)}` : ''}`
+}
+
 function FlowIcon({ children }: { children: ReactNode }) {
   return (
     <span className="relative z-[1] grid size-[34px] shrink-0 place-items-center rounded-pill bg-raised text-ink ring-1 ring-inset ring-line">
@@ -776,15 +788,15 @@ function FlowIcon({ children }: { children: ReactNode }) {
  * that tint says. „Ändern" opens the settings at the choice of delivery.
  */
 function DeliveryFlow({ mode, waiting, onChange }: { mode: DownloadDeliveryMode; waiting: boolean; onChange: () => void }) {
-  const local = IN_DESKTOP_APP || Boolean(ANDROID_BRIDGE)
+  const local = IN_DESKTOP_APP || PHONE_DOWNLOADS
   const via = IN_DESKTOP_APP
     ? { title: 'yt-dlp in dieser App', line: 'Auf diesem Rechner, ohne fremden Server' }
-    : ANDROID_BRIDGE
+    : PHONE_DOWNLOADS
       ? { title: 'yt-dlp in der App', line: 'Auf diesem Telefon; AniWorld über den Dienst dieser Seite' }
       : { title: 'Ein Dienst dieser Seite', line: 'Löst die Adresse auf. Ihre Dateien sieht er nie' }
   const targets: { title: string; line: string }[] = []
-  if (toSession(mode)) targets.push({ title: 'Ihre Sitzung', line: 'bereit für alle Werkzeuge' })
-  if (toFolder(mode)) targets.push({ title: IN_DESKTOP_APP ? 'Zielordner oder NAS' : 'Download-Ordner', line: 'als Datei gespeichert' })
+  if (toSession(mode)) targets.push({ title: 'Ihre Sitzung', line: PHONE_DOWNLOADS ? 'kleine Dateien; Filme liegen in Downloads/Sondra' : 'bereit für alle Werkzeuge' })
+  if (toFolder(mode)) targets.push({ title: IN_DESKTOP_APP ? 'Zielordner oder NAS' : 'Download-Ordner', line: ANDROID_BRIDGE ? 'als Datei in Downloads/Sondra' : 'als Datei gespeichert' })
   if (toDrive(mode)) targets.push({ title: 'Google Drive', line: 'in „Sondra/Heruntergeladen“' })
   if (toWebdav(mode)) targets.push({ title: 'WebDAV-Ordner', line: 'auf Ihrem NAS oder in Nextcloud' })
   const steps = [
@@ -1160,6 +1172,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   }
 
   const [looking, setLooking] = useState(false)
+  /** The app's first lookup unpacks Python and yt-dlp; said once it takes noticeably long. */
+  const [lookingLong, setLookingLong] = useState(false)
   const [result, setResult] = useState<StudioResult | null>(null)
   /** Expandable series view (every season + Filme tab) when a series/season address was pasted. */
   const [seriesView, setSeriesView] = useState<StudioPlaylist | null>(null)
@@ -1182,6 +1196,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   const [progress, setProgress] = useState<StreamProgress | null>(null)
   /** What the last „Laden“ put into the session, so it can still be saved. */
   const [taken, setTaken] = useState<{ name: string; bytes: Uint8Array; mime: string } | null>(null)
+  /** The last file that went straight to its place, without passing through the page. */
+  const [savedAt, setSavedAt] = useState<{ name: string; where: string } | null>(null)
   const [clipboardUrl, setClipboardUrl] = useState<string | null>(null)
   const dismissedClipboardRef = useRef<Set<string>>(new Set())
   const [chimeEnabled, setChimeEnabledState] = useState(getDownloadChimeEnabled)
@@ -1226,7 +1242,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
   // Synchronize background downloading state (WakeLock, dynamic tab title, taskbar progress)
   useEffect(() => {
     if (busy !== null) {
-      const frac = progress?.total && progress.total > 0 ? progress.loaded / progress.total : 0.25
+      const frac = progressShare(progress) ?? 0.25
       updateDownloadProgressState({
         activeCount: 1,
         totalCount: 1,
@@ -1243,10 +1259,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       let activeFrac = 0
       if (active.length > 0) {
         const sumFrac = active.reduce((acc, curr) => {
-          if (curr.progress?.total && curr.progress.total > 0) {
-            return acc + curr.progress.loaded / curr.progress.total
-          }
-          return acc + (curr.progress?.loaded ? 0.3 : 0)
+          return acc + (progressShare(curr.progress) ?? (curr.progress?.loaded ? 0.3 : 0))
         }, 0)
         activeFrac = sumFrac / total
       }
@@ -1657,6 +1670,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     replaceBatch(null)
     setBatchTitle(null)
     setTaken(null)
+    setSavedAt(null)
 
     let timedOut = false
     const timeoutTimer = setTimeout(() => {
@@ -1671,8 +1685,28 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         // longer than the 30 seconds a website lookup gets.
         if (forDevice(targets[0]) && ANDROID_BRIDGE) {
           clearTimeout(timeoutTimer)
-          const info = await ANDROID_BRIDGE.ytdlpInfo(targets[0])
+          const slow = setTimeout(() => setLookingLong(true), 6000)
+          const info = await ANDROID_BRIDGE.ytdlpInfo(targets[0]).finally(() => {
+            clearTimeout(slow)
+            setLookingLong(false)
+          })
           if (controller.signal.aborted) return
+          if (info && info.ok && info.entries) {
+            if (!info.entries.length) {
+              setError({ code: 'empty', message: `„${info.title || 'Die Liste'}“ enthält keine Titel, die sich laden liessen.` })
+              return
+            }
+            const gId = targets[0]
+            replaceBatch(
+              info.entries.map((entry) =>
+                newBatchItem({ url: entry.url, titleHint: entry.title, sourceTitle: entry.title || undefined, status: 'pending', groupId: gId, groupTitle: info.title || 'Playlist' }),
+              ),
+            )
+            setBatchTitle(info.title || null)
+            if (info.entries.length > 3) setCollapsedGroups({ [gId]: true })
+            log('holen', `Playlist erkannt: ${info.title} (${info.entries.length} Titel)`)
+            return
+          }
           if (info && info.ok) {
             setDevice({ url: targets[0], info })
             log('holen', `${info.title} — yt-dlp auf dem Telefon`)
@@ -2025,6 +2059,20 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
       signal?.addEventListener('abort', onSignalAbort)
 
       try {
+        // On the phone every portal goes through its own yt-dlp, a list like a single address.
+        if (forDevice(entry.url) && ANDROID_BRIDGE) {
+          clearTimeout(timeoutTimer)
+          const info = await ANDROID_BRIDGE.ytdlpInfo(entry.url)
+          if (timeoutController.signal.aborted) {
+            patchEntry(id, { status: 'pending' })
+            return null
+          }
+          if (!info?.ok) throw new Error(`yt-dlp auf dem Telefon: ${info?.error ?? 'keine Antwort'}`)
+          if (info.entries) throw new Error('Das ist eine Playlist. Fügen Sie sie einzeln ein, dann erscheinen ihre Titel.')
+          const found = phoneResult(entry.url, info)
+          patchEntry(id, { status: 'ready', result: found, selectedStreamId: defaultStream(found)?.id ?? found.streams[0]?.id })
+          return found
+        }
         const res = await resolveViaService(entry.url, timeoutController.signal, {
           language: filePrefsRef.current.aniworldLanguage,
           languagePriority: getLanguageOrder(),
@@ -2277,6 +2325,77 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     delivery: DownloadDeliveryMode
   }
 
+  /** Where a download on the phone says how far it is. */
+  interface PhoneTell {
+    onPercent: (percent: number) => void
+    /** The row it belongs to shows it; otherwise it stands under „Auf dem Telefon“. */
+    quiet: boolean
+  }
+
+  /**
+   * What the app on the phone fetches itself (1.3.16): everything yt-dlp found, every stream in pieces, and every film
+   * that is large or does not say how large it is. Held whole in the page's memory, such a file ended the page.
+   */
+  const goesThroughPhone = (stream: StudioStream): boolean => {
+    if (!PHONE_DOWNLOADS) return false
+    if (stream.phone) return true
+    if (stream.job || stream.sound || (!stream.directUrl && !stream.token)) return false
+    return isHlsStream(stream) || (stream.bytes === null ? stream.hasVideo : stream.bytes > PAGE_LIMIT)
+  }
+
+  const saveOnPhone = async (
+    stream: StudioStream,
+    res: StudioResult,
+    signal: AbortSignal,
+    folder: string | undefined,
+    tell: PhoneTell | undefined,
+  ): Promise<DirectSaved> => {
+    const delivery = currentDelivery()
+    const address = stream.phone?.url ?? (stream.token ? new URL(`/api/stream?t=${encodeURIComponent(stream.token)}`, location.href).href : stream.directUrl!)
+    // yt-dlp would fetch the key of an encrypted stream; Sondra does not, on the phone as little as here.
+    if (!stream.phone && isHlsStream(stream) && (await hlsIsEncrypted(address, signal))) throw new StudioError('encrypted', HLS_ENCRYPTED)
+    const audio = filterAudioOnlyRef.current || (!stream.hasVideo && stream.hasAudio)
+    const wanted = targetAudioFormatRef.current
+    const audioFormat = filterAudioOnlyRef.current && wanted !== 'original' ? wanted : 'm4a'
+    const name = filenameFor(res, { ...stream, ext: audio ? audioFormat : 'mp4' }, { mode: stealthModeRef.current })
+    // „Nur Drive“ leaves nothing on the phone. Everything else lies in Downloads: a film is too much for the session.
+    const keep = !toDrive(delivery) || toFolder(delivery)
+    const done = await downloadOnPhone(
+      {
+        url: address,
+        mode: audio ? 'audio' : 'video',
+        height: stream.phone?.height ?? 0,
+        audioFormat,
+        title: res.title,
+        label: audio ? `Ton · ${audioFormat.toUpperCase()}` : `Video${stream.height ? ` · ${stream.height}p` : ''}`,
+        name,
+        subFolder: folder,
+        keep,
+        offer: toDrive(delivery) || toSession(delivery),
+        quiet: tell?.quiet,
+      },
+      { signal, onProgress: tell?.onPercent },
+    )
+    const saved: DirectSaved = {
+      savedPath: done.savedPath ?? null,
+      bytesWritten: done.bytes ?? 0,
+      name: done.name ?? name,
+      ext: audio ? audioFormat : 'mp4',
+      mime: audio ? (audioFormat === 'm4a' ? 'audio/mp4' : audioFormat === 'mp3' ? 'audio/mpeg' : `audio/${audioFormat}`) : 'video/mp4',
+      offeredUrl: done.offeredUrl ?? null,
+      webdavPath: null,
+      delivery,
+    }
+    // Small enough, it goes into the session as well, as chosen; the copy in Downloads stays.
+    if (toSession(delivery) && saved.offeredUrl && saved.bytesWritten > 0 && saved.bytesWritten <= PAGE_LIMIT) {
+      const bytes = await fetch(saved.offeredUrl, { signal }).then(async (answer) => (answer.ok ? new Uint8Array(await answer.arrayBuffer()) : null), () => null)
+      if (bytes) {
+        addAsset({ name: saved.name, bytes, mime: saved.mime, sizeBytes: bytes.byteLength, kind: audio ? 'audio' : 'video', audio: null, durationSeconds: res.durationSeconds, origin: 'download' })
+      }
+    }
+    return saved
+  }
+
   /**
    * Zero-RAM Direct-to-Disk download in the Desktop App: streams the remote file
    * directly to disk via Node `fs.createWriteStream` (`/api/direct-save`) without
@@ -2289,7 +2408,9 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     res: StudioResult,
     signal: AbortSignal,
     folder?: string,
+    tell?: PhoneTell,
   ): Promise<DirectSaved | null> => {
+    if (goesThroughPhone(stream)) return saveOnPhone(stream, res, signal, folder, tell)
     const isAndroid = Boolean(ANDROID_BRIDGE?.downloadDirect)
     if (!IN_DESKTOP_APP && !isAndroid) return null
     if (filePrefsRef.current.directToDisk === false) return null
@@ -2479,15 +2600,20 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
     setBusy(stream.label)
     setError(null)
     setTaken(null)
+    setSavedAt(null)
     setProgress({ loaded: 0, total: stream.bytes })
     try {
       const { folder, seriesHint } = filingFor(url, null, linkSeason, activeOriginSeriesRef.current)
-      const directDisk = await tryDirectSaveToDisk(stream, result, controller.signal, folder)
+      const directDisk = await tryDirectSaveToDisk(stream, result, controller.signal, folder, {
+        onPercent: (percent) => setProgress(percent > 0 ? { loaded: 0, total: stream.bytes, fraction: percent / 100 } : null),
+        quiet: true,
+      })
       if (directDisk) {
         log(
           'holen',
           `${directDisk.name} direkt gespeichert (0 MB RAM · ${formatBytes(directDisk.bytesWritten)}): ${whereDirect(directDisk)}${folder ? ` · automatisch eingeordnet in ${folder}` : ''}`,
         )
+        setSavedAt({ name: directDisk.name, where: whereDirect(directDisk) })
         await sendDirectToDrive(directDisk, controller.signal, seriesHint)
         recordDownload(url, result.title, result.author ?? '', directDisk.ext, directDisk.bytesWritten)
         noteLanguage(url, result)
@@ -2612,14 +2738,17 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
         entry.originSeries?.season,
         entry.originSeries ?? activeOriginSeriesRef.current,
       )
-      const directDisk = await tryDirectSaveToDisk(stream, res, signal, folder)
+      const directDisk = await tryDirectSaveToDisk(stream, res, signal, folder, {
+        onPercent: (percent) => patchEntry(id, { progress: { loaded: 0, total: stream.bytes, fraction: percent / 100 } }),
+        quiet: true,
+      })
       if (directDisk) {
         log(
           'holen',
           `${directDisk.name} direkt gespeichert (0 MB RAM · ${formatBytes(directDisk.bytesWritten)}): ${whereDirect(directDisk)}${folder ? ` · automatisch eingeordnet in ${folder}` : ''}`,
         )
         await sendDirectToDrive(directDisk, signal, seriesHint)
-        patchEntry(id, { status: 'done', progress: null })
+        patchEntry(id, { status: 'done', progress: null, savedTo: whereDirect(directDisk) })
         recordDownload(entry.url, res.title, res.author ?? '', directDisk.ext, directDisk.bytesWritten)
         noteLanguage(entry.url, res)
         return
@@ -2901,8 +3030,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
             <span className="value shrink-0 text-micro text-stage-muted font-mono">
               {batchBusy && batchEntries
                 ? `${Math.round(((batchEntries.filter((e) => e.status === 'done').length + (batchEntries.filter((e) => e.status === 'downloading').length > 0 ? 0.5 : 0)) / batchEntries.length) * 100)}%`
-                : progress?.total
-                  ? `${Math.round((progress.loaded / progress.total) * 100)}%`
+                : progressShare(progress) !== null
+                  ? `${Math.round(progressShare(progress)! * 100)}%`
                   : progress?.loaded
                     ? formatBytes(progress.loaded)
                     : '…'}
@@ -2916,8 +3045,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 width:
                   batchBusy && batchEntries
                     ? `${Math.min(100, Math.round(((batchEntries.filter((e) => e.status === 'done').length + (batchEntries.filter((e) => e.status === 'downloading').length > 0 ? 0.5 : 0)) / batchEntries.length) * 100))}%`
-                    : progress?.total
-                      ? `${Math.min(100, Math.round((progress.loaded / progress.total) * 100))}%`
+                    : progressShare(progress) !== null
+                      ? `${Math.round(progressShare(progress)! * 100)}%`
                       : '30%',
               }}
             />
@@ -3005,7 +3134,16 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           </Button>
         </div>
 
-        {IN_DESKTOP_APP ? <AppNotice where="Rechner" /> : ANDROID_BRIDGE ? <AppNotice where="Telefon" /> : <NotLocalNotice />}
+        {IN_DESKTOP_APP ? <AppNotice where="Rechner" /> : PHONE_DOWNLOADS ? <AppNotice where="Telefon" /> : <NotLocalNotice />}
+
+        {PHONE_OUTDATED ? (
+          <div className="mt-[16px]" data-phone-outdated>
+            <Notice tone="warn" title="Diese Fassung der App lädt noch nicht selbst herunter">
+              Bis Sondra 1.3.15 beendete sich die App beim Herunterladen von YouTube und anderen Portalen. Aktualisieren Sie Sondra (oben rechts); bis dahin geht
+              Herunterladen hier über den Dienst dieser Seite.
+            </Notice>
+          </div>
+        ) : null}
 
         {!online ? (
           <div className="mt-[16px]">
@@ -3151,6 +3289,12 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                   </button>
                 </span>
               </div>
+            ) : null}
+
+            {lookingLong ? (
+              <p className="rise max-w-none text-small text-prose" role="status">
+                Beim ersten Mal richtet die App yt-dlp ein und holt die neueste Fassung. Das dauert bis zu einer Minute, danach geht es schnell.
+              </p>
             ) : null}
 
             {matchingSavedLink(url) ? (
@@ -3778,14 +3922,25 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
             </div>
           ) : null}
 
+          {savedAt && !busy ? (
+            <p className="rise mt-[16px] flex max-w-none items-start gap-[12px] border-t border-line pt-[12px] text-small text-ink" role="status" data-saved-at>
+              <span aria-hidden className="mt-[6px] h-[8px] w-[8px] shrink-0 rounded-pill bg-ink" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="value">{savedAt.name}</span> — gespeichert: <span className="value">{savedAt.where}</span>
+              </span>
+            </p>
+          ) : null}
+
           {busy ? (
             <div className="mt-[16px] flex flex-col gap-[8px]">
               <Progress
-                value={progress?.total ? progress.loaded / progress.total : null}
+                value={progressShare(progress)}
                 label={
                   busy !== null && busy !== result.streams.find((s) => s.id === downloadingStreamId)?.label
                     ? busy
-                    : progress
+                    : progress?.fraction !== undefined
+                      ? progressLabel(progress)
+                      : progress
                       ? [
                           `${formatBytes(progress.loaded)}${progress.total ? ` von ${formatBytes(progress.total)}` : ''}`,
                           progress.bytesPerSecond && progress.bytesPerSecond > 1024
@@ -4125,9 +4280,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                                     {entry.status === 'downloading' ? (
                                       <div className="flex items-center gap-[8px]">
                                         <span className="value text-small text-muted">
-                                          {entry.progress?.total
-                                            ? `${formatBytes(entry.progress.loaded)} von ${formatBytes(entry.progress.total)}`
-                                            : 'Wird geladen …'}
+                                          {entry.progress ? progressLabel(entry.progress) : 'Wird geladen …'}
                                         </span>
                                         <button
                                           type="button"
@@ -4187,6 +4340,10 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                                   </div>
                                 </div>
 
+                                {entry.status === 'done' && entry.savedTo ? (
+                                  <p className="value max-w-none text-small text-prose [overflow-wrap:anywhere]">● {entry.savedTo}</p>
+                                ) : null}
+
                                 {entry.status === 'error' ? (
                                   <p className="flex gap-[8px] text-small leading-[1.5] text-prose">
                                     <span className="font-semibold text-ink" aria-hidden>
@@ -4198,14 +4355,8 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
                                 {entry.status === 'downloading' && entry.progress ? (
                                   <Progress
-                                    value={
-                                      entry.progress.total
-                                        ? entry.progress.loaded / entry.progress.total
-                                        : null
-                                    }
-                                    label={`${formatBytes(entry.progress.loaded)}${
-                                      entry.progress.total ? ` von ${formatBytes(entry.progress.total)}` : ''
-                                    }`}
+                                    value={progressShare(entry.progress)}
+                                    label={progressLabel(entry.progress)}
                                   />
                                 ) : null}
                               </li>
@@ -4347,7 +4498,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
           <ShapeMark shape="clover" />
           Weitere Wege
         </h3>
-        <div className="grid gap-[8px] sm:grid-cols-3">
+        <div className={`grid gap-[8px] ${PHONE_DOWNLOADS ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
           <WayTile
             title="Datei oder Stream"
             hint="Eine Adresse, die direkt auf eine Datei oder eine HLS-Playlist (.m3u8) zeigt. Lädt im Browser, ohne Dienst."
@@ -4355,16 +4506,19 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
             pressed={waysOpen}
             onClick={() => setWaysOpen((open) => !open)}
           />
-          <WayTile
-            title="YouTube in voller Auflösung"
-            hint={
-              IN_DESKTOP_APP
-                ? 'Läuft in dieser App über ihren eigenen Dienst — nichts einzurichten.'
-                : 'Mit der Windows-App oder einer lokalen Brücke: yt-dlp oder cobalt, mit oder ohne Node.js.'
-            }
-            action="Einrichten"
-            onClick={openSetup}
-          />
+          {/* The app on the phone does this by itself: nothing to set up, so nothing to offer. */}
+          {PHONE_DOWNLOADS ? null : (
+            <WayTile
+              title="YouTube in voller Auflösung"
+              hint={
+                IN_DESKTOP_APP
+                  ? 'Läuft in dieser App über ihren eigenen Dienst — nichts einzurichten.'
+                  : 'Mit der Windows-App oder einer lokalen Brücke: yt-dlp oder cobalt, mit oder ohne Node.js.'
+              }
+              action="Einrichten"
+              onClick={openSetup}
+            />
+          )}
           <WayTile
             title="Eigener Dienst"
             hint="Einen Server, einen Docker-Container oder eine Instanz verbinden, deren Adresse Sie haben."
@@ -4372,7 +4526,7 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
             onClick={openSetup}
           />
         </div>
-        {IN_DESKTOP_APP ? null : (
+        {IN_DESKTOP_APP || PHONE_DOWNLOADS ? null : (
           <p className="text-small leading-[1.5] text-prose">
             YouTube und geschützte Portale sperren Abrufe von Webseiten; voll gehen sie mit der{' '}
             <button type="button" onClick={openGetAppDialog} className="press font-medium text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink">

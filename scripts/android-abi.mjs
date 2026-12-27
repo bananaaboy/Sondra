@@ -243,9 +243,10 @@ const GUARDED = {
   'Leu/kanade/tachiyomi/source/model/SChapter$ContentAccess$Locked;': 'getContentAccess',
   'Leu/kanade/tachiyomi/source/model/SChapter$ContentAccess$Scheduled;': 'getContentAccess',
 }
-// Mihon's image decoder (native) is not in Sondra: the few extensions that unscramble pages with it fail there. Known
+// Two native libraries of Mihon are not in Sondra: its image decoder (the few extensions that unscramble pages with it)
+// and libarchive (Jellyfin's, which reads books packed on a server; since 27.12.2026). Those extensions fail there. Known
 // and said, not hidden — but no reason to stop a build that did not change it.
-const KNOWN_GAP = /^L(tachiyomi\/decoder|ca\/mpreg\/imagedecoder)\//
+const KNOWN_GAP = /^L(tachiyomi\/decoder|ca\/mpreg\/imagedecoder|me\/zhanghai\/android\/libarchive)\//
 let missingTotal = 0
 const gaps = new Set()
 for (const apk of extensions) {
@@ -280,7 +281,7 @@ for (const apk of extensions) {
   for (const line of [...missing].sort()) console.log(`       ${line}`)
   missingTotal += missing.size
 }
-if (gaps.size > 0) console.log(`\nBekannte Lücke (Bilddecoder von Mihon fehlt in Sondra): ${[...gaps].sort().join(', ')}`)
+if (gaps.size > 0) console.log(`\nBekannte Lücke (Bilddecoder und libarchive von Mihon fehlen in Sondra): ${[...gaps].sort().join(', ')}`)
 if (missingTotal > 0) {
   console.error(`\n${missingTotal} Bezüge fehlen in ${appApk.split('/').pop()}.`)
   process.exit(1)

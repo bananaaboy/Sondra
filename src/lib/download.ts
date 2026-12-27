@@ -493,6 +493,21 @@ export async function fetchHlsStream(
 }
 
 /**
+ * Whether an HLS stream is encrypted, without fetching any of it. The app on the phone downloads such a stream by
+ * itself, and yt-dlp would fetch the key: Sondra refuses it there as it does here.
+ */
+export async function hlsIsEncrypted(url: string, signal?: AbortSignal): Promise<boolean> {
+  const top = await fetchPlaylist(url, signal)
+  if (top.kind !== 'master') return top.encrypted
+  for (const variant of top.variants.slice(0, 1)) {
+    if ((await fetchPlaylist(variant.url, signal)).encrypted) return true
+  }
+  return false
+}
+/** The sentence for it, wherever it is refused. */
+export const HLS_ENCRYPTED = 'Dieser Stream ist AES-verschlüsselt. Sondra lädt keine Schlüssel und umgeht keinen Kopierschutz.'
+
+/**
  * Downloads every segment of a media playlist and concatenates them.
  *
  * Segments are fetched a few at a time: serially it is needlessly slow, and all
@@ -511,10 +526,7 @@ export async function fetchHlsSegments(
   concurrency = HLS_CONCURRENCY,
 ): Promise<Uint8Array> {
   if (playlist.encrypted) {
-    throw new TransferError(
-      'http',
-      'Dieser Stream ist AES-verschlüsselt. Sondra lädt keine Schlüssel und umgeht keinen Kopierschutz.',
-    )
+    throw new TransferError('http', HLS_ENCRYPTED)
   }
 
   const total = playlist.segments.length

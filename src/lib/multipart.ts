@@ -11,6 +11,15 @@ export interface StreamProgress {
   bytesPerSecond?: number
   /** Active parallel HTTP Range connections (> 1 when multipart is active). */
   connections?: number
+  /** How far, 0–1, where only that is known: a download in the Android app counts no bytes to the page. */
+  fraction?: number
+}
+
+/** How far a download is, 0–1; null while that cannot be said. */
+export function progressShare(progress: StreamProgress | null | undefined): number | null {
+  if (!progress) return null
+  if (progress.fraction !== undefined) return Math.max(0, Math.min(1, progress.fraction))
+  return progress.total && progress.total > 0 ? Math.min(1, progress.loaded / progress.total) : null
 }
 
 export class StudioError extends Error {

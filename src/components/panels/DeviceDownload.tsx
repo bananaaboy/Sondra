@@ -5,76 +5,17 @@
  * The downloader asks the app what lies behind a portal address and shows
  * it here: the picture, the title, the heights it comes in. „Laden“ hands
  * the job to the app, which writes the file into Downloads/Sondra; how far
- * it is, and where the file went, comes back as `ytdlp` events. The jobs are
- * kept in this module, not in the panel, so leaving the tool and coming back
- * still shows them — the download goes on in the app either way.
+ * it is, and where the file went, comes back as `ytdlp` events. The jobs live
+ * in `lib/phoneDownload.ts`, so leaving the tool and coming back still shows
+ * them — the download goes on in the app either way.
  */
 
-import { useState, useSyncExternalStore } from 'react'
+import { useState } from 'react'
 
-import { ANDROID_BRIDGE, type YtdlpEvent, type YtdlpInfo } from '../../lib/android'
-import { formatDuration } from '../../lib/format'
+import type { YtdlpInfo } from '../../lib/android'
+import { formatBytes, formatDuration } from '../../lib/format'
+import { cancelOnPhone, startOnPhone, usePhoneJobs } from '../../lib/phoneDownload'
 import { Button, Card, Progress } from '../ui/primitives'
-
-interface DeviceJob {
-  job: string
-  title: string
-  label: string
-  status: YtdlpEvent['status'] | 'starting'
-  progress: number
-  eta: number
-  savedPath?: string
-  error?: string
-}
-
-let jobs: DeviceJob[] = []
-const listeners = new Set<() => void>()
-const emit = () => listeners.forEach((listener) => listener())
-const setJobs = (next: DeviceJob[]) => {
-  jobs = next
-  emit()
-}
-
-ANDROID_BRIDGE?.onYtdlp((event) => {
-  if (!jobs.some((entry) => entry.job === event.job)) return
-  setJobs(
-    jobs.map((entry) =>
-      entry.job === event.job
-        ? {
-            ...entry,
-            status: event.status,
-            progress: event.status === 'done' ? 100 : (event.progress ?? entry.progress),
-            eta: event.eta ?? -1,
-            savedPath: event.savedPath ?? entry.savedPath,
-            error: event.error,
-          }
-        : entry,
-    ),
-  )
-})
-
-function useJobs(): DeviceJob[] {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    () => jobs,
-  )
-}
-
-/** Portal addresses go to yt-dlp; AniWorld and its hosters keep Sondra's own extractors. */
-const OWN_EXTRACTORS =
-  /(?:^|\.)(?:aniworld\.(?:to|la)|s\.to|serienstream\.(?:to|sx)|voe\.sx|filemoon\.(?:sx|to|in|nl|wf)|vidmoly\.(?:to|me|net)|doodstream\.com|dood\.(?:to|so|ws|wf)|streamtape\.com|vidoza\.net)$/i
-
-export function forDevice(url: string): boolean {
-  if (!ANDROID_BRIDGE) return false
-  try {
-    return !OWN_EXTRACTORS.test(new URL(url).hostname)
-  } catch {
-    return false
-  }
-}
 
 type Quality = { kind: 'video'; height: number } | { kind: 'audio'; format: 'm4a' | 'mp3' | 'opus' }
 
@@ -111,20 +52,18 @@ export function DeviceDownload({
   const [problem, setProblem] = useState<string | null>(null)
 
   const start = async () => {
-    if (!ANDROID_BRIDGE) return
     setStarting(true)
     setProblem(null)
     const label = quality.kind === 'audio' ? `Ton · ${quality.format.toUpperCase()}` : quality.height ? `Video · ${quality.height}p` : 'Video · beste'
     try {
-      const answer = await ANDROID_BRIDGE.ytdlpDownload({
+      await startOnPhone({
         url,
         mode: quality.kind,
         height: quality.kind === 'video' ? quality.height : 0,
         audioFormat: quality.kind === 'audio' ? quality.format : 'm4a',
         title: info.title,
+        label,
       })
-      if (!answer.ok || !answer.job) throw new Error(answer.error ?? 'Nicht gestartet')
-      setJobs([{ job: answer.job, title: info.title || url, label, status: 'starting', progress: 0, eta: -1 }, ...jobs])
     } catch (cause) {
       setProblem(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -195,7 +134,7 @@ export function DeviceDownload({
 
 /** The downloads running on the phone, and the ones just finished. */
 export function DeviceJobs() {
-  const list = useJobs()
+  const list = usePhoneJobs().filter((entry) => !entry.quiet)
   if (!list.length) return null
   return (
     <section aria-label="Auf dem Telefon" className="flex flex-col gap-[8px]">
@@ -217,7 +156,7 @@ export function DeviceJobs() {
                 <span className="value w-[5ch] text-right text-small text-ink">{entry.progress > 0 ? `${Math.round(entry.progress)} %` : ''}</span>
                 <button
                   type="button"
-                  onClick={() => void ANDROID_BRIDGE?.ytdlpCancel(entry.job)}
+                  onClick={() => cancelOnPhone(entry.job)}
                   className="press text-small text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink"
                 >
                   Abbrechen
@@ -225,7 +164,9 @@ export function DeviceJobs() {
               </div>
             ) : entry.status === 'done' ? (
               <p className="text-small text-prose">
-                ● Gespeichert in <span className="value text-ink">{entry.savedPath ?? 'Downloads/Sondra'}</span>
+                ● {entry.savedPath ? 'Gespeichert in ' : 'Geladen: '}
+                <span className="value text-ink">{entry.savedPath ?? entry.name ?? ''}</span>
+                {entry.bytes ? ` · ${formatBytes(entry.bytes)}` : ''}
               </p>
             ) : entry.status === 'cancelled' ? (
               <p className="text-small text-prose">Abgebrochen.</p>

@@ -194,8 +194,20 @@ final class YtDlp {
         YoutubeDLRequest request = request(url);
         ensureReady(context);
         request.addOption("--dump-single-json");
+        // A playlist as the list of its titles; without this every single one would be looked up first.
+        request.addOption("--flat-playlist");
         YoutubeDLResponse response = YoutubeDL.getInstance().execute(request, null, null);
         JSONObject json = new JSONObject(response.getOut());
+        JSONArray entries = json.optJSONArray("entries");
+        if (entries != null) {
+            JSONArray titles = new JSONArray();
+            for (int i = 0; i < entries.length() && titles.length() < 1000; i++) {
+                JSONObject entry = entries.optJSONObject(i);
+                String address = entry == null ? "" : entry.optString("url", entry.optString("webpage_url", ""));
+                if (address.startsWith("https://") || address.startsWith("http://")) titles.put(new JSONObject().put("url", address).put("title", entry.optString("title", "")));
+            }
+            return new JSONObject().put("ok", true).put("title", json.optString("title", "")).put("entries", titles);
+        }
         TreeSet<Integer> heights = new TreeSet<>(Collections.reverseOrder());
         boolean video = false;
         JSONArray formats = json.optJSONArray("formats");
