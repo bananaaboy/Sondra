@@ -54,25 +54,26 @@ final class Downloader {
     private static class DownloadTask {
         final int id;
         final String filename;
-        final String url;
         volatile boolean cancelled;
-        HttpURLConnection connection;
+        volatile HttpURLConnection connection;
 
-        DownloadTask(int id, String filename, String url) {
+        DownloadTask(int id, String filename) {
             this.id = id;
             this.filename = filename;
-            this.url = url;
         }
     }
 
     private final MainActivity activity;
+    private final Bridge bridge;
     private final NotificationManager notificationManager;
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
-    private final Map<Integer, DownloadTask> activeTasks = Collections.synchronizedMap(new HashMap<>());
+    /** By the name the page gave the download, so that it can end it. */
+    private final Map<String, DownloadTask> activeTasks = Collections.synchronizedMap(new HashMap<>());
     private final AtomicInteger taskCounter = new AtomicInteger(1000);
 
-    Downloader(MainActivity activity) {
+    Downloader(MainActivity activity, Bridge bridge) {
         this.activity = activity;
+        this.bridge = bridge;
         this.notificationManager = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
         createNotificationChannel();
     }
@@ -90,12 +91,16 @@ final class Downloader {
         }
     }
 
-    void downloadDirect(String urlString, String filename, String mime, String subFolder, Done done) {
+    void downloadDirect(String urlString, String filename, String mime, String folder, String job, Done done) {
         int taskId = taskCounter.incrementAndGet();
-        DownloadTask task = new DownloadTask(taskId, cleanName(filename), urlString);
-        activeTasks.put(taskId, task);
+        DownloadTask task = new DownloadTask(taskId, Saver.cleanName(filename));
+        String key = job == null || job.isEmpty() ? "d" + taskId : job;
+        // Cleaned like the other ways into Downloads/Sondra: nothing climbs out of it.
+        String subFolder = Saver.cleanDir(folder);
+        activeTasks.put(key, task);
 
         activity.setKeepScreenOn(true);
+        LoadService.begin(activity);
 
         pool.execute(() -> {
             OutputStream out = null;
@@ -140,6 +145,7 @@ final class Downloader {
                     if (now - lastNotificationUpdate > 800) {
                         lastNotificationUpdate = now;
                         showProgressNotification(taskId, task.filename, totalWritten, contentLength);
+                        tellProgress(key, totalWritten, contentLength);
                     }
                 }
 
@@ -154,18 +160,19 @@ final class Downloader {
                 finishTarget(target);
                 showCompletionNotification(taskId, task.filename, totalWritten);
 
-                Log.i(MainActivity.TAG, "Direct-Download abgeschlossen: " + task.filename + " (" + totalWritten + " Bytes)");
+                Log.i(MainActivity.TAG, "Direct-Download abgeschlossen (" + totalWritten + " Bytes)");
                 activity.runOnUiThread(() -> Toast.makeText(activity,
                         activity.getString(R.string.savedTo, task.filename), Toast.LENGTH_SHORT).show());
 
-                String relativeSaved = "Downloads/Sondra/" + (subFolder != null && !subFolder.trim().isEmpty() ? subFolder.trim() + "/" : "") + task.filename;
+                String relativeSaved = "Downloads/Sondra/" + (subFolder.isEmpty() ? "" : subFolder + "/") + target.name;
                 reply(done, new JSONObject()
                         .put("ok", true)
                         .put("savedPath", relativeSaved)
                         .put("bytesWritten", totalWritten));
 
-            } catch (Exception e) {
-                Log.w(MainActivity.TAG, "Direct-Download fehlgeschlagen (" + task.filename + "): " + e.getMessage());
+            } catch (Throwable e) {
+                // Throwable: an Error nobody catches in a pool ends the whole app.
+                Log.w(MainActivity.TAG, "Direct-Download fehlgeschlagen: " + e.getClass().getSimpleName());
                 if (out != null) {
                     try { out.close(); } catch (IOException ignored) {}
                 }
@@ -181,24 +188,28 @@ final class Downloader {
                 if (in != null) {
                     try { in.close(); } catch (IOException ignored) {}
                 }
-                activeTasks.remove(taskId);
-                if (activeTasks.isEmpty()) {
-                    activity.setKeepScreenOn(false);
-                }
+                activeTasks.remove(key);
+                activity.setKeepScreenOn(false);
+                LoadService.end(activity);
             }
         });
     }
 
-    void abort(int taskId) {
-        DownloadTask task = activeTasks.remove(taskId);
-        if (task != null) {
-            task.cancelled = true;
-            if (task.connection != null) {
-                try { task.connection.disconnect(); } catch (Exception ignored) {}
-            }
-        }
-        if (activeTasks.isEmpty()) {
-            activity.setKeepScreenOn(false);
+    /** Ends a download the page started; its thread clears up what is half written. */
+    void abort(String job) {
+        DownloadTask task = activeTasks.get(job);
+        if (task == null) return;
+        task.cancelled = true;
+        HttpURLConnection connection = task.connection;
+        // Off the main thread: closing a connection is network, too.
+        if (connection != null) new Thread(connection::disconnect).start();
+    }
+
+    private void tellProgress(String job, long loaded, long total) {
+        try {
+            bridge.tellEvent(new JSONObject().put("event", "direct-download").put("job", job).put("loaded", loaded).put("total", total));
+        } catch (JSONException ignored) {
+            // The notification says it as well.
         }
     }
 
@@ -247,7 +258,7 @@ final class Downloader {
     }
 
     private TargetFile createTarget(String name, String type, String subFolder) throws IOException {
-        String cleanSub = subFolder != null && !subFolder.trim().isEmpty() ? subFolder.trim() : null;
+        String cleanSub = subFolder.isEmpty() ? null : subFolder;
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver resolver = activity.getContentResolver();
             ContentValues values = new ContentValues();
@@ -264,7 +275,7 @@ final class Downloader {
         }
         File base = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Sondra" + (cleanSub != null ? "/" + cleanSub : ""));
         if (!base.isDirectory() && !base.mkdirs()) throw new IOException("Downloads/Sondra nicht anlegbar");
-        File file = freeFile(base, name);
+        File file = Saver.free(base, name);
         return new TargetFile(file.getName(), null, file, new FileOutputStream(file));
     }
 
@@ -341,24 +352,6 @@ final class Downloader {
         if (bytes < 1024 * 1024) return String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0);
         if (bytes < 1024 * 1024 * 1024) return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
         return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
-    }
-
-    private static String cleanName(String name) {
-        if (name == null || name.trim().isEmpty()) return "sondra-datei";
-        return name.replace('/', '_').replace('\\', '_');
-    }
-
-    private static File freeFile(File folder, String name) {
-        File file = new File(folder, name);
-        if (!file.exists()) return file;
-        int dot = name.lastIndexOf('.');
-        String base = dot > 0 ? name.substring(0, dot) : name;
-        String ext = dot > 0 ? name.substring(dot) : "";
-        for (int i = 1; i < 1000; i++) {
-            File candidate = new File(folder, base + " (" + i + ")" + ext);
-            if (!candidate.exists()) return candidate;
-        }
-        return file;
     }
 
     private static JSONObject result(boolean ok, String error) {

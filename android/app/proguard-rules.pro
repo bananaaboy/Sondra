@@ -7,6 +7,12 @@
 -keep class com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
 -dontwarn org.apache.commons.**
+# Unpacking Python and FFmpeg: commons-compress makes its ZIP field classes with
+# newInstance(). R8 saw nobody call their constructors, took them away and made
+# one abstract — the first download ended the app with ExceptionInInitializerError
+# („is not a concrete class“), in every release until 1.3.15. LadeProbe goes this
+# way on a real Android in every build.
+-keep class org.apache.commons.compress.archivers.zip.** { *; }
 -dontwarn java.beans.**
 
 # ---------------------------------------------------------------------------

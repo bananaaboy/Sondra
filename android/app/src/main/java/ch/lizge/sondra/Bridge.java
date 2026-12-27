@@ -29,7 +29,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -69,6 +72,8 @@ final class Bridge {
     private final List<JSONObject> waiting = new ArrayList<>();
     private final Map<String, Uri> served = Collections.synchronizedMap(new HashMap<>());
     private final Map<String, String> servedTypes = Collections.synchronizedMap(new HashMap<>());
+    /** Files in the app's cache that are only passing through: token to the folder that goes once the page has read it. */
+    private final Map<String, File> passing = Collections.synchronizedMap(new HashMap<>());
     /**
      * „Geräte“: while two devices look for each other, Android has to let
      * multicast in — WebRTC hides local addresses behind „….local“ names
@@ -81,7 +86,7 @@ final class Bridge {
     Bridge(MainActivity activity) {
         this.activity = activity;
         this.saver = new Saver(activity);
-        this.downloader = new Downloader(activity);
+        this.downloader = new Downloader(activity, this);
         this.ytdlp = new YtDlp(activity, this);
         this.fingerprint = new Fingerprint(activity);
         // „Quellen“: extensions written for Mihon (Kotlin, ch.lizge.sondra.quellen).
@@ -147,15 +152,20 @@ final class Bridge {
                 saver.abort(message.optInt("handle"));
                 break;
             case "direct-download":
-                downloader.downloadDirect(
-                        message.optString("url"),
-                        message.optString("filename"),
-                        message.optString("mime"),
-                        message.optString("subFolder"),
-                        result -> answer(reply, id, result));
+                activity.askNotificationsOnce();
+                // Before Android 10 the folder needs the storage permission.
+                activity.withStorage(
+                        () -> downloader.downloadDirect(
+                                message.optString("url"),
+                                message.optString("filename"),
+                                message.optString("mime"),
+                                message.optString("subFolder"),
+                                message.optString("job"),
+                                result -> answer(reply, id, result)),
+                        () -> denied(reply, id));
                 break;
             case "direct-download-abort":
-                downloader.abort(message.optInt("taskId"));
+                downloader.abort(message.optString("job"));
                 answer(reply, id, new JSONObject().put("ok", true));
                 break;
             case "theme":
@@ -174,11 +184,7 @@ final class Bridge {
                     // Before Android 10 the folder needs the storage permission.
                     activity.withStorage(
                             () -> QuellenBridge.handle(message, result -> answer(reply, id, result)),
-                            () -> {
-                                try {
-                                    answer(reply, id, new JSONObject().put("ok", false).put("error", "permission"));
-                                } catch (JSONException ignored) {}
-                            });
+                            () -> denied(reply, id));
                 } else {
                     QuellenBridge.handle(message, result -> answer(reply, id, result));
                 }
@@ -188,14 +194,23 @@ final class Bridge {
             case "ytdlp-info":
                 ytdlp.info(message.optString("url"), result -> answer(reply, id, result));
                 break;
-            case "ytdlp-download":
-                ytdlp.download(
-                        message.optString("url"),
-                        message.optString("mode", "video"),
-                        message.optInt("height", 0),
-                        message.optString("audioFormat", "m4a"),
-                        message.optString("title"),
-                        result -> answer(reply, id, result));
+            case "ytdlp-download": {
+                YtDlp.Order order = new YtDlp.Order();
+                order.url = message.optString("url");
+                order.mode = message.optString("mode", "video");
+                order.height = message.optInt("height", 0);
+                order.audioFormat = message.optString("audioFormat", "m4a");
+                order.label = message.optString("title");
+                order.name = message.optString("name").trim().isEmpty() ? null : message.optString("name");
+                order.folder = message.optString("subFolder");
+                order.keep = message.optBoolean("keep", true);
+                order.offer = message.optBoolean("offer", false);
+                activity.askNotificationsOnce();
+                activity.withStorage(() -> ytdlp.download(order, result -> answer(reply, id, result)), () -> denied(reply, id));
+                break;
+            }
+            case "ytdlp-state":
+                answer(reply, id, ytdlp.state(message.optString("job")));
                 break;
             case "ytdlp-cancel":
                 ytdlp.cancel(message.optString("job"));
@@ -326,6 +341,15 @@ final class Bridge {
 
             default:
                 answer(reply, id, new JSONObject().put("ok", false).put("error", "rejected"));
+        }
+    }
+
+    /** Android 9 and older: without the storage permission nothing goes into Downloads. */
+    private void denied(JavaScriptReplyProxy reply, String id) {
+        try {
+            answer(reply, id, new JSONObject().put("ok", false).put("error", "permission"));
+        } catch (JSONException ignored) {
+            // Nothing to say then.
         }
     }
 
@@ -544,6 +568,21 @@ final class Bridge {
         }
     }
 
+    /** An address under which the page may fetch this file once (a download on its way to Drive). */
+    String offer(Uri uri, String type) {
+        String token = UUID.randomUUID().toString();
+        served.put(token, uri);
+        servedTypes.put(token, type);
+        return MainActivity.ORIGIN + OPENED_PATH + token;
+    }
+
+    /** The same for a file of the app's own cache: `folder` goes as soon as the page has read it. */
+    String offerOnce(File file, File folder, String type) {
+        String address = offer(Uri.fromFile(file), type);
+        passing.put(address.substring(address.lastIndexOf('/') + 1), folder);
+        return address;
+    }
+
     private JSONArray takeOpened() {
         JSONArray out = new JSONArray();
         for (JSONObject entry : waiting) out.put(entry);
@@ -581,6 +620,16 @@ final class Bridge {
         }
         try {
             InputStream in = activity.getContentResolver().openInputStream(uri);
+            File folder = passing.remove(token);
+            if (folder != null && in != null) {
+                in = new FilterInputStream(in) {
+                    @Override
+                    public void close() throws IOException {
+                        super.close();
+                        YtDlp.deleteAll(folder);
+                    }
+                };
+            }
             return new WebResourceResponse(type, null, 200, "OK", headers, in);
         } catch (FileNotFoundException | SecurityException e) {
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, null);

@@ -58,6 +58,15 @@ class QuellenService : Service() {
         return START_NOT_STICKY
     }
 
+    /**
+     * Android 15 gives a service of this type six hours a day; one that stays after being told ends the whole app. The
+     * queue goes on as far as Android lets it.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Dienst: Zeit abgelaufen")
+        stopSelf()
+    }
+
     override fun onDestroy() {
         release()
         running = false

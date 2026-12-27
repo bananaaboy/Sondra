@@ -119,7 +119,7 @@ final class Saver {
             try {
                 target.out.close();
                 finish(target);
-                Log.i(MainActivity.TAG, "Gespeichert: Downloads/Sondra/" + target.name);
+                Log.i(MainActivity.TAG, "In Downloads/Sondra gespeichert");
                 activity.runOnUiThread(() -> Toast.makeText(activity,
                         activity.getString(R.string.savedTo, target.name), Toast.LENGTH_SHORT).show());
                 reply(done, result(true, null).put("where", "Downloads/Sondra/" + target.dir + target.name));
@@ -186,7 +186,7 @@ final class Saver {
      * each part cleaned like a file name, nothing that climbs out (`..`) or
      * stands for the current place (`.`), at most eight deep.
      */
-    private static String cleanDir(String dir) {
+    static String cleanDir(String dir) {
         if (dir == null || dir.trim().isEmpty()) return "";
         StringBuilder out = new StringBuilder();
         int depth = 0;
@@ -200,12 +200,12 @@ final class Saver {
         return out.toString();
     }
 
-    private static String cleanName(String name) {
+    static String cleanName(String name) {
         if (name == null || name.trim().isEmpty()) return "sondra-datei";
         return name.replace('/', '_').replace('\\', '_');
     }
 
-    private static File free(File folder, String name) {
+    static File free(File folder, String name) {
         File file = new File(folder, name);
         if (!file.exists()) return file;
         int dot = name.lastIndexOf('.');

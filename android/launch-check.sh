@@ -113,6 +113,27 @@ check "Neustart" "Seite geladen: https://sondra.lizge.ch/" \
   -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "${main[@]}"
 echo "Sondra startet ohne Absturz."
 
+# „Herunterladen“ (1.3.16): yt-dlp unpacked, an address looked up, a file turned into an MP3, a stream in pieces joined,
+# the result laid into Downloads — under the release build's R8 (LadeProbe). Until 1.3.15 the first download ended the
+# app, on every phone, and nothing here had ever started one. It serves its own files; no website decides about it.
+adb logcat -c
+adb shell am broadcast -n "$pkg/.LadeProbe" > /dev/null
+probe=""
+for _ in $(seq 1 300); do
+  log="$(adb logcat -d)"
+  grep -q "Process: $pkg, PID" <<< "$log" && fail "Herunterladen: Sondra ist abgestürzt"
+  probe="$(grep -o "SondraApp: Lade-Probe: .*" <<< "$log" || true)"
+  grep -q "Lade-Probe: \(fertig\|FEHLER\)" <<< "$probe" && break
+  sleep 1
+done
+echo "$probe"
+if ! grep -q "Lade-Probe: fertig" <<< "$probe"; then
+  adb logcat -d | grep -A 25 "Lade-Probe: FEHLER" | tail -60 || true
+  fail "Herunterladen: die Probe kam nicht ans Ende"
+fi
+grep -q "Lade-Probe: Dienst läuft$" <<< "$probe" || fail "Herunterladen: der Dienst für den Hintergrund startet nicht"
+echo "Herunterladen: yt-dlp und FFmpeg laufen auf dem Gerät."
+
 # „Quellen“ with a real extension, under the release build's R8: a public
 # store is added, one extension installed, its titles listed, a chapter
 # downloaded (QuellenProbe; only the shell may send it). A class or method the
