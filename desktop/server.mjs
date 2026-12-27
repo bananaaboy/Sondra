@@ -25,6 +25,7 @@ import { boundedFetch } from '../api/extractors.js'
 import { createJsonFile, createSealer } from './files.mjs'
 import { protect } from './headers.mjs'
 import { isOwnRequest, namesThisServer } from './origin.mjs'
+import { PICTURE_PATH, sendPicture, turnedHere } from './pictures.mjs'
 import { findProgram } from './programs.mjs'
 import { cleanSegment, pathParts, WebdavError } from './webdav.mjs'
 
@@ -443,7 +444,7 @@ function serveDriveMedia(fileId, url, request, response, onError) {
   upReq.end()
 }
 
-export async function startServer({ root, port, dataDir, onError, webdav = null, settings = null }) {
+export async function startServer({ root, port, dataDir, onError, webdav = null, settings = null, pictureKey = null }) {
   if (!fs.existsSync(path.join(root, 'index.html'))) {
     throw new Error(`Die Oberfläche fehlt: ${path.join(root, 'index.html')} gibt es nicht.`)
   }
@@ -492,6 +493,12 @@ export async function startServer({ root, port, dataDir, onError, webdav = null,
     // them; the rest keeps foreign code out of the page.
     protect(response, url.pathname)
     response.setHeader('X-Content-Type-Options', 'nosniff')
+
+    // A picture from elsewhere that the window asked for, turned here so that it stays off the disk (pictures.mjs).
+    if (url.pathname === PICTURE_PATH && (turnedHere(request, url, pictureKey) || (isOwn(request) && !wouldRun(request)))) {
+      await sendPicture(request, response, url, boundedFetch)
+      return
+    }
 
     if (url.pathname.startsWith('/api/') && !isOwn(request)) {
       adapt(request, response, url)

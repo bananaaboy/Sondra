@@ -212,6 +212,34 @@ check('… und an Origin', isForeign({ headers: { origin: 'https://boese.example
   check('Was frühere Fassungen behielten, wird weggeworfen', worker.own.test('sondra-v1.3.12') && worker.own.test(worker.cache) && !worker.own.test('transformers-cache'))
 }
 
+/* -- the Windows app: pictures from elsewhere stay off the disk (desktop/pictures.mjs) ----------------------- */
+{
+  const { createPictureKey, sendPicture, turnedHere, turnedPicture } = await import('../desktop/pictures.mjs')
+  const key = createPictureKey()
+  const turned = new URL(turnedPicture('https://bilder.beispiel.ch/cover.jpg?x=1&y=2', 'http://127.0.0.1:47199', key))
+  check('ein fremdes Bild geht über den eigenen Server', turned.origin === 'http://127.0.0.1:47199' && turned.searchParams.get('u') === 'https://bilder.beispiel.ch/cover.jpg?x=1&y=2')
+  check('… das eigene nicht', turnedPicture('http://127.0.0.1:47199/favicon.svg', 'http://127.0.0.1:47199', key) === null)
+  const image = { headers: { 'sec-fetch-dest': 'image' } }
+  const without = new URL(turned)
+  without.searchParams.set('k', createPictureKey())
+  check('nur mit dem Schlüssel dieses Starts, und nur als Bild', turnedHere(image, turned, key) && !turnedHere(image, without, key) && !turnedHere(image, turned, null) && !turnedHere({ headers: { 'sec-fetch-dest': 'document' } }, turned, key))
+  const got = async (type, body = 'x', status = 200) => {
+    const headers = new Map()
+    const response = { statusCode: 0, setHeader: (name, value) => headers.set(name.toLowerCase(), value), end: () => undefined }
+    await sendPicture({ method: 'GET' }, response, turned, async () => new Response(body, { status, headers: { 'content-type': type } }))
+    return { status: response.statusCode, headers }
+  }
+  const picture = await got('image/jpeg')
+  check('es bleibt nirgends liegen (no-store)', picture.status === 200 && picture.headers.get('cache-control') === 'no-store' && picture.headers.get('content-type') === 'image/jpeg')
+  check('… und nur Bilder ohne Skript kommen durch', (await got('text/html')).status === 415 && (await got('image/svg+xml')).status === 415)
+  check('… keine 16 MB', (await got('image/png', new Uint8Array(16 * 1024 * 1024))).status === 413)
+  check('eine Adresse ohne https wird nicht geholt', await (async () => {
+    const response = { statusCode: 0, setHeader: () => undefined, end: () => undefined }
+    await sendPicture({ method: 'GET' }, response, new URL('http://127.0.0.1/api/bild?u=http%3A%2F%2Fnas.local%2Fx.jpg'), async () => { throw new Error('gefragt') })
+    return response.statusCode === 400
+  })())
+}
+
 site.close()
 site.closeAllConnections?.()
 console.log(failures === 0 ? '\nSicherheit des Servers: alles in Ordnung.' : `\n${failures} Prüfung(en) fehlgeschlagen.`)

@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -136,35 +138,48 @@ public final class DeviceKey {
         return fileKey;
     }
 
-    private static byte[] sealed(Context context, byte[] plain) {
-        try {
-            byte[] body = seal(fileKey(context), plain);
-            byte[] out = new byte[HEAD.length + body.length];
-            System.arraycopy(HEAD, 0, out, 0, HEAD.length);
-            System.arraycopy(body, 0, out, HEAD.length, body.length);
-            return out;
-        } catch (Exception e) {
-            // Better readable in the app's own, private folder than lost.
-            Log.w(MainActivity.TAG, "Datei bleibt lesbar: " + e.getClass().getSimpleName());
-            return plain;
-        }
+    /**
+     * What could not be sealed, because the Keystore refused: kept for as long as the app runs and never written
+     * readable (until 1.3.15 it was). What these files hold can be asked for again — the chapters on the phone are
+     * counted anew, the widgets are told by the page.
+     */
+    private static final Map<String, String> unsealed = new ConcurrentHashMap<>();
+
+    private static byte[] sealed(Context context, byte[] plain) throws Exception {
+        byte[] body = seal(fileKey(context), plain);
+        byte[] out = new byte[HEAD.length + body.length];
+        System.arraycopy(HEAD, 0, out, 0, HEAD.length);
+        System.arraycopy(body, 0, out, HEAD.length, body.length);
+        return out;
     }
 
-    /** Writes a small file of the app, sealed and whole: a crash half-way leaves the one before. */
-    public static void write(Context context, File file, String text) throws IOException {
+    /** Writes a small file of the app, sealed and whole: a crash half-way leaves the one before. Says whether it is on the disk. */
+    public static boolean write(Context context, File file, String text) throws IOException {
+        byte[] bytes;
+        try {
+            bytes = sealed(context, text.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.w(MainActivity.TAG, "Nicht versiegelt, bleibt im Speicher: " + e.getClass().getSimpleName());
+            unsealed.put(file.getAbsolutePath(), text);
+            return false;
+        }
         AtomicFile atomic = new AtomicFile(file);
         FileOutputStream out = atomic.startWrite();
         try {
-            out.write(sealed(context, text.getBytes(StandardCharsets.UTF_8)));
+            out.write(bytes);
             atomic.finishWrite(out);
         } catch (IOException e) {
             atomic.failWrite(out);
             throw e;
         }
+        unsealed.remove(file.getAbsolutePath());
+        return true;
     }
 
     /** Reads it back; a file from before 1.3.13 as it is. Throws where there is none, or none that opens here. */
     public static String read(Context context, File file) throws IOException {
+        String kept = unsealed.get(file.getAbsolutePath());
+        if (kept != null) return kept;
         byte[] bytes = new AtomicFile(file).readFully();
         if (bytes.length < HEAD.length || !Arrays.equals(Arrays.copyOf(bytes, HEAD.length), HEAD)) {
             String text = new String(bytes, StandardCharsets.UTF_8);

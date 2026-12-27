@@ -138,7 +138,7 @@ public class MainActivity extends ComponentActivity {
     void askNotificationsOnce() {
         if (android.os.Build.VERSION.SDK_INT < 33) return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
-        android.content.SharedPreferences prefs = getSharedPreferences("quellen", MODE_PRIVATE);
+        android.content.SharedPreferences prefs = getApplicationContext().getSharedPreferences("quellen", MODE_PRIVATE);
         if (prefs.getBoolean("notificationsAsked", false)) return;
         prefs.edit().putBoolean("notificationsAsked", true).apply();
         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
@@ -266,6 +266,18 @@ public class MainActivity extends ComponentActivity {
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
+
+        // Until 1.3.16 the WebView's own cache could hold answers of Google Drive and covers, readable; the page asks past
+        // it since, and what is still there goes once.
+        java.io.File cleared = new java.io.File(getNoBackupFilesDir(), "zwischenspeicher-geleert");
+        if (!cleared.exists()) {
+            webView.clearCache(true);
+            try {
+                cleared.createNewFile();
+            } catch (java.io.IOException kept) {
+                // Cleared again at the next start.
+            }
+        }
 
         bridge.attach(webView);
         webView.setWebViewClient(new Client());

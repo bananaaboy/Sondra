@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /**
  * Both widgets drawn on a real Android, for android/launch-check.sh, under the release build's R8 and resource
@@ -70,6 +71,30 @@ public class WidgetProbe extends BroadcastReceiver {
         if (!text.equals(DeviceKey.read(context, file))) throw new IllegalStateException("eine Datei von früher geht nicht auf");
         if (new String(new AtomicFile(file).readFully(), StandardCharsets.UTF_8).contains("titel")) throw new IllegalStateException("eine Datei von früher bleibt lesbar");
         if (!file.delete()) throw new IllegalStateException("Probe bleibt liegen");
+
+        // What an extension keeps for its site, asked for the way extensions ask.
+        android.content.SharedPreferences kept = context.getApplicationContext().getSharedPreferences("source_probe", Context.MODE_PRIVATE);
+        kept.edit().putString("anmeldung", "geheim").putLong("bis", 7L).commit();
+        File sealed = new File(context.getFilesDir(), "einstellungen/source_probe.json");
+        String raw = new String(new AtomicFile(sealed).readFully(), StandardCharsets.UTF_8);
+        if (raw.contains("geheim") || raw.contains("anmeldung")) throw new IllegalStateException("Einstellungen einer Quelle sind lesbar");
+        if (new File(context.getDataDir(), "shared_prefs/source_probe.xml").exists()) throw new IllegalStateException("Android schrieb die Einstellungen selbst");
+        if (!"geheim".equals(kept.getString("anmeldung", null)) || kept.getLong("bis", 0) != 7L) throw new IllegalStateException("Einstellungen nicht wieder da");
+        kept.edit().clear().commit();
+        if (!sealed.delete()) throw new IllegalStateException("Probe der Einstellungen bleibt liegen");
+
+        // A page of a chapter while it is under way (Fleeting.java): not readable, and readable from anywhere for the upload.
+        File page = new File(context.getCacheDir(), "probe-seite");
+        byte[] plain = "eine Seite aus einem Kapitel, lang genug für mehr als einen Block".getBytes(StandardCharsets.UTF_8);
+        Fleeting.write(page, plain);
+        byte[] lying = new AtomicFile(page).readFully();
+        if (lying.length != plain.length || Arrays.equals(lying, plain)) throw new IllegalStateException("Zwischenspeicher ist lesbar");
+        if (!Arrays.equals(Fleeting.bytes(page), plain)) throw new IllegalStateException("Zwischenspeicher kommt nicht zurück");
+        try (java.io.InputStream in = Fleeting.in(page, 21)) {
+            byte[] part = new byte[10];
+            if (in.read(part) != 10 || !Arrays.equals(part, Arrays.copyOfRange(plain, 21, 31))) throw new IllegalStateException("Zwischenspeicher ab einer Stelle falsch");
+        }
+        Fleeting.delete(page);
     }
 
     private static void expect(Context context, String kind, JSONObject state, int height, int rows, String title, String line) {

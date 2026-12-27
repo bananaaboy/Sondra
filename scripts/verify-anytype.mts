@@ -348,11 +348,20 @@ const foundNotes = (await call('listNotes', 'space-a')).notes as { id: string; n
 check('Notizen im Space auflisten', foundNotes.map((n) => [n.name, n.itemCount]), [[PAGE_NAME, 2]])
 
 // Create separate new note
-const createdNote = (await call('createNote', 'space-a', 'Sondra · Merkliste (Gerät 2)')) as { id: string; name: string }
-check('Neue separate Notiz erstellen', createdNote.name, 'Sondra · Merkliste (Gerät 2)')
-check('Beide Notizen bleiben erhalten', [...objects.values()].map((o) => o.name).sort(), [PAGE_NAME, 'Sondra · Merkliste (Gerät 2)'].sort())
+const createdNote = (await call('createNote', 'space-a', 'Sondra · Serien (Gerät 2)')) as { id: string; name: string }
+check('Neue separate Notiz erstellen', createdNote.name, 'Sondra · Serien (Gerät 2)')
+check('Beide Notizen bleiben erhalten', [...objects.values()].map((o) => o.name).sort(), [PAGE_NAME, 'Sondra · Serien (Gerät 2)'].sort())
 
 // Connect back to the first note
+await call('useSpace', 'space-a', 'Privat', page.id, PAGE_NAME)
+
+// A page from before 1.3.16 („Sondra · Merkliste“) is found by its old name; nothing new is made beside it.
+const made = objects.size
+page.name = 'Sondra · Merkliste'
+await call('useSpace', 'space-a', 'Privat')
+round = await lib.syncMerkliste()
+check('Eine Seite mit dem früheren Namen wird gefunden, keine zweite angelegt', [round.ok, objects.size], [true, made])
+page.name = PAGE_NAME
 await call('useSpace', 'space-a', 'Privat', page.id, PAGE_NAME)
 
 round = await lib.syncMerkliste()
@@ -515,8 +524,8 @@ check('Nicht freigegebener Space: Abgleich sagt es', round.ok ? 'ok' : round.err
 await call('useSpace', 'space-a', 'Privat', v2Page.id, PAGE_NAME)
 
 // New page and the list of pages, over /v2.
-const thirdNote = (await call('createNote', 'space-a', 'Sondra · Merkliste (Gerät 3)', 'Privat')) as { ok: boolean; name: string }
-check('Neue Notiz über /v2', [thirdNote.ok, thirdNote.name], [true, 'Sondra · Merkliste (Gerät 3)'])
+const thirdNote = (await call('createNote', 'space-a', 'Sondra · Serien (Gerät 3)', 'Privat')) as { ok: boolean; name: string }
+check('Neue Notiz über /v2', [thirdNote.ok, thirdNote.name], [true, 'Sondra · Serien (Gerät 3)'])
 const notesV2 = ((await call('listNotes', 'space-a')).notes as { name: string; itemCount: number }[]).find((note) => note.name === PAGE_NAME)
 check('Notizen über /v2 mit Anzahl', notesV2?.itemCount, 600 + kept)
 await call('useSpace', 'space-a', 'Privat', v2Page.id, PAGE_NAME)

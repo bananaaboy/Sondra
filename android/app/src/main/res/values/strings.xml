@@ -6,7 +6,7 @@
     <!-- Starts on the start page, as the website does (28.10.2026: „öffnet immer
          Merkliste zuerst statt Startseite“). The Merkliste is one shortcut away. -->
     <string name="launchUrl">https://sondra.lizge.ch/</string>
-    <string name="shortcutMerkliste">Merkliste</string>
+    <string name="shortcutMerkliste">Serien</string>
     <string name="shortcutOrdner">Ordner</string>
     <string name="shortcutAbspielen">Abspielen</string>
     <string name="offlineTitle">Sondra ist nicht erreichbar</string>
@@ -29,7 +29,7 @@
     <string name="widgetLocked">Gesperrt</string>
     <string name="widgetLockedLine">Antippen und entsperren</string>
     <string name="widgetNoneNext">Nichts angefangen</string>
-    <string name="widgetNoneNextLine">Zur Merkliste</string>
+    <string name="widgetNoneNextLine">Zu Ihren Serien</string>
     <string name="widgetNoneNew">Keine neuen Kapitel</string>
     <string name="widgetNoneNewLine">Alles gelesen oder gesehen</string>
     <plurals name="widgetNew">

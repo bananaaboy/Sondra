@@ -82,7 +82,7 @@
   ; click opens it in Sondra.
   WriteRegStr SHELL_CONTEXT "Software\Classes\.sondra-liste" "" "Sondra.Liste"
   WriteRegStr SHELL_CONTEXT "Software\Classes\.sondra-liste\OpenWithProgids" "Sondra.Liste" ""
-  WriteRegStr SHELL_CONTEXT "Software\Classes\Sondra.Liste" "" "Geteilte Merkliste (Sondra)"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Sondra.Liste" "" "Geteilte Serien (Sondra)"
   WriteRegStr SHELL_CONTEXT "Software\Classes\Sondra.Liste\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
   WriteRegStr SHELL_CONTEXT "Software\Classes\Sondra.Liste\shell\open" "FriendlyAppName" "Sondra Studio"
   WriteRegStr SHELL_CONTEXT "Software\Classes\Sondra.Liste\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'

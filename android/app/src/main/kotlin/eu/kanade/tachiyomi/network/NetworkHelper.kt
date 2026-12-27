@@ -1,6 +1,6 @@
 /*
  * From Mihon (https://github.com/mihonapp/mihon, core/common), Apache License 2.0.
- * Changed for Sondra: no dependency injection framework, no settings screen
+ * Changed for Sondra: no cache on the disk, no dependency injection framework, no settings screen
  * behind it, and no DNS-over-HTTPS providers — Sondra wires no provider in.
  * The members extensions use (client, cloudflareClient, defaultUserAgentProvider)
  * keep their names and types.
@@ -14,11 +14,9 @@ import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import kotlinx.coroutines.CoroutineScope
 import ch.lizge.sondra.quellen.QuellenSettings
-import okhttp3.Cache
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
-import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -35,12 +33,7 @@ class NetworkHelper(
         .connectTimeout(30.seconds)
         .readTimeout(30.seconds)
         .callTimeout(2.minutes)
-        .cache(
-            Cache(
-                directory = File(context.cacheDir, "quellen_netz"),
-                maxSize = 5L * 1024 * 1024, // 5 MiB
-            ),
-        )
+        // No cache on the disk (1.3.16): OkHttp's lies there readable, page after page of what was looked at.
         // Pages come through OkHttp's own queue (`Call.await` enqueues), which lets only five requests per host run
         // at once: with two chapters of four pages that already held pages back, and with more they came nearly one
         // by one, whatever „Seiten je Kapitel“ said (5.12.2026). Room for every chapter × every page the settings

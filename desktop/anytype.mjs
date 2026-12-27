@@ -29,8 +29,9 @@ import { createJsonFile, createSealer } from './files.mjs'
 export const ANYTYPE_API = 'http://127.0.0.1:31009'
 /** The API version asked for; the reference of 8 November 2025. */
 export const ANYTYPE_VERSION = '2025-11-08'
-/** The default page name the list lives on. */
-export const PAGE_NAME = 'Sondra · Merkliste'
+/** The default name of the page the list lives on, since 1.3.16; pages made before keep the old one and are found by it. */
+export const PAGE_NAME = 'Sondra · Serien'
+export const FORMER_PAGE_NAME = 'Sondra · Merkliste'
 /** `/v2` takes at most 512 ops per PATCH and 256 blocks per op; a run may run over by a list item's few lines. */
 const V2_MAX_OPS = 500
 const V2_MAX_BLOCKS = 200
@@ -237,7 +238,8 @@ export function createAnytype({ dataDir, encrypt, decrypt, canEncrypt, log = () 
     if (config.objectId) return config.objectId
     const targetName = config.objectName || PAGE_NAME
 
-    const named = (rows) => rows.find((row) => row?.name === targetName && !row.archived)
+    const names = config.objectName ? [config.objectName] : [PAGE_NAME, FORMER_PAGE_NAME]
+    const named = (rows) => names.map((name) => rows.find((row) => row?.name === name && !row.archived)).find(Boolean)
     let page = null
     try {
       page = named(await dialect.search(space, targetName))

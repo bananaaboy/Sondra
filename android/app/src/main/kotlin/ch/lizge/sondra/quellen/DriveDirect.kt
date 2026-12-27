@@ -1,5 +1,6 @@
 package ch.lizge.sondra.quellen
 
+import ch.lizge.sondra.Fleeting
 import android.webkit.CookieManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -17,7 +18,6 @@ import okio.source
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
 /**
@@ -109,6 +109,9 @@ object DriveDirect {
         if (swept) return
         swept = true
         runCatching { File(Quellen.app.cacheDir, "quellen-drive").deleteRecursively() }
+        // The pages of a chapter that was never packed, and the readable cache „Quellen“ had until 1.3.15.
+        runCatching { File(Quellen.app.cacheDir, "quellen-seiten").deleteRecursively() }
+        runCatching { File(Quellen.app.cacheDir, "quellen_netz").deleteRecursively() }
     }
 
     fun cacheFile(name: String): File = File(Quellen.app.cacheDir, "quellen-drive").apply { mkdirs() }.let { File(it, name) }
@@ -330,11 +333,7 @@ object DriveDirect {
         override fun contentType() = type
         override fun contentLength() = length
         override fun writeTo(sink: BufferedSink) {
-            RandomAccessFile(file, "r").use { raf ->
-                raf.seek(from)
-                val stream = java.io.FileInputStream(raf.fd)
-                sink.write(stream.source(), length)
-            }
+            Fleeting.`in`(file, from).use { stream -> sink.write(stream.source(), length) }
         }
     }
 

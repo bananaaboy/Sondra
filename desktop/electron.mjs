@@ -37,6 +37,7 @@ import { startDownloader } from './downloader.mjs'
 import { createJsonFile, createSealer } from './files.mjs'
 import { sameOrigin } from './origin.mjs'
 import { systemProgram } from './programs.mjs'
+import { createPictureKey, turnedPicture } from './pictures.mjs'
 import { offerFile, startServer } from './server.mjs'
 import { setupUpdates } from './updater.mjs'
 
@@ -829,12 +830,30 @@ async function open() {
   }
 
   const root = siteRoot()
-  const { url } = await startServer({ root, port: PORT, dataDir: app.getPath('userData'), webdav: webdavLink(), settings: downloadSettings(), onError: (message) => log(`Server: ${message}`) })
+  const pictureKey = createPictureKey()
+  const { url } = await startServer({ root, port: PORT, pictureKey, dataDir: app.getPath('userData'), webdav: webdavLink(), settings: downloadSettings(), onError: (message) => log(`Server: ${message}`) })
   // Readable from before 1.3.13, and only opened by its own part once that is used: reading it is what seals it.
   for (const name of ['anytype.json', 'push.json']) createJsonFile(path.join(app.getPath('userData'), name), sealer, log).read()
   const origin = url.replace(/\/$/, '')
   pageOrigin = origin
   log(`Server auf ${url}`)
+
+  // Pictures from other addresses never reach the browser's readable cache (pictures.mjs); what an earlier version let
+  // it keep goes once, in the background.
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['https://*/*'], types: ['image'] }, (details, callback) => {
+    const redirectURL = turnedPicture(details.url, origin, pictureKey)
+    callback(redirectURL ? { redirectURL } : {})
+  })
+  const cacheDone = path.join(app.getPath('userData'), 'bilder-zwischenspeicher-geleert')
+  if (!fs.existsSync(cacheDone)) {
+    void session.defaultSession
+      .clearCache()
+      .then(() => {
+        fs.writeFileSync(cacheDone, '')
+        log('Zwischenspeicher mit Bildern von früher geleert')
+      })
+      .catch((failure) => log(`Zwischenspeicher nicht geleert: ${failure?.message ?? failure}`))
+  }
 
   // The service the downloader talks to — started here, so nobody has to run
   // a script for it. Waited for only briefly — opening a port is instant, and
@@ -1010,7 +1029,7 @@ function registerSondraProjectIcon() {
     ['HKCU\\Software\\Classes\\Sondra.Projekt\\DefaultIcon', '/ve', '/d', `${exe},0`, '/f'],
     ['HKCU\\Software\\Classes\\Sondra.Projekt\\shell\\open\\command', '/ve', '/d', `"${exe}" "%1"`, '/f'],
     ['HKCU\\Software\\Classes\\.sondra-liste', '/ve', '/d', 'Sondra.Liste', '/f'],
-    ['HKCU\\Software\\Classes\\Sondra.Liste', '/ve', '/d', 'Geteilte Merkliste (Sondra)', '/f'],
+    ['HKCU\\Software\\Classes\\Sondra.Liste', '/ve', '/d', 'Geteilte Serien (Sondra)', '/f'],
     ['HKCU\\Software\\Classes\\Sondra.Liste\\DefaultIcon', '/ve', '/d', `${exe},0`, '/f'],
     ['HKCU\\Software\\Classes\\Sondra.Liste\\shell\\open\\command', '/ve', '/d', `"${exe}" "%1"`, '/f'],
   ]

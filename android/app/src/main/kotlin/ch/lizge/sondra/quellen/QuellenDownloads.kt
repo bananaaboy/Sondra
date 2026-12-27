@@ -1,6 +1,7 @@
 package ch.lizge.sondra.quellen
 
 import ch.lizge.sondra.DeviceKey
+import ch.lizge.sondra.Fleeting
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Build
@@ -308,7 +309,7 @@ object QuellenDownloads {
                 else -> e.rootMessage
             }
         } finally {
-            cache.deleteRecursively()
+            Fleeting.deleteAll(cache)
             changed(job)
         }
     }
@@ -332,7 +333,7 @@ object QuellenDownloads {
         val packed = DriveDirect.cacheFile("${job.id}.cbz")
         try {
             try {
-                packed.outputStream().use { zip(files, info, it) }
+                Fleeting.out(packed).use { zip(files, info, it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -344,7 +345,7 @@ object QuellenDownloads {
             if (held != packed.length()) throw DriveProblem("In Drive kam ${held} von ${packed.length()} Bytes an")
             MihonFolder.rememberInDrive("downloads/$dir/$name", held)
         } finally {
-            packed.delete()
+            Fleeting.delete(packed)
         }
         job.detail = null
         if (job.thumbnail.isNullOrBlank() || MihonFolder.exists("$dir/cover.jpg")) return
@@ -352,14 +353,14 @@ object QuellenDownloads {
         val cover = DriveDirect.cacheFile("${job.id}-cover.jpg")
         try {
             val bytes = source.client.newCall(GET(job.thumbnail, source.headers)).awaitSuccess().use { it.body.bytes() }
-            cover.writeBytes(bytes)
+            Fleeting.write(cover, bytes)
             val held = DriveDirect.put(parts, "cover.jpg", cover, "image/jpeg") {}
             if (held == cover.length()) MihonFolder.rememberInDrive("downloads/$dir/cover.jpg", held)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
         } finally {
-            cover.delete()
+            Fleeting.delete(cover)
         }
     }
 
@@ -411,7 +412,7 @@ object QuellenDownloads {
                     val type = response.body.contentType()?.let { "${it.type}/${it.subtype}" }
                     val bytes = response.body.bytes()
                     val ext = imageExtension(bytes, type)
-                    return File(dir, "%03d.%s".format(index + 1, ext)).apply { writeBytes(bytes) }
+                    return File(dir, "%03d.%s".format(index + 1, ext)).also { Fleeting.write(it, bytes) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -451,7 +452,7 @@ object QuellenDownloads {
                 zip.write(bytes)
                 zip.closeEntry()
             }
-            files.forEach { stored(it.name, it.readBytes()) }
+            files.forEach { stored(it.name, Fleeting.bytes(it)) }
             stored("ComicInfo.xml", comicInfo.toByteArray())
         }
     }

@@ -13,7 +13,7 @@ Stille Installation
 Ohne Installation (portabel)
   Sondra-Portable-<Version>.exe (Arm: Sondra-Portable-arm64-<Version>.exe)
   startet ohne Setup und ohne Windows-Abfrage, auch von einem USB-Stick.
-  Alles, was Sondra sich merkt — Merkliste, Einstellungen, Protokoll —,
+  Alles, was Sondra sich merkt — Serien, Einstellungen, Protokoll —,
   liegt im Ordner „Sondra-Daten“ neben der Datei und geht mit ihr mit;
   nichts kommt ins Startmenü oder in die Registrierung. Lässt sich dort
   nicht schreiben, nimmt Sondra %APPDATA%\Sondra Portabel. Jeder Start
@@ -50,7 +50,7 @@ Herunterladen & Hintergrund-Downloads
   Sondra lädt Videos und Tonspuren von Adressen und Portalen:
   - Hintergrund-Downloads (v1.1.19): Downloads brechen beim Verlassen des
     Download-Reiters nicht mehr ab. Wechseln Sie frei zwischen Player, Editor
-    und Merkliste.
+    und „Serien“.
   - Schwebende Minibar: Sobald ein Download läuft und ein anderes Werkzeug
     geöffnet ist, erscheint unten rechts ein handliches Widget mit Live-Rate
     (MB/s), Restzeit, Titel sowie Pause- und Abbruchknöpfen.
@@ -85,12 +85,12 @@ Ordner
   - Integrierte Seiten-Vorschau: Eine markierte Datei öffnet direkt rechts
     einen Live-Player samt Metadaten und Aktionen (Abspielen, Große Vorschau,
     In die Sitzung).
-  - Weiterschauen: Erkennt Folgen Ihrer Merkliste im Ordner und spielt die
+  - Weiterschauen: Erkennt Folgen Ihrer Serien im Ordner und spielt die
     nächste ungesehene Episode an.
   - Doppelte finden: Findet Dateikopien über SHA-256-Signaturen.
 
-Merkliste & SQLite 3
-  Unter „Merkliste“ Serien und Listen festhalten, die Sie schauen:
+Serien & SQLite 3
+  Unter „Serien“ (früher „Merkliste“) festhalten, was Sie schauen:
   - SQLite 3 Datenbank (v1.1.17): Vollwertige relationale Datenbank
     (Sondra-Merkliste.sqlite) für atomare Transaktionen und Schau-Historie.
   - Rechner „Bis wohin?“: Ermittelt anhand Ihres Schautempos der letzten
