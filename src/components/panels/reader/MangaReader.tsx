@@ -1386,7 +1386,7 @@ export function MangaReader({
         }
       } else if ((event.key === 'b' || event.key === 'B') && !event.repeat) toggleBookmarkRef.current()
       else if (event.key === 'f' || event.key === 'F') void toggleFullscreen()
-      else if ((event.key === 'a' || event.key === 'A') && settings.mode === 'strip') setAuto((on) => !on)
+      else if ((event.key === 'a' || event.key === 'A') && settings.mode === 'strip' && pages) setAuto((on) => !on)
       else if (event.key === '+' || event.key === '=') zoomBy(1.25)
       else if (event.key === '-') zoomBy(0.8)
       else if (event.key === '0') setZoom(1)
@@ -1874,19 +1874,20 @@ export function MangaReader({
       : null
   const zoomControls = (row: boolean) => (
     <div className={row ? 'flex flex-row-reverse items-center gap-[2px] self-start rounded-pill bg-panel-soft p-[3px]' : 'flex flex-col items-center gap-[2px]'} role="group" aria-label="Zoom" title="Mausrad: zoomen (im Streifen Strg + Mausrad) · Doppelklick · + und −">
-      <button type="button" onClick={() => zoomBy(1.25)} disabled={zoom >= ZOOM_MAX} aria-label="Vergrössern" className={iconButton}>
+      <button type="button" onClick={() => zoomBy(1.25)} disabled={!pages || zoom >= ZOOM_MAX} aria-label="Vergrössern" className={iconButton}>
         <Icon d="M10 5v10M5 10h10" />
       </button>
       <button
         type="button"
+        disabled={!pages}
         onClick={() => setZoom(1)}
         aria-label={`Zoom ${Math.round(zoom * 100)} Prozent, zurücksetzen`}
         title="Zoom zurücksetzen (0)"
-        className={`press value rounded-pill px-[6px] py-[4px] text-micro ${zoom !== 1 ? 'bg-ink text-on-ink' : 'text-ink hover:bg-panel-soft'}`}
+        className={`press value rounded-pill px-[6px] py-[4px] text-micro disabled:opacity-35 ${zoom !== 1 ? 'bg-ink text-on-ink' : 'text-ink hover:bg-panel-soft'}`}
       >
         {Math.round(zoom * 100)} %
       </button>
-      <button type="button" onClick={() => zoomBy(0.8)} disabled={zoom <= ZOOM_MIN} aria-label="Verkleinern" className={iconButton}>
+      <button type="button" onClick={() => zoomBy(0.8)} disabled={!pages || zoom <= ZOOM_MIN} aria-label="Verkleinern" className={iconButton}>
         <Icon d="M5 10h10" />
       </button>
     </div>
@@ -2157,9 +2158,10 @@ export function MangaReader({
                 aria-pressed={auto}
                 aria-label="Automatisch scrollen"
                 data-reader-auto
+                disabled={!pages && !auto}
                 onClick={() => setAuto((on) => !on)}
                 title={auto ? 'Anhalten (A)' : 'Von selbst weiterscrollen (A) — ein Finger auf der Seite hält an'}
-                className={`press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold ${auto ? 'bg-ink text-on-ink' : 'hover:bg-panel-soft'}`}
+                className={`press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold disabled:opacity-35 ${auto ? 'bg-ink text-on-ink' : 'hover:bg-panel-soft'}`}
               >
                 <Icon d={auto ? 'M7 4.5v11M13 4.5v11' : 'M7 4.5l8.5 5.5L7 15.5z'} />
                 <span className="hidden md:inline">{auto ? 'Anhalten' : 'Automatisch'}</span>
@@ -2258,15 +2260,16 @@ export function MangaReader({
               type="button"
               aria-pressed={cropping}
               aria-label="Bild"
+              disabled={!pages}
               onClick={() => (setCropping(true), setDrag(null))}
               title="Einen Ausschnitt der Seiten als Bild aufnehmen"
-              className="press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold hover:bg-panel-soft"
+              className="press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold hover:bg-panel-soft disabled:opacity-35 disabled:hover:bg-transparent"
             >
               <Icon d="M6 2.5v11.5h11.5M2.5 6H14v11.5" />
               <span className="hidden md:inline">Bild</span>
             </button>
             {settings.mode !== 'strip' ? (
-              <button type="button" onClick={() => void takePages()} aria-label="Ganze Seite" title="Die Seite ganz als Bild aufnehmen" className="press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold hover:bg-panel-soft">
+              <button type="button" disabled={!pages} onClick={() => void takePages()} aria-label="Ganze Seite" title="Die Seite ganz als Bild aufnehmen" className="press flex h-[40px] items-center gap-[6px] rounded-pill px-[10px] text-small font-semibold hover:bg-panel-soft disabled:opacity-35 disabled:hover:bg-transparent">
                 <Icon d="M5 3h10v14H5zM8 7h4M8 10h4" />
                 <span className="hidden md:inline">Ganze Seite</span>
               </button>

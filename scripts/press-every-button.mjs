@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { crc32 } from 'node:zlib'
 import { harmless, launch } from './e2e/lib.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -17,8 +18,8 @@ const PORT = 4900 + Math.floor(Math.random() * 90)
 const BASE = `http://127.0.0.1:${PORT}/`
 const PAGES = 3
 
-/** Nothing happens there, and rightly: nothing plays, or the page is as small as it goes. */
-const QUIET = [/Alles stoppen/, /Verkleinern/]
+/** Nothing happens there, and rightly: nothing plays. */
+const QUIET = [/Alles stoppen/]
 /** Chrome says it of its own accord when a screen is shared; the camera is refused on purpose (vercel.json). */
 const CHROME = /camera is not allowed in this document/
 
@@ -47,6 +48,37 @@ const wav = (() => {
   return bytes
 })()
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64')
+/** A chapter that opens: three pages, stored — in the reader every button has something to do. */
+const cbz = (() => {
+  const parts = []
+  const list = []
+  let at = 0
+  for (const name of ['001.png', '002.png', '003.png']) {
+    const head = Buffer.alloc(30)
+    head.writeUInt32LE(0x04034b50, 0)
+    head.writeUInt16LE(20, 4)
+    head.writeUInt32LE(crc32(png), 14)
+    head.writeUInt32LE(png.length, 18)
+    head.writeUInt32LE(png.length, 22)
+    head.writeUInt16LE(name.length, 26)
+    const entry = Buffer.alloc(46)
+    entry.writeUInt32LE(0x02014b50, 0)
+    entry.writeUInt16LE(20, 4)
+    entry.writeUInt16LE(20, 6)
+    head.copy(entry, 16, 14, 28)
+    entry.writeUInt32LE(at, 42)
+    parts.push(head, Buffer.from(name), png)
+    list.push(entry, Buffer.from(name))
+    at += 30 + name.length + png.length
+  }
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(3, 8)
+  end.writeUInt16LE(3, 10)
+  end.writeUInt32LE(Buffer.concat(list).length, 12)
+  end.writeUInt32LE(at, 16)
+  return Buffer.concat([...parts, ...list, end])
+})()
 const now = Date.now()
 const seed = {
   merk: [
@@ -56,6 +88,7 @@ const seed = {
   ],
   events: [{ id: 'k1', title: 'Kinoabend', date: new Date().toISOString().slice(0, 10), time: '20:00', repeat: 'none', updatedAt: now }],
   paths: [...[1, 2, 3, 4, 5, 6].map((n) => `downloads/Quelle/Lange Reise/Chapter ${n}.cbz`), 'downloads/Quelle/Kurz/Chapter 1.cbz'],
+  cbz: cbz.toString('base64'),
   stands: { 'lange reise|chapter 1': { page: 9, total: 10, at: now - 5e6 } },
 }
 
@@ -80,6 +113,15 @@ const PLACES = {
     prepare: async (page) => {
       await page.locator('main').getByRole('button', { name: /Lange Reise/ }).first().click()
       await page.waitForTimeout(400)
+    },
+  },
+  leser: {
+    hash: '#lesen',
+    prepare: async (page) => {
+      await PLACES['lesen-serie'].prepare(page)
+      await page.getByRole('button', { name: /^Lesen: Kapitel/ }).click()
+      await page.locator('[data-page-slider]').waitFor()
+      await page.waitForTimeout(700)
     },
   },
   galerie: { hash: '#galerie' },
@@ -123,7 +165,8 @@ const browser = await launch(['--autoplay-policy=no-user-gesture-required', '--u
 async function open(place) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
   await context.route((url) => /^https?:/.test(url.href) && !url.href.startsWith(BASE), (route) => route.abort())
-  await context.addInitScript(({ merk, events, paths, stands }) => {
+  await context.addInitScript(({ merk, events, paths, stands, cbz }) => {
+    const chapter = () => Uint8Array.from(atob(cbz), (letter) => letter.charCodeAt(0))
     const folder = (name, prefix) => ({
       name,
       kind: 'directory',
@@ -137,11 +180,11 @@ async function open(place) {
           const rest = one.slice(prefix.length).split('/')
           if (seen.has(rest[0])) continue
           seen.add(rest[0])
-          yield rest.length === 1 ? { name: rest[0], kind: 'file', getFile: async () => new File([new Uint8Array(4)], rest[0]) } : folder(rest[0], `${prefix}${rest[0]}/`)
+          yield rest.length === 1 ? { name: rest[0], kind: 'file', getFile: async () => new File([chapter()], rest[0]) } : folder(rest[0], `${prefix}${rest[0]}/`)
         }
       },
       getDirectoryHandle: async (part) => folder(part, `${prefix}${part}/`),
-      getFileHandle: async (part) => ({ name: part, kind: 'file', getFile: async () => new File([new Uint8Array(4)], part) }),
+      getFileHandle: async (part) => ({ name: part, kind: 'file', getFile: async () => new File([chapter()], part) }),
     })
     window.__sondraLesenRemembered = folder('Mihon', '')
     window.__asked = 0
@@ -195,6 +238,12 @@ const buttons = (page) =>
   }, SELECTOR)
 
 async function press({ page, acts }, button) {
+  const node = (await page.evaluateHandle(({ selector, index }) => ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).querySelectorAll(selector)[index], { selector: SELECTOR, index: button.index })).asElement()
+  if (!node) return null
+  // Into sight first, and the page at rest: while it rolls nothing takes the pointer (`.hover-still`), which would look
+  // like something lying on top — how a click in that moment fares is checked by the scenario „bewegung“.
+  await node.scrollIntoViewIfNeeded().catch(() => undefined)
+  await page.waitForTimeout(250)
   acts.length = 0
   await page.evaluate(() => {
     const state = () => JSON.stringify([location.href, scrollY, window.__asked, Boolean(document.fullscreenElement), ...Object.keys(localStorage).map((key) => localStorage[key]?.length)])
@@ -207,8 +256,6 @@ async function press({ page, acts }, button) {
     })
     window.__watch.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true })
   })
-  const node = (await page.evaluateHandle(({ selector, index }) => ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).querySelectorAll(selector)[index], { selector: SELECTOR, index: button.index })).asElement()
-  if (!node) return null
   const covered = await node.click({ timeout: 2500 }).then(
     () => null,
     async (error) => {
@@ -232,7 +279,7 @@ const jobs = []
 let pressed = 0
 let failed = 0
 const say = (kind, label, detail = '') => {
-  if (kind === 'WIRFT' || kind === 'LEER' || kind === 'TOT') failed += 1
+  if (kind !== 'NAME' && kind !== '?') failed += 1
   console.log(`${kind.padEnd(8)}${label}${detail ? `: ${detail}` : ''}`)
 }
 

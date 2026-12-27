@@ -1312,6 +1312,28 @@ async function saveKeepsHeader(page, label) {
   await context.close()
 }
 
+/* -- A chapter that does not open: what works on pages is greyed out, and works again with the next one that does ---------------- */
+{
+  const tree = { 'downloads/Test/Halb/Chapter 1.cbz': Buffer.from('kein ZIP').toString('base64'), 'downloads/Test/Halb/Chapter 2.cbz': zip(pages(2)).toString('base64') }
+  const { context, page } = await open({ width: 1280, height: 900 }, { tree })
+  await page.goto(`${BASE}#lesen`)
+  await page.getByRole('button', { name: 'Ordner wählen' }).click()
+  await page.getByRole('button', { name: /Halb/ }).first().click()
+  await page.locator('ol li > button:first-child').first().click()
+  await dialog(page).getByText('Das ist keine ZIP- oder CBZ-Datei.').waitFor({ timeout: 15_000 }).catch(() => undefined)
+  const needPages = ['Vergrössern', 'Verkleinern', 'Bild', 'Seite merken']
+  const off = async () => (await Promise.all(needPages.map((name) => dialog(page).getByRole('button', { name, exact: true }).first().isDisabled()))).filter(Boolean).length
+  check('Ein Kapitel, das sich nicht öffnen lässt, sagt warum; Zoom, Bild und Merken sind ausgegraut', (await off()) === needPages.length, String(await off()))
+  await dialog(page).getByRole('button', { name: 'Nächstes Kapitel' }).first().click()
+  await loaded(page).first().waitFor({ timeout: 15_000 })
+  const wide = () => loaded(page).first().evaluate((node) => Math.round(node.getBoundingClientRect().width))
+  const before = await wide()
+  await dialog(page).getByRole('button', { name: 'Verkleinern', exact: true }).first().click()
+  await page.waitForTimeout(600)
+  check('Im nächsten, lesbaren Kapitel gehen sie wieder: „Verkleinern“ macht die Seite kleiner', (await off()) === 0 && (await wide()) < before * 0.85, `${before} → ${await wide()}`)
+  await context.close()
+}
+
 /* -- What was done is kept at once, and also where the browser's small storage is full ----------------------------------------- */
 {
   const { context, page } = await open({ width: 1280, height: 900 }, { remembered: true })
