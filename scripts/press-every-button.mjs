@@ -104,8 +104,8 @@ const sound = (hash) => withFile(hash, 'Ton.wav', 'audio/wav', wav)
 const video = (hash) => withFile(hash, 'Frieren S01E05.webm', 'video/webm', film)
 const PLACES = {
   start: { hash: '' },
-  merkliste: { hash: '#merkliste' },
-  serie: { hash: '#merkliste/a' },
+  serien: { hash: '#serien' },
+  serie: { hash: '#serien/a' },
   kalender: { hash: '#kalender' },
   lesen: { hash: '#lesen' },
   'lesen-serie': {
@@ -281,6 +281,11 @@ async function press({ page, acts }, button) {
 /* -- Round and round ----------------------------------------------------------------------------------------------- */
 const wanted = process.argv.slice(2)
 const places = wanted.length ? wanted : Object.keys(PLACES)
+const strangers = places.filter((name) => !PLACES[name])
+if (strangers.length) {
+  console.error(`Kenne ich nicht: ${strangers.join(', ')}. Es gibt: ${Object.keys(PLACES).join(', ')}`)
+  process.exit(2)
+}
 const known = new Set()
 const jobs = []
 let pressed = 0
