@@ -2119,8 +2119,10 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   oder verknüpfter Titel in „Quellen“ gleicht beim Öffnen einmal ab, ein nur angesehener nie. **Merkliste bei vollem
   Speicher:** die SQLite-Kopie neben dem JSON weicht, statt dass die Änderung abgelehnt wird (`writeJson`). **Kacheln und Rollen:** `.hover-still` nimmt 160 ms nach dem
   Scrollen keinen Zeiger an, und ein Klick in dieser Zeit ging durch die Kachel hindurch; `lib/scrolling.ts` sucht sie beim
-  Druck neu und klickt sie (Szenario „bewegung“). Gefunden hat das ein Durchlauf, der in jedem Werkzeug jeden Knopf einzeln
-  drückt und meldet, was wirft oder nichts tut — daher auch „FFmpeg jetzt laden“ mit Fortschritt und Fehler. **Nicht
+  Druck neu und klickt sie (Szenario „bewegung“). Gefunden hat das **`npm run verify:buttons [werkzeug …]`**
+  (`scripts/press-every-button.mjs`): drückt in jedem Werkzeug jeden Knopf einzeln, dazu alles, was ein Druck öffnet (rund
+  1 500, eine Viertelstunde, nicht in `verify`), und meldet, was wirft, verdeckt ist oder nichts tut — daher auch „FFmpeg
+  jetzt laden“ mit Fortschritt und Fehler und ein Satz statt stummer Knöpfe bei null Pads im Zerschneiden. **Nicht
   gelaufen:** gegen das echte Comick (nur Nachbau nach Mihons Tracker), auf einem Telefon, gegen echtes Google.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab

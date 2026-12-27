@@ -70,6 +70,7 @@
     "verify:scrcpy": "node scripts/verify-scrcpy.mjs",
     "verify:hid": "esbuild scripts/verify-hid.mts --bundle --platform=node --format=esm --log-level=warning --external:node-unrar-js --external:pdfjs-dist --external:*?url --outfile=node_modules/.verify-hid.mjs && node node_modules/.verify-hid.mjs",
     "verify:e2e": "node scripts/e2e/run.mjs",
+    "verify:buttons": "node scripts/press-every-button.mjs",
     "verify:devices": "esbuild scripts/verify-devices.mts --bundle --platform=node --format=esm --log-level=warning --external:node-unrar-js --external:pdfjs-dist --external:*?url --outfile=node_modules/.verify-devices.mjs && node node_modules/.verify-devices.mjs"
   },
   "dependencies": {

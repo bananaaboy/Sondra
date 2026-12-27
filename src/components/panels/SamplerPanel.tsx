@@ -1316,6 +1316,15 @@ export function SamplerPanel(_props: { theme: ResolvedTheme }) {
       )
     }
 
+    // Nothing cut yet: the buttons for „alle 0 Pads“ did nothing when pressed, and said nothing either (1.3.15).
+    if (slices.length === 0) {
+      return (
+        <p className="text-small leading-[1.5] text-prose" data-no-pads>
+          Noch keine Pads. Schneiden Sie zuerst den Ton oben — {side === 'kit' ? 'dann stellen Sie hier alle zusammen ein.' : 'dann speichern Sie die Stücke hier.'}
+        </p>
+      )
+    }
+
     if (side === 'kit') {
       return (
         <>

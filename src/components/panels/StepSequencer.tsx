@@ -840,6 +840,7 @@ export function StepSequencer({
                       <button
                         key={s.id}
                         type="button"
+                        aria-pressed={scale === s.id}
                         onClick={() => setScale(s.id)}
                         className={`press rounded-[6px] px-[6px] py-[3px] text-micro font-semibold ${
                           scale === s.id ? 'bg-ink text-on-ink' : 'text-prose hover:bg-panel-soft'
@@ -863,6 +864,7 @@ export function StepSequencer({
                       <button
                         key={st.id}
                         type="button"
+                        aria-pressed={stamp === st.id}
                         onClick={() => setStamp(st.id)}
                         className={`press rounded-[6px] px-[6px] py-[3px] text-micro font-semibold ${
                           stamp === st.id ? 'bg-ink text-on-ink' : 'text-prose hover:bg-panel-soft'
