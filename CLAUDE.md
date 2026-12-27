@@ -2121,11 +2121,12 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Scrollen keinen Zeiger an, und ein Klick in dieser Zeit ging durch die Kachel hindurch; `lib/scrolling.ts` sucht sie beim
   Druck neu und klickt sie (Szenario „bewegung“). Gefunden hat das **`npm run verify:buttons [werkzeug …]`**
   (`scripts/press-every-button.mjs`): drückt in jedem Werkzeug jeden Knopf einzeln, dazu alles, was ein Druck öffnet (rund
-  1 500, eine Dreiviertelstunde, nicht in `verify`), und meldet, was wirft, verdeckt ist oder nichts tut — daher auch „FFmpeg
+  3 500 in 28 Ansichten, anderthalb Stunden, nicht in `verify`; besser in Teilen, `… leser lesen`), und meldet, was wirft, verdeckt ist oder nichts tut — daher auch „FFmpeg
   jetzt laden“ mit Fortschritt und Fehler und ein Satz statt stummer Knöpfe bei null Pads im Zerschneiden. Er
   scrollt den Knopf zuerst ins Bild und wartet, bis die Seite ruht: vorher meldete er Kacheln als verdeckt, die nur gerade
   rollten (`.hover-still`). Lässt sich ein Kapitel nicht öffnen, sind im Leser Zoom, „Automatisch“, „Bild“ und „Merken“
-  ausgegraut (`disabled={!pages}`; nach dem Release, also erst auf der Website). **Nicht
+  ausgegraut (`disabled={!pages}`), ebenso im Zerschneiden der letzte Block der Song-Kette, der nie weggeht (beides nach dem
+  Release, also erst auf der Website). Gedrückt wird nur, was obenauf liegt (`ON_TOP`: Fenster, Leser). **Nicht
   gelaufen:** gegen das echte Comick (nur Nachbau nach Mihons Tracker), auf einem Telefon, gegen echtes Google.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab

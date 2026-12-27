@@ -658,6 +658,7 @@ export function ImagePanel() {
             </IconButton>
             <button
               type="button"
+              aria-pressed={zoom === 'fit'}
               onClick={() => setZoom('fit')}
               className="value press px-[8px] py-[4px] text-small text-stage-ink hover:bg-stage-line"
               title="Einpassen"

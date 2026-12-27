@@ -235,7 +235,7 @@ const buttons = (page) =>
       if (known.has(key)) return []
       known.add(key)
       const chosen = ['aria-checked', 'aria-pressed', 'aria-selected'].some((state) => node.getAttribute(state) === 'true') || node.hasAttribute('aria-current')
-      return [{ index, name, area, key, chosen }]
+      return [{ index, name, area, key, chosen, slider: node.getAttribute('role') === 'slider' }]
     })
   }, { selector: SELECTOR, top: ON_TOP })
 
@@ -265,6 +265,11 @@ async function press({ page, acts }, button) {
       return /intercepts|outside|not stable/.exec(String(error))?.[0] ?? 'nicht klickbar'
     },
   )
+  // A handle at the very end of its way stays put under a click; the arrow keys move it, one way or the other.
+  if (button.slider) {
+    await node.focus().catch(() => undefined)
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowLeft']) await page.keyboard.press(key).catch(() => undefined)
+  }
   await page.waitForTimeout(700)
   // Gone to another page altogether: that is something, too.
   const did = await page

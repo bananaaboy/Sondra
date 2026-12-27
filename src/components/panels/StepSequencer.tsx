@@ -1041,18 +1041,19 @@ export function StepSequencer({
               Song-Kette ({songChain.length} Takte)
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-[4px]" aria-label="Song-Kette">
+          <div role="group" className="flex flex-wrap items-center gap-[4px]" aria-label="Song-Kette">
             {songChain.map((slot, idx) => (
               <button
                 key={`${slot}-${idx}`}
                 type="button"
+                // The last one stays: a chain without a block plays nothing. It says so, and does not look like a button.
+                disabled={songChain.length <= 1}
                 onClick={() => {
-                  if (songChain.length <= 1) return
                   undoHistory.record({ patterns, activeSlot, songChain })
                   setSongChain((prev) => prev.filter((_, i) => i !== idx))
                 }}
-                title={`Block ${idx + 1}: Pattern ${slot} (klicken zum Entfernen)`}
-                className="press value inline-flex h-[24px] items-center gap-[3px] rounded-[6px] bg-panel-mid px-[7px] text-micro font-bold text-ink ring-1 ring-inset ring-line hover:bg-panel-strong"
+                title={songChain.length > 1 ? `Block ${idx + 1}: Pattern ${slot} (klicken zum Entfernen)` : `Pattern ${slot} – mindestens ein Block bleibt in der Kette`}
+                className="press value inline-flex h-[24px] items-center gap-[3px] rounded-[6px] bg-panel-mid px-[7px] text-micro font-bold text-ink ring-1 ring-inset ring-line enabled:hover:bg-panel-strong disabled:cursor-default"
               >
                 <span>{slot}</span>
                 {songChain.length > 1 ? <span className="text-[10px] opacity-60">×</span> : null}
