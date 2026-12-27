@@ -46,9 +46,18 @@ async function using(work) {
       await wait(500)
     }
     let page
-    for (let i = 0; !page && i < 120; i += 1) {
-      page = browser.contexts().flatMap((context) => context.pages()).find((one) => one.url().startsWith('http://127.0.0.1'))
-      if (!page) await wait(250)
+    for (let i = 0; !page && i < 160; i += 1) {
+      const pages = browser.contexts().flatMap((context) => context.pages())
+      page = pages.find((one) => one.url().startsWith('http://127.0.0.1'))
+      if (page) break
+      await wait(250)
+      // Connected in the very moment the window came to be, a connection can miss it for good (seen on Windows on Arm,
+      // while the app's own log said „Geladen“): every five seconds a new one looks again.
+      if (i % 20 === 19) {
+        console.log(`Noch kein Fenster, neu verbunden: ${pages.map((one) => one.url() || '(leer)').join(', ') || 'keine Seiten'}`)
+        await browser.close().catch(() => undefined)
+        browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`)
+      }
     }
     if (!page) throw new Error('Kein Fenster mit Sondra.')
     await page.locator('[role="tabpanel"]:visible').first().waitFor({ timeout: 60_000 })
