@@ -218,10 +218,12 @@ async function open(place) {
 }
 
 /** The buttons in sight — of the window on top, where one is open —, each name once („Kapitel 1“ … „Kapitel 90“ are one). */
+/** What lies over the whole page: a window, a sheet, a reader. What is behind it is covered, and rightly. */
+const ON_TOP = 'dialog[open], [aria-modal="true"], [data-reader], [data-book-reader]'
 const SELECTOR = 'button, a[href], [role="switch"], [role="radio"], [role="checkbox"], [role="slider"], summary'
 const buttons = (page) =>
-  page.evaluate((selector) => {
-    const within = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body
+  page.evaluate(({ selector, top }) => {
+    const within = [...document.querySelectorAll(top)].at(-1) ?? document.body
     const known = new Set()
     return [...within.querySelectorAll(selector)].flatMap((node, index) => {
       const box = node.getBoundingClientRect()
@@ -235,10 +237,10 @@ const buttons = (page) =>
       const chosen = ['aria-checked', 'aria-pressed', 'aria-selected'].some((state) => node.getAttribute(state) === 'true') || node.hasAttribute('aria-current')
       return [{ index, name, area, key, chosen }]
     })
-  }, SELECTOR)
+  }, { selector: SELECTOR, top: ON_TOP })
 
 async function press({ page, acts }, button) {
-  const node = (await page.evaluateHandle(({ selector, index }) => ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).querySelectorAll(selector)[index], { selector: SELECTOR, index: button.index })).asElement()
+  const node = (await page.evaluateHandle(({ selector, top, index }) => ([...document.querySelectorAll(top)].at(-1) ?? document.body).querySelectorAll(selector)[index], { selector: SELECTOR, top: ON_TOP, index: button.index })).asElement()
   if (!node) return null
   // Into sight first, and the page at rest: while it rolls nothing takes the pointer (`.hover-still`), which would look
   // like something lying on top — how a click in that moment fares is checked by the scenario „bewegung“.
@@ -279,7 +281,8 @@ const jobs = []
 let pressed = 0
 let failed = 0
 const say = (kind, label, detail = '') => {
-  if (kind !== 'NAME' && kind !== '?') failed += 1
+  // „?“ — it could not be pressed at all — is no clean run either.
+  if (kind !== 'NAME') failed += 1
   console.log(`${kind.padEnd(8)}${label}${detail ? `: ${detail}` : ''}`)
 }
 
@@ -296,6 +299,10 @@ for (const place of places) {
 }
 console.log(`${jobs.length} Bedienelemente in ${places.length} Ansichten`)
 
+browser.on('disconnected', () => {
+  console.log(`Der Browser ist weg — abgebrochen nach ${pressed} von mindestens ${pressed + jobs.length}.`)
+  process.exit(2)
+})
 async function work() {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
     const { place, button, via } = job
@@ -330,5 +337,4 @@ async function work() {
 }
 await Promise.all(Array.from({ length: PAGES }, work))
 console.log(`${pressed} gedrückt, ${failed ? `${failed} Befunde` : 'kein Befund'}.`)
-await browser.close()
 process.exit(failed ? 1 : 0)

@@ -2034,7 +2034,7 @@ export function MangaReader({
   }, [chapter.id])
 
   return createPortal(
-    <div ref={frame} role="dialog" data-reader data-mode={settings.mode} data-reader-trim={trimEnabled ? 'on' : 'off'} aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
+    <div ref={frame} role="dialog" aria-modal="true" data-reader data-mode={settings.mode} data-reader-trim={trimEnabled ? 'on' : 'off'} aria-label={`${name}, ${label}`} className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink">
       {body}
 
       {/* Darker and warmer for reading at night (1.3.5): over the pages, under everything that floats; it takes no tap. */}
