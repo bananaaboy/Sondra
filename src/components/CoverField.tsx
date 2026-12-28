@@ -10,9 +10,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { merkSaveFailed, coverFromFile, type CoverFrame, type TileFormat } from '../lib/merkliste'
 
 const GalleryPicker = later(() => import('./GalleryPicker').then((module) => module.GalleryPicker))
+const CoverSearchDialog = later(() => import('./CoverSearch').then((module) => module.CoverSearchDialog))
 import { ChoiceRow } from './editor/EditorShell'
 import { CoverImage, MIDDLE } from './CoverImage'
-import { Slider, TextInput } from './ui/primitives'
+import { Button, Slider, TextInput } from './ui/primitives'
+import type { CoverSubject } from '../lib/coverSources'
 import { later } from '../lib/later'
 
 /**
@@ -50,9 +52,12 @@ export function CoverField({
   onChange,
   label = 'Cover',
   stacked = false,
+  search,
 }: {
   value: string | undefined
   frame?: CoverFrame
+  /** What the cover is for: then it can be looked for at Comick, AniList and one's own sources (1.3.17). */
+  search?: CoverSubject
   /** The entry's tile shape; the preview is one of its tiles. */
   format?: TileFormat
   /** A new picture comes without a frame; a new frame keeps the picture. */
@@ -103,6 +108,7 @@ export function CoverField({
   const zoom = live?.zoom ?? 1
   // The gallery as a source of covers; its code is fetched only when it is opened.
   const [picking, setPicking] = useState(false)
+  const [looking, setLooking] = useState(false)
 
   return (
     <div className="flex flex-col gap-[8px] w-full">
@@ -130,6 +136,11 @@ export function CoverField({
           </span>
         )}
         <div className="flex min-w-0 flex-1 w-full flex-col gap-[8px]">
+          {search ? (
+            <Button type="button" size="sm" variant="quiet" className="w-full" disabled={!search.title.trim()} onClick={() => setLooking(true)} data-cover-look>
+              Cover suchen …
+            </Button>
+          ) : null}
           <TextInput
             value={draft}
             placeholder="https://… Bildadresse"
@@ -197,6 +208,19 @@ export function CoverField({
                 ) : null}
               </span>
             </div>
+          ) : null}
+          {looking && search ? (
+            <CoverSearchDialog
+              subject={search}
+              current={value}
+              format={format}
+              onClose={() => setLooking(false)}
+              onPick={(cover) => {
+                setDraft(cover)
+                setProblem(null)
+                pick(cover)
+              }}
+            />
           ) : null}
           {picking ? (
             <>
@@ -364,6 +388,7 @@ export function CoverWithFormat({
   onChange,
   onFormat,
   stacked = false,
+  search,
 }: {
   value: string | undefined
   frame?: CoverFrame
@@ -371,6 +396,7 @@ export function CoverWithFormat({
   onChange: (value: string | undefined, frame: CoverFrame | undefined) => void
   onFormat: (format: TileFormat) => void
   stacked?: boolean
+  search?: CoverSubject
 }) {
   return (
     <div className="flex flex-col gap-[10px] w-full">
@@ -378,7 +404,7 @@ export function CoverWithFormat({
         <span className="text-small font-semibold text-ink">Cover & Format</span>
         <FormatChoice value={format} onChange={onFormat} />
       </div>
-      <CoverField label="" value={value} frame={frame} format={format} onChange={onChange} stacked={stacked} />
+      <CoverField label="" value={value} frame={frame} format={format} onChange={onChange} stacked={stacked} search={search} />
     </div>
   )
 }

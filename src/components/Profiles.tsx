@@ -28,6 +28,7 @@ import {
 import { shapePath, type ShapeName } from '../lib/shapes'
 import { unlock, vaultSet, privateHidden } from '../lib/vault'
 import { MenuItem, MoreMenu } from './MerkParts'
+import { BULK_GLYPHS, type BulkAction } from './BulkEdit'
 import { openSettings } from './Settings'
 import { Button, Dialog, NameInput, TextInput, Toggle } from './ui/primitives'
 import { useVault } from '../lib/useVault'
@@ -150,60 +151,65 @@ export function ProfileSwitch() {
 
 /* -- Several chosen series ----------------------------------------------------------------------------------------- */
 
-/** For the bulk dock: put the chosen series into another profile, or out of the one in use. */
-export function ProfileBulk({ part, ids, hide = false }: { part: ProfilePart; ids: string[]; hide?: boolean }) {
+/**
+ * Several series into a profile or out of the one that holds, in the dock of `BulkEdit`; null where there is neither.
+ */
+export function useProfileAction(part: ProfilePart, ids: string[]): BulkAction | null {
   const list = useProfiles((state) => state.file.profiles)
   const active = useActiveProfile()
   const locked = useProfilesLocked()
   // Shut in a side profile, series may leave it but not go anywhere: putting them into another profile could be the
   // way round the PIN.
   const others = locked ? [] : list.filter((profile) => profile.id !== MAIN && profile.id !== active.id)
-  const [done, setDone] = useState<string | null>(null)
-  const canHide = hide && active.id !== MAIN
+  const canHide = active.id !== MAIN
   if (!others.length && !canHide) return null
-  return (
-    <span className="flex flex-wrap items-center gap-[6px]" data-profile-bulk>
-      {canHide ? (
-        <Button
-          size="sm"
-          variant="quiet"
-          disabled={!ids.length}
-          data-profile-hide
-          onClick={() => {
-            setShown(active.id, part, ids, false)
-            haptic('tick')
-          }}
-        >
-          Aus „{active.name}“ nehmen
-        </Button>
-      ) : null}
-      {others.length ? (
-        <MoreMenu label="Zu Profil">
-          {others.map((profile) => (
-            <button
-              key={profile.id}
-              type="button"
-              data-closes=""
-              disabled={!ids.length}
+  return {
+    id: 'profile',
+    label: 'Profil',
+    title: 'In ein Profil oder heraus',
+    glyph: BULK_GLYPHS.profile,
+    panel: (done) => (
+      <div className="flex flex-col gap-[14px]">
+        {others.length ? (
+          <div role="group" aria-label="Zu Profil" className="flex flex-col gap-[8px]">
+            <p className="m-0 text-small text-prose">Auch zeigen in:</p>
+            <div className="flex flex-wrap gap-[8px]">
+              {others.map((profile) => (
+                <button
+                  key={profile.id}
+                  type="button"
+                  onClick={() => {
+                    setShown(profile.id, part, ids, true)
+                    done({ said: `${ids.length} in „${profile.name}“` })
+                  }}
+                  className="press inline-flex min-h-[38px] items-center gap-[9px] rounded-pill px-[14px] text-small text-ink ring-1 ring-inset ring-rule hover:bg-panel-soft"
+                >
+                  <ProfileMark shape={profile.shape} />
+                  {profile.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {canHide ? (
+          <div>
+            <Button
+              size="sm"
+              variant="quiet"
+              data-profile-hide
               onClick={() => {
-                setShown(profile.id, part, ids, true)
-                setDone(`${ids.length} in „${profile.name}“`)
+                setShown(active.id, part, ids, false)
+                haptic('tick')
+                done({ said: `${ids.length === 1 ? 'Eine Serie ist' : `${ids.length} Serien sind`} nicht mehr in „${active.name}“.`, undo: () => setShown(active.id, part, ids, true, false) })
               }}
-              className="press flex items-center gap-[10px] rounded-nav px-[10px] py-[8px] text-left text-small text-ink hover:bg-panel-soft disabled:opacity-50"
             >
-              <ProfileMark shape={profile.shape} />
-              {profile.name}
-            </button>
-          ))}
-        </MoreMenu>
-      ) : null}
-      {done ? (
-        <span role="status" className="text-small text-prose">
-          {done}
-        </span>
-      ) : null}
-    </span>
-  )
+              Aus „{active.name}“ nehmen
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    ),
+  }
 }
 
 /* -- The part „Profile“ of the settings ----------------------------------------------------------------------------- */

@@ -183,6 +183,63 @@ export async function searchAniListMedia(
   }
 }
 
+/** A title of AniList with its cover, to choose from (1.3.17). */
+export interface AniListCover {
+  id: number
+  title: string
+  /** Every name AniList has for it: a cover is taken by itself only for a title of exactly one of them. */
+  names: string[]
+  year: number | null
+  country: string | null
+  cover: string
+}
+
+/** AniList refused for a moment: too many questions in a minute. */
+export class AniListBusy extends Error {
+  readonly wait: number
+  constructor(wait: number) {
+    super('AniList nimmt gerade keine weiteren Anfragen an. In einer Minute geht es wieder.')
+    this.name = 'AniListBusy'
+    this.wait = wait
+  }
+}
+
+/** Covers by title — only ever asked on a click (`coverSources.ts`); nothing but the title goes there. */
+export async function searchAniListCovers(title: string, type: 'ANIME' | 'MANGA', signal?: AbortSignal): Promise<AniListCover[]> {
+  const search = title.trim().slice(0, 120)
+  if (!search) return []
+  const query = `query ($search: String, $type: MediaType) { Page(perPage: 18) { media(search: $search, type: $type, sort: SEARCH_MATCH, isAdult: false) { id title { romaji english native } synonyms startDate { year } countryOfOrigin coverImage { extraLarge large } } } }`
+  const answer = await fetch(ANILIST_GRAPHQL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ query, variables: { search, type } }),
+    cache: 'no-store',
+    signal,
+  })
+  if (answer.status === 429) throw new AniListBusy(Math.min(120, Math.max(5, Number(answer.headers.get('retry-after')) || 60)))
+  if (!answer.ok) throw new Error(`AniList antwortete mit ${answer.status}.`)
+  const body = (await answer.json()) as {
+    data?: {
+      Page?: {
+        media?: {
+          id: number
+          title?: { romaji?: string | null; english?: string | null; native?: string | null }
+          synonyms?: string[] | null
+          startDate?: { year?: number | null }
+          countryOfOrigin?: string | null
+          coverImage?: { extraLarge?: string | null; large?: string | null }
+        }[]
+      }
+    }
+  }
+  return (body.data?.Page?.media ?? []).flatMap((media) => {
+    const cover = media.coverImage?.extraLarge ?? media.coverImage?.large
+    const names = [media.title?.english, media.title?.romaji, media.title?.native, ...(media.synonyms ?? [])].filter((name): name is string => typeof name === 'string' && name !== '')
+    if (!cover?.startsWith('https://') || names.length === 0) return []
+    return [{ id: media.id, title: names[0], names, year: media.startDate?.year ?? null, country: media.countryOfOrigin?.toLowerCase() ?? null, cover }]
+  })
+}
+
 /**
  * Verifies an AniList Personal Access Token and returns the authenticated user's profile.
  */

@@ -1259,7 +1259,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
 - **Quellen** (nur Android-App, 4.12.2026, 1.2.12; `android/app/src/main/kotlin/ch/lizge/sondra/quellen/`,
   `lib/quellen.ts`, `reader/QuellenView.tsx`, `lib/mihonDrive.ts`): in „Lesen“ stehen oben die Pillen
   **„Bibliothek | Quellen“** — nur, wo `SondraNative` da ist; die Website und die Windows-App
-  zeigen sie nicht (dort fehlt die Laufzeit, die eine Android-Erweiterung braucht). **Nichts ist
+  zeigen dort seit 1.3.17 nur Gemerktes (ihnen fehlt die Laufzeit, die eine Android-Erweiterung braucht). **Nichts ist
   eingebaut:** ein Store kommt über die Adresse, die man in Mihon unter „Erweiterungs-Repos“ einträgt
   (`index.min.json`, `repo.json` oder `index.pb`; nur https), und vor dem Vertrauen stehen Name,
   Anzahl und der **Signaturschlüssel** in Courier samt dem Satz, dass Erweiterungen mit Sondras
@@ -1489,8 +1489,8 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Bibliothek — nur in der App** („die wo gemerkt sind sollen auf Handy immer in Bibliothek da sein und auf Desktop
   halt nur die wo geladen sind“; `reader/KeptBooks.tsx`): unter der Bibliothek „Gemerkt aus „Quellen““, was nicht
   schon als Serie dort steht (`seriesKey`), mit Cover (eigenes, sonst das der Quelle), „n gelesen“ und „neu“; ein
-  Tipp öffnet den Titel in „Quellen“ (`requestBook`). Die Liste reist mit „Lesen“ auch zur Website und zur
-  Windows-App, steht dort aber nicht: lesen liesse sie sich da nicht. **Der Leser sagt, dass er je Serie
+  Tipp öffnet den Titel in „Quellen“ (`requestBook`). Auf der Website und in der
+  Windows-App steht sie nicht in der Bibliothek (lesen liesse sie sich da nicht), seit 1.3.17 aber unter „Quellen“. **Der Leser sagt, dass er je Serie
   einstellt** („Nur diese Serie“ in der Schiene, „Gilt nur für …“ im Blatt, Rücksetzen auf die Vorgabe der Art);
   Zoom wird seit 1.3.5 gemerkt (je Serie und Hand, unten). Szenarien „quellen“ (Adresse eines Kapitels liest genau dieses online, Seite ohne
   Erweiterung, Gemerktes in der Bibliothek, geteilter Link, acht Kapitel; App 1.2.19 ohne all das; Website ohne
@@ -2177,10 +2177,44 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Adresse jedes Covers in `Cache_Data`, danach nichts); der alte Zwischenspeicher wird einmal geleert, in Android ebenso.
   Überall — Antworten von Google Drive holt die Seite und der Service Worker mit `no-store` (gemessen in Chromium: ein
   gewöhnliches `fetch` liegt lesbar auf der Platte, auch bei `max-age=0`), Cover von anderen Adressen ebenso und behalten
-  sie versiegelt neben denen von „Lesen“ (`held` in `CoverImage.tsx`), so stehen sie auch ohne Netz da. **Grenze:** ein
-  Rechner, der seine Bilder nicht lesen lässt (kein CORS), wird im Browser weiter als gewöhnliches Bild gezeigt, und das
+  sie versiegelt neben denen von „Lesen“ (`held` in `CoverImage.tsx`), so stehen sie auch ohne Netz da. **Grenze** (seit 1.3.17 über `/api/cover` behoben): ein
+  Rechner, der seine Bilder nicht lesen lässt (kein CORS), wurde im Browser weiter als gewöhnliches Bild gezeigt, und das
   behält der Browser. **Design:** DESIGN.md, „Die Formen sind die Seite“ (`ShapeField`, `EmptyState`, `ShapeLoader`,
   `shapeFor`, `icon-shape`). **Nicht gelaufen:** auf einem Telefon, gegen echtes Google.
+- **1.3.17** (28.12.2026; Szenarien „cover-holen“, „galerie-fenster“, „merkliste“, „lesen“, „quellen“, „profile“,
+  „galerie“; `verify:comick`, `verify:lesen-drive`, `verify:security`; Wunsch: „bei lesen und serien sollen die covers von
+  anderen quellen kommen können mit denen sie verbunden sind … wo es im drive speichert und dann nutzt“, „alle sachen wo man
+  auf comick gespeichert hat … rüber kopieren … unter quellen auffindbar“, „bessere mehrfachauswahl … alles responsive“,
+  „in der gallerie … fenster alle schön“): **Cover aus Quellen** (`lib/coverSources.ts`, `components/CoverSearch.tsx`):
+  Comick (der verknüpfte Titel zuerst) und die installierten Quellen für „Lesen“, die Seite der Serie für „Serien“, AniList
+  für beide — **AniList wird nie von selbst gefragt**, was verbunden ist, antwortet beim Öffnen. Gewählt wird eine Adresse,
+  wie von Hand eingetragen. Für viele (`runCovers`) zählt nur ein Titel mit genau demselben Namen, eigene Cover bleiben, ausser
+  man will es anders. **Cover in Drive** (`lib/coverStore.ts`, `Sondra/Cover`, Schalter `cover`, an): jede Adresse, die eine
+  Liste nutzt, liegt dort klein (600 px); ein Gerät fragt zuerst sich, dann Drive, dann den Anbieter. Der Dateiname ist ein
+  Hash der Adresse; gilt die Sperre für das Konto, ist das Bild versiegelt und der Name ein HMAC mit deren Schlüssel. Nach 30
+  Tagen ohne Nutzung in den Papierkorb, nur wenn die Listen eben abgeglichen wurden. Neue Cover-Adressen gehen immer durch
+  `coverAddress`/`holdCover`, nie als `<img src>`. **`/api/cover`** (`api/cover.js`, gemeinsam mit der Windows-App
+  `api/_picture.js`): holt ein Bild, das der Anbieter keiner Seite lesen lässt; die Adresse steht im Körper eines POST, nie in
+  der Zeile, die das Hosting protokolliert. Damit fällt die Grenze aus 1.3.16 („kein CORS → liegt lesbar im Zwischenspeicher“)
+  auf der Website weg; ohne `SONDRA_SECRET` antwortet die Funktion nicht, dann gilt sie wieder. **Von Comick kopieren**
+  (`lib/comickCopy.ts`, `reader/ComickLibrary.tsx`, `fetchComickLibrary` in `lib/comick.ts`): die ganze Bibliothek dort als
+  gemerkte Titel mit der Quelle `comick` (`COMICK_SOURCE`), nur gelesen, nichts wird bei Comick geändert. **Wie Comick eine
+  lange Liste teilt, ist nirgends beschrieben:** Sondra folgt dem, was die Antwort sagt, versucht sonst Seite, Versatz und Stand,
+  und sagt es, wenn es nicht alles sein muss (`complete`). In der App verbindet „Mit einer Quelle verbinden“ jeden Titel mit der
+  ersten Quelle, die genau diesen Namen hat; gelesen gilt danach nach Kapitelnummer. **Gemerktes reist mit** (`lib/bookList.ts`,
+  Tabelle `lesen_gemerkt` in der SQLite-Datei): bis 1.3.16 blieb es auf dem Gerät. „Quellen“ steht deshalb auch auf der Website
+  und in der Windows-App (`QuellenLite` in `reader/KeptShelf.tsx`), sobald etwas gemerkt oder Comick verbunden ist — zum
+  Finden und Ordnen, nicht zum Lesen; in der Bibliothek steht Gemerktes weiter nur in der App. **Mehrfachauswahl neu**
+  (`BulkEdit.tsx`: `useBulkPick`, `PickButton`, `BulkDock`, `stateAction`, `starsAction`, `tagAction`, `askAction`): dieselbe
+  Leiste für Serien, Lesen, Gemerktes, Kapitel und Galerie; eine neue Handlung ist ein `BulkAction`, dessen Antwort `{said, undo}`
+  die Leiste zeigt. Szenarien greifen sie über `[data-bulk="…"]` und `[data-bulk-choice="…"]`. **Der Betrachter der Galerie**
+  steht in `GalleryViewer.tsx` (DESIGN.md, „Die Galerie zeigt Bilder in ihrer Form“); verschwindet der gedrückte Knopf mit
+  seinem Feld, holt er den Fokus zurück, sonst gingen die Tasten nicht mehr. **Was aus einem Dateifeld kommt, wird sofort
+  in ein Array genommen**, vor dem ersten `await`: das Feld wird gleich geleert, und auf einem langsamen Gerät waren Bilder,
+  die vor den Ordnern der Galerie da waren, ohne ein Wort weg. `verify:buttons` kennt dazu `galerie-bilder`,
+  `galerie-betrachter`, `galerie-auswahl`, `serien-auswahl`, `lesen-auswahl`, `quellen`, `quellen-titel`. **Übergaben zwischen Reitern** (`lib/openPart.ts`)
+  tragen Titel nur noch im Speicher der Seite: `sessionStorage` ist nicht versiegelt. **Nicht gelaufen:** gegen das echte
+  Comick, AniList und Google Drive, auf einem Telefon.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

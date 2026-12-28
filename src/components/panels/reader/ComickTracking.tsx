@@ -66,7 +66,7 @@ function Problem({ text }: { text: string }) {
 }
 
 /** The account: connect with the client id of one's own Comick app, or see who is connected. */
-export function ComickAccount({ onSync }: { onSync?: () => void }) {
+export function ComickAccount({ onSync, onCopy }: { onSync?: () => void; /** Opens „Von Comick kopieren“. */ onCopy?: () => void }) {
   const { settings, signingIn, awaitingCode, problem, sync } = useComick()
   const connected = comickConnected(settings)
   const [clientId, setClientId] = useState(settings.clientId)
@@ -196,6 +196,11 @@ export function ComickAccount({ onSync }: { onSync?: () => void }) {
                 Jetzt abgleichen
               </Button>
             )}
+            {onCopy ? (
+              <Button size="sm" variant="quiet" onClick={onCopy}>
+                Meine Comick-Bibliothek kopieren …
+              </Button>
+            ) : null}
             <Button size="sm" variant="ghost" onClick={disconnectComick}>
               Von Comick trennen
             </Button>

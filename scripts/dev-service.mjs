@@ -18,6 +18,7 @@ import path from 'node:path'
 import googleTokenFn from '../api/google-token.js'
 import resolveFn from '../api/resolve.js'
 import streamFn from '../api/stream.js'
+import coverFn from '../api/cover.js'
 import { protect } from '../desktop/headers.mjs'
 
 const PORT = Number(process.env.PORT ?? 4199)
@@ -66,6 +67,7 @@ http
       try {
         if (url.pathname === '/api/resolve') await resolveFn(request, response)
         else if (url.pathname === '/api/stream') await streamFn(request, response)
+        else if (url.pathname === '/api/cover') await coverFn(request, response)
         else if (url.pathname === '/api/google-token') await googleTokenFn(request, response)
         else response.status(404).json({ error: 'route' })
       } catch (failure) {

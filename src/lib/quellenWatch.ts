@@ -7,7 +7,7 @@
  * it alone. Nothing is downloaded, and nothing runs while Sondra is closed.
  */
 
-import { reloadBooks, checkBooks, useBooks, type CheckResult } from './quellenLibrary'
+import { COMICK_SOURCE, reloadBooks, checkBooks, useBooks, type CheckResult } from './quellenLibrary'
 import { quellen, QuellenError } from './quellen'
 import { lesenReady } from './sondraDb'
 import { useSeriesPrefs } from './mangaSeries'
@@ -52,6 +52,9 @@ export function newsText(news: CheckResult['news'], unnamed = false): { title: s
   return { title, text: news.length > 6 ? `${names} und ${news.length - 6} weitere` : names }
 }
 
+/** What a source can be asked about: a title copied from Comick has none yet. */
+const watched = () => useBooks.getState().books.filter((book) => book.source !== COMICK_SOURCE)
+
 let running = false
 
 async function round(): Promise<void> {
@@ -64,10 +67,10 @@ async function round(): Promise<void> {
     await lesenReady()
       .then(reloadBooks)
       .catch(() => undefined)
-    if (useBooks.getState().books.length === 0) return
+    if (watched().length === 0) return
     const result = await checkBooks(undefined, { olderThan: SKIP_RECENT })
     // A round where no source answered is tried again at the next look, not in three hours.
-    if (result.failed > 0 && result.failed >= useBooks.getState().books.length) return
+    if (result.failed > 0 && result.failed >= watched().length) return
     rememberRound(Date.now())
     const notice = newsText(
       result.news.filter((item) => lesenShown(seriesKey(item.title)) && !useSeriesPrefs.getState().map[seriesKey(item.title)]?.locked),

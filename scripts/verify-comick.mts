@@ -57,6 +57,9 @@ const library = new Map<string, { status: number; progress: { number: string } |
 const sent: { method: string; path: string; body: unknown; auth: string | null }[] = []
 const tokens = { access: 'acc-1', refresh: 'ref-1', challenge: '', version: 1, expired: false, limit: false, forbidScope: false }
 
+/** The whole library as `GET /me/library` hands it out, and how it does so: nobody has written that down. */
+const shelf = { entries: [] as Record<string, unknown>[], way: 'all' as 'all' | 'cursor' | 'pages' | 'page' | 'offset' | 'first', part: 50 }
+
 /** Titles this stand-in refuses to touch. */
 const refused = new Set<string>()
 globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
@@ -86,6 +89,23 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
     if (headers.Authorization !== `Bearer ${tokens.access}` || tokens.expired) return json({ error: 'unauthorized' }, 401)
     if (tokens.limit) return json({ error: 'rate' }, 429)
     if (url.pathname.endsWith('/me')) return json({ data: { id: 'u1', username: 'leser' } })
+    if (url.pathname.endsWith('/me/library')) {
+      const { entries, way, part } = shelf
+      const query = url.searchParams
+      const cut = (from: number) => entries.slice(from, from + part)
+      if (way === 'all') return json({ data: entries })
+      if (way === 'cursor') {
+        const from = Number(query.get('cursor') ?? 0)
+        return json({ data: cut(from), meta: { next_cursor: from + part < entries.length ? String(from + part) : null } })
+      }
+      if (way === 'pages') {
+        const page = Number(query.get('page') ?? 1)
+        return json({ data: cut((page - 1) * part), pagination: { page, total: entries.length } })
+      }
+      if (way === 'page') return json({ data: cut((Number(query.get('page') ?? 1) - 1) * part) })
+      if (way === 'offset') return json({ data: cut(Number(query.get('offset') ?? 0)) })
+      return json({ data: cut(0) })
+    }
     if (url.pathname.endsWith('/titles')) {
       if ((url.searchParams.get('q') ?? '').length > 100) return json({ error: 'long' }, 400)
       const q = url.searchParams.get('q') ?? ''
@@ -613,6 +633,87 @@ check('Verknüpfung lösen', comick.comickLinkOf('Solo Leveling'), null)
   delete (globalThis as Record<string, unknown>).__sondraComickTest
   globalThis.fetch = realFetch
   comick.disconnectComick()
+}
+
+/* -- 1.3.17: the whole Comick library, and copying it over ------------------------------------------------------- */
+{
+  const { compareTitles, copyTitles } = await import('../src/lib/comickCopy')
+  const { useBooks, keepBook } = await import('../src/lib/quellenLibrary')
+  const { COMICK_SOURCE } = await import('../src/lib/bookList')
+  const { prefsOf, rememberLesenTitles } = await import('../src/lib/mangaSeries')
+  const { nextPart } = comick
+
+  tokens.expired = false
+  popup = 'answer'
+  comick.disconnectComick()
+  {
+    const again = comick.connectComick()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    tokens.challenge = opened.at(-1)!.searchParams.get('code_challenge') ?? ''
+    check('für die ganze Bibliothek: wieder verbunden', await again, true)
+  }
+
+  const entry = (i: number) => ({ hid: `h${String(i).padStart(4, '0')}`, title: `Titel ${i}`, status: 1, progress: { number: String(i) }, rating: null, cover_url: `https://c.test/${i}.jpg` })
+  const many = Array.from({ length: 130 }, (_, i) => entry(i + 1))
+  const fetched = async (way: typeof shelf.way, entries: Record<string, unknown>[] = many) => {
+    shelf.way = way
+    shelf.entries = entries
+    sent.length = 0
+    const { titles, complete } = await comick.fetchComickLibrary()
+    return [titles.length, complete, sent.length]
+  }
+  check('Bibliothek auf einmal: 129 Titel sind alle, eine Anfrage', await fetched('all', many.slice(0, 129)), [129, true, 1])
+  check('Bibliothek klein: ein Dutzend, eine Anfrage', await fetched('all', many.slice(0, 12)), [12, true, 1])
+  check('Bibliothek leer: kein Titel, kein Fehler', await fetched('all', []), [0, true, 1])
+  check('… in Teilen mit Zeiger', await fetched('cursor'), [130, true, 3])
+  check('… in Seiten mit Gesamtzahl', await fetched('pages'), [130, true, 3])
+  check('… in Seiten, ohne ein Wort dazu', (await fetched('page')).slice(0, 2), [130, true])
+  check('… mit Versatz, ohne ein Wort dazu', (await fetched('offset')).slice(0, 2), [130, true])
+  check('… nur der erste Teil: Sondra sagt, dass es nicht alles sein muss', (await fetched('first')).slice(0, 2), [50, false])
+  check('nur gelesen, nichts geändert', sent.every((r) => r.method === 'GET'), true)
+  check('Ein „weiter“ mit fremder Adresse: genommen wird nur die Frage, nie der Ort', nextPart({ next: 'https://fremd.test/x?cursor=9' }, 1, 1), { cursor: '9' })
+
+  const real = [
+    { hid: 'So000001', title: 'Solo Leveling', status: 1, progress: { number: '110' }, rating: 9, cover_url: 'https://c.test/solo.jpg', url: 'https://comick.dev/comic/solo' },
+    { hid: 'Be000001', title: 'Berserk', status: 3, progress: { number: '12.5' }, rating: null, cover_url: 'http://c.test/offen.jpg', url: 'https://fremd.test/berserk' },
+    { hid: 'Na000001', title: { title: 'Nana', hid: 'Na000001' }, status: 5, progress: null, rating: null },
+    { hid: 'To000001', title: 'Tower of God', status: 4, progress: { number: '7' }, rating: 6 },
+    { nichts: true },
+  ]
+  shelf.way = 'all'
+  shelf.entries = real
+  const { titles } = await comick.fetchComickLibrary()
+  check('Titel mit Stand, Kapitel, Sternen; nur https-Bilder und nur Comicks eigene Seite', titles.map((t) => [t.hid, t.title, t.state, t.upTo, t.stars, t.cover, t.web]), [
+    ['So000001', 'Solo Leveling', 'reading', 110, 5, 'https://c.test/solo.jpg', 'https://comick.dev/comic/solo'],
+    ['Be000001', 'Berserk', 'paused', 12.5, 0, null, null],
+    ['Na000001', 'Nana', 'later', 0, 0, null, null],
+    ['To000001', 'Tower of God', 'dropped', 7, 3, null, null],
+  ])
+
+  // Kept from a source already, one in the library, one set here by hand; none linked to Comick yet.
+  comick.useComick.setState({ links: {} })
+  useBooks.setState({ books: [] })
+  keepBook({ id: '42', name: 'Beispiel', lang: 'en' } as never, 'Beispiel (EN)', { url: '/tower', title: 'Tower of God', thumbnail: null } as never)
+  rememberLesenTitles(['Berserk'])
+  setSeriesPrefs('Solo Leveling', { rating: 2, status: undefined })
+  setSeriesPrefs('Berserk', { rating: undefined, status: undefined })
+  setSeriesPrefs('Tower of God', { rating: undefined, status: undefined })
+  const rows = compareTitles(titles)
+  check('was schon hier steht, wird gesagt', rows.map((row) => row.here), ['new', 'library', 'new', 'source'])
+  check('kopiert: drei neue, einer nur verknüpft', copyTitles(rows), { added: 3, updated: 0, linked: 1 })
+  const books = () => useBooks.getState().books
+  check('sie stehen unter „Quellen“, in Comicks Reihenfolge, keiner doppelt', books().filter((book) => book.source === COMICK_SOURCE).map((book) => [book.title, book.upTo ?? 0, book.state ?? null]), [['Solo Leveling', 110, 'reading'], ['Berserk', 12.5, 'paused'], ['Nana', 0, 'later']])
+  check('… der aus einer Quelle bleibt der aus der Quelle', books().filter((book) => book.title === 'Tower of God').map((book) => book.source), ['42'])
+  check('Sterne, die hier stehen, bleiben; fehlende kommen mit', [prefsOf('Solo Leveling').rating, prefsOf('Tower of God').rating], [2, 3])
+  check('Pausiert und Abgebrochen kommen mit, „Am Lesen“ rät Sondra weiter selbst', [prefsOf('Berserk').status, prefsOf('Tower of God').status, prefsOf('Solo Leveling').status], ['paused', 'dropped', undefined])
+  check('alle vier sind verknüpft', ['Solo Leveling', 'Berserk', 'Nana', 'Tower of God'].map((title) => comick.comickLinkOf(title)?.hid), ['So000001', 'Be000001', 'Na000001', 'To000001'])
+  check('zu Comick geht dabei nichts', sent.every((r) => r.method === 'GET'), true)
+
+  // Again, one chapter further there: brought up to date, not kept twice.
+  shelf.entries = [{ ...real[0], progress: { number: '111' } }, ...real.slice(1)]
+  const again = compareTitles((await comick.fetchComickLibrary()).titles)
+  check('ein zweites Mal: alle bekannt', again.map((row) => row.here), ['copied', 'copied', 'copied', 'source'])
+  check('… auf den neuesten Stand gebracht, nichts doppelt', [copyTitles(again), books().length, books().find((book) => book.title === 'Solo Leveling')?.upTo], [{ added: 0, updated: 3, linked: 1 }, 4, 111])
 }
 
 if (failures) {

@@ -14,7 +14,6 @@ import {
   OPEN_GALERIE_EVENT,
   OPEN_GALERIE_STORAGE_KEY,
   OPEN_LESEN_EVENT,
-  OPEN_LESEN_STORAGE_KEY,
   OPEN_PALETTE_EVENT,
   openCommandPalette,
   searchGlobal,
@@ -425,7 +424,6 @@ check(
   'Event and storage key contracts match Sondra panels',
   OPEN_PALETTE_EVENT === 'sondra:suche' &&
     OPEN_LESEN_EVENT === 'sondra:lesen-open' &&
-    OPEN_LESEN_STORAGE_KEY === 'sondra:open-lesen' &&
     OPEN_GALERIE_EVENT === 'sondra:galerie-open' &&
     OPEN_GALERIE_STORAGE_KEY === 'sondra:open-galerie',
 )

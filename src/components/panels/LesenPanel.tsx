@@ -18,15 +18,16 @@ import { haptic } from '../../lib/haptics'
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { keepLesenPlace, lastReadIndex, lesenPlace, type LesenPlace } from '../../lib/lesenPlace'
 import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, markMany, progressOf, seriesKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../lib/manga'
-import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, type SeriesKind, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
+import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, setSeriesPrefs, type SeriesKind, type SeriesPrefs, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
 import { ActiveFilter, CompactShelf, MenuItem, MenuPart, MoreMenu, PageHead, ShelfHead, Shelves, StatePills, TagPills, ViewChoice } from '../MerkParts'
 import { archivedBy, useArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
 import { comickConnected, pushComickMeta, reloadComickLinks, reportMarked, syncComickLibrary, useComick, watchComickDatabase } from '../../lib/comick'
-import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
-import { ProfileBulk, ProfileSwitch } from '../Profiles'
+import { BULK_GLYPHS, BulkChoices, BulkDock, countOf, Pickable, PickButton, starsAction, stateAction, tagAction, useBulkPick, type BulkAction, type BulkDone } from '../BulkEdit'
+import type { CoverJob } from '../../lib/coverSources'
+import { ProfileSwitch, useProfileAction } from '../Profiles'
 import { openSettings } from '../Settings'
 import { keepScan, keptScan, sameNames, scanKey } from '../../lib/mangaCache'
 import { lesenReady } from '../../lib/sondraDb'
@@ -43,18 +44,21 @@ const BookReader = later(() => import('./reader/BookReader').then((code) => code
 import { BackupTools, ReadingDice, ReadingLog, ReadingNumbers } from './reader/LibraryTools'
 import { LesenTable, ReadingCard, SeriesKachel, SeriesPage, SeriesRow, SeriesTile } from './reader/SeriesParts'
 import { phoneRoot, problemText, QUELLEN_HERE } from '../../lib/quellen'
-import { checkBooks, requestBook, requestMigrate, usePendingAddress, type QBook } from '../../lib/quellenLibrary'
+import { checkBooks, requestBook, requestMigrate, useBooks, usePendingAddress, type QBook } from '../../lib/quellenLibrary'
 import { mihonDriveScan, mihonRootFrom, sendPhoneChaptersToDrive } from '../../lib/mihonDrive'
 import { chaptersAdded, noteNewChapters, splitNew, useNewChapters } from '../../lib/newChapters'
 import { downloadedIn, NewChaptersDialog } from './reader/NewChapters'
 import { connectDrive, driveProblemText, driveReadable, useDrive } from '../../lib/googleDrive'
-import { PrivateLine, LockBulk } from '../VaultGate'
+import { PrivateLine, lockAction } from '../VaultGate'
 import { later } from '../../lib/later'
 import { onBooks } from '../../lib/openBooks'
-import { OPEN_NEW_EVENT, takeNewChaptersWanted } from '../../lib/openPart'
+import { lesenAsked, OPEN_LESEN_EVENT, OPEN_NEW_EVENT, takeLesen, takeNewChaptersWanted, wantLesen, type OpenLesenRequest } from '../../lib/openPart'
 
-/** „Quellen“ only exists in the Android app; elsewhere its code is never fetched. */
+const QuellenLite = later(() => import('./reader/KeptShelf').then((m) => m.QuellenLite))
+const ComickLibraryDialog = later(() => import('./reader/ComickLibrary').then((m) => m.ComickLibraryDialog))
+/** The sources themselves only exist in the Android app; elsewhere „Quellen“ is what is kept (`QuellenLite`), and this code is never fetched. */
 const QuellenView = later(() => import('./reader/QuellenView').then((m) => m.QuellenView))
+const CoverRunDialog = later(() => import('../CoverSearch').then((m) => m.CoverRunDialog))
 const KeptBooks = later(() => import('./reader/KeptBooks').then((m) => m.KeptBooks))
 
 /**
@@ -80,58 +84,14 @@ let keptPart: 'library' | 'quellen' = 'library'
 /** A kept Drive scan from before 1.3.2 has no dates; the fresh one replaces it even with the same names. */
 const datedScan = (drive: Record<string, unknown[]> | undefined): boolean => !drive || Object.values(drive).some((entry) => entry.length > 2)
 
-interface OpenLesenRequest {
-  title?: string
-  seriesId?: string
-}
-
-const OPEN_LESEN_STORAGE_KEY = 'sondra:open-lesen'
-const OPEN_LESEN_EVENT = 'sondra:lesen-open'
-
-function parseOpenLesen(raw: unknown): OpenLesenRequest | null {
-  if (!raw || typeof raw !== 'object') return null
-  const data = raw as { title?: unknown; seriesId?: unknown }
-  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim() : undefined
-  const seriesId = typeof data.seriesId === 'string' && data.seriesId.trim() ? data.seriesId.trim() : undefined
-  return title || seriesId ? { title, seriesId } : null
-}
-
-function readOpenLesenSession(): OpenLesenRequest | null {
-  try {
-    const text = sessionStorage.getItem(OPEN_LESEN_STORAGE_KEY)
-    if (!text) return null
-    return parseOpenLesen(JSON.parse(text))
-  } catch {
-    return null
-  }
-}
-
-function clearOpenLesenSession(): void {
-  try {
-    sessionStorage.removeItem(OPEN_LESEN_STORAGE_KEY)
-  } catch {
-    // Ignore restricted sessionStorage.
-  }
-}
-
-function peekOpenLesenSession(): boolean {
-  try {
-    return Boolean(sessionStorage.getItem(OPEN_LESEN_STORAGE_KEY))
-  } catch {
-    return false
-  }
-}
-
-function consumeOpenLesenSession(): OpenLesenRequest | null {
-  const parsed = readOpenLesenSession()
-  clearOpenLesenSession()
-  return parsed
-}
-
 export function LesenPanel() {
   const [part, setPart] = useState<'library' | 'quellen'>(() =>
-    QUELLEN_HERE ? (peekOpenLesenSession() ? 'library' : usePendingAddress.getState().url ? 'quellen' : keptPart) : 'library',
+    lesenAsked() ? 'library' : QUELLEN_HERE && usePendingAddress.getState().url ? 'quellen' : keptPart,
   )
+  // Elsewhere „Quellen“ appears once there is something to find in it: titles kept, or Comick to copy from (1.3.17).
+  const held = useBooks((state) => state.books.length > 0)
+  const withComick = useComick((state) => comickConnected(state.settings))
+  const quellen = QUELLEN_HERE || held || withComick
   // A link shared with Sondra (1.2.20) is opened by „Quellen“, whichever half was open.
   const pendingAddress = usePendingAddress((state) => state.url)
   useEffect(() => {
@@ -139,7 +99,6 @@ export function LesenPanel() {
   }, [pendingAddress])
   // A jump from global search opens the library half even if „Quellen“ was active on Android.
   useEffect(() => {
-    if (!QUELLEN_HERE) return undefined
     const onOpen = () => setPart('library')
     window.addEventListener(OPEN_LESEN_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_LESEN_EVENT, onOpen)
@@ -149,10 +108,14 @@ export function LesenPanel() {
   useEffect(() => {
     keptPart = part
   }, [part])
-  if (!QUELLEN_HERE) return <LesenLibrary />
+  // A series of the library, opened from a kept title of the same name: by the way the search over everything takes.
+  const openSeries = (title: string) => {
+    wantLesen({ title })
+    setPart('library')
+  }
   return (
     <div className="flex flex-col gap-[24px]">
-      <nav aria-label="Lesen: Ansicht" data-lesen-switch className="-mb-[4px] flex flex-wrap gap-[6px]">
+      {quellen ? <nav aria-label="Lesen: Ansicht" data-lesen-switch className="-mb-[4px] flex flex-wrap gap-[6px]">
         {(
           [
             ['library', 'Bibliothek'],
@@ -171,16 +134,17 @@ export function LesenPanel() {
             {label}
           </button>
         ))}
-      </nav>
-      {part === 'library' ? (
+      </nav> : null}
+      {part === 'library' || !quellen ? (
         <LesenLibrary
           phoneAsk={phoneAsk}
-          onBook={(book) => {
+          onQuellen={() => setPart('quellen')}
+          onBook={!QUELLEN_HERE ? undefined : (book) => {
             // A kept title from „Quellen“: its page there, read from the source.
             requestBook(book)
             setPart('quellen')
           }}
-          onMigrate={(series, stands) => {
+          onMigrate={!QUELLEN_HERE ? undefined : (series, stands) => {
             // „Migrieren …“ on a series: Quellen opens with a search for it, and what was read goes along by number.
             requestMigrate({
               title: series.title,
@@ -189,8 +153,10 @@ export function LesenPanel() {
             setPart('quellen')
           }}
         />
+      ) : QUELLEN_HERE ? (
+        <QuellenView waiting={<Loading className="py-[8px]">Quellen werden geladen …</Loading>} onLibrary={() => (setPhoneAsk((n) => n + 1), setPart('library'))} onSeries={openSeries} />
       ) : (
-        <QuellenView waiting={<Loading className="py-[8px]">Quellen werden geladen …</Loading>} onLibrary={() => (setPhoneAsk((n) => n + 1), setPart('library'))} />
+        <QuellenLite waiting={<Loading className="py-[8px]">Gemerktes wird geladen …</Loading>} onLibrary={openSeries} />
       )}
     </div>
   )
@@ -200,11 +166,14 @@ function LesenLibrary({
   phoneAsk = 0,
   onMigrate,
   onBook,
+  onQuellen,
 }: {
   phoneAsk?: number
   onMigrate?: (series: Series, stands: Record<string, ReadStand>) => void
   /** Android app (1.2.20): titles kept in „Quellen“ stand in the library too; a tap opens them there. */
   onBook?: (book: QBook) => void
+  /** Shows „Quellen“, where what was copied from Comick stands. */
+  onQuellen?: () => void
 }) {
   const [root, setRoot] = useState<MangaRoot | null>(() => kept.root)
   /** Where the library was read from: this device or Drive. */
@@ -216,7 +185,7 @@ function LesenLibrary({
   const [remembered, setRemembered] = useState<DirectoryHandle | null>(null)
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
-  const [pendingOpen, setPendingOpen] = useState<OpenLesenRequest | null>(() => readOpenLesenSession())
+  const [pendingOpen, setPendingOpen] = useState<OpenLesenRequest | null>(lesenAsked)
   useEffect(() => {
     kept.root = root
     kept.source = source
@@ -239,8 +208,9 @@ function LesenLibrary({
   const [starting, setStarting] = useState(true)
   const prefsMap = useSeriesPrefs((state) => state.map)
   const comickOn = useComick((state) => comickConnected(state.settings) && state.settings.autoAdd)
+  const comickLinked = useComick((state) => comickConnected(state.settings))
   const comickSync = useComick((state) => state.sync)
-  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | 'new' | 'archive' | null>(null)
+  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | 'new' | 'archive' | 'copy' | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const changeView = (next: Partial<LibraryView>) => {
     const merged = { ...view, ...next }
@@ -620,19 +590,15 @@ function LesenLibrary({
     return () => window.removeEventListener(OPEN_NEW_EVENT, take)
   }, [])
 
-  // Global search integration: consume any queued `sondra:open-lesen` entry on mount and listen to `sondra:lesen-open`.
+  // A series asked for from elsewhere (`lib/openPart.ts`), before this was mounted or while it is.
   useEffect(() => {
-    if (peekOpenLesenSession()) {
-      const queued = consumeOpenLesenSession()
-      if (queued) {
-        restoring.current = null
-        setPendingOpen((current) => current ?? queued)
-      }
+    const queued = takeLesen()
+    if (queued) {
+      restoring.current = null
+      setPendingOpen((current) => current ?? queued)
     }
-    const onOpenEvent = (event: Event) => {
-      const fromSession = consumeOpenLesenSession()
-      const detail = event instanceof CustomEvent ? parseOpenLesen(event.detail) : null
-      const next = detail ?? fromSession
+    const onOpenEvent = () => {
+      const next = takeLesen()
       if (!next) return
       restoring.current = null
       setPendingOpen(next)
@@ -642,7 +608,7 @@ function LesenLibrary({
   }, [])
   useEffect(() => {
     if (!library) return
-    const target = pendingOpen ?? consumeOpenLesenSession()
+    const target = pendingOpen ?? takeLesen()
     if (!target) return
     const match =
       (target.seriesId ? library.series.find((series) => series.id === target.seriesId) : undefined) ??
@@ -771,14 +737,137 @@ function LesenLibrary({
   const pick = useBulkPick(openId || reading ? [] : order)
   const chosenSeries = all.filter((series) => pick.chosen.has(series.id))
   const chosenTags = [...new Set(chosenSeries.flatMap((series) => prefsOf(series).tags ?? []))].sort((a, b) => a.localeCompare(b, 'de'))
-  const changeChosen = (patch: Parameters<typeof setManySeriesPrefs>[1], comick = false) => {
+  const [covering, setCovering] = useState<CoverJob[] | null>(null)
+  const [coversDone, setCoversDone] = useState<BulkDone | null>(null)
+  /** A series as „Cover holen …“ takes it: a cover beside its chapters is not one of its own. */
+  const coverJobOf = (series: Series): CoverJob => ({
+    id: series.id,
+    subject: { of: 'lesen', title: series.title, name: prefsOf(series).name, kind: prefsOf(series).kind },
+    before: prefsOf(series).cover,
+    frame: prefsOf(series).coverFrame,
+    put: (cover, coverFrame) => setSeriesPrefs(series.title, { cover, coverFrame }),
+  })
+  /** Changes what is chosen and says so; the way back sets the changed fields as they were. `comick`: state and stars go there too. */
+  const changeChosen = (change: (prefs: SeriesPrefs) => Partial<SeriesPrefs> | null, said: (count: string) => string, comick = false): BulkDone => {
+    const back = new Map<string, Partial<SeriesPrefs>>()
+    const picked = chosenSeries
+    // State and stars go to Comick through its own queue (55 a minute).
+    const tell = () => {
+      if (comick) for (const series of picked) if (back.has(series.title)) pushComickMeta(series, readStands())
+    }
     setManySeriesPrefs(
-      chosenSeries.map((series) => series.title),
-      patch,
+      picked.map((series) => series.title),
+      (prefs, title) => {
+        const patch = change(prefs)
+        if (patch) back.set(title, Object.fromEntries(Object.keys(patch).map((key) => [key, prefs[key as keyof SeriesPrefs]])) as Partial<SeriesPrefs>)
+        return patch
+      },
     )
-    // State and stars go to Comick too, through its own queue (55 a minute).
-    if (comick) for (const series of chosenSeries) pushComickMeta(series, readStands())
+    tell()
+    if (back.size === 0) return { said: 'Daran war nichts zu ändern.' }
+    return {
+      said: said(countOf(back.size, 'Eine Serie', 'Serien')),
+      undo: () => {
+        setManySeriesPrefs([...back.keys()], (_prefs, title) => back.get(title) ?? null)
+        tell()
+      },
+    }
   }
+  const profileAction = useProfileAction(
+    'lesen',
+    chosenSeries.map((series) => seriesKey(series.title)),
+  )
+  const fromArchive = view.filter === 'archive'
+  const bulkActions: BulkAction[] = [
+    stateAction<ReadStatus | '-'>([...READ_STATUS_OPTIONS, { value: '-', label: 'Sondra raten lassen' }], (status, label) =>
+      changeChosen(
+        (prefs) => {
+          const next = status === '-' ? undefined : status
+          return prefs.status === next ? null : { status: next }
+        },
+        (count) => (status === '-' ? `${count}: Sondra rät den Stand.` : `${count}: ${label}.`),
+        true,
+      ),
+    ),
+    starsAction((stars) => changeChosen(() => ({ rating: stars || undefined }), (count) => (stars ? `${count}: ${stars === 1 ? 'ein Stern' : `${stars} Sterne`}.` : `${count} ohne Bewertung.`), true)),
+    {
+      id: 'read',
+      label: 'Gelesen',
+      title: 'Kapitel als gelesen markieren',
+      glyph: BULK_GLYPHS.seen,
+      panel: (done) => (
+        <BulkChoices
+          options={[
+            { value: 'read', label: 'Alle Kapitel gelesen' },
+            { value: 'unread', label: 'Alle Kapitel ungelesen' },
+          ]}
+          onPick={(value) => {
+            const read = value === 'read'
+            const marked = markMany(chosenSeries, read)
+            if (read) chosenSeries.forEach(reportMarked)
+            setStands(readStands())
+            done({
+              said: marked.count === 0 ? 'Daran war nichts zu ändern.' : `${countOf(marked.count, 'Ein Kapitel', 'Kapitel')} als ${read ? 'gelesen' : 'ungelesen'} markiert.`,
+              undo: marked.count === 0 ? undefined : () => (marked.undo(), setStands(readStands())),
+            })
+          }}
+        />
+      ),
+    },
+    tagAction({
+      have: chosenTags,
+      known: tags,
+      onTag: (tag, on) =>
+        changeChosen(
+          (prefs) => {
+            const have = prefs.tags ?? []
+            const has = have.some((entry) => entry.toLowerCase() === tag.toLowerCase())
+            if (on === has) return null
+            return { tags: on ? [...have, tag] : have.filter((entry) => entry.toLowerCase() !== tag.toLowerCase()) }
+          },
+          (count) => `${count} ${on ? 'mit' : 'ohne'} #${tag}.`,
+        ),
+    }),
+    { id: 'cover', label: 'Cover', title: 'Cover holen …', glyph: BULK_GLYPHS.cover, run: () => setCovering(chosenSeries.map(coverJobOf)) },
+    {
+      id: 'kind',
+      label: 'Art',
+      title: 'Art setzen',
+      glyph: BULK_GLYPHS.kind,
+      panel: (done) => (
+        <div className="flex flex-col gap-[12px]">
+          <p className="m-0 max-w-[62ch] text-small text-prose">Die Art sagt, wie eine Serie gelesen wird: Manga von rechts, Manhwa als Streifen, Comic von links.</p>
+          <BulkChoices
+            options={(Object.keys(KIND_LABEL) as SeriesKind[]).map((kind) => ({ value: kind, label: KIND_LABEL[kind] }))}
+            onPick={(kind) => done(changeChosen((prefs) => (prefs.kind === kind ? null : { kind }), (count) => `${count}: ${KIND_LABEL[kind]}.`))}
+          />
+        </div>
+      ),
+    },
+    {
+      id: 'archive',
+      label: fromArchive ? 'Zurückholen' : 'Archiv',
+      title: fromArchive ? 'Aus dem Archiv holen' : 'Archivieren',
+      glyph: BULK_GLYPHS.archive,
+      run: () => changeChosen(() => ({ archive: { state: fromArchive ? 'out' : 'in', at: Date.now() } }), (count) => `${count} ${fromArchive ? 'aus dem Archiv geholt' : 'archiviert'}.`),
+    },
+    ...(comickLinked
+      ? [
+          {
+            id: 'comick',
+            label: 'Comick',
+            title: 'Mit Comick abgleichen',
+            glyph: BULK_GLYPHS.sync,
+            run: () => {
+              void syncComickLibrary(chosenSeries, readStands(), { force: true }).then(() => setStands(readStands()))
+              return { said: `${countOf(chosenSeries.length, 'Eine Serie wird', 'Serien werden')} mit Comick abgeglichen — wie es steht, sagt „Comick …“ unter „Mehr“.` }
+            },
+          },
+        ]
+      : []),
+    lockAction((locked) => changeChosen(() => ({ locked: locked || undefined }), (count) => `${count} ${locked ? 'einzeln gesperrt' : 'nicht mehr einzeln gesperrt'}.`)),
+    ...(profileAction ? [profileAction] : []),
+  ]
   const chaptersRead = all.reduce((sum, series) => sum + (series.chapters.length - unreadCount(series, stands)), 0)
   const unreadTotal = all.reduce((sum, series) => sum + unreadCount(series, stands), 0)
   // „Neue Kapitel“: what is still unread of the list, for series that count (`onlyFollowed`).
@@ -952,6 +1041,7 @@ function LesenLibrary({
                       <MenuItem onClick={() => setDialog('dice')}>Zufällige Serie würfeln</MenuItem>
                       <MenuItem onClick={() => setDialog('stats')}>Statistiken</MenuItem>
                       <MenuItem onClick={() => setDialog('backup')}>Sicherung …</MenuItem>
+                      <MenuItem onClick={() => setCovering(all.map(coverJobOf))}>Cover holen …</MenuItem>
                       {library.series.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}
                     </>
                   ) : null}
@@ -962,6 +1052,7 @@ function LesenLibrary({
                     {readConfigured ? <MenuItem onClick={() => setDialog('drive')}>Anderer Ordner in Google Drive …</MenuItem> : null}
                     {root && library ? <MenuItem onClick={() => setDialog('mihon')}>Aus Mihon übernehmen …</MenuItem> : null}
                     <MenuItem onClick={() => setDialog('comick')}>Comick …</MenuItem>
+                    <MenuItem onClick={() => setDialog('copy')}>Von Comick kopieren …</MenuItem>
                     <MenuItem onClick={() => setDialog('pin')}>Sperre …</MenuItem>
                     <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
                     <MenuItem onClick={() => setDialog('archive')}>Archiv …</MenuItem>
@@ -1036,6 +1127,9 @@ function LesenLibrary({
                       Anderer Ordner in Google Drive …
                     </Button>
                   ) : null}
+                  <Button variant="quiet" onClick={() => setDialog('copy')}>
+                    Von Comick kopieren …
+                  </Button>
                 </div>
                 <p className="text-micro leading-[1.5] text-prose">Auch Bücher: .epub ohne Kopierschutz. CB7 und 7z liest Sondra noch nicht.</p>
             </EmptyState>
@@ -1104,6 +1198,7 @@ function LesenLibrary({
                         ) : null}
                       </MoreMenu>
                     ) : null}
+                    {all.length > 1 ? <PickButton pick={pick} /> : null}
                     {all.length > 1 ? <ViewChoice value={view.layout} onChange={(layout) => changeView({ layout })} /> : null}
                   </div>
                 </div>
@@ -1199,62 +1294,7 @@ function LesenLibrary({
                 )
               )}
               </div>
-              <BulkDock<ReadStatus | '-'>
-                pick={pick}
-                total={order.length}
-                statuses={[...READ_STATUS_OPTIONS, { value: '-', label: 'Sondra raten lassen' }]}
-                onStatus={(status) => changeChosen(() => ({ status: status === null || status === '-' ? undefined : status }), true)}
-                onRating={(rating) => changeChosen(() => ({ rating: rating || undefined }), true)}
-                tags={chosenTags}
-                onTag={(tag, on) =>
-                  changeChosen((prefs) => {
-                    const have = prefs.tags ?? []
-                    const has = have.some((entry) => entry.toLowerCase() === tag.toLowerCase())
-                    if (on === has) return null
-                    return { tags: on ? [...have, tag] : have.filter((entry) => entry.toLowerCase() !== tag.toLowerCase()) }
-                  })
-                }
-                extra={
-                  <>
-                    <Button size="sm" variant="quiet" disabled={pick.chosen.size === 0} onClick={() => changeChosen(() => ({ archive: { state: view.filter === 'archive' ? 'out' : 'in', at: Date.now() } }))}>
-                      {view.filter === 'archive' ? 'Aus dem Archiv holen' : 'Archivieren'}
-                    </Button>
-                    <LockBulk disabled={pick.chosen.size === 0} onLock={(locked) => changeChosen(() => ({ locked }))} />
-                    <ProfileBulk part="lesen" hide ids={(fullLibrary?.series ?? []).filter((series) => pick.chosen.has(series.id)).map((series) => seriesKey(series.title))} />
-                    <Select
-                      aria-label="Art der ausgewählten setzen"
-                      value=""
-                      disabled={pick.chosen.size === 0}
-                      onChange={(event) => event.target.value && changeChosen(() => ({ kind: event.target.value as SeriesKind }))}
-                      className="w-auto! py-[7px] text-small"
-                    >
-                      <option value="">Art …</option>
-                      {(Object.keys(KIND_LABEL) as SeriesKind[]).map((kind) => (
-                        <option key={kind} value={kind}>
-                          {KIND_LABEL[kind]}
-                        </option>
-                      ))}
-                    </Select>
-                    <Select
-                      aria-label="Kapitel der ausgewählten markieren"
-                      value=""
-                      disabled={pick.chosen.size === 0}
-                      onChange={(event) => {
-                        const read = event.target.value === 'read'
-                        if (!event.target.value) return
-                        markMany(chosenSeries, read)
-                        if (read) chosenSeries.forEach(reportMarked)
-                        setStands(readStands())
-                      }}
-                      className="w-auto! py-[7px] text-small"
-                    >
-                      <option value="">Kapitel …</option>
-                      <option value="read">Alle als gelesen markieren</option>
-                      <option value="unread">Alle als ungelesen markieren</option>
-                    </Select>
-                  </>
-                }
-              />
+              <BulkDock pick={pick} total={order.length} label="Ausgewählte Serien" actions={bulkActions} news={coversDone} />
               {library.unsupported > 0 ? (
                 <p className="m-0 text-small text-muted">
                   {library.unsupported} {library.unsupported === 1 ? 'Datei' : 'Dateien'} (CB7, 7z) liest Sondra noch nicht.
@@ -1270,6 +1310,7 @@ function LesenLibrary({
         </>
       )}
 
+      {covering ? <CoverRunDialog of="lesen" jobs={covering} onClose={() => setCovering(null)} onDone={setCoversDone} /> : null}
       <Dialog open={dialog === 'drive'} onClose={() => setDialog(null)} title="Aus Google Drive lesen" size="md">
         {dialog === 'drive' ? (
           <DriveSource
@@ -1338,8 +1379,9 @@ function LesenLibrary({
           />
         ) : null}
       </Dialog>
+      {dialog === 'copy' ? <ComickLibraryDialog onClose={() => setDialog(null)} onQuellen={() => (setDialog(null), onQuellen?.())} /> : null}
       <Dialog open={dialog === 'comick'} onClose={() => setDialog(null)} title="Comick" size="md">
-        {dialog === 'comick' ? <ComickAccount onSync={library ? () => void syncComickLibrary(library.series, readStands(), { force: true }) : undefined} /> : null}
+        {dialog === 'comick' ? <ComickAccount onCopy={() => setDialog('copy')} onSync={library ? () => void syncComickLibrary(library.series, readStands(), { force: true }) : undefined} /> : null}
       </Dialog>
     </div>
   )

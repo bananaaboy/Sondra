@@ -13,6 +13,7 @@ import { AREA_WORDS } from '../lib/vaultAreas'
 import { haptic } from '../lib/haptics'
 import { SecretEntry } from './SecretEntry'
 import { MenuItem } from './MerkParts'
+import { BULK_GLYPHS, BulkChoices, type BulkAction, type BulkDone } from './BulkEdit'
 import { openSettings } from './Settings'
 import { Button, Dialog } from './ui/primitives'
 import { later } from '../lib/later'
@@ -193,29 +194,28 @@ export function LockItem({ locked, onChange }: { locked: boolean; onChange: (loc
   )
 }
 
-/** The same for many at once, in the bar of `BulkEdit`. */
-export function LockBulk({ disabled, onLock }: { disabled: boolean; onLock: (locked: boolean) => void }) {
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="quiet"
-        disabled={disabled}
-        onClick={() => {
-          if (!vaultSet()) return setLockFirst()
-          onLock(true)
-          closePrivate()
-        }}
-      >
-        Einzeln sperren
-      </Button>
-      {vaultSet() ? (
-        <Button size="sm" variant="quiet" disabled={disabled} onClick={() => onLock(false)}>
-          Nicht mehr sperren
-        </Button>
-      ) : null}
-    </>
-  )
+/** The same for many at once, in the dock of `BulkEdit`; `onLock` answers what it did. */
+export function lockAction(onLock: (locked: boolean) => BulkDone | null | void): BulkAction {
+  const base = { id: 'lock', label: 'Sperren', title: 'Einzeln sperren', glyph: BULK_GLYPHS.lock }
+  if (!vaultSet()) return { ...base, run: () => setLockFirst() }
+  return {
+    ...base,
+    panel: (done) => (
+      <div className="flex flex-col gap-[12px]">
+        <p className="m-0 max-w-[62ch] text-small text-prose">Einzeln Gesperrtes fragt noch einmal nach der Sperre, auch wenn alles andere offen ist. Es verschwindet sofort aus der Liste.</p>
+        <BulkChoices
+          options={[
+            { value: 'on', label: 'Einzeln sperren', shape: 'squircle' },
+            { value: 'off', label: 'Nicht mehr einzeln sperren', shape: 'clover' },
+          ]}
+          onPick={(value) => {
+            done(onLock(value === 'on'))
+            if (value === 'on') closePrivate()
+          }}
+        />
+      </div>
+    ),
+  }
 }
 
 export function LockGlyph({ label, className = 'size-[13px]' }: { label: string; className?: string }) {

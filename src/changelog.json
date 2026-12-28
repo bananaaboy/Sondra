@@ -2,6 +2,21 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.17",
+      "date": "2026-12-28",
+      "items": [
+        "Cover suchen: Beim Bearbeiten einer Serie holen Sie das Cover jetzt von dort, womit Sondra verbunden ist. In „Lesen“ aus Comick und, in der Android-App, aus Ihren Quellen, in „Serien“ von der Seite der Serie, überall auch von AniList.",
+        "Viele Cover auf einmal: „Cover holen …“ unter „Mehr“ oder in der Auswahl. Genommen wird nur ein Titel mit genau demselben Namen, eigene Cover bleiben, und „Rückgängig“ stellt alles wieder her.",
+        "Cover liegen jetzt klein in Ihrem Google Drive, im Ordner „Sondra/Cover“. Ihre anderen Geräte nehmen sie von dort, auch wenn die ursprüngliche Seite das Bild nicht mehr hat. Gilt Ihre Sperre auf allen Geräten, liegen sie dort verschlüsselt.",
+        "Von Comick kopieren: Alles, was Sie bei Comick gespeichert haben, kommt mit Titel, Cover, Stand, Sternen und Kapitel zu Sondra und steht unter „Lesen“ → „Quellen“. In der Android-App verbinden Sie die Titel danach mit einer Quelle und lesen dort weiter. Bei Comick ändert sich nichts.",
+        "Gemerkte Titel sind jetzt auf allen Geräten dieselben. „Quellen“ gibt es deshalb auch auf der Website und in der Windows-App, zum Wiederfinden und Ordnen.",
+        "Mehrere auswählen ist neu gemacht: „Auswählen“ steht über jeder Liste, auf dem Handy genügt langes Drücken. Die Leiste unten zeigt alle Handlungen als Knöpfe, sagt danach, was geschah, und hat „Rückgängig“. Neu dabei: Cover holen, Teilen, Archivieren, Gesehen, Art, Comick, Sperren und „Umkehren“.",
+        "Galerie: Bilder öffnen sich in einem neuen Betrachter mit Bildstreifen, grossen Knöpfen und Wischen. „Als Cover verwenden“, „Verschieben“, „Infos“, „Neuer Ordner“ und „Text aus dem Bild“ haben das neue Design und passen auf jedes Handy, auch quer.",
+        "Galerie: Auch in der Auswahl gibt es jetzt Favorit, Bearbeiten und „Ort weg“ für viele Bilder zugleich. Verschieben lässt sich zurücknehmen.",
+        "Galerie: Wer auf einem langsamen Gerät gleich nach dem Öffnen Bilder hinzufügte, sah sie nicht ankommen. Jetzt landen sie immer im Ordner."
+      ]
+    },
+    {
       "version": "1.3.16",
       "date": "2026-12-27",
       "items": [

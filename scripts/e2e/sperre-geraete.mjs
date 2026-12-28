@@ -12,17 +12,30 @@ import { BASE, OUT, check, create as createInDrive, drive as fakeDrive, files as
 const browser = await launch()
 const errors = []
 
+// A cover from another address (1.3.17): kept small in „Sondra/Cover“, readable without the lock and sealed with it.
+const COVER = 'https://bilder.beispiel.test/titel-laptop.png'
+const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAADwAAABaCAIAAABrM6JiAAAAXklEQVR42u3OAQkAAAgDsMcxk0mMbwtBGCzAUtPvRFpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlr62gJeWpqd5mTFhwAAAABJRU5ErkJggg==', 'base64')
+const askedHost = []
+const covers = () => {
+  const folder = [...driveFiles.values()].find((file) => file.name === 'Cover' && file.bytes === null)
+  return folder ? [...driveFiles.values()].filter((file) => file.parents?.includes(folder.id) && !file.trashed) : []
+}
+
 async function device(title, before = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
   await context.route('https://www.googleapis.com/**', fakeDrive)
-  await context.addInitScript(([title, before]) => {
+  await context.route('https://bilder.beispiel.test/**', (route) => {
+    askedHost.push(title)
+    return route.fulfill({ body: PICTURE, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } })
+  })
+  await context.addInitScript(([title, before, cover]) => {
     if (localStorage.getItem('e2e:prepared')) return
     localStorage.setItem('e2e:prepared', '1')
     for (const [key, value] of Object.entries(before)) localStorage.setItem(key, value)
     localStorage.setItem('sondra:drive', JSON.stringify({ linked: true, email: 'test@example.com', merkliste: true, lesen: true }))
     localStorage.setItem('sondra:drive:token', JSON.stringify({ token: 'tok', expiresAt: Date.now() + 3600_000 }))
-    localStorage.setItem('sondra:saved_links', JSON.stringify([{ id: `m-${title}`, title, url: '', updatedAt: Date.now() }]))
-  }, [title, before])
+    localStorage.setItem('sondra:saved_links', JSON.stringify([{ id: `m-${title}`, title, url: '', updatedAt: Date.now(), ...(title === 'Titel Laptop' ? { cover } : {}) }]))
+  }, [title, before, COVER])
   const page = await context.newPage()
   page.on('pageerror', (e) => {
     if (!harmless(e)) errors.push(`${title}: ${String(e)}`)
@@ -63,6 +76,7 @@ const unlockWith = async (who, digits) => {
 const laptop = await device('Titel Laptop')
 await laptop.page.locator('[role="tabpanel"]').getByText('Titel Laptop').first().waitFor({ timeout: 15_000 })
 check('Ohne Sperre für alle Geräte liegt die Merkliste in Drive wie bisher', await until(() => inDrive('Titel Laptop').length === 1), String(lists().map((file) => file.name)))
+check('… und sein Cover als Bild, unter einem Namen, der nichts verrät', await until(() => covers().length === 1 && /^[0-9a-f]{40}\.(jpg|png|webp)$/.test(covers()[0].name), 30_000), covers().map((file) => file.name).join())
 // Beside it, what an old version left there as JSON.
 createInDrive({ name: 'Sondra-Merkliste.json', mimeType: 'application/json', parents: lists()[0].parents }, Buffer.from(JSON.stringify([{ id: 'alt', title: 'Titel Laptop', updatedAt: 1 }])))
 await openPin(laptop)
@@ -81,6 +95,9 @@ check('… und der Satz dazu steht auf panel-cool', (await laptop.sheet.locator(
 check('… und die Listen in Drive sind sofort verschlüsselt', await until(() => sealed().includes('Sondra-Merkliste.sqlite') && inDrive('Titel Laptop').length === 0), `verschlüsselt: ${sealed()} · lesbar: ${inDrive('Titel Laptop')}`)
 check('… auch was eine alte Fassung lesbar danebenlegte, liegt dort nicht mehr', !lists().some((file) => file.name === 'Sondra-Merkliste.json'))
 await laptop.page.screenshot({ path: `${OUT}pin-ueberall.png` })
+await laptop.sheet.locator('[data-settings-nav="drive"]').click()
+await laptop.sheet.locator('[data-cover-store]').getByRole('button', { name: 'Jetzt ablegen' }).click()
+check('… das Cover ebenso: versiegelt, das lesbare im Papierkorb', await until(() => covers().length === 1 && /^[0-9a-f]{16}-[0-9a-f]{40}\.sondra$/.test(covers()[0].name) && covers()[0].bytes.subarray(0, 12).toString('latin1') === 'SondraDrive1'), covers().map((file) => file.name).join())
 await laptop.page.keyboard.press('Escape')
 
 /* -- Phone: offered, taken with the PIN ---------------------------------------------------------------------------- */
@@ -106,6 +123,7 @@ const raw = await phone.page.evaluate(() => [localStorage['sondra:saved_links'],
 check('Übernommen: die Merkliste des Handys liegt jetzt versiegelt, der PIN gilt als „überall“', !String(raw[0]).includes('Titel Handy') && JSON.parse(raw[1]).shared?.at > 0, String(raw[0]).slice(0, 40))
 await phone.page.waitForFunction(() => (localStorage.getItem('sondra:saved_links') ?? '').includes('Titel Laptop'), null, { timeout: 20_000 }).catch(() => undefined)
 check('… und seither gleichen sich beide ab, in Drive bleibt alles verschlüsselt', (await phone.page.evaluate(() => localStorage.getItem('sondra:saved_links').includes('Titel Laptop'))) && inDrive('Titel').length === 0 && sealed().includes('Sondra-Merkliste.sqlite'), `lesbar: ${inDrive('Titel')}`)
+check('… das Cover des Laptops kommt aus Drive, sein Anbieter wird vom Handy aus nie gefragt', await phone.page.evaluate(() => [...document.querySelectorAll('[role="tabpanel"] canvas')].some((canvas) => canvas.width > 40)) && !askedHost.includes('Titel Handy'), askedHost.join())
 await phone.sheet.locator('[data-settings-nav="geraete"]').click()
 await phone.sheet.locator('[data-device-self]').waitFor({ timeout: 10_000 }).catch(() => undefined)
 check('„Geräte“ nennt den PIN dieses Geräts', (await phone.sheet.locator('[data-device-self]').getByText('PIN des Kontos').count()) === 1)

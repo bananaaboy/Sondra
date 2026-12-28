@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { CoverStoreLine } from './CoverStoreLine'
 import { formatBytes } from '../lib/format'
 import {
   cancelDriveSignIn,
@@ -680,9 +681,16 @@ function DriveDialog({ onClose }: { onClose: () => void }) {
                   label="„Lesen“ über Drive abgleichen"
                   checked={drive.settings.lesen}
                   onChange={(next) => setDriveSetting({ lesen: next })}
-                  hint="Gelesenes, Bewertungen, Notizen, Cover und die Einstellungen jeder Serie sind auf jedem Gerät mit diesem Google-Konto gleich — wie Ihre Serien. Sie liegen als Sondra-Lesen.json im Ordner Lesen; die Seiten der Kapitel bleiben, wo sie sind."
+                  hint="Gelesenes, Bewertungen, Notizen, Cover und die Einstellungen jeder Serie sind auf jedem Gerät mit diesem Google-Konto gleich — wie Ihre Serien. Sie liegen in derselben Datei wie Ihre Serien; die Seiten der Kapitel bleiben, wo sie sind."
                 />
                 {drive.settings.lesen ? <LesenSyncLine onSync={() => void act('lesen', async () => (await import('../lib/lesenDrive')).syncLesenNow((await import('../lib/lesenDriveIo')).driveIo))} /> : null}
+                <Toggle
+                  label="Cover in Drive ablegen"
+                  checked={drive.settings.cover}
+                  onChange={(next) => setDriveSetting({ cover: next })}
+                  hint="Cover, die Sie bei Comick, AniList oder einer Quelle gewählt haben, liegen klein im Ordner „Cover“ — ohne Titel im Dateinamen, und verschlüsselt, wenn Ihre Sperre auf allen Geräten gilt. Jedes Gerät zeigt sie von dort, auch wenn die Seite sie nicht mehr hergibt."
+                />
+                <CoverStoreLine className="pl-[40px]" />
                 <Toggle
                   label="Kalender über Drive abgleichen"
                   checked={drive.settings.kalender}

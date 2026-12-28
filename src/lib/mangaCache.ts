@@ -301,6 +301,19 @@ export function cover(key: string, load: () => Promise<Blob>): Promise<string | 
   return pending
 }
 
+/**
+ * The small picture itself, for the copy in Drive (`coverStore.ts`): the one kept here, else made from `load` and kept.
+ * Nothing is shown, so nothing stays in memory.
+ */
+export async function smallCover(key: string, load: () => Promise<Blob>): Promise<Blob> {
+  const kept = await get<Blob>(COVERS, key)
+  if (kept) return kept
+  const small = await shrink(await load())
+  await put(COVERS, key, small)
+  void trimCovers()
+  return small
+}
+
 let trimming = false
 async function trimCovers(): Promise<void> {
   if (trimming) return

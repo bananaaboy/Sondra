@@ -33,3 +33,26 @@ export function openPart(slug: string, part: string): void {
     window.dispatchEvent(new Event(OPEN_NEW_EVENT))
   }
 }
+
+/** Told on `window` when a series is asked for while „Lesen“ stands (the same name as in `globalSearch.ts`). */
+export const OPEN_LESEN_EVENT = 'sondra:lesen-open'
+export interface OpenLesenRequest {
+  title?: string
+  seriesId?: string
+}
+/**
+ * A series of „Lesen“ asked for from elsewhere — the search over everything, a kept title —, taken when the library
+ * stands. Only in memory: until 1.3.16 it went through `sessionStorage`, which the browser writes to its disk as it is.
+ */
+let lesenWanted: OpenLesenRequest | null = null
+export function wantLesen(request: OpenLesenRequest): void {
+  const title = request.title?.trim() || undefined
+  const seriesId = request.seriesId?.trim() || undefined
+  lesenWanted = title || seriesId ? { title, seriesId } : null
+}
+export const lesenAsked = (): OpenLesenRequest | null => lesenWanted
+export function takeLesen(): OpenLesenRequest | null {
+  const wanted = lesenWanted
+  lesenWanted = null
+  return wanted
+}

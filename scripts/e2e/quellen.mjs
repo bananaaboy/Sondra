@@ -634,8 +634,8 @@ const setUp = async (options) => {
   await page.getByRole('button', { name: 'Kapitel auswählen' }).click()
   await panel.locator('[data-chapter="Kapitel 3"] [data-read-chapter]').click()
   await panel.locator('[data-bulk-dock]').getByRole('button', { name: 'Bis hier gelesen' }).click()
-  check('Ein Kapitel ausgewählt: „Bis hier gelesen“ markiert alle drei', (await readRows()) === 'Kapitel 1|Kapitel 2|Kapitel 3' && (await panel.locator('[data-bulk-dock]').count()) === 0, await readRows())
-  await panel.locator('[data-marked]').getByRole('button', { name: 'Rückgängig' }).click()
+  check('Ein Kapitel ausgewählt: „Bis hier gelesen“ markiert alle drei', (await readRows()) === 'Kapitel 1|Kapitel 2|Kapitel 3' && (await panel.locator('[data-chosen]').count()) === 0, await readRows())
+  await panel.locator('[data-bulk-said]').getByRole('button', { name: 'Rückgängig' }).click()
   await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('button', { name: 'Tracking (Comick) …' }).click()
   check('„Tracking“ gibt es auch in „Quellen“ (ohne Anmeldung führt es zu ihr)', /Melden Sie sich bei Comick an/.test((await page.locator('dialog[open]').textContent()) ?? ''))
@@ -1212,7 +1212,7 @@ for (const version of [undefined, '1.2.16']) {
   await row(2).locator('button').first().click()
   const dock = panel.locator('[data-bulk-dock]')
   check('Zwei gewählt, der Leser blieb zu', (await dock.getByText('2 ausgewählt').count()) === 1 && (await page.locator('img[data-shot]').count()) === 0)
-  await dock.locator('[data-bulk-delete]').click()
+  await dock.locator('[data-bulk="delete"]').click()
   await dialog.waitFor({ timeout: 5_000 })
   check('Der Dialog für zwei: nur das Handy, nichts in Drive', (await dialog.getByText('Vom Handy (2 Kapitel)').count()) === 1 && (await dialog.getByText(/Aus Google Drive/).count()) === 0)
   await dialog.locator('[data-quellen-loeschen-ja]').click()
@@ -1434,7 +1434,7 @@ for (const version of [undefined, '1.2.16']) {
   await context.close()
 }
 
-/* -- The website without the app: no „Quellen“ ---------------------------------------------------- */
+/* -- The website without the app: „Quellen“ only holds what was kept (1.3.17), nothing runs there --------------- */
 {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
   const page = await context.newPage()
@@ -1445,8 +1445,21 @@ for (const version of [undefined, '1.2.16']) {
   await context.addInitScript(() => localStorage.setItem('sondra:lesen:quellen', JSON.stringify([{ source: 'ext.de.beispiel.de', sourceName: 'Beispielquelle (DE)', lang: 'de', url: '/m/1', title: 'Sternenpfad', thumbnail: null, added: 1, chapters: 2, checked: 1 }])))
   await page.goto(`${BASE}#lesen`)
   await page.locator('[role="tabpanel"]').getByRole('heading', { name: 'Lesen' }).waitFor({ timeout: 15_000 })
-  check('Auf der Website: kein Umschalter, keine Quellen', (await page.locator('[data-lesen-switch]').count()) === 0)
-  check('… und gemerkte Titel stehen nicht in der Bibliothek', (await page.locator('[data-lesen-gemerkt]').count()) === 0)
+  check('Auf der Website stehen gemerkte Titel nicht in der Bibliothek', (await page.locator('[data-lesen-gemerkt]').count()) === 0)
+  await page.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  await page.locator('[data-book="Sternenpfad"]').waitFor({ timeout: 10_000 })
+  check('… aber unter „Quellen“, ohne Erweiterungen und ohne Suche in Quellen', (await page.locator('[data-book]').count()) === 1 && !/Erweiterungen/.test((await page.locator('[role="tabpanel"][aria-label="Lesen"]').textContent()) ?? ''))
+  await page.locator('[data-book="Sternenpfad"]').click()
+  await page.locator('[data-kept-title="Sternenpfad"]').waitFor()
+  check('… die Seite sagt, wo er sich lesen lässt', /Android-App/.test((await page.locator('[data-kept-title]').textContent()) ?? ''), await page.locator('[data-kept-title]').textContent())
+  await context.close()
+}
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+  const page = await context.newPage()
+  await page.goto(`${BASE}#lesen`)
+  await page.locator('[role="tabpanel"]').getByRole('heading', { name: 'Lesen' }).waitFor({ timeout: 15_000 })
+  check('Auf der Website, nichts gemerkt und kein Comick: kein Umschalter', (await page.locator('[data-lesen-switch]').count()) === 0)
   await context.close()
 }
 

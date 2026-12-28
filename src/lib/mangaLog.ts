@@ -10,6 +10,7 @@
  */
 
 import { lesenStep } from './lesenDrive'
+import { BOOKS_GONE_KEY, BOOKS_KEY } from './bookList'
 import { emptyLesen, lesenFromTables, type LesenFile } from './lesenMerge'
 import { buildSondraDb } from './sondraDb'
 import { coerceToSqliteBytes, deserializeSondraSqlite } from './sqlite'
@@ -98,7 +99,7 @@ export interface BackupUndo {
   undo: () => void
 }
 
-const BACKUP_KEYS = ['sondra:lesen:stand', 'sondra:lesen:entfernt', 'sondra:lesen:serien', 'sondra:lesen:einstellungen', 'sondra:comick:links']
+const BACKUP_KEYS = ['sondra:lesen:stand', 'sondra:lesen:entfernt', 'sondra:lesen:serien', 'sondra:lesen:einstellungen', 'sondra:comick:links', BOOKS_KEY, BOOKS_GONE_KEY]
 
 /**
  * Takes a backup file in — the SQLite database, or the JSON file earlier
@@ -147,7 +148,7 @@ export function importBackup(input: string | Uint8Array): BackupUndo {
     series,
     undo: () => {
       // Every key as it was; one that was empty before is empty again.
-      for (const [key, value] of Object.entries(before)) setLesen(key, value ?? '{}')
+      for (const [key, value] of Object.entries(before)) setLesen(key, value ?? (key === BOOKS_KEY ? '[]' : '{}'))
       reloadSeriesPrefs()
     },
   }

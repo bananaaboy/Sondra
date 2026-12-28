@@ -21,6 +21,7 @@ import { create } from 'zustand'
 
 import { lesenStep, localLesen } from './lesenDrive'
 import { emptyLesen, lesenFromTables, lesenToTables, type LesenFile } from './lesenMerge'
+import { BOOKS_GONE_KEY, BOOKS_KEY, readBookList, readGone, travellingBooks } from './bookList'
 import { getLesen, hydrateLesen, LESEN_KEYS, lesenCopies, onLesenChange } from './lesenStore'
 import { reloadSeriesPrefs } from './mangaSeries'
 import { patience, removedText, standsText } from './placesText'
@@ -263,12 +264,16 @@ function fileOfEntries(entries: Record<string, { value: string; at: number }>): 
   const removed = entries['sondra:lesen:entfernt'] ? removedText.read(entries['sondra:lesen:entfernt'].value) : null
   const series = parse('sondra:lesen:serien')
   const links = parse('sondra:comick:links')
-  if (!stands && !removed && !series && !links) return null
+  const books = readBookList(entries[BOOKS_KEY]?.value ?? null)
+  const gone = parse(BOOKS_GONE_KEY)
+  if (!stands && !removed && !series && !links && !gone && books.length === 0) return null
   const file = emptyLesen()
   file.stands = stands ?? {}
   file.removed = removed ?? {}
   file.series = series ?? {}
   file.comickLinks = links ?? {}
+  file.books = travellingBooks(books)
+  file.booksGone = readGone(gone)
   const settings = entries['sondra:lesen:einstellungen']
   if (settings) file.settings = { value: settings.value, at: settings.at }
   return file

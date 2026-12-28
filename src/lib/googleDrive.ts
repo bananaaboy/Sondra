@@ -142,6 +142,8 @@ export interface DriveSettings {
   weiter: boolean
   /** Wrapped's journal, through `Wrapped/Sondra-Tagebuch.json` (1.3.8). */
   tagebuch: boolean
+  /** The covers that have an address, small, in `Cover` (1.3.17, `coverStore.ts`). */
+  cover: boolean
   /** Connected before (the website keeps no token, only the fact). */
   linked: boolean
   email: string
@@ -161,6 +163,7 @@ const DEFAULT_SETTINGS: DriveSettings = {
   kalender: true,
   weiter: true,
   tagebuch: true,
+  cover: true,
   linked: false,
   email: '',
   name: '',
@@ -1284,7 +1287,7 @@ function scheduleMerkliste() {
 }
 
 export function setDriveSetting(
-  patch: Partial<Pick<DriveSettings, 'autoDownloads' | 'merkliste' | 'lesen' | 'kalender' | 'weiter' | 'tagebuch' | 'clientId'>>,
+  patch: Partial<Pick<DriveSettings, 'autoDownloads' | 'merkliste' | 'lesen' | 'kalender' | 'weiter' | 'tagebuch' | 'cover' | 'clientId'>>,
 ): void {
   saveSettings(patch)
   if (patch.merkliste || patch.lesen) void syncMerklisteWithDrive()

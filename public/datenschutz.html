@@ -201,7 +201,23 @@
         <p>
           Fragen Sie bei einer fertigen Serie, ob es eine Fortsetzung gibt, schickt Ihr Browser den Titel an
           AniList (<code>graphql.anilist.co</code>, AniList LLC). AniList sieht dabei Ihre IP-Adresse. Das geschieht nur auf
-          Ihren Klick.
+          Ihren Klick. Dasselbe gilt, wenn Sie bei AniList nach einem Cover suchen.
+        </p>
+        <h3>Cover aus dem Internet</h3>
+        <p>
+          Trägt eine Serie ein Cover mit einer Adresse, holt Ihr Browser das Bild einmal von dort und behält es
+          verschlüsselt auf dem Gerät. Der Anbieter des Bildes sieht dabei Ihre IP-Adresse. Lässt er das Bild von anderen
+          Seiten nicht lesen, holt es stattdessen eine Funktion von Sondra auf dem Server (<code>/api/cover</code>): dann
+          sieht er die Anfrage vom Server und nicht Ihre IP-Adresse. Die Funktion speichert weder Bild noch Adresse, und
+          die Adresse steht nicht im Protokoll des Hostings.
+        </p>
+        <h3>Comick</h3>
+        <p>
+          Verbinden Sie „Lesen“ mit Comick (<code>comick.dev</code>), spricht Ihr Browser oder die App direkt mit Comick,
+          mit Ihrem Konto dort. Comick bekommt die Titel, nach denen gesucht wird, und, solange Sie es nicht abschalten,
+          Ihren Lesestand, Ihren Stand und Ihre Sterne. „Von Comick kopieren“ liest nur: Titel, Cover, Stand, Sterne und
+          bis wohin Sie gelesen haben kommen zu Ihren Daten in Sondra, bei Comick ändert sich nichts. Trennen Sie die
+          Verbindung, löscht Sondra die Anmeldung auf diesem Gerät; Kopiertes bleibt, bis Sie es entfernen.
         </p>
       </section>
 
@@ -294,7 +310,12 @@
             „Lesen“, den Kalender, die Stellen im Player, die Profile und die Angaben für den Jahresrückblick ab.
           </li>
           <li>
-            Gilt Ihre Sperre „auf allen Geräten“, liegen diese Listen in Drive verschlüsselt; öffnen kann sie nur, wer
+            Cover mit einer Adresse legt Sondra klein im Ordner „Sondra/Cover“ ab (eigener Schalter), damit Ihre anderen
+            Geräte sie von dort nehmen, statt den Anbieter noch einmal zu fragen. Der Name der Datei verrät die Serie
+            nicht. Was dreissig Tage lang keine Serie mehr braucht, kommt in den Papierkorb von Drive.
+          </li>
+          <li>
+            Gilt Ihre Sperre „auf allen Geräten“, liegen diese Listen und die Cover in Drive verschlüsselt; öffnen kann sie nur, wer
             Ihre Eingabe kennt. Dafür liegt der Schlüssel, mit Ihrer Eingabe verschlüsselt, im Ordner „Sondra/Sperre“.
             Ohne eine solche Sperre schützt sie dort die Anmeldung bei Google. Filme, Bilder und Projekte, die Sie nach Drive
             schicken, bleiben immer gewöhnliche Dateien.

@@ -6,916 +6,61 @@
  * offered again where the browser can keep a folder (Edge, Chrome, the Windows
  * app), copied in once where it cannot (Firefox, Safari, the Android app).
  *
- * A picture opens in a viewer: through the folder with the arrows, saved to
- * the device or to Drive, moved, deleted — and „Als Cover verwenden“ for a
- * series of „Lesen“ or an entry of the Merkliste.
- *
- * 3.12.2026 („verbessere Galerie, ist zu schlecht“): the pictures keep their
- * form — rows that grow with each picture's width instead of 3:4 crops —,
- * grouped by day (or by subfolder on the device), with a search, an order
- * and two sizes (`sondra:galerie:ansicht`). Pictures can be dropped on the
- * page; „Auswählen“ takes several at once (as ZIP, moved, deleted). The
- * viewer has large arrows on the picture, a click (or Z) for its own size,
- * a swipe with the finger, Pos1/Ende and Entf.
+ * A picture opens in the viewer (`GalleryViewer.tsx`). The pictures keep their
+ * form — rows that grow with each picture's width instead of 3:4 crops —, with
+ * a search, an order, three layouts and two sizes (`sondra:galerie:ansicht`).
+ * Pictures can be dropped on the page. Many are taken as in „Serien“ and
+ * „Lesen“ (`BulkEdit.tsx`, 1.3.17): „Auswählen“, a long press, Strg or Umschalt.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
   addDeviceFolder,
-  clampGalleryPan,
-  clampGalleryZoom,
   createFolder,
-  DEFAULT_SLIDESHOW_SECONDS,
   folderReadable,
-  formatGalleryZoom,
   importImages,
-  saveEditedToGallery,
   isGalleryFavorite,
   listFolders,
   listItems,
+  lockFolder,
   moveImage,
-  nextSlideshowIndex,
-  pinchGalleryTransform,
   removeFolder,
   removeImage,
   renameFolder,
   SCREENSHOTS,
   setGalleryEditLink,
-  SLIDESHOW_SECONDS,
-  slideshowProgress,
-  stepGalleryZoom,
-  toggleDoubleTapZoom,
+  setGalleryFavorite,
   toggleGalleryFavorite,
   useGalleryMeta,
-  zoomAroundPoint,
   type FileSystemDirectoryHandleLike,
   type GalleryFolder,
   type GalleryItem,
-  type GalleryMetaTarget,
-  type GalleryViewTransform,
-  type SlideshowSeconds,
-  lockFolder,
 } from '../../lib/gallery'
 import { saveBytes } from '../../lib/download'
-import { connectDrive, driveLinked, saveResultToDrive, useDrive } from '../../lib/googleDrive'
+import { connectDrive, driveLinked, useDrive } from '../../lib/googleDrive'
 import { onGalleryChange, syncGalleryWithDrive, useGallerySync } from '../../lib/galleryDrive'
+import { later } from '../../lib/later'
+import { shapeFor, type ShapeName } from '../../lib/shapes'
+import { useVault } from '../../lib/useVault'
 import { useSession } from '../../state/store'
-import { CoverTarget } from '../GalleryPicker'
-import { GalleryThumb, ratioOf, useObjectUrl } from '../GalleryThumb'
+import { askAction, BULK_GLYPHS, BulkDock, countOf, PickButton, useBulkPick, type BulkAction, type BulkDone } from '../BulkEdit'
+import { GalleryThumb, ratioOf } from '../GalleryThumb'
+import { FavoriteIcon, favoriteTargetOf, fileName, FolderChoice, GalleryViewer, Icon, mimeOf, usePhone, withoutPlace } from '../GalleryViewer'
 import { createZip } from '../../lib/zip'
 import { MenuItem, MoreMenu } from '../MerkParts'
-import { Button, Dialog, Select, TextInput } from '../ui/primitives'
+import { Button, Dialog, TextInput } from '../ui/primitives'
 import { EmptyState, ToolHead } from '../PageHead'
-import { Loading } from '../ShapeArt'
-import { photoFacts, placeText, stripPhoto, type PhotoFacts } from '../../lib/photoPrivacy'
-import { later } from '../../lib/later'
-
-const ReadTextDialog = later<{ blob: Blob | null; name: string; onClose: () => void }>(() => import('../ReadText').then((module) => module.ReadTextDialog))
-import { useVault } from '../../lib/useVault'
+import { Loading, ShapeArt } from '../ShapeArt'
 import { LockItem, PrivateEntry, LockGlyph } from '../VaultGate'
 
-export {
-  clampGalleryPan,
-  clampGalleryZoom,
-  formatGalleryZoom,
-  nextSlideshowIndex,
-  pinchGalleryTransform,
-  SLIDESHOW_SECONDS,
-  slideshowProgress,
-  stepGalleryZoom,
-  toggleDoubleTapZoom,
-  zoomAroundPoint,
-}
+const CoverTarget = later<{ item: GalleryItem; open: boolean; onClose: () => void; onDone: (done: BulkDone) => void }>(() => import('../GalleryPicker').then((module) => module.CoverTarget))
 
 type PickerWindow = Window & { showDirectoryPicker?: (options?: { mode?: 'read' }) => Promise<FileSystemDirectoryHandleLike> }
 const canPick = typeof window !== 'undefined' && typeof (window as PickerWindow).showDirectoryPicker === 'function'
 
-const mimeOf = (name: string) => (/\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : /\.gif$/i.test(name) ? 'image/gif' : 'image/jpeg')
-const fileName = (item: GalleryItem) => {
-  const base = item.name.split('/').pop() ?? item.name
-  return /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(base) ? base : `${base}.png`
-}
-
-const favoriteTargetOf = (item: GalleryItem, folder: GalleryFolder | null): GalleryMetaTarget => ({
-  id: item.id,
-  driveId: item.driveId,
-  name: item.name,
-  folderId: folder?.id,
-  folderKind: folder?.kind,
-  folderName: folder?.name,
-})
-
-function Icon({ children, className = 'size-[16px]' }: { children: ReactNode; className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      {children}
-    </svg>
-  )
-}
-
-function StarIcon({ filled, className = 'size-[15px]' }: { filled: boolean; className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      className={className}
-      fill={filled ? 'currentColor' : 'none'}
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M8 2.2l1.75 3.55 3.92.57-2.83 2.76.67 3.9L8 11.14 4.49 12.98l.67-3.9-2.83-2.76 3.92-.57z" />
-    </svg>
-  )
-}
-
-const TIME = new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-
-const INFO_KEY = 'sondra:galerie:infos'
-const SLIDESHOW_KEY = 'sondra:galerie:diashow'
 const OPEN_GALERIE_KEY = 'sondra:open-galerie'
 const OPEN_GALERIE_EVENT = 'sondra:galerie-open'
-
-function readSlideshowSeconds(): SlideshowSeconds {
-  try {
-    const raw = Number(localStorage.getItem(SLIDESHOW_KEY))
-    if ((SLIDESHOW_SECONDS as readonly number[]).includes(raw)) return raw as SlideshowSeconds
-  } catch {
-    /* ignore storage errors */
-  }
-  return DEFAULT_SLIDESHOW_SECONDS
-}
-
-const bytesText = (bytes: number) =>
-  bytes < 1024 ? `${bytes} Byte` : bytes < 1024 * 1024 ? `${(bytes / 1024).toLocaleString('de-DE', { maximumFractionDigits: 0 })} KB` : `${(bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`
-
-const typeText = (blob: Blob | null, name: string) => {
-  const mime = blob?.type || mimeOf(name)
-  const sub = mime.split('/')[1] ?? ''
-  return sub ? sub.replace('jpeg', 'JPEG').replace(/^png$/, 'PNG').replace(/^webp$/, 'WebP').replace(/^gif$/, 'GIF').replace(/^avif$/, 'AVIF').replace(/^bmp$/, 'BMP') : 'Bild'
-}
-
-/** What is known of one picture: a side column on a wide screen, a sheet from below on a phone. */
-function FileInfo({ item, folder, blob, width, height, facts, onForgetPlace, onClose }: { item: GalleryItem; folder: GalleryFolder; blob: Blob | null; width?: number; height?: number; facts: PhotoFacts | null; onForgetPlace: () => void; onClose: () => void }) {
-  const parts = item.name.split('/')
-  const where =
-    folder.kind === 'device'
-      ? `Ordner „${folder.name}“ auf diesem Gerät${parts.length > 1 ? ` · ${parts.slice(0, -1).join(' / ')}` : ''}`
-      : item.driveId
-        ? `Google Drive · Sondra/Dateien/Bilder${folder.id === SCREENSHOTS ? '' : `/${folder.name}`} — auf allen Geräten`
-        : 'Nur auf diesem Gerät'
-  const rows: [string, ReactNode][] = [
-    ['Name', <span className="break-all">{parts[parts.length - 1]}</span>],
-    ['Ordner', folder.name],
-    [folder.kind === 'device' ? 'Geändert' : 'Hinzugefügt', item.createdAt ? TIME.format(item.createdAt) : 'unbekannt'],
-    ['Abmessungen', width && height ? `${width} × ${height} Pixel` : 'wird gemessen …'],
-    ['Grösse', blob ? bytesText(blob.size) : item.remote ? 'liegt in Drive, noch nicht geholt' : '…'],
-    ['Art', typeText(blob, item.name)],
-    ['Liegt', where],
-    ...(item.from ? ([['Aus', item.from]] as [string, ReactNode][]) : []),
-    ...(facts?.taken ? ([['Aufgenommen', facts.taken]] as [string, ReactNode][]) : []),
-    ...(facts?.camera ? ([['Kamera', facts.camera]] as [string, ReactNode][]) : []),
-    ...(facts?.place || facts?.placeName ? ([['Standort', [facts.placeName, facts.place ? placeText(facts.place) : null].filter(Boolean).join(' · ')]] as [string, ReactNode][]) : []),
-  ]
-  return (
-    <aside
-      aria-label="Infos zur Datei"
-      data-gallery-info
-      className="z-[2] flex flex-col gap-[12px] overflow-y-auto bg-stage px-[16px] py-[14px] max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[60%] max-sm:rounded-t-card max-sm:border-t max-sm:border-white/15 max-sm:pb-[max(14px,var(--edge-bottom))] max-sm:shadow-[var(--shadow-lift)] sheet sm:w-[300px] sm:shrink-0 sm:border-l sm:border-white/10"
-    >
-      <div className="flex items-center justify-between gap-[8px]">
-        <h3 className="m-0 text-body font-semibold text-stage-ink">Infos</h3>
-        <button type="button" onClick={onClose} className="press rounded-nav px-[8px] py-[4px] text-small text-stage-ink/85 hover:bg-white/10">
-          Ausblenden
-        </button>
-      </div>
-      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-[14px] gap-y-[9px] text-small">
-        {rows.map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-stage-ink/70">{label}</dt>
-            <dd className={`m-0 text-stage-ink ${label === 'Name' || label === 'Hinzugefügt' || label === 'Geändert' || label === 'Abmessungen' || label === 'Grösse' || label === 'Aufgenommen' || label === 'Kamera' || label === 'Standort' ? 'value' : ''}`}>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {facts?.place || facts?.placeName ? (
-        <div className="flex flex-col gap-[8px] border-t border-white/10 pt-[12px] text-small" data-gallery-place>
-          <p className="m-0 max-w-none text-stage-ink/85">
-            Wer dieses Foto bekommt, sieht, wo es gemacht wurde.
-            {folder.kind === 'device' ? '' : item.driveId ? ' Die Fassung mit Standort geht danach in den Papierkorb von Drive.' : ''}
-          </p>
-          <button type="button" onClick={onForgetPlace} className="press self-start rounded-nav bg-white/15 px-[12px] py-[8px] font-semibold text-stage-ink hover:bg-white/25">
-            {folder.kind === 'device' ? 'Ohne Standort speichern' : 'Standort entfernen'}
-          </button>
-        </div>
-      ) : null}
-    </aside>
-  )
-}
-
-function Viewer({
-  items,
-  index,
-  folders,
-  folder,
-  initialSlideshow = false,
-  onIndex,
-  onClose,
-  onChanged,
-  onNote,
-  onOpenEditor,
-}: {
-  items: GalleryItem[]
-  index: number
-  folders: GalleryFolder[]
-  folder: GalleryFolder
-  initialSlideshow?: boolean
-  onIndex: (index: number) => void
-  onClose: () => void
-  onChanged: () => void
-  onNote: (text: string) => void
-  onOpenEditor: (item: GalleryItem, blob: Blob) => Promise<void>
-}) {
-  const item = items[index]
-  const meta = useGalleryMeta()
-  const [blob, setBlob] = useState<Blob | null>(null)
-  const [asking, setAsking] = useState(false)
-  const [covering, setCovering] = useState(false)
-  const [openingEditor, setOpeningEditor] = useState(false)
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
-  /** What „Als Cover verwenden“ did, said in the viewer itself. */
-  const [said, setSaid] = useState<string | null>(null)
-  /** What the file says besides the picture; read once the picture is here. */
-  const [facts, setFacts] = useState<PhotoFacts | null>(null)
-  const [reading, setReading] = useState<Blob | null>(null)
-  useEffect(() => {
-    setFacts(null)
-    if (!blob) return undefined
-    let live = true
-    blob.arrayBuffer().then(
-      (bytes) => live && setFacts(photoFacts(new Uint8Array(bytes))),
-      () => {},
-    )
-    return () => {
-      live = false
-    }
-  }, [blob])
-  /** Slideshow state: off, playing, or paused; speed remembered on this device. */
-  const [slideshow, setSlideshow] = useState<'off' | 'playing' | 'paused'>(() => (initialSlideshow && items.length > 1 ? 'playing' : 'off'))
-  const [slideshowSeconds, setSlideshowSeconds] = useState<SlideshowSeconds>(readSlideshowSeconds)
-  /** Pinch-zoom & pan transform (GPU-composited translate3d + scale). */
-  const [view, setView] = useState<GalleryViewTransform>({ scale: 1, x: 0, y: 0 })
-  const [swipeOffset, setSwipeOffset] = useState(0)
-  const [interacting, setInteracting] = useState(false)
-  const viewRef = useRef(view)
-  viewRef.current = view
-
-  const stageRef = useRef<HTMLDivElement>(null)
-  const imgRef = useRef<HTMLImageElement>(null)
-  const progressBarRef = useRef<HTMLDivElement>(null)
-  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
-  const pinchRef = useRef<{ startView: GalleryViewTransform; startMid: { x: number; y: number }; startDist: number } | null>(null)
-  const dragRef = useRef<{
-    pointerId: number
-    startX: number
-    startY: number
-    viewX: number
-    viewY: number
-    moved: boolean
-    downAt: number
-    pointerType: string
-  } | null>(null)
-  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
-  const touchDoubleTapAtRef = useRef(0)
-
-  /** The file's details beside the picture (1.3.5): when, how large, where it lies. Remembered on this device. */
-  const [info, setInfo] = useState(() => localStorage.getItem(INFO_KEY) === '1')
-  const forgetPlace = async () => {
-    if (!blob) return
-    try {
-      const clean = new Blob([stripPhoto(new Uint8Array(await blob.arrayBuffer()), 'place') as BlobPart], { type: blob.type || mimeOf(item.name) })
-      if (folder.kind === 'device') {
-        saveBytes(clean, fileName(item), clean.type)
-        return setSaid('Ohne Standort gespeichert. Die Datei im Ordner bleibt, wie sie ist.')
-      }
-      await saveEditedToGallery(clean, item.name, 'replace', { itemId: item.id, folderId: folder.id, folderKind: folder.kind, folderName: folder.name, name: item.name, assetId: '', driveId: item.driveId })
-      setBlob(clean)
-      setSaid('Standort entfernt.')
-      onChanged()
-    } catch (error) {
-      setSaid(error instanceof Error ? error.message : 'Der Standort liess sich nicht entfernen.')
-    }
-  }
-  const showInfo = (on: boolean) => {
-    setInfo(on)
-    try {
-      localStorage.setItem(INFO_KEY, on ? '1' : '0')
-    } catch {
-      /* only for this visit */
-    }
-  }
-  const changeSlideshowSpeed = (seconds: SlideshowSeconds) => {
-    setSlideshowSeconds(seconds)
-    try {
-      localStorage.setItem(SLIDESHOW_KEY, String(seconds))
-    } catch {
-      /* only for this visit */
-    }
-  }
-  const stopSlideshow = useCallback(() => setSlideshow('off'), [])
-  const toggleSlideshow = useCallback(() => {
-    if (items.length <= 1) return
-    setView({ scale: 1, x: 0, y: 0 })
-    setSlideshow((state) => (state === 'playing' ? 'paused' : 'playing'))
-  }, [items.length])
-
-  const stageMetrics = useCallback(() => {
-    const stage = stageRef.current
-    if (!stage) return null
-    const rect = stage.getBoundingClientRect()
-    const viewport = { width: rect.width, height: rect.height }
-    const center = { x: rect.width / 2, y: rect.height / 2 }
-    const img = imgRef.current
-    const content = img && img.offsetWidth > 0 && img.offsetHeight > 0 ? { width: img.offsetWidth, height: img.offsetHeight } : viewport
-    return { rect, viewport, center, content }
-  }, [])
-
-  const itemId = item?.id
-  useEffect(() => {
-    setBlob(null)
-    setAsking(false)
-    setView({ scale: 1, x: 0, y: 0 })
-    setSwipeOffset(0)
-    setInteracting(false)
-    pointersRef.current.clear()
-    pinchRef.current = null
-    dragRef.current = null
-    setSize(null)
-  }, [itemId])
-  // The folder read anew hands over the same picture as a new entry: it stays on the stage unless it really changed.
-  useEffect(() => {
-    let live = true
-    void item?.blob().then((value) => live && setBlob((now) => (now && value && now.size === value.size && now.type === value.type ? now : value)))
-    return () => {
-      live = false
-    }
-  }, [item])
-
-  // Re-clamp pan when the window resizes while zoomed in.
-  useEffect(() => {
-    const onResize = () => {
-      const current = viewRef.current
-      if (current.scale <= 1.01) return
-      const metrics = stageMetrics()
-      if (!metrics) return
-      const clamped = clampGalleryPan(current, current.scale, metrics.viewport, metrics.content)
-      setView({ scale: current.scale, x: clamped.x, y: clamped.y })
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [stageMetrics])
-
-  // Stop slideshow when the tab/window hides or only one picture remains.
-  useEffect(() => {
-    if (items.length <= 1 && slideshow !== 'off') setSlideshow('off')
-  }, [items.length, slideshow])
-
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) setSlideshow((state) => (state === 'playing' ? 'paused' : state))
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [])
-
-  // Slideshow timer + GPU-composited progress bar animation.
-  const slideshowRunning = slideshow === 'playing' && Boolean(blob) && items.length > 1 && !covering && !reading && !asking
-  useEffect(() => {
-    const bar = progressBarRef.current
-    let animation: Animation | null = null
-    if (!slideshowRunning) {
-      if (bar) bar.style.transform = slideshow === 'paused' ? 'scaleX(0.35)' : 'scaleX(0)'
-      return undefined
-    }
-    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    if (bar) {
-      if (!reduced && typeof bar.animate === 'function') {
-        animation = bar.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
-          duration: slideshowSeconds * 1000,
-          easing: 'linear',
-          fill: 'forwards',
-        })
-      } else {
-        bar.style.transform = 'scaleX(1)'
-      }
-    }
-    const timer = window.setTimeout(() => {
-      const next = nextSlideshowIndex(index, items.length, true)
-      if (next !== null) onIndex(next)
-    }, slideshowSeconds * 1000)
-    return () => {
-      window.clearTimeout(timer)
-      animation?.cancel()
-    }
-  }, [slideshowRunning, slideshow, slideshowSeconds, index, items.length, onIndex])
-
-  const url = useObjectUrl(blob)
-  const root = useRef<HTMLDivElement>(null)
-  useEffect(() => root.current?.focus(), [])
-
-  if (!item) return null
-  const fav = isGalleryFavorite(favoriteTargetOf(item, folder), meta)
-  const toggleFav = () => toggleGalleryFavorite(favoriteTargetOf(item, folder))
-  const zoomed = view.scale > 1.01
-  const goManual = (step: number) => {
-    stopSlideshow()
-    onIndex(Math.min(items.length - 1, Math.max(0, index + step)))
-  }
-  const jumpManual = (targetIndex: number) => {
-    stopSlideshow()
-    onIndex(Math.min(items.length - 1, Math.max(0, targetIndex)))
-  }
-  const resetZoom = () => setView({ scale: 1, x: 0, y: 0 })
-  const applyZoomStep = (nextScale: number, clientPoint?: { x: number; y: number }) => {
-    const metrics = stageMetrics()
-    if (!metrics) {
-      const clamped = clampGalleryZoom(nextScale)
-      setView({ scale: clamped, x: 0, y: 0 })
-      if (clamped > 1.01) stopSlideshow()
-      return
-    }
-    const point = clientPoint ? { x: clientPoint.x - metrics.rect.left, y: clientPoint.y - metrics.rect.top } : metrics.center
-    const next = zoomAroundPoint(viewRef.current, nextScale, point, metrics.center, metrics.viewport, metrics.content)
-    setView(next)
-    if (next.scale > 1.01) stopSlideshow()
-  }
-  const applyDoubleTap = (clientPoint?: { x: number; y: number }) => {
-    const metrics = stageMetrics()
-    if (!metrics) {
-      const nextScale = viewRef.current.scale > 1.05 ? 1 : 2.5
-      setView({ scale: nextScale, x: 0, y: 0 })
-      if (nextScale > 1.01) stopSlideshow()
-      return
-    }
-    const point = clientPoint ? { x: clientPoint.x - metrics.rect.left, y: clientPoint.y - metrics.rect.top } : metrics.center
-    const next = toggleDoubleTapZoom(viewRef.current, point, metrics.center, metrics.viewport, metrics.content)
-    setView(next)
-    if (next.scale > 1.01) stopSlideshow()
-  }
-
-  const editable = folder.kind === 'app'
-  const targets = folders.filter((other) => other.kind === 'app' && other.id !== folder.id)
-  const after = () => {
-    stopSlideshow()
-    onChanged()
-    if (items.length <= 1) onClose()
-    else onIndex(Math.min(index, items.length - 2))
-  }
-  const width = item.width ?? size?.w
-  const height = item.height ?? size?.h
-  const btn = 'press inline-flex items-center gap-[7px] rounded-nav bg-white/10 px-[10px] py-[7px] hover:bg-white/20 disabled:opacity-40 max-sm:px-[9px] max-sm:py-[9px]'
-  const side =
-    'press absolute top-1/2 z-[1] grid size-[48px] -translate-y-1/2 place-items-center rounded-pill bg-black/55 text-white transition-opacity hover:bg-black/75 disabled:pointer-events-none disabled:opacity-0'
-  return (
-    <div
-      ref={root}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Bild ansehen"
-      tabIndex={-1}
-      onKeyDown={(event) => {
-        if (covering || reading) return
-        const tag = (event.target as HTMLElement).tagName
-        if (tag === 'SELECT') return
-        if (event.key === 'Escape') {
-          if (slideshow !== 'off') stopSlideshow()
-          else if (zoomed) resetZoom()
-          else onClose()
-        } else if (event.key === 'ArrowLeft') goManual(-1)
-        else if (event.key === 'ArrowRight') goManual(1)
-        else if (event.key === 'Home') jumpManual(0)
-        else if (event.key === 'End') jumpManual(items.length - 1)
-        else if (event.key === 'Delete' && editable) {
-          stopSlideshow()
-          setAsking(true)
-        } else if (event.key === 'z' || event.key === 'Z') applyDoubleTap()
-        else if (event.key === '+' || event.key === '=') applyZoomStep(stepGalleryZoom(viewRef.current.scale, 'in'))
-        else if (event.key === '-' || event.key === '_') applyZoomStep(stepGalleryZoom(viewRef.current.scale, 'out'))
-        else if (event.key === '0') resetZoom()
-        else if (event.key === 'f' || event.key === 'F') toggleFav()
-        else if (event.key === ' ' && tag !== 'BUTTON' && tag !== 'INPUT') {
-          event.preventDefault()
-          toggleSlideshow()
-        } else if (event.key === 'i' || event.key === 'I') showInfo(!info)
-      }}
-      className="fixed inset-0 z-50 flex flex-col bg-stage text-stage-ink outline-none"
-    >
-      <div className="flex flex-wrap items-center gap-[8px] border-b border-white/10 px-[max(12px,var(--edge-left))] pb-[8px] pt-[max(8px,var(--edge-top))] text-small">
-        <button type="button" onClick={onClose} className={btn}>
-          <Icon>
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </Icon>
-          <span className="max-sm:sr-only">Schließen</span>
-        </button>
-        <span className="flex min-w-0 flex-1 flex-col px-[4px]">
-          <span className="truncate font-semibold" title={item.name}>
-            {item.name}
-          </span>
-          <span className="value truncate opacity-75">
-            {index + 1} von {items.length}
-            {width && height ? ` · ${width} × ${height}` : ''}
-          </span>
-        </span>
-        <button
-          type="button"
-          data-gallery-favorite
-          aria-pressed={fav}
-          onClick={toggleFav}
-          title={fav ? 'Aus Favoriten entfernen (F)' : 'Als Favorit markieren (F)'}
-          className={`${btn} ${fav ? 'bg-white/25 text-amber-300' : ''}`}
-        >
-          <StarIcon filled={fav} className="size-[16px]" />
-          <span className="max-sm:sr-only">Favorit</span>
-        </button>
-        {items.length > 1 ? (
-          <>
-            <button
-              type="button"
-              data-gallery-slideshow
-              aria-pressed={slideshow === 'playing'}
-              onClick={toggleSlideshow}
-              title={slideshow === 'playing' ? 'Diashow pausieren (Leertaste)' : 'Diashow starten (Leertaste)'}
-              className={`${btn} ${slideshow === 'playing' ? 'bg-white/25 font-semibold' : ''}`}
-            >
-              <Icon>
-                {slideshow === 'playing' ? (
-                  <>
-                    <path d="M5.5 3.5v9M10.5 3.5v9" />
-                  </>
-                ) : (
-                  <path d="M5 3.5l7.5 4.5L5 12.5z" />
-                )}
-              </Icon>
-              <span className="max-sm:sr-only">{slideshow === 'playing' ? 'Pause' : slideshow === 'paused' ? 'Weiter' : 'Diashow'}</span>
-            </button>
-            {slideshow !== 'off' ? (
-              <select
-                aria-label="Diashow-Tempo"
-                data-gallery-slideshow-speed
-                value={slideshowSeconds}
-                onChange={(event) => changeSlideshowSpeed(Number(event.target.value) as SlideshowSeconds)}
-                className="press value rounded-nav bg-white/10 px-[8px] py-[7px] text-stage-ink"
-              >
-                {SLIDESHOW_SECONDS.map((sec) => (
-                  <option key={sec} value={sec} className="text-black">
-                    {sec} s
-                  </option>
-                ))}
-              </select>
-            ) : null}
-          </>
-        ) : null}
-        <button
-          type="button"
-          data-gallery-edit
-          disabled={!blob || openingEditor}
-          onClick={async () => {
-            if (!blob) return
-            stopSlideshow()
-            setOpeningEditor(true)
-            try {
-              await onOpenEditor(item, blob)
-            } finally {
-              setOpeningEditor(false)
-            }
-          }}
-          className={btn}
-          title="Im Bild-Werkzeug öffnen"
-        >
-          <Icon>
-            <path d="M11.5 2.5l2 2-7.5 7.5-2.8.8.8-2.8z" />
-            <path d="M9.8 4.2l2 2" />
-          </Icon>
-          <span className="max-sm:sr-only">Bearbeiten</span>
-        </button>
-        <button type="button" aria-pressed={info} onClick={() => showInfo(!info)} className={`${btn} ${info ? 'bg-white/25' : ''}`} data-gallery-info-toggle>
-          <Icon>
-            <circle cx="8" cy="8" r="6" />
-            <path d="M8 7.2v3.8M8 5.1v.1" />
-          </Icon>
-          <span className="max-sm:sr-only">Infos</span>
-        </button>
-        {facts?.place || facts?.placeName ? (
-          <button type="button" onClick={() => (stopSlideshow(), showInfo(true))} className={btn} data-gallery-has-place title="In diesem Foto steht, wo es gemacht wurde">
-            <Icon>
-              <path d="M8 14s4-3.7 4-6.9a4 4 0 10-8 0C4 10.3 8 14 8 14z" />
-              <path d="M8 8.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" />
-            </Icon>
-            <span className="max-sm:sr-only">Standort</span>
-          </button>
-        ) : null}
-        <button type="button" disabled={!blob} onClick={() => (stopSlideshow(), setReading(blob))} className={btn} data-gallery-read>
-          <Icon>
-            <path d="M2.5 5V2.5H5M11 2.5h2.5V5M13.5 11v2.5H11M5 13.5H2.5V11M5.4 5.6h5.2M8 5.6v5" />
-          </Icon>
-          <span className="max-sm:sr-only">Text lesen</span>
-        </button>
-        <button type="button" disabled={!blob} onClick={() => (stopSlideshow(), setCovering(true))} className={`${btn} font-semibold`}>
-          <Icon>
-            <rect x="3.5" y="2" width="9" height="12" rx="1.5" />
-            <path d="M3.5 10.5l3-3 2.5 2.5 1.5-1.5 2 2" />
-          </Icon>
-          <span className="max-sm:sr-only">Als Cover verwenden …</span>
-        </button>
-        <button type="button" disabled={!blob} onClick={() => blob && saveBytes(blob, fileName(item), blob.type || mimeOf(item.name))} className={btn}>
-          <Icon>
-            <path d="M8 2.5v7M5 6.8 8 9.8l3-3M3 11v1.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V11" />
-          </Icon>
-          <span className="max-sm:sr-only">Auf Gerät speichern</span>
-        </button>
-        {item.driveId ? (
-          <span className="px-[6px] py-[7px] text-stage-ink/80" title="Liegt in Google Drive (Sondra/Dateien/Bilder) und ist auf allen Geräten in diesem Ordner.">
-            ✓ <span className="max-sm:sr-only">In Drive</span>
-          </span>
-        ) : (
-        <button
-          type="button"
-          disabled={!blob}
-          onClick={() => {
-            if (!blob) return
-            saveResultToDrive({ name: fileName(item), bytes: blob, mime: blob.type || mimeOf(item.name), folder: 'images' })
-            onNote('Geht nach Drive (Sondra/Dateien/Bilder).')
-            setSaid('Geht nach Drive (Sondra/Dateien/Bilder).')
-          }}
-          className={btn}
-        >
-          <Icon>
-            <path d="M4.5 12.5a3 3 0 0 1-.4-6 4 4 0 0 1 7.8.6 2.7 2.7 0 0 1 .1 5.4z" />
-          </Icon>
-          <span className="max-sm:sr-only">In Drive</span>
-        </button>
-        )}
-        {editable && targets.length > 0 ? (
-          <select
-            aria-label="In einen anderen Ordner verschieben"
-            value=""
-            onChange={async (event) => {
-              const target = event.target.value
-              if (!target) return
-              await moveImage(item.id, target)
-              after()
-            }}
-            className="press rounded-nav bg-white/10 px-[10px] py-[7px] text-stage-ink"
-          >
-            <option value="">Verschieben …</option>
-            {targets.map((target) => (
-              <option key={target.id} value={target.id} className="text-black">
-                {target.name}
-              </option>
-            ))}
-          </select>
-        ) : null}
-        {editable ? (
-          asking ? (
-            <>
-              <button
-                type="button"
-                onClick={async () => {
-                  await removeImage(item.id)
-                  after()
-                }}
-                className="press rounded-nav bg-stage-ink px-[10px] py-[7px] font-semibold text-stage"
-              >
-                {item.driveId ? 'Löschen, auch aus Drive' : 'Wirklich löschen'}
-              </button>
-              <button type="button" onClick={() => setAsking(false)} className={btn}>
-                Behalten
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={() => (stopSlideshow(), setAsking(true))} className={btn}>
-              <Icon>
-                <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5" />
-              </Icon>
-              <span className="max-sm:sr-only">Löschen</span>
-            </button>
-          )
-        ) : null}
-      </div>
-      {slideshow !== 'off' ? (
-        <div className="h-[2px] w-full overflow-hidden bg-white/15" aria-hidden>
-          <div
-            ref={progressBarRef}
-            data-gallery-slideshow-progress
-            className="h-full w-full origin-left bg-stage-ink/85"
-            style={{ transform: 'scaleX(0)' }}
-          />
-        </div>
-      ) : null}
-      {said ? (
-        <p role="status" className="m-0 px-[max(12px,var(--edge-left))] pt-[8px] text-small">
-          {said}
-        </p>
-      ) : null}
-      <div className="flex min-h-0 flex-1">
-      <div className="relative min-h-0 min-w-0 flex-1">
-        <div
-          ref={stageRef}
-          style={{ touchAction: 'none' }}
-          className="absolute inset-0 flex select-none items-center justify-center overflow-hidden p-[12px]"
-          onDoubleClick={(event) => {
-            if (Date.now() - touchDoubleTapAtRef.current < 450) return
-            applyDoubleTap({ x: event.clientX, y: event.clientY })
-          }}
-          onPointerDown={(event) => {
-            if (event.pointerType === 'mouse' && event.button !== 0) return
-            const metrics = stageMetrics()
-            if (!metrics) return
-            pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-            event.currentTarget.setPointerCapture?.(event.pointerId)
-            if (pointersRef.current.size === 2) {
-              stopSlideshow()
-              dragRef.current = null
-              setSwipeOffset(0)
-              const [p1, p2] = [...pointersRef.current.values()]
-              const startMid = { x: (p1.x + p2.x) / 2 - metrics.rect.left, y: (p1.y + p2.y) / 2 - metrics.rect.top }
-              const startDist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y))
-              pinchRef.current = { startView: viewRef.current, startMid, startDist }
-              setInteracting(true)
-            } else if (pointersRef.current.size === 1) {
-              dragRef.current = {
-                pointerId: event.pointerId,
-                startX: event.clientX,
-                startY: event.clientY,
-                viewX: viewRef.current.x,
-                viewY: viewRef.current.y,
-                moved: false,
-                downAt: Date.now(),
-                pointerType: event.pointerType,
-              }
-            }
-          }}
-          onPointerMove={(event) => {
-            if (!pointersRef.current.has(event.pointerId)) return
-            pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-            const metrics = stageMetrics()
-            if (!metrics) return
-            if (pointersRef.current.size >= 2 && pinchRef.current) {
-              const [p1, p2] = [...pointersRef.current.values()]
-              const currentMid = { x: (p1.x + p2.x) / 2 - metrics.rect.left, y: (p1.y + p2.y) / 2 - metrics.rect.top }
-              const currentDist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y))
-              const next = pinchGalleryTransform(
-                pinchRef.current.startView,
-                pinchRef.current.startMid,
-                currentMid,
-                currentDist / pinchRef.current.startDist,
-                metrics.center,
-                metrics.viewport,
-                metrics.content,
-              )
-              setView(next)
-              return
-            }
-            const drag = dragRef.current
-            if (!drag || drag.pointerId !== event.pointerId) return
-            const dx = event.clientX - drag.startX
-            const dy = event.clientY - drag.startY
-            if (!drag.moved && Math.hypot(dx, dy) > 6) {
-              drag.moved = true
-              setInteracting(true)
-            }
-            if (viewRef.current.scale > 1.01) {
-              const clamped = clampGalleryPan({ x: drag.viewX + dx, y: drag.viewY + dy }, viewRef.current.scale, metrics.viewport, metrics.content)
-              setView({ scale: viewRef.current.scale, x: clamped.x, y: clamped.y })
-            } else if (drag.pointerType === 'touch' && drag.moved) {
-              if (Math.abs(dx) > Math.abs(dy)) {
-                const atEdge = (index === 0 && dx > 0) || (index >= items.length - 1 && dx < 0)
-                setSwipeOffset(atEdge ? dx * 0.25 : dx)
-              } else {
-                setSwipeOffset(0)
-              }
-            }
-          }}
-          onPointerUp={(event) => {
-            pointersRef.current.delete(event.pointerId)
-            try {
-              event.currentTarget.releasePointerCapture?.(event.pointerId)
-            } catch {
-              /* pointer may not be captured */
-            }
-            if (pinchRef.current) {
-              if (pointersRef.current.size < 2) {
-                pinchRef.current = null
-                if (pointersRef.current.size === 1 && viewRef.current.scale > 1.01) {
-                  const [[remainingId, point]] = [...pointersRef.current.entries()]
-                  dragRef.current = {
-                    pointerId: remainingId,
-                    startX: point.x,
-                    startY: point.y,
-                    viewX: viewRef.current.x,
-                    viewY: viewRef.current.y,
-                    moved: true,
-                    downAt: Date.now(),
-                    pointerType: event.pointerType,
-                  }
-                } else {
-                  setInteracting(false)
-                }
-              }
-              return
-            }
-            const drag = dragRef.current
-            if (!drag || drag.pointerId !== event.pointerId) return
-            dragRef.current = null
-            const dx = event.clientX - drag.startX
-            const dy = event.clientY - drag.startY
-            setSwipeOffset(0)
-            setInteracting(false)
-            if (viewRef.current.scale <= 1.01 && drag.pointerType === 'touch' && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
-              goManual(dx < 0 ? 1 : -1)
-              lastTapRef.current = null
-            } else if (drag.pointerType === 'touch' && !drag.moved && Date.now() - drag.downAt < 320) {
-              const now = Date.now()
-              const prev = lastTapRef.current
-              if (prev && now - prev.time < 320 && Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 36) {
-                lastTapRef.current = null
-                touchDoubleTapAtRef.current = now
-                applyDoubleTap({ x: event.clientX, y: event.clientY })
-              } else {
-                lastTapRef.current = { time: now, x: event.clientX, y: event.clientY }
-              }
-            }
-          }}
-          onPointerCancel={(event) => {
-            pointersRef.current.delete(event.pointerId)
-            if (pointersRef.current.size < 2) pinchRef.current = null
-            if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null
-            setSwipeOffset(0)
-            setInteracting(false)
-          }}
-        >
-          {url ? (
-            <img
-              ref={imgRef}
-              src={url}
-              alt={item.name}
-              draggable={false}
-              onLoad={(event) => setSize({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })}
-              title={zoomed ? 'Doppelklick zum Einpassen (0)' : 'Doppelklick zum Vergrössern (+/−)'}
-              style={{
-                transform: `translate3d(${view.x + swipeOffset}px, ${view.y}px, 0) scale(${view.scale})`,
-                transformOrigin: 'center center',
-                willChange: zoomed || interacting ? 'transform' : undefined,
-              }}
-              className={`max-h-full max-w-full object-contain ${
-                interacting ? 'transition-none' : 'transition-transform duration-[150ms] ease-out motion-reduce:transition-none'
-              } ${zoomed ? (interacting ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'}`}
-            />
-          ) : (
-            <span className="m-auto text-small opacity-70">Lädt …</span>
-          )}
-        </div>
-        {zoomed ? (
-          <button
-            type="button"
-            data-gallery-zoom-badge
-            onClick={resetZoom}
-            title="Zoom zurücksetzen (0)"
-            aria-label={`Zoom ${formatGalleryZoom(view.scale)}, klicken zum Zurücksetzen`}
-            className="press value absolute bottom-[14px] left-1/2 z-[2] -translate-x-1/2 rounded-pill bg-black/65 px-[12px] py-[5px] text-small font-semibold text-white hover:bg-black/80"
-          >
-            {formatGalleryZoom(view.scale)}
-          </button>
-        ) : null}
-        <button type="button" disabled={index === 0} onClick={() => goManual(-1)} className={`${side} left-[12px]`} aria-label="Voriges Bild">
-          <Icon className="size-[20px]">
-            <path d="M10 3.5 5.5 8l4.5 4.5" />
-          </Icon>
-        </button>
-        <button type="button" disabled={index >= items.length - 1} onClick={() => goManual(1)} className={`${side} right-[12px]`} aria-label="Nächstes Bild">
-          <Icon className="size-[20px]">
-            <path d="M6 3.5 10.5 8 6 12.5" />
-          </Icon>
-        </button>
-      </div>
-      {reading ? <ReadTextDialog blob={reading} name={fileName(item)} onClose={() => setReading(null)} /> : null}
-      {info ? <FileInfo item={item} folder={folder} blob={blob} width={width} height={height} facts={facts} onForgetPlace={() => void forgetPlace()} onClose={() => showInfo(false)} /> : null}
-      </div>
-      <p className="m-0 flex max-w-none flex-wrap gap-x-[14px] border-t border-white/10 px-[max(12px,var(--edge-left))] pb-[max(8px,var(--edge-bottom))] pt-[8px] text-small opacity-80 max-sm:hidden">
-        <span>← → blättern · +/−/0 Zoom · F Favorit · Leertaste Diashow · I Infos · Esc schliesst</span>
-      </p>
-      {covering ? (
-        <CoverTarget
-          item={item}
-          open
-          onClose={() => (setCovering(false), window.setTimeout(() => root.current?.focus(), 0))}
-          onDone={(text) => (setSaid(text), onNote(text))}
-        />
-      ) : null}
-    </div>
-  )
-}
 
 type LookSort = 'new' | 'old' | 'name'
 type LookSize = 'klein' | 'gross'
@@ -943,14 +88,17 @@ function readLook(): Look {
 const PAGE = 240
 
 
-function usePhone(): boolean {
-  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640)
-  useEffect(() => {
-    const onResize = () => setPhone(window.innerWidth < 640)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-  return phone
+const FOLDER_GLYPH = <path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+const BIN_GLYPH = <path d="M5 7h14M9.6 6.8V4.6h4.8v2.2M6.8 7.2l.9 12h8.6l.9-12M10.2 10.6v5.4M13.8 10.6v5.4" />
+
+/** One question in a window: its picture, what it means, and the ways out of it. */
+function AskWindow({ shapes, glyph, children }: { shapes: [ShapeName, ShapeName, ShapeName]; glyph: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-[18px] sm:flex-row sm:items-center sm:gap-[28px]">
+      <ShapeArt shapes={shapes} glyph={glyph} className="size-[84px] sm:size-[124px]" />
+      <div className="flex w-full min-w-0 flex-1 flex-col gap-[16px]">{children}</div>
+    </div>
+  )
 }
 
 export function GalleryPanel() {
@@ -975,9 +123,9 @@ export function GalleryPanel() {
   const [query, setQuery] = useState('')
   const [onlyFavorites, setOnlyFavorites] = useState(false)
   const [look, setLook] = useState<Look>(readLook)
-  const [choosing, setChoosing] = useState(false)
-  const [chosen, setChosen] = useState<Set<string>>(() => new Set())
-  const [askingMany, setAskingMany] = useState(false)
+  /** The one chosen picture on its way to be a cover, and what became of it. */
+  const [covering, setCovering] = useState<GalleryItem | null>(null)
+  const [news, setNews] = useState<BulkDone | null>(null)
   const [dragging, setDragging] = useState(false)
   const meta = useGalleryMeta()
   const addAsset = useSession((state) => state.addAsset)
@@ -1061,14 +209,13 @@ export function GalleryPanel() {
   }, [folder])
   // Another folder starts afresh; the same one, read anew (a save, a round with Drive), leaves the open picture alone.
   const folderId = folder?.id
+  const stopPicking = useRef<() => void>(() => {})
   useEffect(() => {
     setItems(null)
     setViewing(null)
     setStartSlideshow(false)
     setOnlyFavorites(false)
-    setChoosing(false)
-    setChosen(new Set())
-    setAskingMany(false)
+    stopPicking.current()
   }, [folderId])
   useEffect(() => void reloadItems(), [reloadItems])
 
@@ -1142,30 +289,39 @@ export function GalleryPanel() {
       // Cancelled.
     }
   }
+  // The list belongs to its input, which is emptied right after: what is in it is taken at once, before anything waits.
   const takeFolderFiles = async (list: FileList | null) => {
-    if (!list || list.length === 0) return
-    const first = (list[0] as File & { webkitRelativePath?: string }).webkitRelativePath ?? ''
-    const made = await createFolder(first.split('/')[0] || 'Ordner')
+    const files = Array.from(list ?? [])
+    if (files.length === 0) return
     setBusy('Bilder werden übernommen …')
     try {
-      const count = await importImages(made.id, Array.from(list), (done) => setBusy(`Bilder werden übernommen … ${done}`))
+      const made = await createFolder(((files[0] as File & { webkitRelativePath?: string }).webkitRelativePath ?? '').split('/')[0] || 'Ordner')
+      const count = await importImages(made.id, files, (done) => setBusy(`Bilder werden übernommen … ${done}`))
       await reloadFolders()
       setCurrent(made.id)
-      setNote(count > 0 ? `${count} Bilder aus „${made.name}“ übernommen.` : `In „${made.name}“ lagen keine Bilder.`)
+      setNote(count > 0 ? `${count} ${count === 1 ? 'Bild' : 'Bilder'} aus „${made.name}“ übernommen.` : `In „${made.name}“ lagen keine Bilder.`)
+    } catch {
+      setNote('Die Bilder liessen sich nicht speichern. Der Speicher des Browsers ist vielleicht voll.')
     } finally {
       setBusy(null)
     }
   }
   const takeFiles = async (list: FileList | null) => {
-    if (!list || list.length === 0) return
-    const target = folder && folder.kind === 'app' ? folder : (folders[0] ?? null)
-    if (!target) return
+    const files = Array.from(list ?? [])
+    if (files.length === 0) return
     setBusy('Bilder werden übernommen …')
     try {
-      const count = await importImages(target.id, Array.from(list))
+      // On a slow device pictures can be here before the folders are read (1.3.17: they were gone without a word).
+      const known = folder ?? (await listFolders()).find((entry) => entry.id === current) ?? null
+      const target = known && known.kind === 'app' && !known.closed ? known : ((await listFolders()).find((entry) => entry.id === SCREENSHOTS) ?? null)
+      if (!target) return
+      const count = await importImages(target.id, files)
+      await reloadFolders()
       if (target.id !== folder?.id) setCurrent(target.id)
       else await reloadItems()
       setNote(count > 0 ? `${count} ${count === 1 ? 'Bild' : 'Bilder'} in „${target.name}“.` : 'Das waren keine Bilder.')
+    } catch {
+      setNote('Die Bilder liessen sich nicht speichern. Der Speicher des Browsers ist vielleicht voll.')
     } finally {
       setBusy(null)
     }
@@ -1250,17 +406,19 @@ export function GalleryPanel() {
     open.current = { at: viewing, id: here }
   })
   // All pictures together, without headings by day (1.3.5): when one was made stands under „Infos“ in the viewer.
-  const groups: { label: string; items: GalleryItem[] }[] = [{ label: '', items: shown.slice(0, limit) }]
+  const drawn = shown.slice(0, limit)
   const rowHeight = look.size === 'gross' ? (phone ? 180 : 260) : phone ? 112 : 168
   const editable = folder?.kind === 'app'
-  const chosenItems = shown.filter((item) => chosen.has(item.id))
+  const pick = useBulkPick(shown.map((item) => item.id))
+  stopPicking.current = pick.stop
+  const chosenItems = shown.filter((item) => pick.chosen.has(item.id))
   const openViewerAt = (idx: number, slideshow = false) => {
     setStartSlideshow(slideshow)
     setViewing(idx)
   }
   const launchSlideshow = () => {
     if (shown.length === 0) return
-    const firstPicked = choosing && chosen.size > 0 ? shown.findIndex((item) => chosen.has(item.id)) : 0
+    const firstPicked = pick.chosen.size > 0 ? shown.findIndex((item) => pick.chosen.has(item.id)) : 0
     openViewerAt(firstPicked >= 0 ? firstPicked : 0, true)
   }
   const openInImageTool = async (item: GalleryItem, loadedBlob?: Blob | null) => {
@@ -1300,21 +458,30 @@ export function GalleryPanel() {
       setBusy(null)
     }
   }
-  const toggle = (id: string) =>
-    setChosen((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  const stopChoosing = () => {
-    setChoosing(false)
-    setChosen(new Set())
-    setAskingMany(false)
+  /* -- What can be done with many ------------------------------------------------------------------------------- */
+  const pictures = (count: number) => countOf(count, 'Ein Bild', 'Bilder')
+  const appFolders = folders.filter((entry) => entry.kind === 'app' && !entry.closed)
+  const reloadHere = () => void reloadItems()
+
+  const favorChosen = (): BulkDone => {
+    const on = !chosenItems.every(isFav)
+    const before = chosenItems.map((item) => ({ item, was: isFav(item) }))
+    for (const { item } of before) setGalleryFavorite(favoriteTargetOf(item, folder), on)
+    const changed = before.filter((entry) => entry.was !== on)
+    return {
+      said: on ? `${pictures(changed.length)} bei den Favoriten.` : `${pictures(changed.length)} nicht mehr bei den Favoriten.`,
+      undo: () => changed.forEach(({ item, was }) => setGalleryFavorite(favoriteTargetOf(item, folder), was)),
+    }
   }
-  const zipChosen = async () => {
-    setBusy('Packt die Bilder …')
+  const saveChosen = async (): Promise<BulkDone> => {
     try {
+      if (chosenItems.length === 1) {
+        const [item] = chosenItems
+        const blob = await item.blob()
+        saveBytes(blob, fileName(item), blob.type || mimeOf(item.name))
+        return { said: 'Ein Bild gespeichert.' }
+      }
+      setBusy('Packt die Bilder …')
       // One picture after the other: a folder of this device can hold thousands of full-size photos.
       const entries: { name: string; data: Uint8Array }[] = []
       for (const item of chosenItems) {
@@ -1323,50 +490,106 @@ export function GalleryPanel() {
       }
       const zip = createZip(entries)
       saveBytes(new Blob([zip], { type: 'application/zip' }), `Galerie-${folder?.name ?? 'Bilder'}.zip`, 'application/zip')
-      setNote(`${entries.length} Bilder als ZIP gespeichert.`)
+      return { said: `${entries.length} Bilder als ZIP gespeichert.` }
     } catch {
-      setNote('Die Bilder liessen sich nicht packen.')
+      return { said: chosenItems.length === 1 ? 'Das Bild liess sich nicht speichern.' : 'Die Bilder liessen sich nicht packen.' }
     } finally {
       setBusy(null)
     }
   }
   /** The place out of every chosen photo; what has none stays as it is. */
-  const forgetPlaces = async () => {
-    if (!folder) return
+  const forgetPlaces = async (): Promise<BulkDone | null> => {
+    if (!folder) return null
     setBusy('Sieht die Fotos durch …')
     let cleaned = 0
     let failed = 0
     for (const item of chosenItems) {
       try {
-        const blob = await item.blob()
-        const bytes = new Uint8Array(await blob.arrayBuffer())
-        const facts = photoFacts(bytes)
-        if (!facts.place && !facts.placeName) continue
-        const clean = new Blob([stripPhoto(bytes, 'place') as BlobPart], { type: blob.type || mimeOf(item.name) })
-        await saveEditedToGallery(clean, item.name, 'replace', { itemId: item.id, folderId: folder.id, folderKind: folder.kind, folderName: folder.name, name: item.name, assetId: '', driveId: item.driveId })
-        cleaned += 1
+        if (await withoutPlace(item, folder, await item.blob())) cleaned += 1
       } catch {
         failed += 1
       }
     }
     setBusy(null)
-    setNote(`${cleaned === 0 && failed === 0 ? 'In keinem der gewählten Fotos steht ein Standort.' : `Standort aus ${cleaned} ${cleaned === 1 ? 'Foto' : 'Fotos'} entfernt.`}${failed ? ` Bei ${failed} ging es nicht.` : ''}`)
-    stopChoosing()
     void reloadItems()
+    return { said: `${cleaned === 0 && failed === 0 ? 'In keinem der gewählten Fotos steht ein Standort.' : `Standort aus ${cleaned === 1 ? 'einem Foto' : `${cleaned} Fotos`} entfernt.`}${failed ? ` Bei ${failed} ging es nicht.` : ''}` }
   }
-  const moveChosen = async (target: string) => {
-    const name = folders.find((entry) => entry.id === target)?.name ?? ''
-    for (const item of chosenItems) await moveImage(item.id, target)
-    setNote(`${chosenItems.length} ${chosenItems.length === 1 ? 'Bild' : 'Bilder'} nach „${name}“ verschoben.`)
-    stopChoosing()
-    void reloadItems()
+  const moveChosen = async (target: GalleryFolder): Promise<BulkDone> => {
+    const from = folder?.id
+    const ids = chosenItems.map((item) => item.id)
+    for (const id of ids) await moveImage(id, target.id)
+    pick.stop()
+    await reloadFolders()
+    reloadHere()
+    return {
+      said: `${pictures(ids.length)} nach „${target.name}“ verschoben.`,
+      undo: () => {
+        if (!from) return
+        void Promise.all(ids.map((id) => moveImage(id, from))).then(reloadHere)
+      },
+    }
   }
-  const removeChosen = async () => {
+  /** Out of a folder of this device into one of the gallery: copied, so it reaches every device. */
+  const copyChosen = async (target: GalleryFolder): Promise<BulkDone> => {
+    let done = 0
+    for (const item of chosenItems) {
+      setBusy(`Bilder werden übernommen … ${done + 1} von ${chosenItems.length}`)
+      const blob = await item.blob().catch(() => null)
+      if (!blob) continue
+      done += await importImages(target.id, [new File([blob], fileName(item), { type: blob.type || mimeOf(item.name) })])
+    }
+    setBusy(null)
+    pick.stop()
+    await reloadFolders()
+    void syncGalleryWithDrive()
+    return { said: `${pictures(done)} in „${target.name}“${linked ? ' — bald auf allen Geräten' : ''}.` }
+  }
+  const removeChosen = async (): Promise<BulkDone> => {
+    const count = chosenItems.length
     for (const item of chosenItems) await removeImage(item.id)
-    setNote(`${chosenItems.length} ${chosenItems.length === 1 ? 'Bild' : 'Bilder'} gelöscht.`)
-    stopChoosing()
-    void reloadItems()
+    pick.stop()
+    reloadHere()
+    return { said: `${pictures(count)} gelöscht.` }
   }
+  const one = chosenItems.length === 1 ? chosenItems[0] : null
+  const allFavorites = chosenItems.length > 0 && chosenItems.every(isFav)
+  const bulkActions: BulkAction[] = [
+    { id: 'favorite', label: allFavorites ? 'Kein Favorit' : 'Favorit', title: allFavorites ? 'Aus den Favoriten nehmen' : 'Als Favoriten markieren', glyph: BULK_GLYPHS.stars, run: favorChosen },
+    { id: 'save', label: one ? 'Speichern' : 'Als ZIP', title: one ? 'Auf Gerät speichern' : 'Als ZIP speichern', glyph: one ? BULK_GLYPHS.load : BULK_GLYPHS.zip, run: saveChosen },
+    editable
+      ? {
+          id: 'move',
+          label: 'Verschieben',
+          title: 'Verschieben nach',
+          glyph: BULK_GLYPHS.move,
+          panel: (done) => <FolderChoice folders={appFolders.filter((entry) => entry.id !== folder?.id)} onPick={async (target) => done(await moveChosen(target))} />,
+        }
+      : {
+          id: 'copy',
+          label: 'Übernehmen',
+          title: 'In einen Ordner der Galerie übernehmen',
+          glyph: BULK_GLYPHS.move,
+          panel: (done) => <FolderChoice folders={appFolders} onPick={async (target) => done(await copyChosen(target))} />,
+        },
+    { id: 'cover', label: 'Als Cover', title: one ? 'Als Cover verwenden …' : 'Als Cover verwenden — ein einzelnes Bild wählen', glyph: BULK_GLYPHS.cover, off: !one, run: () => setCovering(one) },
+    { id: 'edit', label: 'Bearbeiten', title: one ? 'Im Bild-Werkzeug öffnen' : 'Im Bild-Werkzeug öffnen — ein einzelnes Bild wählen', glyph: <path d="M11.5 2.5l2 2-7.5 7.5-2.8.8.8-2.8zM9.8 4.2l2 2" />, off: !one, run: () => (one ? openInImageTool(one) : undefined) },
+    ...(editable
+      ? [
+          { id: 'place', label: 'Ort weg', title: 'Standort aus den Fotos entfernen', glyph: BULK_GLYPHS.place, run: forgetPlaces },
+          askAction({
+            label: 'Löschen',
+            question: (
+              <>
+                {one ? 'Das gewählte Bild' : `${chosenItems.length} Bilder`} löschen?{' '}
+                {chosenItems.some((item) => item.driveId) ? 'Auf allen Geräten — in Drive liegen sie danach 30 Tage im Papierkorb.' : 'Das lässt sich nicht zurücknehmen.'}
+              </>
+            ),
+            yes: `${chosenItems.length} wirklich löschen`,
+            onYes: removeChosen,
+          }),
+        ]
+      : []),
+  ]
   // „Weitere … zeigen“ presses itself when it comes near the screen: a gallery is scrolled, not clicked through.
   useEffect(() => {
     const node = moreRef.current
@@ -1375,8 +598,7 @@ export function GalleryPanel() {
     observer.observe(node)
     return () => observer.disconnect()
   })
-  const appCount = folders.filter((entry) => entry.kind === 'app').length
-  const deviceCount = folders.length - appCount
+  const deviceCount = folders.filter((entry) => entry.kind === 'device').length
 
   return (
     <div
@@ -1561,17 +783,23 @@ export function GalleryPanel() {
           <PrivateEntry />
         </div>
       ) : locked && folder ? (
-        <div className="flex flex-col items-start gap-[8px]">
-          <p className="m-0 text-body text-prose">Der Browser hat die Erlaubnis für „{folder.name}“ vergessen.</p>
-          <Button
-            size="sm"
-            onClick={async () => {
-              if (await folderReadable(folder, true)) void reloadItems()
-            }}
-          >
-            „{folder.name}“ wieder öffnen
-          </Button>
-        </div>
+        <EmptyState
+          shapes={['squircle', 'cookie7', 'gem']}
+          glyph={FOLDER_GLYPH}
+          title={`„${folder.name}“ wartet auf Ihre Erlaubnis`}
+          actions={
+            <Button
+              size="sm"
+              onClick={async () => {
+                if (await folderReadable(folder, true)) void reloadItems()
+              }}
+            >
+              „{folder.name}“ wieder öffnen
+            </Button>
+          }
+        >
+          <p className="m-0">Der Browser fragt nach einem Neustart neu, ob Sondra diesen Ordner lesen darf.</p>
+        </EmptyState>
       ) : items === null ? (
         <Loading>Lädt …</Loading>
       ) : items.length === 0 ? (
@@ -1597,14 +825,14 @@ export function GalleryPanel() {
               data-gallery-filter="favorites"
               aria-pressed={onlyFavorites}
               onClick={() => setOnlyFavorites((on) => !on)}
-              className={`press inline-flex items-center gap-[6px] rounded-pill px-[11px] py-[5px] text-small transition-colors duration-[var(--dur-fast)] ${
+              className={`press inline-flex min-h-[36px] items-center gap-[6px] rounded-pill px-[13px] text-small transition-colors duration-[var(--dur-fast)] ${
                 onlyFavorites
                   ? 'bg-ink font-semibold text-on-ink'
                   : 'bg-raised font-medium text-prose ring-1 ring-inset ring-line hover:bg-panel-soft hover:text-ink'
               }`}
             >
-              <StarIcon filled={onlyFavorites || favoriteCount > 0} className={`size-[14px] ${onlyFavorites ? '' : favoriteCount > 0 ? 'text-amber-500' : ''}`} />
-              <span>Favoriten</span>
+              <FavoriteIcon filled={onlyFavorites || favoriteCount > 0} className="size-[14px]" />
+              <span className="max-sm:sr-only">Favoriten</span>
               <span className={`value ${onlyFavorites ? 'opacity-85' : 'text-muted'}`}>{favoriteCount}</span>
             </button>
             {items.length > 6 ? (
@@ -1614,10 +842,10 @@ export function GalleryPanel() {
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Nach Namen suchen"
                 aria-label="Bilder nach Namen suchen"
-                className="h-[36px] w-full max-w-[280px] py-[6px] font-sans sm:w-[240px]"
+                className="h-[38px] w-full py-[6px] font-sans max-sm:order-2 sm:h-[36px] sm:w-[240px]"
               />
             ) : null}
-            <span className="ml-auto flex flex-wrap items-center gap-[8px]">
+            <span className="flex flex-wrap items-center gap-[8px] max-sm:order-3 max-sm:w-full max-sm:justify-between sm:ml-auto">
               {folder?.kind === 'app' ? (
                 <span role="radiogroup" aria-label="Ordnung" className="inline-flex rounded-nav bg-raised p-[3px] ring-1 ring-inset ring-line">
                   {(
@@ -1722,169 +950,93 @@ export function GalleryPanel() {
                 ))}
               </span>
               ) : null}
+            </span>
+            {/* On a phone these two stand beside the count, above the search. */}
+            <span className="flex items-center gap-[8px] max-sm:ml-auto">
               <Button size="sm" variant="quiet" data-gallery-slideshow disabled={shown.length === 0} onClick={launchSlideshow}>
                 <Icon className="size-[14px]">
                   <path d="M5 3.5l7.5 4.5L5 12.5z" />
                 </Icon>
                 <span className="max-sm:sr-only">Diashow</span>
               </Button>
-              <Button size="sm" variant={choosing ? 'primary' : 'quiet'} aria-pressed={choosing} onClick={() => (choosing ? stopChoosing() : setChoosing(true))}>
-                {choosing ? 'Fertig' : 'Auswählen'}
-              </Button>
+              <PickButton pick={pick} />
             </span>
           </div>
 
           {shown.length === 0 ? (
             onlyFavorites && !needle ? (
-              <div className="flex flex-col items-start gap-[10px] rounded-card bg-panel-soft p-[18px]">
-                <p className="m-0 text-body text-prose">
-                  In „{folder?.name ?? 'diesem Ordner'}“ gibt es noch keine Favoriten. Markieren Sie Bilder mit dem Stern, damit sie hier erscheinen.
-                </p>
-                <Button size="sm" variant="quiet" onClick={() => setOnlyFavorites(false)}>
-                  Alle Bilder zeigen
-                </Button>
-              </div>
+              <EmptyState
+                shapes={['flower', 'cookie9', 'clover']}
+                glyph={<path d="M12 4.2l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.7-4.8 2.7 1-5.4-4-3.8 5.4-.7z" />}
+                title="Noch keine Favoriten"
+                actions={
+                  <Button size="sm" variant="quiet" onClick={() => setOnlyFavorites(false)}>
+                    Alle Bilder zeigen
+                  </Button>
+                }
+              >
+                <p className="m-0">In „{folder?.name ?? 'diesem Ordner'}“ gibt es noch keine Favoriten. Markieren Sie Bilder mit dem Stern, damit sie hier erscheinen.</p>
+              </EmptyState>
             ) : (
               <p className="m-0 text-body text-prose">{onlyFavorites ? 'Kein Favorit heisst so.' : 'Kein Bild heisst so.'}</p>
             )
           ) : (
-            <div className="flex flex-col gap-[20px]">
-              {groups.map((group, groupIndex) => {
-                const before = groups.slice(0, groupIndex).reduce((sum, entry) => sum + entry.items.length, 0)
-                const tileStar = (item: GalleryItem, fav: boolean) => (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    data-gallery-favorite
-                    aria-pressed={fav}
-                    aria-label={fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
-                    title={fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      toggleGalleryFavorite(favoriteTargetOf(item, folder))
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Enter' && event.key !== ' ') return
-                      event.preventDefault()
-                      event.stopPropagation()
-                      toggleGalleryFavorite(favoriteTargetOf(item, folder))
-                    }}
-                    className={`press absolute left-[8px] top-[8px] z-[1] grid size-[28px] cursor-pointer place-items-center rounded-pill transition-opacity duration-[var(--dur-fast)] ${
-                      fav
-                        ? 'bg-black/60 text-amber-300 opacity-95 hover:bg-black/75'
-                        : 'bg-black/45 text-white/90 opacity-0 hover:bg-black/65 hover:text-white group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 focus-visible:opacity-100'
-                    }`}
-                  >
-                    <StarIcon filled={fav} className="size-[14px]" />
-                  </span>
-                )
-                return (
-                  <section key={`${group.label}-${groupIndex}`} aria-label={group.label || undefined} className="flex flex-col gap-[10px]">
-                    {group.label && groups.length > 1 ? (
-                      <h3 className="m-0 flex items-baseline gap-[8px] text-body font-semibold text-ink">
-                        {group.label}
-                        <span className="value text-small font-normal text-muted">{group.items.length}</span>
-                      </h3>
-                    ) : null}
-                    {look.mode === 'liste' ? (
-                      <ul className="m-0 flex max-w-none list-none flex-col p-0" data-gallery-list>
-                        {group.items.map((item, index) => {
-                          const open = () => (choosing ? toggle(item.id) : openViewerAt(before + index))
-                          const picked = choosing && chosen.has(item.id)
-                          const fav = isFav(item)
-                          return (
-                            <li key={item.id} className="cv-row group/tile flex max-w-none items-center gap-[12px] border-b border-line py-[8px] last:border-b-0">
-                              <span className="size-[52px] shrink-0">
-                                <GalleryThumb item={item} flow quiet selected={picked} onRatio={remeasure} onOpen={open} />
-                              </span>
-                              <button type="button" onClick={open} aria-pressed={choosing ? picked : undefined} className="press flex min-w-0 flex-1 flex-col items-start rounded-nav px-[4px] py-[2px] text-left hover:bg-panel-soft">
-                                <span className="w-full truncate text-body text-ink">{item.name.split('/').pop()}</span>
-                                <span className="value w-full truncate text-small text-prose">
-                                  {[item.width && item.height ? `${item.width} × ${item.height}` : '', item.from ? `aus ${item.from}` : '', item.remote ? 'in Drive' : ''].filter(Boolean).join(' · ')}
-                                </span>
-                              </button>
-                              <span
-                                role="button"
-                                tabIndex={0}
-                                data-gallery-favorite
-                                aria-pressed={fav}
-                                aria-label={fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
-                                title={fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'}
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  toggleGalleryFavorite(favoriteTargetOf(item, folder))
-                                }}
-                                onKeyDown={(event) => {
-                                  if (event.key !== 'Enter' && event.key !== ' ') return
-                                  event.preventDefault()
-                                  event.stopPropagation()
-                                  toggleGalleryFavorite(favoriteTargetOf(item, folder))
-                                }}
-                                className={`press grid size-[32px] shrink-0 cursor-pointer place-items-center rounded-nav transition-opacity duration-[var(--dur-fast)] ${
-                                  fav
-                                    ? 'text-amber-500 opacity-100 hover:bg-panel-soft'
-                                    : 'text-muted opacity-0 hover:bg-panel-soft hover:text-ink group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 focus-visible:opacity-100'
-                                }`}
-                              >
-                                <StarIcon filled={fav} className="size-[16px]" />
-                              </span>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    ) : look.mode === 'raster' ? (
-                      <ul
-                        className="m-0 grid max-w-none list-none gap-[6px] p-0"
-                        style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${look.size === 'gross' ? (phone ? 150 : 220) : phone ? 96 : 140}px, 1fr))` }}
-                        data-gallery-grid
+            <div className="flex flex-col gap-[20px]" {...pick.capture}>
+              {look.mode === 'liste' ? (
+                <ul className="m-0 flex max-w-none list-none flex-col p-0" data-gallery-list>
+                  {drawn.map((item, index) => {
+                    const picked = pick.chosen.has(item.id)
+                    return (
+                      <li key={item.id} data-pick={item.id} className={`cv-row group/tile flex max-w-none items-center gap-[12px] border-b border-line py-[8px] last:border-b-0 [@media(pointer:coarse)]:select-none ${picked ? 'bg-panel-soft' : ''}`}>
+                        <span className="size-[52px] shrink-0">
+                          <GalleryThumb item={item} flow quiet onRatio={remeasure} onOpen={() => openViewerAt(index)} />
+                        </span>
+                        <button type="button" onClick={() => openViewerAt(index)} aria-pressed={pick.active ? picked : undefined} className="press flex min-w-0 flex-1 flex-col items-start rounded-nav px-[4px] py-[2px] text-left hover:bg-panel-soft">
+                          <span className="w-full truncate text-body text-ink">{item.name.split('/').pop()}</span>
+                          <span className="value w-full truncate text-small text-prose">
+                            {[item.width && item.height ? `${item.width} × ${item.height}` : '', item.from ? `aus ${item.from}` : '', item.remote ? 'in Drive' : ''].filter(Boolean).join(' · ')}
+                          </span>
+                        </button>
+                        {pick.active ? (
+                          <span aria-hidden className={`mr-[8px] grid size-[28px] shrink-0 place-items-center [clip-path:var(--shape-flower)] ${picked ? 'bg-ink text-on-ink' : 'bg-panel-mid'}`}>
+                            {picked ? (
+                              <Icon className="size-[13px]">
+                                <path d="M3.5 8.5l3 3 6-7" strokeWidth="2.2" />
+                              </Icon>
+                            ) : null}
+                          </span>
+                        ) : (
+                          <FavoriteStar item={item} folder={folder} fav={isFav(item)} row />
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <ul
+                  className={`m-0 max-w-none list-none p-0 ${look.mode === 'raster' ? 'grid gap-[6px]' : 'flex flex-wrap gap-[8px]'}`}
+                  style={look.mode === 'raster' ? { gridTemplateColumns: `repeat(auto-fill, minmax(${look.size === 'gross' ? (phone ? 150 : 220) : phone ? 96 : 140}px, 1fr))` } : undefined}
+                  {...(look.mode === 'raster' ? { 'data-gallery-grid': '' } : {})}
+                >
+                  {drawn.map((item, index) => {
+                    // Rows that keep each picture's form: a tile grows with its width, the last row does not stretch.
+                    const ratio = Math.min(2.4, Math.max(0.45, ratioOf(item) ?? 0.75))
+                    const picked = pick.chosen.has(item.id)
+                    return (
+                      <li
+                        key={item.id}
+                        data-pick={item.id}
+                        className={`group/tile relative max-w-none [@media(pointer:coarse)]:select-none ${look.mode === 'raster' ? 'aspect-square' : ''}`}
+                        style={look.mode === 'raster' ? undefined : { flexGrow: ratio, flexBasis: `${Math.round(ratio * rowHeight)}px`, height: rowHeight, minWidth: 0 }}
                       >
-                        {group.items.map((item, index) => {
-                          const fav = isFav(item)
-                          return (
-                            <li key={item.id} className="group/tile relative aspect-square max-w-none">
-                              <GalleryThumb
-                                item={item}
-                                flow
-                                selected={choosing && chosen.has(item.id)}
-                                label={choosing ? `${item.name} ${chosen.has(item.id) ? 'abwählen' : 'auswählen'}` : undefined}
-                                onRatio={remeasure}
-                                onOpen={() => (choosing ? toggle(item.id) : openViewerAt(before + index))}
-                              />
-                              {tileStar(item, fav)}
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    ) : (
-                    /* Rows that keep each picture's form: a tile grows with its width, the last row does not stretch. */
-                    <ul className="m-0 flex max-w-none list-none flex-wrap gap-[8px] p-0">
-                      {group.items.map((item, index) => {
-                        const ratio = Math.min(2.4, Math.max(0.45, ratioOf(item) ?? 0.75))
-                        const fav = isFav(item)
-                        return (
-                          <li
-                            key={item.id}
-                            className="group/tile relative max-w-none"
-                            style={{ flexGrow: ratio, flexBasis: `${Math.round(ratio * rowHeight)}px`, height: rowHeight, minWidth: 0 }}
-                          >
-                            <GalleryThumb
-                              item={item}
-                              flow
-                              selected={choosing && chosen.has(item.id)}
-                              label={choosing ? `${item.name} ${chosen.has(item.id) ? 'abwählen' : 'auswählen'}` : undefined}
-                              onRatio={remeasure}
-                              onOpen={() => (choosing ? toggle(item.id) : openViewerAt(before + index))}
-                            />
-                            {tileStar(item, fav)}
-                          </li>
-                        )
-                      })}
-                      <li aria-hidden className="max-w-none" style={{ flexGrow: 1000, flexBasis: 0, height: 0 }} />
-                    </ul>
-                    )}
-                  </section>
-                )
-              })}
+                        <GalleryThumb item={item} flow selected={picked} label={pick.active ? `${item.name} ${picked ? 'abwählen' : 'auswählen'}` : undefined} onRatio={remeasure} onOpen={() => openViewerAt(index)} />
+                        <FavoriteStar item={item} folder={folder} fav={isFav(item)} />
+                      </li>
+                    )
+                  })}
+                  {look.mode === 'raster' ? null : <li aria-hidden className="max-w-none" style={{ flexGrow: 1000, flexBasis: 0, height: 0 }} />}
+                </ul>
+              )}
               {shown.length > limit ? (
                 <div ref={moreRef} className="flex justify-center">
                   <Button size="sm" variant="quiet" onClick={() => setLimit((count) => count + PAGE)}>
@@ -1898,75 +1050,28 @@ export function GalleryPanel() {
       )}
 
       {/* -- what to do with the chosen ones --------------------------------------- */}
-      {choosing ? (
-        <div className="dock sticky bottom-[12px] z-10 flex flex-wrap items-center gap-[8px] self-center rounded-card bg-raised px-[14px] py-[10px] text-small shadow-[var(--shadow-lift)] ring-1 ring-inset ring-line">
-          <span className="font-semibold text-ink">{chosen.size === 0 ? 'Bilder antippen, um sie zu wählen' : `${chosen.size} ausgewählt`}</span>
-          <Button size="sm" variant="ghost" onClick={() => setChosen(chosen.size === shown.length ? new Set() : new Set(shown.map((item) => item.id)))}>
-            {chosen.size === shown.length ? 'Keine' : 'Alle'}
-          </Button>
-          {chosen.size > 0 ? (
-            <>
-              {chosenItems.length === 1 ? (
-                <Button size="sm" variant="quiet" data-gallery-edit onClick={() => void openInImageTool(chosenItems[0])}>
-                  Im Bild-Werkzeug öffnen
-                </Button>
-              ) : null}
-              <Button size="sm" variant="quiet" onClick={() => void zipChosen()}>
-                Als ZIP speichern
-              </Button>
-              {editable ? (
-                <Button size="sm" variant="quiet" data-gallery-forget-places onClick={() => void forgetPlaces()}>
-                  Standort entfernen
-                </Button>
-              ) : null}
-              {editable && folders.some((entry) => entry.kind === 'app' && entry.id !== folder?.id) ? (
-                <Select
-                  aria-label="Ausgewählte verschieben"
-                  value=""
-                  onChange={(event) => event.target.value && void moveChosen(event.target.value)}
-                  className="w-auto! py-[7px] text-small"
-                >
-                  <option value="">Verschieben nach …</option>
-                  {folders
-                    .filter((entry) => entry.kind === 'app' && entry.id !== folder?.id)
-                    .map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.name}
-                      </option>
-                    ))}
-                </Select>
-              ) : null}
-              {editable ? (
-                askingMany ? (
-                  <>
-                    <Button size="sm" onClick={() => void removeChosen()}>
-                      {chosen.size} wirklich löschen
-                    </Button>
-                    <Button size="sm" variant="quiet" onClick={() => setAskingMany(false)}>
-                      Behalten
-                    </Button>
-                  </>
-                ) : (
-                  <Button size="sm" variant="quiet" onClick={() => setAskingMany(true)}>
-                    Löschen …
-                  </Button>
-                )
-              ) : null}
-            </>
-          ) : null}
-        </div>
-      ) : null}
+      <BulkDock pick={pick} total={shown.length} label="Ausgewählte Bilder" actions={bulkActions} news={news} />
+      {covering ? <CoverTarget item={covering} open onClose={() => setCovering(null)} onDone={setNews} /> : null}
 
       {viewing !== null && shown.length > 0 && folder ? (
-        <Viewer
+        <GalleryViewer
           items={shown}
           index={Math.min(viewing, shown.length - 1)}
           folders={folders}
           folder={folder}
           initialSlideshow={startSlideshow}
           onIndex={setViewing}
-          onClose={() => (setViewing(null), setStartSlideshow(false))}
-          onChanged={() => void reloadItems()}
+          onClose={() => {
+            const last = shown[Math.min(viewing, shown.length - 1)]?.id
+            setViewing(null)
+            setStartSlideshow(false)
+            // The page stands where one left the pictures, with the last one under the keys.
+            window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-pick="${CSS.escape(last ?? '')}"] button:not([aria-hidden])`)?.focus())
+          }}
+          onChanged={() => {
+            void reloadFolders()
+            void reloadItems()
+          }}
           onNote={setNote}
           onOpenEditor={(item, loadedBlob) => openInImageTool(item, loadedBlob)}
         />
@@ -1974,38 +1079,71 @@ export function GalleryPanel() {
 
       <Dialog open={dialog === 'new' || dialog === 'rename'} onClose={() => setDialog(null)} title={dialog === 'rename' ? 'Ordner umbenennen' : 'Neuer Ordner'} size="md">
         <form
-          className="flex flex-col gap-[16px]"
           onSubmit={(event) => {
             event.preventDefault()
             void confirmName()
           }}
         >
-          <TextInput value={name} onChange={(event) => setName(event.target.value)} aria-label="Name des Ordners" placeholder="Name" maxLength={60} autoFocus className="font-sans" />
-          <div className="flex gap-[8px]">
-            <Button type="submit" disabled={!name.trim()}>
-              {dialog === 'rename' ? 'Umbenennen' : 'Anlegen'}
-            </Button>
-            <Button type="button" variant="quiet" onClick={() => setDialog(null)}>
-              Abbrechen
-            </Button>
-          </div>
+          <AskWindow shapes={['clover', 'squircle', shapeFor(name.trim() || 'Ordner')]} glyph={FOLDER_GLYPH}>
+            <label className="flex flex-col gap-[8px]">
+              <span className="text-small text-prose">
+                {dialog === 'rename' ? 'Wie soll der Ordner heissen?' : `Der Ordner steht als Reiter in der Galerie${linked ? ', auf allen Ihren Geräten' : ''}.`}
+              </span>
+              <TextInput value={name} onChange={(event) => setName(event.target.value)} aria-label="Name des Ordners" placeholder="Name" maxLength={60} autoFocus className="font-sans" enterKeyHint="done" />
+            </label>
+            <div className="flex flex-wrap gap-[8px]">
+              <Button type="submit" disabled={!name.trim()}>
+                {dialog === 'rename' ? 'Umbenennen' : 'Anlegen'}
+              </Button>
+              <Button type="button" variant="quiet" onClick={() => setDialog(null)}>
+                Abbrechen
+              </Button>
+            </div>
+          </AskWindow>
         </form>
       </Dialog>
       <Dialog open={dialog === 'remove'} onClose={() => setDialog(null)} title={folder?.kind === 'device' ? 'Reiter entfernen' : 'Ordner löschen'} size="md">
-        <div className="flex flex-col gap-[16px]">
+        <AskWindow shapes={['cookie9', 'squircle', 'gem']} glyph={folder?.kind === 'device' ? FOLDER_GLYPH : BIN_GLYPH}>
           <p className="m-0 text-body text-prose">
             {folder?.kind === 'device'
               ? `Der Reiter „${folder?.name}“ verschwindet. Die Dateien im Ordner auf dem Gerät bleiben, wo sie sind.`
-              : `Der Ordner „${folder?.name}“ und alle Bilder darin werden gelöscht. Das lässt sich nicht zurücknehmen.`}
+              : `Der Ordner „${folder?.name}“ ${items && items.length > 0 ? `und ${items.length === 1 ? 'das Bild' : `die ${items.length} Bilder`} darin werden` : 'wird'} gelöscht${folder?.driveId ? ', auf allen Geräten. In Drive liegt er danach 30 Tage im Papierkorb.' : '. Das lässt sich nicht zurücknehmen.'}`}
           </p>
-          <div className="flex gap-[8px]">
+          <div className="flex flex-wrap gap-[8px]">
             <Button onClick={() => void dropFolder()}>{folder?.kind === 'device' ? 'Reiter entfernen' : 'Endgültig löschen'}</Button>
             <Button variant="quiet" onClick={() => setDialog(null)}>
               Behalten
             </Button>
           </div>
-        </div>
+        </AskWindow>
       </Dialog>
     </div>
+  )
+}
+
+/** The star of a picture on the page. Not marked, it shows itself only to a pointer: a finger marks in the viewer or with many. */
+function FavoriteStar({ item, folder, fav, row = false }: { item: GalleryItem; folder: GalleryFolder | null; fav: boolean; row?: boolean }) {
+  const words = fav ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'
+  return (
+    <button
+      type="button"
+      data-gallery-favorite
+      aria-pressed={fav}
+      aria-label={words}
+      title={words}
+      onClick={(event) => {
+        event.stopPropagation()
+        toggleGalleryFavorite(favoriteTargetOf(item, folder))
+      }}
+      className={`press grid shrink-0 place-items-center rounded-pill transition-opacity duration-[var(--dur-fast)] ${row ? 'size-[36px]' : 'absolute left-[8px] top-[8px] z-[1] size-[30px]'} ${
+        fav
+          ? row
+            ? 'text-ink hover:bg-panel-soft'
+            : 'bg-canvas text-ink'
+          : `opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 focus-visible:opacity-100 [[data-picking]_&]:hidden [@media(hover:none)]:hidden ${row ? 'text-prose hover:bg-panel-soft hover:text-ink' : 'bg-canvas/85 text-prose hover:bg-canvas hover:text-ink'}`
+      }`}
+    >
+      <FavoriteIcon filled={fav} className="size-[16px]" />
+    </button>
   )
 }

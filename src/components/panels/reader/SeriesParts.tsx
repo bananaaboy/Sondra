@@ -431,6 +431,7 @@ function SeriesEditor({ series, auto, onClose, onStands }: { series: Series; aut
           onChange={(value, frame) => setSeriesPrefs(series.title, { cover: value === auto ? undefined : value, coverFrame: frame })}
           onFormat={(format) => setSeriesPrefs(series.title, { format: format === 'manga' ? undefined : format })}
           stacked
+          search={{ of: 'lesen', title: series.title, name: prefs.name, kind: prefs.kind }}
         />
         {full ? <span className="text-small font-medium text-ink">! Für dieses Bild ist auf dem Gerät kein Platz mehr. Eine Bildadresse braucht keinen.</span> : null}
 

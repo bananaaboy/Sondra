@@ -173,7 +173,15 @@ check('Umbenannt auf einem Gerät: der Ordner in Drive heisst so', Boolean(folde
 
 await openTab(b.page, 'Screenshots')
 await tilesOf(b.page).first().click()
-await b.page.getByLabel('In einen anderen Ordner verschieben').selectOption({ label: 'Ferien' })
+// On a phone moving is behind „Mehr“; it opens the folders over the bar.
+const move = async (page, name) => {
+  const viewer = page.locator('[data-gallery-viewer]')
+  await viewer.locator('[data-gallery-picture="full"]').waitFor()
+  if (await viewer.locator('[data-gallery-act="more"]').count()) await viewer.locator('[data-gallery-act="more"]').click()
+  await viewer.locator('[data-gallery-act="move"]').click()
+  await viewer.locator('[data-gallery-panel="move"]').getByRole('button', { name, exact: true }).click()
+}
+await move(b.page, 'Ferien')
 await b.page.waitForTimeout(300)
 await b.page.keyboard.press('Escape').catch(() => undefined)
 await reload(b.page)
@@ -244,7 +252,7 @@ await a.page.waitForTimeout(300)
   await tilesOf(a.page).first().click()
   const viewer = a.page.getByRole('dialog', { name: 'Bild ansehen' })
   await viewer.waitFor()
-  await viewer.locator('img').waitFor({ timeout: 10_000 })
+  await viewer.locator('[data-gallery-picture="full"]').waitFor({ timeout: 10_000 })
   const viewerStar = viewer.locator('[data-gallery-favorite]')
   await viewerStar.click()
   check('Favoriten: Stern im Betrachter markiert das Bild als Favorit', (await viewerStar.getAttribute('aria-pressed')) === 'true')
@@ -280,10 +288,15 @@ await a.page.waitForTimeout(300)
   await tilesOf(a.page).first().click()
   const viewer = a.page.getByRole('dialog', { name: 'Bild ansehen' })
   await viewer.waitFor()
-  await viewer.locator('img').waitFor({ timeout: 10_000 })
+  await viewer.locator('[data-gallery-picture="full"]').waitFor({ timeout: 10_000 })
 
   const slideshowBtn = viewer.locator('[data-gallery-slideshow]')
   const speedSelect = viewer.locator('[data-gallery-slideshow-speed]')
+  // A running slideshow puts its bars away once the hand rests: moving it brings them back.
+  const stir = async () => {
+    await a.page.mouse.move(500 + Math.random() * 80, 420)
+    await a.page.waitForFunction(() => document.querySelector('[data-gallery-viewer]')?.hasAttribute('data-bars'))
+  }
   await slideshowBtn.click()
   await speedSelect.waitFor({ timeout: 5_000 })
   check(
@@ -292,10 +305,11 @@ await a.page.waitForTimeout(300)
       (await speedSelect.count()) === 1 &&
       (await viewer.locator('[data-gallery-slideshow-progress]').count()) === 1,
   )
-  await speedSelect.selectOption('3')
-  check('Diashow: Tempo lässt sich umstellen (3 s)', (await speedSelect.inputValue()) === '3')
+  await speedSelect.getByRole('radio', { name: '3 s' }).click()
+  check('Diashow: Tempo lässt sich umstellen (3 s)', (await speedSelect.getAttribute('data-gallery-slideshow-speed')) === '3')
   await viewer.getByText(/2 von 7/).waitFor({ timeout: 6_000 }).catch(() => undefined)
   check('Diashow: blättert nach dem Tempo selbständig weiter', /2 von 7/.test((await viewer.textContent()) ?? ''))
+  await stir()
   await slideshowBtn.click()
   check(
     'Diashow: Pause hält an, Tempo-Auswahl bleibt für „Weiter“',
@@ -308,12 +322,12 @@ await a.page.waitForTimeout(300)
   check('Diashow: Escape stoppt sauber, der Betrachter bleibt offen', (await speedSelect.count()) === 0 && (await viewer.count()) === 1)
 
   const zoomBadge = viewer.locator('[data-gallery-zoom-badge]')
-  await viewer.locator('img').waitFor({ timeout: 10_000 })
+  await viewer.locator('[data-gallery-picture="full"]').waitFor({ timeout: 10_000 })
   await a.page
-    .waitForFunction(() => (document.querySelector('[role="dialog"][aria-label="Bild ansehen"] img')?.naturalWidth ?? 0) > 0, null, { timeout: 10_000 })
+    .waitForFunction(() => (document.querySelector('[data-gallery-picture="full"]')?.naturalWidth ?? 0) > 0, null, { timeout: 10_000 })
     .catch(() => undefined)
   check('Zoom: im Ruhezustand kein Zoom-Badge sichtbar', (await zoomBadge.count()) === 0)
-  await viewer.locator('img').dblclick()
+  await viewer.locator('[data-gallery-picture="full"]').dblclick()
   await zoomBadge.waitFor({ timeout: 5_000 })
   const zoomText = ((await zoomBadge.textContent()) ?? '').trim()
   check('Zoom: Doppelklick im Vollbild aktiviert 250 %', /250\s*%/.test(zoomText), zoomText)
@@ -321,7 +335,7 @@ await a.page.waitForTimeout(300)
   await a.page.keyboard.press('0')
   await zoomBadge.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
   check('Zoom: Taste 0 setzt auf 100 % zurück', (await zoomBadge.count()) === 0)
-  await viewer.locator('img').dblclick()
+  await viewer.locator('[data-gallery-picture="full"]').dblclick()
   await zoomBadge.waitFor({ timeout: 5_000 })
   await zoomBadge.click()
   await zoomBadge.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)

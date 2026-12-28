@@ -15,7 +15,8 @@
  */
 
 import { create } from 'zustand'
-import { getLesen, setLesen } from './lesenStore'
+import { BOOKS_GONE_KEY, BOOKS_KEY, bookKey, COMICK_SOURCE, readBookList, readGone, type QBook } from './bookList'
+import { getLesen, onLesenChange, setLesen } from './lesenStore'
 import { comickLinkOf, linkComick } from './comick'
 import { chapterKey, markChapters, readStands, seriesKey, standKey, isFinished, type Chapter, type MangaRoot, type Series } from './manga'
 import { prefsOf, setSeriesPrefs } from './mangaSeries'
@@ -140,54 +141,40 @@ export function keepIcons(offers: { pkg: string; icon: string }[]): void {
 
 /* -- Gemerkt: titles kept without downloading them -------------------------------------------------------- */
 
-/** Kept with „Lesen“, so it lasts as the places do (IndexedDB too, and the app's files on Windows). */
-export const BOOKS_KEY = 'sondra:lesen:quellen'
+export { BOOKS_KEY, bookKey, COMICK_SOURCE, type QBook }
 
-export interface QBook {
-  /** The source's id (64-bit, as a string). */
-  source: string
-  /** As the source names itself, with its language: „MangaDex (EN)“. */
-  sourceName: string
-  lang: string
-  url: string
-  title: string
-  thumbnail: string | null
-  /** When it was kept. */
-  added: number
-  /** Chapters the source had when last looked at — what is beyond it is new. */
-  chapters?: number
-  /** When it was last looked at (opened or checked for new chapters). */
-  checked?: number
-  /** New chapters found since it was last opened. */
-  fresh?: number
-  /** The source's own note on the title (`QManga.memo`), handed back when it is asked again. */
-  memo?: string | null
-}
-
-export const bookKey = (source: string, url: string) => `${source}\u0000${url}`
-
-function loadBooks(): QBook[] {
-  try {
-    const parsed: unknown = JSON.parse(getLesen(BOOKS_KEY) ?? '[]')
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (book): book is QBook => !!book && typeof book === 'object' && typeof (book as QBook).source === 'string' && typeof (book as QBook).url === 'string' && typeof (book as QBook).title === 'string',
-    )
-  } catch {
-    return []
-  }
-}
+const loadBooks = () => readBookList(getLesen(BOOKS_KEY))
 
 export const useBooks = create<{ books: QBook[] }>(() => ({ books: loadBooks() }))
 
 /** After `hydrateLesen` found the list newer elsewhere. */
 export const reloadBooks = () => useBooks.setState({ books: loadBooks() })
 onVaultOpen(reloadBooks)
+let writing = false
+// A round with Drive, a backup read in: the list in the page follows what is kept (1.3.17).
+onLesenChange((key) => {
+  if (key === BOOKS_KEY && !writing) reloadBooks()
+})
 
 function writeBooks(books: QBook[]) {
-  setLesen(BOOKS_KEY, JSON.stringify(books))
+  writing = true
+  try {
+    setLesen(BOOKS_KEY, JSON.stringify(books))
+  } finally {
+    writing = false
+  }
   useBooks.setState({ books })
 }
+
+const goneBooks = () => {
+  try {
+    return readGone(JSON.parse(getLesen(BOOKS_GONE_KEY) ?? '{}'))
+  } catch {
+    return {}
+  }
+}
+/** Now, or just after the title was taken off by a device whose clock runs ahead. */
+const stampFor = (key: string, gone = goneBooks()) => Math.max(Date.now(), (gone[key] ?? 0) + 1)
 
 export function findBook(source: string, url: string, books = useBooks.getState().books): QBook | undefined {
   return books.find((book) => book.source === source && book.url === url)
@@ -205,6 +192,7 @@ export function keepBook(source: QSource, sourceName: string, manga: QManga, cha
     thumbnail: manga.thumbnail ?? have?.thumbnail ?? null,
     ...(manga.memo || have?.memo ? { memo: manga.memo || have?.memo } : {}),
     added: have?.added ?? Date.now(),
+    at: stampFor(bookKey(source.id, manga.url)),
     chapters: chapters ?? have?.chapters,
     checked: Date.now(),
   }
@@ -212,16 +200,41 @@ export function keepBook(source: QSource, sourceName: string, manga: QManga, cha
   return book
 }
 
-export function dropBook(source: string, url: string): void {
-  writeBooks(useBooks.getState().books.filter((book) => !(book.source === source && book.url === url)))
+/** Many titles kept at once, written once (copied from Comick): new ones stand first, known ones take what is new. */
+export function keepBooks(list: QBook[]): void {
+  if (list.length === 0) return
+  const gone = goneBooks()
+  const fresh = new Map(list.map((book) => [bookKey(book.source, book.url), { ...book, at: stampFor(bookKey(book.source, book.url), gone) }]))
+  const rest = useBooks.getState().books.map((book) => {
+    const next = fresh.get(bookKey(book.source, book.url))
+    if (!next) return book
+    fresh.delete(bookKey(book.source, book.url))
+    return { ...book, ...next, added: book.added }
+  })
+  writeBooks([...fresh.values(), ...rest])
 }
+
+/** Takes titles off the list, and says how to take that back. What was read of them stays. */
+export function dropBooks(list: Pick<QBook, 'source' | 'url'>[]): () => void {
+  const keys = new Set(list.map((book) => bookKey(book.source, book.url)))
+  const books = useBooks.getState().books
+  const going = books.filter((book) => keys.has(bookKey(book.source, book.url)))
+  const now = Date.now()
+  const gone = goneBooks()
+  // Remembered, so another device's copy does not bring them back with the next round.
+  setLesen(BOOKS_GONE_KEY, JSON.stringify({ ...gone, ...Object.fromEntries(going.map((book) => [bookKey(book.source, book.url), Math.max(now, book.at ?? 0)])) }))
+  writeBooks(books.filter((book) => !keys.has(bookKey(book.source, book.url))))
+  return () => keepBooks(going)
+}
+export const dropBook = (source: string, url: string): void => void dropBooks([{ source, url }])
 
 /** The title was opened: what it has now is no longer new. */
 export function sawBook(source: string, url: string, chapters: number, manga?: QManga): void {
   const books = useBooks.getState().books
   const have = findBook(source, url, books)
   if (!have) return
-  const next: QBook = { ...have, chapters, checked: Date.now(), fresh: 0, thumbnail: manga?.thumbnail ?? have.thumbnail, ...(manga?.memo ? { memo: manga.memo } : {}) }
+  const thumbnail = manga?.thumbnail ?? have.thumbnail
+  const next: QBook = { ...have, chapters, checked: Date.now(), fresh: 0, thumbnail, ...(thumbnail !== have.thumbnail ? { at: Date.now() } : {}), ...(manga?.memo ? { memo: manga.memo } : {}) }
   if (have.chapters === next.chapters && !have.fresh && have.thumbnail === next.thumbnail && have.memo === next.memo) return
   writeBooks(books.map((book) => (book === have ? next : book)))
 }
@@ -258,7 +271,8 @@ export function checkBooks(onProgress?: (done: number, total: number) => void, o
 
 async function runCheck(onProgress: ((done: number, total: number) => void) | undefined, { olderThan, signal }: { olderThan?: number; signal?: AbortSignal }): Promise<CheckResult> {
   const started = Date.now()
-  const books = useBooks.getState().books.filter((book) => olderThan === undefined || !book.checked || started - book.checked >= olderThan)
+  // A title copied from Comick has no source that could be asked.
+  const books = useBooks.getState().books.filter((book) => book.source !== COMICK_SOURCE && (olderThan === undefined || !book.checked || started - book.checked >= olderThan))
   let done = 0
   let failed = 0
   const results = new Map<string, QChapter[]>()
@@ -533,6 +547,14 @@ export interface MigrateFrom {
   book?: QBook
   /** What was read, by chapter number — from the source it leaves, or from the chapters on the phone. */
   readNumbers: number[]
+  /** Read up to this chapter — all that Comick knows of a title copied from there. */
+  readUpTo?: number
+}
+
+/** The chapters of the new source that count as read. */
+export function readIn<C extends { number: number }>(from: Pick<MigrateFrom, 'readNumbers' | 'readUpTo'>, chapters: C[]): C[] {
+  const numbers = new Set(from.readNumbers.map((n) => Math.round(n * 1000)))
+  return chapters.filter((chapter) => chapter.number >= 0 && (numbers.has(Math.round(chapter.number * 1000)) || (from.readUpTo !== undefined && from.readUpTo > 0 && chapter.number <= from.readUpTo)))
 }
 
 export interface MigrateOptions {
@@ -557,10 +579,9 @@ export function readNumbersOf(title: string, chapters: { name: string; number: n
  */
 export function migrate(from: MigrateFrom, to: { source: QSource; sourceName: string; manga: QManga; chapters: QChapter[] }, options: MigrateOptions): { read: number } {
   let read = 0
-  if (options.read && from.readNumbers.length > 0) {
-    const numbers = new Set(from.readNumbers.map((n) => Math.round(n * 1000)))
-    const hit = to.chapters.filter((chapter) => chapter.number >= 0 && numbers.has(Math.round(chapter.number * 1000)))
-    markChapters({ title: to.manga.title }, hit.map((chapter) => ({ title: chapter.name })), true)
+  if (options.read) {
+    const hit = readIn(from, to.chapters)
+    if (hit.length > 0) markChapters({ title: to.manga.title }, hit.map((chapter) => ({ title: chapter.name })), true)
     read = hit.length
   }
   if (options.settings && from.title !== to.manga.title) {
@@ -573,6 +594,8 @@ export function migrate(from: MigrateFrom, to: { source: QSource; sourceName: st
     const link = comickLinkOf(from.title)
     if (link && !comickLinkOf(to.manga.title)) linkComick(to.manga.title, link)
   }
+  // Where the title stood at Comick, unless something was set here: „Am Lesen“ says itself from what is read.
+  if (options.settings && from.book?.state && from.book.state !== 'reading' && !prefsOf(to.manga.title).status) setSeriesPrefs(to.manga.title, { status: from.book.state })
   keepBook(to.source, to.sourceName, to.manga, to.chapters.length)
   if (from.book && !options.keepOld && !(from.book.source === to.source.id && from.book.url === to.manga.url)) dropBook(from.book.source, from.book.url)
   return { read }
@@ -583,6 +606,9 @@ export function migrate(from: MigrateFrom, to: { source: QSource; sourceName: st
 export interface MigrateRequest {
   title: string
   readNumbers: number[]
+  readUpTo?: number
+  /** The kept entry it starts from, which goes when the title is moved. */
+  book?: QBook
 }
 
 let pendingMigrate: MigrateRequest | null = null

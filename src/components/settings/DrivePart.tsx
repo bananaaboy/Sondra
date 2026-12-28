@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { connectDrive, disconnectDrive, driveLinked, openDriveDialog, setDriveSetting, useDrive } from '../../lib/googleDrive'
 import { Button, Toggle } from '../ui/primitives'
 import { Group } from './pieces'
+import { CoverStoreLine } from '../CoverStoreLine'
 
 export function DrivePart({ onLeave }: { onLeave: () => void }) {
   const drive = useDrive()
@@ -59,6 +60,8 @@ export function DrivePart({ onLeave }: { onLeave: () => void }) {
           <Toggle label="Heruntergeladenes in Drive speichern" checked={drive.settings.autoDownloads} onChange={(next) => setDriveSetting({ autoDownloads: next })} />
           <Toggle label="Serien über Drive abgleichen" checked={drive.settings.merkliste} onChange={(next) => setDriveSetting({ merkliste: next })} />
           <Toggle label="„Lesen“ über Drive abgleichen" checked={drive.settings.lesen} onChange={(next) => setDriveSetting({ lesen: next })} />
+          <Toggle label="Cover in Drive ablegen" checked={drive.settings.cover} onChange={(next) => setDriveSetting({ cover: next })} />
+          <CoverStoreLine className="pl-[40px]" />
           <Toggle label="Kalender über Drive abgleichen" checked={drive.settings.kalender} onChange={(next) => setDriveSetting({ kalender: next })} />
           <Toggle label="„Weiter bei“ über Drive abgleichen" checked={drive.settings.weiter} onChange={(next) => setDriveSetting({ weiter: next })} />
           <Toggle label="Wrapped-Tagebuch über Drive abgleichen" checked={drive.settings.tagebuch} onChange={(next) => setDriveSetting({ tagebuch: next })} />

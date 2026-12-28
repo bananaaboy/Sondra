@@ -42,6 +42,7 @@ import {
 import { setHapticsEnabled } from './haptics'
 import { getLanguageOrder, normalizeOrder, setLanguageOrder, type LangCode } from './languages'
 import { lesenStep, localLesen } from './lesenDrive'
+import { BOOKS_GONE_KEY, BOOKS_KEY, readBookList, travellingBooks } from './bookList'
 import { emptyLesen, readLesenFile, type LesenFile } from './lesenMerge'
 import { LESEN_KEYS, getLesen, lesenTime, setLesen } from './lesenStore'
 import { readStands } from './manga'
@@ -98,6 +99,8 @@ const HANDLED_LESEN_KEYS = new Set<string>([
   'sondra:lesen:tagebuch',
   'sondra:lesen:quelle',
   'sondra:lesen:ansicht',
+  BOOKS_KEY,
+  BOOKS_GONE_KEY,
 ])
 
 const SECRET_KEY_RE = /token|secret|password|passwort|sperre|pin|oauth|auth|anmeldung|apikey|api_key|credential/i
@@ -606,6 +609,9 @@ function parsePayload(raw: unknown): FullBackupPayload | null {
     const parsedLesen = readLesenFile(JSON.stringify({ kind: 'sondra-lesen', version: 1, ...raw.lesen }))
     if (parsedLesen) lesen = parsedLesen
   }
+  // Until 1.3.17 the titles kept in „Quellen“ lay beside the rest of „Lesen“, as one value.
+  const keptBefore = isRecord(raw.lesenExtras) ? raw.lesenExtras[BOOKS_KEY] : null
+  if (Object.keys(lesen.books).length === 0 && isRecord(keptBefore) && typeof keptBefore.value === 'string') lesen.books = travellingBooks(readBookList(keptBefore.value))
   const lesenExtras = cleanLesenExtras(raw.lesenExtras)
 
   // 3. Profiles

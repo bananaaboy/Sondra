@@ -1114,12 +1114,37 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
   Reihe 168 bzw. 260 px, auf dem Handy 112 bzw. 180), die letzte Reihe streckt
   sich nicht — ein Manhwa-Ausschnitt bleibt hoch, ein Panorama breit, statt
   alles auf 3:4 zu schneiden. `rounded-card`, keine Rahmen; der Name liegt erst
-  beim Darüberfahren auf einem dunklen Verlauf. Gruppen nach Tag bzw.
-  Unterordner mit Überschrift und Zahl. Auswählen markiert mit einem Ring in
-  Tinte und einem Häkchen; die Leiste dazu schwebt unten (`dock`, die eine
-  Schattenstufe). Der Betrachter ist Bühne (`stage`): Handlungen oben mit
-  Symbol (auf dem Handy nur das Symbol), grosse runde Pfeile auf dem Bild,
-  unten Datum, Herkunft und die Tasten.
+  beim Darüberfahren auf einem dunklen Verlauf. Keine Gruppen nach Tag mehr
+  (1.3.5). Auswählen: die gemeinsame Leiste (nächster Punkt).
+  **Der Betrachter** (`GalleryViewer.tsx`, 28.12.2026: „wenn man in der Galerie
+  Sachen öffnet, sollen die Fenster alle schön aussehen im neuen Design und
+  responsive“) spricht die Sprache des Lesers: dunkle Bühne in beiden Themen,
+  darauf Kapseln in Papier und Tinte mit der einen Schattenstufe. Oben links
+  Zurück, Name und „4 von 9 · 1500 × 1000“ in Courier, oben rechts Favorit,
+  Diashow, Infos; unten der Bildstreifen (das gezeigte mit Ring in Tinte) und die
+  Leiste der Handlungen — ab `lg` Symbol neben Wort, darunter Symbol über Wort,
+  auf dem Handy vier (unter 340 px drei) und „Mehr“. Was eine Wahl braucht
+  (Verschieben, Löschen), öffnet über der Leiste, nie als Listenfeld des
+  Browsers. Das Bild steht im freien Raum zwischen den Leisten, nie darunter; ein
+  Tipp ins Bild blendet alles aus, in der Diashow geht es nach 2,6 s von selbst.
+  Auf niedrigen Schirmen (≤ 540 px, Handy quer) weicht der Streifen. „Infos“ ist
+  am Schreibtisch eine Spalte rechts, am Handy ein Blatt. Fenster, die sich
+  darüber öffnen („Als Cover verwenden“, „Text aus dem Bild“), sind gewöhnliche
+  Dialoge auf Papier.
+- **Mehrere auf einmal: eine Leiste für alle Listen** (`BulkEdit.tsx`, neu am
+  28.12.2026; Serien, Lesen, Gemerktes, Kapitel in „Quellen“, Galerie). Gewähltes
+  trägt einen Ring in Tinte und das Häkchen in der Blüte
+  (`--shape-flower`); solange gewählt wird, zeigt jedes übrige die leere Blüte.
+  „Auswählen“ steht als Pille über der Liste, langes Drücken wählt das erste. Die
+  Leiste (`dock`): vorn Blüte, Zahl in Courier, Alle/Keine, Umkehren, Fertig;
+  dahinter jede Handlung als Knopf mit Symbol — auf dem Handy Kacheln, vier in
+  einer Reihe, höchstens zwei Reihen, der Rest hinter „Mehr“. Was eine Wahl
+  braucht, öffnet **in** der Leiste (Pillen, Sterne, ein Feld), kein `select`.
+  Danach steht dort in einem Satz, was geschah, mit „Rückgängig“. Eine Handlung,
+  die nur mit einem Ding geht, ist bei mehreren aus und sagt im Titel warum.
+- **Cover suchen und holen** (`CoverSearch.tsx`): Quellen als Pillen, die gefragte
+  gefüllt; Treffer als Poster in der Form der Serie, das jetzige mit Ring und
+  Blüte; wohin der Titel geht, steht immer in einem Satz auf `panel-cool`.
 - **Staffel und Folge stehen nur da, wo die Adresse sie hat**
   (`episodeKindOf`), als **ein** Element (`EpisodePicker`): „‹ Staffel 3 ·
   Folge 5 ›“, die Pfeile gehen eine Folge zurück oder weiter, ein Klick auf

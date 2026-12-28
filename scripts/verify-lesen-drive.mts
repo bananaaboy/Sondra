@@ -266,6 +266,51 @@ stop()
   check('… und danach hier wieder abgehakt: es bleibt abgehakt', [isFinished(readStands()['zuletzt dazu|chapter 7']), isFinished(remoteFile().stands['zuletzt dazu|chapter 7'])], [true, true])
 }
 
+/* -- 1.3.17: the titles kept in „Quellen“ travel too ------------------------------------------------------------- */
+{
+  const { useBooks, keepBook, keepBooks, dropBooks } = await import('../src/lib/quellenLibrary')
+  const { COMICK_SOURCE, mergeBooks, travellingBooks } = await import('../src/lib/bookList')
+  const wait = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms))
+  const names = () => useBooks.getState().books.map((book) => book.title).sort()
+  reset()
+  useBooks.setState({ books: [] })
+  keepBook({ id: '7', name: 'Beispiel', lang: 'en' } as never, 'Beispiel (EN)', { url: '/a', title: 'Aus einer Quelle', thumbnail: 'https://c.test/a.jpg', memo: 'nur-hier' } as never, 12)
+  keepBooks([{ source: COMICK_SOURCE, sourceName: 'Comick', lang: 'all', url: 'hid-b', title: 'Von Comick', thumbnail: null, added: Date.now(), upTo: 4.5, state: 'paused', web: 'https://comick.dev/comic/b' }])
+  await syncLesen(io)
+  const there = () => Object.values(remoteFile().books)
+  check('Gemerkte Titel: beide stehen in Drive', there().map((book) => book.title).sort(), ['Aus einer Quelle', 'Von Comick'])
+  check('… der von Comick mit Kapitel, Stand und Seite', there().filter((book) => book.source === COMICK_SOURCE).map((book) => [book.upTo, book.state, book.web]), [[4.5, 'paused', 'https://comick.dev/comic/b']])
+  check('… was nur dieses Gerät angeht (Notiz der Quelle, Kapitelzahl), reist nicht', there().some((book) => 'memo' in book || 'chapters' in book), false)
+  const wrote = drive.writes
+  await syncLesen(io)
+  check('… und danach ist Ruhe', drive.writes, wrote)
+
+  // A second device: empty, the same account.
+  const file = drive.bytes
+  store.clear()
+  useBooks.setState({ books: [] })
+  drive.bytes = file
+  await syncLesen(io)
+  check('Ein zweites Gerät: beide gemerkt', names(), ['Aus einer Quelle', 'Von Comick'])
+  await wait()
+  dropBooks(useBooks.getState().books.filter((book) => book.title === 'Von Comick'))
+  await syncLesen(io)
+  check('Dort weggenommen: in Drive weg, mit einer Notiz, wann', [there().map((book) => book.title), Object.keys(remoteFile().booksGone).length], [['Aus einer Quelle'], 1])
+  await syncLesen(io)
+  check('… und es kommt nicht wieder', names(), ['Aus einer Quelle'])
+
+  // The same whichever device merges.
+  const a = { books: travellingBooks([{ source: 's', sourceName: '', lang: '', url: '/x', title: 'X', thumbnail: null, added: 1, at: 5 }]), gone: {} }
+  const b = { books: travellingBooks([{ source: 's', sourceName: '', lang: '', url: '/x', title: 'X neu', thumbnail: null, added: 1, at: 9 }]), gone: { 's\u0000/y': 3 } }
+  check('Die spätere Änderung gewinnt, in beide Richtungen gleich', [JSON.stringify(mergeBooks(a, b)) === JSON.stringify(mergeBooks(b, a)), Object.values(mergeBooks(a, b).books)[0].title], [true, 'X neu'])
+  check('Weggenommen nach dem Merken: weg; danach wieder gemerkt: da', [Object.keys(mergeBooks(a, { books: {}, gone: { 's\u0000/x': 6 } }).books).length, Object.keys(mergeBooks(b, { books: {}, gone: { 's\u0000/x': 6 } }).books).length], [0, 1])
+  const old = lesenToTables(remoteFile()) as Record<string, unknown>
+  delete old.books
+  delete old.booksGone
+  const before = deserializeSondraSqlite(serializeSondraSqlite({ items: [MERK_ITEM], removed: {}, lesen: old as never })).lesen
+  check('Eine Datei von 1.3.16 (ohne diese Tabelle) nimmt hier nichts weg', [Object.keys(lesenFromTables(before!).books).length, mergeLesen(remoteFile(), lesenFromTables(before!)).file.books], [0, remoteFile().books])
+}
+
 /* -- 1.3.3: what a Merkliste entry has without a column of its own travels in `extra_json` ------------------- */
 {
   const archived = { ...MERK_ITEM, archive: { state: 'in', at: 12 }, airing: { weekday: 3, time: '18:00' } }

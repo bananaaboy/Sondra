@@ -128,8 +128,9 @@ import { sendAppNotification } from '../../lib/notifications'
 import { useSession } from '../../state/store'
 import { ChoiceRow } from '../editor/EditorShell'
 import { CoverField, CoverWithFormat, Group, ratioOf } from '../CoverField'
-import { BulkDock, Pickable, useBulkPick } from '../BulkEdit'
-import { ProfileBulk, ProfileSwitch } from '../Profiles'
+import { askAction, BULK_GLYPHS, BulkChoices, BulkDock, countOf, Pickable, PickButton, starsAction, stateAction, tagAction, useBulkPick, type BulkAction, type BulkDone } from '../BulkEdit'
+import type { CoverJob } from '../../lib/coverSources'
+import { ProfileSwitch, useProfileAction } from '../Profiles'
 import { openSettings } from '../Settings'
 import { PinDialog } from '../PinDialog'
 import {
@@ -175,6 +176,7 @@ import { goalState, parseDay } from '../../lib/watchPlan'
 import { CoverImage } from '../CoverImage'
 import { MerklisteRecap } from './MerklisteRecap'
 import { ShareDialog } from '../MerklisteShare'
+import { later } from '../../lib/later'
 import { goalSentence, WatchPlanner } from './WatchPlanner'
 import type { AudioFilePref, AudioOutputFormat, VideoFilePref } from './DownloaderPanel'
 import {
@@ -187,7 +189,7 @@ import {
   whenLabel,
 } from './merklisteShared'
 import { useVault } from '../../lib/useVault'
-import { PrivateLine, LockBulk, LockItem } from '../VaultGate'
+import { PrivateLine, lockAction, LockItem } from '../VaultGate'
 import { SequelOffer } from './SequelOffer'
 
 const AUDIO_FORMATS: { id: AudioOutputFormat; label: string }[] = [
@@ -519,7 +521,6 @@ export function MerklistePanel() {
   const [season, setSeason] = useState<{ id: string; number: number; part: number } | null>(null)
   /** `hid`: in a profile other than the main, „Entfernen“ takes a series out of the profile, not off the list. */
   const [removed, setRemoved] = useState<{ item: SavedLinkItem; index: number; hid?: string } | null>(null)
-  const [removedMany, setRemovedMany] = useState<{ item: SavedLinkItem; index: number; hid?: string }[] | null>(null)
   const profile = useActiveProfile()
   const lockedCount = useLockedCount('merk')
   const [anytypeOpen, setAnytypeOpen] = useState(false)
@@ -603,7 +604,8 @@ export function MerklistePanel() {
   }, [])
 
   const stats = useMemo(() => calculateMerklisteStats(items), [items])
-  const [sharing, setSharing] = useState(false)
+  /** Open, and with these chosen when it came from the dock. */
+  const [sharing, setSharing] = useState<boolean | string[]>(false)
   const [pinOpen, setPinOpen] = useState(false)
   const availableTags = useMemo(() => allTags(items), [items])
 
@@ -740,38 +742,122 @@ export function MerklistePanel() {
   const chosenTags = useMemo(() => allTags(items.filter((item) => pick.chosen.has(item.id))), [items, pick.chosen])
   // One write for all of them; each changed series counts as changed now, so a
   // copy elsewhere (Drive, Anytype) does not win the next round with the old state.
-  const changeChosen = (change: (item: SavedLinkItem) => Partial<SavedLinkItem> | null) => {
+  const patchMany = (patches: Map<string, Partial<SavedLinkItem>>) => {
+    if (patches.size === 0) return
     if (profile.id !== MAIN && profile.merk.state === 'own') {
       // A profile with progress of its own: each change through `updateMerkItem`, which hands progress to the profile.
-      for (const item of items) {
-        if (!pick.chosen.has(item.id)) continue
-        const patch = change(item)
-        if (patch) updateMerkItem(item.id, patch)
-      }
+      for (const [id, patch] of patches) updateMerkItem(id, patch)
       return
     }
     const now = Date.now()
-    setMerkItems((current) =>
-      current.map((item) => {
-        if (!pick.chosen.has(item.id)) return item
-        const patch = change(item)
-        return patch ? { ...item, ...patch, updatedAt: now } : item
-      }),
-    )
+    setMerkItems((current) => current.map((item) => (patches.has(item.id) ? { ...item, ...patches.get(item.id), updatedAt: now } : item)))
   }
-  const removeChosen = () => {
+  /** Changes what is chosen and says so; the way back sets the changed fields as they were. */
+  const changeChosen = (change: (item: SavedLinkItem) => Partial<SavedLinkItem> | null, said: (count: string) => string): BulkDone | null => {
+    const patches = new Map<string, Partial<SavedLinkItem>>()
+    const back = new Map<string, Partial<SavedLinkItem>>()
+    for (const item of items) {
+      if (!pick.chosen.has(item.id)) continue
+      const patch = change(item)
+      if (!patch) continue
+      patches.set(item.id, patch)
+      back.set(item.id, Object.fromEntries(Object.keys(patch).map((key) => [key, item[key as keyof SavedLinkItem]])) as Partial<SavedLinkItem>)
+    }
+    patchMany(patches)
+    if (patches.size === 0) return { said: 'Daran war nichts zu ändern.' }
+    return { said: said(countOf(patches.size, 'Eine Serie', 'Serien')), undo: () => patchMany(back) }
+  }
+  const removeChosen = (): BulkDone => {
     const gone = items.map((item, index) => ({ item, index })).filter(({ item }) => pick.chosen.has(item.id))
-    if (profile.id !== MAIN) {
-      setShown(profile.id, 'merk', gone.map(({ item }) => item.id), false)
-      setRemovedMany(gone.map((entry) => ({ ...entry, hid: profile.id })))
-    } else {
-      for (const { item } of gone) noteRemoved(item.id)
-      setMerkItems((current) => current.filter((entry) => !pick.chosen.has(entry.id)))
-      setRemovedMany(gone)
+    const ids = gone.map(({ item }) => item.id)
+    const here = profile.id !== MAIN
+    if (here) setShown(profile.id, 'merk', ids, false)
+    else {
+      for (const id of ids) noteRemoved(id)
+      setMerkItems((current) => current.filter((entry) => !ids.includes(entry.id)))
     }
     setRemoved(null)
     pick.stop()
+    return {
+      said: `${gone.length === 1 ? 'Eine Serie ist' : `${gone.length} Serien sind`} ${here ? `nicht mehr in „${profile.name}“` : 'entfernt'}.`,
+      undo: () => {
+        if (here) setShown(profile.id, 'merk', ids, true, false)
+        else for (const { item, index } of gone) restoreMerkItem(item, index)
+      },
+    }
   }
+  const profileAction = useProfileAction('merk', [...pick.chosen])
+  const [covering, setCovering] = useState<CoverJob[] | null>(null)
+  const [coversDone, setCoversDone] = useState<BulkDone | null>(null)
+  const chosenItems = items.filter((item) => pick.chosen.has(item.id))
+  const chosenLocked = filterStatus === 'archive'
+  const bulkActions: BulkAction[] = [
+    stateAction(STATUS_OPTIONS, (status, label) => changeChosen((item) => (item.status === status ? null : { status }), (count) => `${count}: ${label}.`)),
+    starsAction((stars) => changeChosen(() => ({ rating: stars || undefined }), (count) => (stars ? `${count}: ${stars === 1 ? 'ein Stern' : `${stars} Sterne`}.` : `${count} ohne Bewertung.`))),
+    tagAction({
+      have: chosenTags,
+      known: availableTags,
+      onTag: (tag, on) =>
+        changeChosen(
+          (item) => {
+            const have = item.tags ?? []
+            const has = have.some((entry) => entry.toLowerCase() === tag.toLowerCase())
+            if (on === has) return null
+            return { tags: on ? [...have, tag] : have.filter((entry) => entry.toLowerCase() !== tag.toLowerCase()) }
+          },
+          (count) => `${count} ${on ? 'mit' : 'ohne'} #${tag}.`,
+        ),
+    }),
+    {
+      id: 'seen',
+      label: 'Gesehen',
+      title: 'Folgen als gesehen markieren',
+      glyph: BULK_GLYPHS.seen,
+      panel: (done) => (
+        <div className="flex flex-col gap-[12px]">
+          <p className="m-0 max-w-[62ch] text-small text-prose">Alle Folgen, deren Zahl Sondra kennt. In den Rückblick zählen sie nicht: das wäre Nachtragen, nicht Schauen.</p>
+          <BulkChoices
+            options={[
+              { value: 'seen', label: 'Alles gesehen' },
+              { value: 'unseen', label: 'Nichts gesehen' },
+            ]}
+            onPick={(value) =>
+              done(
+                changeChosen(
+                  (item) => {
+                    const seasons = seasonsOf(item).map((season) =>
+                      value === 'seen' ? (season.episodes === null ? season : { ...season, watched: Array.from({ length: season.episodes }, (_, index) => index + 1) }) : { ...season, watched: [] },
+                    )
+                    return settle(item, seasons, value === 'seen' ? item.season : (seasons.find((season) => season.number > 0)?.number ?? item.season))
+                  },
+                  (count) => `${count}: ${value === 'seen' ? 'alles gesehen' : 'nichts gesehen'}.`,
+                ),
+              )
+            }
+          />
+        </div>
+      ),
+    },
+    { id: 'cover', label: 'Cover', title: 'Cover holen …', glyph: BULK_GLYPHS.cover, run: () => setCovering(chosenItems.map(coverJobOf)) },
+    { id: 'share', label: 'Teilen', title: 'Gewählte Serien teilen …', glyph: BULK_GLYPHS.share, run: () => setSharing(chosenItems.map((item) => item.id)) },
+    {
+      id: 'archive',
+      label: chosenLocked ? 'Zurückholen' : 'Archiv',
+      title: chosenLocked ? 'Aus dem Archiv holen' : 'Archivieren',
+      glyph: BULK_GLYPHS.archive,
+      run: () => changeChosen(() => ({ archive: { state: chosenLocked ? 'out' : 'in', at: Date.now() } }), (count) => `${count} ${chosenLocked ? 'aus dem Archiv geholt' : 'archiviert'}.`),
+    },
+    lockAction((locked) => changeChosen(() => ({ locked: locked || undefined }), (count) => `${count} ${locked ? 'einzeln gesperrt' : 'nicht mehr einzeln gesperrt'}.`)),
+    ...(profileAction ? [profileAction] : []),
+    askAction({
+      question:
+        profile.id === MAIN
+          ? `${countOf(chosenItems.length, 'Diese Serie verschwindet', 'Serien verschwinden')} mit allem, was dazu eingetragen ist, von der Liste — auf jedem Gerät. „Rückgängig“ steht gleich danach da.`
+          : `${countOf(chosenItems.length, 'Diese Serie steht', 'Serien stehen')} danach nicht mehr in „${profile.name}“; im Hauptprofil bleibt alles.`,
+      yes: `${chosenItems.length} entfernen`,
+      onYes: removeChosen,
+    }),
+  ]
 
   const openItem = openId ? (items.find((item) => item.id === openId) ?? null) : null
   const editingItem = items.find((item) => item.id === editing) ?? null
@@ -798,7 +884,8 @@ export function MerklistePanel() {
     <>
       <AddDialog open={adding} onClose={() => setAdding(false)} />
       {statsOpen ? <StatsDialog items={items} onClose={() => setStatsOpen(false)} /> : null}
-      {sharing ? <ShareDialog items={items} onClose={() => setSharing(false)} /> : null}
+      {sharing ? <ShareDialog items={items} preselect={sharing === true ? undefined : sharing} onClose={() => setSharing(false)} /> : null}
+      {covering ? <CoverRunDialog of="serien" jobs={covering} onClose={() => setCovering(null)} onDone={setCoversDone} /> : null}
       {historyOpen ? <WatchHistoryDialog items={items} onClose={() => setHistoryOpen(false)} /> : null}
       {shuffleOpen ? (
         <ShuffleDialog
@@ -884,6 +971,7 @@ export function MerklistePanel() {
                 <MenuItem onClick={() => setPinOpen(true)}>Sperre …</MenuItem>
                 <MenuItem onClick={() => openSettings('profile')}>Profile …</MenuItem>
                 <MenuItem onClick={() => setArchiveOpen(true)}>Archiv …</MenuItem>
+                <MenuItem onClick={() => setCovering(items.map(coverJobOf))}>Cover holen …</MenuItem>
                 {items.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}
                 {newEpisodesAvailable || APP_BRIDGE?.setDiscordPresence ? (
                   <div className="mt-[4px] flex flex-col gap-[2px] border-t border-line pt-[6px]">
@@ -925,25 +1013,6 @@ export function MerklistePanel() {
           {archiveOpen ? <ArchiveRulesPanel part="merk" archived={archivedIds.size} onShow={() => (setArchiveOpen(false), setFilterStatus('archive'))} /> : null}
         </Dialog>
 
-        {removedMany ? (
-          <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
-            <span>
-              {removedMany.length} {removedMany.length === 1 ? 'Serie ist' : 'Serien sind'} {removedMany[0]?.hid ? `nicht mehr in „${profile.name}“` : 'entfernt'}.
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const hid = removedMany[0]?.hid
-                if (hid) setShown(hid, 'merk', removedMany.map(({ item }) => item.id), true, false)
-                else for (const { item, index } of removedMany) restoreMerkItem(item, index)
-                setRemovedMany(null)
-              }}
-              className={`${linkClass} font-semibold`}
-            >
-              Rückgängig
-            </button>
-          </p>
-        ) : null}
         {removed ? (
           <p role="status" className="rise flex flex-wrap items-center gap-x-[12px] text-small text-prose">
             <span>„{removed.item.title}“ ist {removed.hid ? `nicht mehr in „${profile.name}“` : 'entfernt'}.</span>
@@ -1011,7 +1080,8 @@ export function MerklistePanel() {
                 </MoreMenu>
               ) : null}
               {items.length > 1 ? (
-                <span className="order-3 sm:order-none">
+                <span className="order-3 flex items-center gap-[8px] sm:order-none">
+                  <PickButton pick={pick} />
                   <ViewChoice value={view} onChange={chooseView} />
                 </span>
               ) : null}
@@ -1096,38 +1166,24 @@ export function MerklistePanel() {
 
       </div>
 
-      <BulkDock
-        pick={pick}
-        total={order.length}
-        statuses={STATUS_OPTIONS}
-        onStatus={(status) => status && changeChosen(() => ({ status }))}
-        onRating={(rating) => changeChosen(() => ({ rating: rating || undefined }))}
-        tags={chosenTags}
-        onTag={(tag, on) =>
-          changeChosen((item) => {
-            const have = item.tags ?? []
-            const has = have.some((entry) => entry.toLowerCase() === tag.toLowerCase())
-            if (on === has) return null
-            return { tags: on ? [...have, tag] : have.filter((entry) => entry.toLowerCase() !== tag.toLowerCase()) }
-          })
-        }
-        onRemove={removeChosen}
-        extra={
-          <>
-            <Button size="sm" variant="quiet" disabled={pick.chosen.size === 0} onClick={() => changeChosen(() => ({ archive: { state: filterStatus === 'archive' ? 'out' : 'in', at: Date.now() } }))}>
-              {filterStatus === 'archive' ? 'Aus dem Archiv holen' : 'Archivieren'}
-            </Button>
-            <LockBulk disabled={pick.chosen.size === 0} onLock={(locked) => changeChosen(() => ({ locked: locked || undefined }))} />
-            <ProfileBulk part="merk" hide ids={[...pick.chosen]} />
-          </>
-        }
-      />
+      <BulkDock pick={pick} total={order.length} label="Ausgewählte Serien" actions={bulkActions} news={coversDone} />
 
       <Transfer items={items} link={anytypeLink} onAnytype={() => setAnytypeOpen(true)} />
       {dialogs}
     </div>
   )
 }
+
+const CoverRunDialog = later(() => import('../CoverSearch').then((module) => module.CoverRunDialog))
+
+/** An entry as „Cover holen …“ takes it. */
+const coverJobOf = (item: SavedLinkItem): CoverJob => ({
+  id: item.id,
+  subject: { of: 'serien', title: item.title, url: item.url },
+  before: item.cover,
+  frame: item.coverFrame,
+  put: (cover, coverFrame) => updateMerkItem(item.id, { cover, coverFrame }),
+})
 
 /** When anything last happened to an entry: changed, opened, an episode ticked off. */
 function merkActivity(item: SavedLinkItem): number {
@@ -2960,6 +3016,8 @@ function SeasonDialog({
   // Ticking episodes moves „Hier sind Sie" to the first one not seen — from
   // this season on, and to „Fertig" once nothing is left.
   const setSeasons = (seasons: MerkSeason[]) => updateMerkItem(item.id, settle(item, seasons, number))
+  // AniList and most covers name a later season in English.
+  const seasonSubject = { of: 'serien', title: item.title, name: number === 0 ? `${item.title} Movie` : number === 1 ? item.title : `${item.title} Season ${number}`, url: item.url } as const
   const changeSeason = (change: (entry: MerkSeason) => MerkSeason) => {
     const seasons = withSeason(item, number, change)
     const updated = seasons.find((entry) => entry.number === number)
@@ -3254,6 +3312,7 @@ function SeasonDialog({
                 frame={part.coverFrame}
                 format={item.tileFormat}
                 onChange={(cover, coverFrame) => patchPart({ cover, coverFrame })}
+                search={seasonSubject}
               />
             ) : (
               <CoverField
@@ -3262,6 +3321,7 @@ function SeasonDialog({
                 frame={season.coverFrame}
                 format={item.tileFormat}
                 onChange={(cover, coverFrame) => patchSeason({ cover, coverFrame })}
+                search={seasonSubject}
               />
             )}
             <div className="flex flex-wrap items-baseline gap-x-[20px] gap-y-[8px] text-small">
@@ -4423,6 +4483,7 @@ function SeriesDialog({ item, onClose, onRemove }: { item: SavedLinkItem; onClos
             onChange={(cover, coverFrame) => update({ cover, coverFrame })}
             onFormat={(format) => update({ tileFormat: format === 'manga' ? 'manga' : undefined })}
             stacked={true}
+            search={{ of: 'serien', title: item.title, url: item.url }}
           />
 
           <div className="flex flex-col gap-[14px] border-t border-line pt-[16px]">
@@ -5041,6 +5102,7 @@ function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
               }}
               onFormat={setFormat}
               stacked={true}
+              search={{ of: 'serien', title, url }}
             />
 
             <div className="flex flex-col gap-[14px] border-t border-line pt-[16px]">

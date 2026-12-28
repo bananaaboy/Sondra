@@ -38,6 +38,7 @@
   ],
   "functions": {
     "api/resolve.js": { "maxDuration": 30 },
-    "api/stream.js": { "maxDuration": 60 }
+    "api/stream.js": { "maxDuration": 60 },
+    "api/cover.js": { "maxDuration": 25 }
   }
 }

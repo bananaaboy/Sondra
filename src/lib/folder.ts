@@ -162,6 +162,9 @@ export function scanFileList(list: ArrayLike<File>): FolderScan {
  * Sondra's folder in Google Drive as a scan: what Drive listed, with paths
  * inside „Sondra“. Nothing of the files themselves is fetched for it.
  */
+/** Covers under names nobody can read (`coverStore.ts`): Sondra's own store, nothing to look through. */
+const OWN_STORE = /^Cover(?:\/|$)/
+
 export function scanDrive(
   listed: {
     files: {
@@ -181,7 +184,7 @@ export function scanDrive(
 ): FolderScan {
   const files: FolderFile[] = []
   for (const entry of listed.files) {
-    if (entry.path.split('/').some((part) => SKIPPED.test(part))) continue
+    if (OWN_STORE.test(entry.path) || entry.path.split('/').some((part) => SKIPPED.test(part))) continue
     const at = entry.path.lastIndexOf('/')
     const mime = entry.mimeType ?? ''
     files.push({
@@ -194,7 +197,7 @@ export function scanDrive(
       drive: { id: entry.id, mime, parent: entry.parents?.[0], hint: hintOf(entry.appProperties) },
     })
   }
-  return { name, files, dirs: listed.dirs, truncated: listed.truncated, source: 'drive' }
+  return { name, files, dirs: listed.dirs.filter((dir) => !OWN_STORE.test(dir)), truncated: listed.truncated, source: 'drive' }
 }
 
 /** The notes `fileIntoSeason` leaves on a file in Drive. */

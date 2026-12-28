@@ -59,6 +59,8 @@ export function GalleryThumb({
   selected = false,
   flow = false,
   quiet = false,
+  bare = false,
+  current = false,
   onRatio,
 }: {
   item: GalleryItem
@@ -69,6 +71,9 @@ export function GalleryThumb({
   flow?: boolean
   /** Next to a button that says the same (the gallery's list): not a stop of its own for the keyboard. */
   quiet?: boolean
+  /** One of a row of small ones (the viewer's): no name over it, corners to its size. */
+  bare?: boolean
+  current?: boolean
   onRatio?: (ratio: number) => void
 }) {
   const [preview, setPreview] = useState<Blob | null>(item.thumb ?? made.get(item.id) ?? null)
@@ -121,7 +126,8 @@ export function GalleryThumb({
         type="button"
         onClick={onOpen}
         aria-pressed={selected || undefined}
-        className="press group relative block h-full w-full overflow-hidden rounded-card bg-panel-soft text-left"
+        aria-current={current || undefined}
+        className={`press group relative block h-full w-full overflow-hidden bg-panel-soft text-left ${bare ? 'rounded-[11px]' : 'rounded-card'}`}
         aria-label={label ?? `${name} ansehen`}
         {...(quiet ? { tabIndex: -1, 'aria-hidden': true } : {})}
       >
@@ -135,7 +141,7 @@ export function GalleryThumb({
               className="h-full w-full object-cover transition-transform duration-[var(--dur-base)] ease-[var(--ease-settle)] group-hover:scale-[1.03]"
             />
           ) : null}
-          {failed ? <span className="flex h-full items-center justify-center text-small text-prose">{item.remote ? 'in Drive' : 'kein Bild'}</span> : null}
+          {failed ? <span className="flex h-full items-center justify-center text-small text-prose">{bare ? '–' : item.remote ? 'in Drive' : 'kein Bild'}</span> : null}
           {!url && !failed && item.remote ? (
             <span aria-hidden className="flex h-full items-center justify-center text-muted">
               <svg viewBox="0 0 16 16" className="size-[22px] animate-pulse motion-reduce:animate-none" fill="none" stroke="currentColor" strokeWidth="1.4">
@@ -144,7 +150,7 @@ export function GalleryThumb({
             </span>
           ) : null}
         </span>
-        {quiet ? null : (
+        {quiet || bare ? null : (
         <span
           className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-[10px] pb-[7px] pt-[22px] text-small text-white opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover:opacity-100 group-focus-visible:opacity-100"
           title={item.name}
@@ -160,7 +166,12 @@ export function GalleryThumb({
               </svg>
             </span>
           </span>
-        ) : null}
+        ) : quiet || bare ? null : (
+          // While choosing, each tile shows the place its mark goes (as in „Serien“ and „Lesen“).
+          <span aria-hidden className="absolute right-[8px] top-[8px] hidden size-[28px] place-items-center bg-rule [clip-path:var(--shape-flower)] [[data-picking]_&]:grid">
+            <span className="size-[24px] bg-canvas [clip-path:var(--shape-flower)]" />
+          </span>
+        )}
       </button>
     )
   }

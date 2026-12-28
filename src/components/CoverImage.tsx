@@ -9,14 +9,16 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import { IN_DESKTOP_APP } from '../lib/desktop'
-import { cover } from '../lib/mangaCache'
+import { coverAddress } from '../lib/coverStore'
 import { halve, pictureSize, type CoverFrame, type Picture } from '../lib/merkliste'
 
 
 export const MIDDLE: CoverFrame = { x: 50, y: 50, zoom: 1 }
 
 /**
+ * A cover from another address is kept sealed beside the ones of „Lesen“ (1.3.16) and in the person's Drive (1.3.17,
+ * `coverStore.ts`), and fetched past the browser's own cache, which would hold it readable.
+ *
  * A loaded cover and the same picture at half, a quarter, an eighth … of its
  * size, made once and shared by every tile that shows it. Each drawing picks
  * the step just larger than it needs and makes only one short last step from
@@ -30,35 +32,10 @@ interface CoverSource {
 
 const coverSources = new Map<string, Promise<CoverSource>>()
 
-/** Hosts that do not let a page read their pictures; asked once per visit, then shown the ordinary way. */
-const unreadable = new Set<string>()
-
-/**
- * A cover from another address is kept sealed beside the ones of „Lesen“ (1.3.16), and fetched past the browser's own
- * cache, which would hold it readable: a row of covers says which series somebody watches. The Windows app fetches it
- * through its own server (`desktop/pictures.mjs`), a browser where the host allows it. Otherwise the picture is asked
- * for as it stands.
- */
-function held(src: string): Promise<string> {
-  if (!src.startsWith('https://')) return Promise.resolve(src)
-  const { host } = new URL(src)
-  if (unreadable.has(host)) return Promise.resolve(src)
-  return cover(`adresse:${src}`, async () => {
-    const answer = await (IN_DESKTOP_APP
-      ? fetch(`/api/bild?u=${encodeURIComponent(src)}`, { cache: 'no-store' })
-      : fetch(src, { mode: 'cors', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' }).catch((failure) => {
-          unreadable.add(host)
-          throw failure
-        }))
-    if (!answer.ok) throw new Error(String(answer.status))
-    return answer.blob()
-  }).then((kept) => kept ?? src, () => src)
-}
-
 function loadCover(src: string): Promise<CoverSource> {
   const known = coverSources.get(src)
   if (known) return known
-  const loading = held(src).then((address) => new Promise<CoverSource>((resolve, reject) => {
+  const loading = coverAddress(src).then((address) => new Promise<CoverSource>((resolve, reject) => {
     const image = new Image()
     image.decoding = 'async'
     image.onload = () =>

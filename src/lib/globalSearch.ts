@@ -20,8 +20,6 @@ export const OPEN_PALETTE_EVENT = 'sondra:suche'
 
 /** Dispatched on `window` when global search jumps straight to a Lesen series. */
 export const OPEN_LESEN_EVENT = 'sondra:lesen-open'
-/** Read by `LesenPanel` on mount after switching panels from global search. */
-export const OPEN_LESEN_STORAGE_KEY = 'sondra:open-lesen'
 
 /** Dispatched on `window` when global search jumps straight to a Galerie folder. */
 export const OPEN_GALERIE_EVENT = 'sondra:galerie-open'

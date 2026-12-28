@@ -8,12 +8,10 @@
  */
 import crypto from 'node:crypto'
 
-import { harmlessType } from '../api/_gate.js'
-import { readUpTo } from '../api/_net.js'
+import { pictureFrom } from '../api/_picture.js'
 
 export const PICTURE_PATH = '/api/bild'
 const LIMIT = 15 * 1024 * 1024
-const AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
 
 /** New at every start: a turned request looks like one from elsewhere to the server, this says it came from here. */
 export const createPictureKey = () => crypto.randomBytes(24).toString('base64url')
@@ -49,27 +47,10 @@ export async function sendPicture(request, response, url, fetchFrom) {
   // Electron 44). Who may ask is settled before this: only with the key of this start.
   response.setHeader('Cross-Origin-Resource-Policy', url.searchParams.has('k') ? 'cross-origin' : 'same-origin')
   if (request.method !== 'GET') return end(405)
-  let target
-  try {
-    target = new URL(url.searchParams.get('u') ?? '')
-  } catch {
-    return end(400)
-  }
-  if (target.protocol !== 'https:') return end(400)
-  try {
-    const answer = await fetchFrom(target.href, { headers: { 'User-Agent': AGENT, Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5' }, timeout: 20_000 })
-    const type = harmlessType(answer.headers.get('content-type'))
-    if (!answer.ok || !type.startsWith('image/')) {
-      void answer.body?.cancel?.().catch(() => undefined)
-      return end(answer.ok ? 415 : 502)
-    }
-    const bytes = await readUpTo(answer.body, LIMIT)
-    if (!bytes) return end(413)
-    response.setHeader('Content-Type', type)
-    response.setHeader('Content-Length', bytes.byteLength)
-    response.statusCode = 200
-    response.end(bytes)
-  } catch {
-    end(502)
-  }
+  const { status, type, bytes } = await pictureFrom(url.searchParams.get('u') ?? '', fetchFrom, LIMIT)
+  if (status !== 200) return end(status)
+  response.setHeader('Content-Type', type)
+  response.setHeader('Content-Length', bytes.byteLength)
+  response.statusCode = 200
+  response.end(bytes)
 }

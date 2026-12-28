@@ -113,11 +113,18 @@ export async function keepLocal(): Promise<void> {
 
 /** The lists in Drive follow the lock at once (`driveSeal.ts`): sealed now that it holds for the account, readable when it does not. */
 async function layDownAnew(): Promise<void> {
-  const [{ syncMerklisteWithDrive }, { syncShared }, { syncProfiles }, { syncGalleryWithDrive }] = await Promise.all([import('./googleDrive'), import('./driveShared'), import('./profilesDrive'), import('./galleryDrive')])
+  const [{ syncMerklisteWithDrive }, { syncShared }, { syncProfiles }, { syncGalleryWithDrive }, { syncCovers }] = await Promise.all([
+    import('./googleDrive'),
+    import('./driveShared'),
+    import('./profilesDrive'),
+    import('./galleryDrive'),
+    import('./coverStore'),
+  ])
   await syncMerklisteWithDrive({ quiet: true })
   await syncShared()
   await syncProfiles()
   await syncGalleryWithDrive()
+  await syncCovers()
 }
 
 /** After the PIN changed here: the others take the new wrapping. */
@@ -158,6 +165,8 @@ export async function startAnewInDrive(): Promise<number> {
       if (!opens) gone.push(file.id)
     }
   }
+  // The covers say in their names whose key they were sealed with.
+  gone.push(...(await (await import('./coverStore')).coversNobodyOpens()))
   if (gone.length) await trashDriveFiles(gone)
   // A lock of this device that holds for the account goes on doing so: only what nobody opens any more is gone.
   if (!pinShared()) await writeRecord({ v: 1, at: Date.now(), mode: 'local', by: deviceName() })

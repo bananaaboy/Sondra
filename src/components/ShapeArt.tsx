@@ -88,7 +88,7 @@ export function ShapeField({ shapes, spots = HEAD_FIELD }: { shapes: ShapeName[]
  * Something is on its way: one shape turning into the next while it turns (1.3.16). The only shape that moves by
  * itself, because here movement is the message. It comes in a moment late, so what is there at once never flashes it.
  */
-export function ShapeLoader({ size = 40, className = '' }: { size?: number; className?: string }) {
+export function ShapeLoader({ size = 40, className = '', tint = 'bg-ink' }: { size?: number; className?: string; /** On a stage the page's ink is not to be seen. */ tint?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     const node = ref.current
@@ -102,7 +102,7 @@ export function ShapeLoader({ size = 40, className = '' }: { size?: number; clas
   }, [])
   return (
     <span aria-hidden data-shape-loader className={`loader-in inline-grid shrink-0 place-items-center ${className}`} style={{ width: size, height: size }}>
-      <span ref={ref} className="size-full bg-ink" style={{ clipPath: shapePath('cookie9') }} />
+      <span ref={ref} className={`size-full ${tint}`} style={{ clipPath: shapePath('cookie9') }} />
     </span>
   )
 }

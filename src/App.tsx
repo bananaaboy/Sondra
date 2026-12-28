@@ -30,6 +30,7 @@ import { watchPlans } from './lib/downloadPlan'
 import { startSondraDb } from './lib/sondraDb'
 import { watchProfiles } from './lib/profilesDrive'
 import { watchShared } from './lib/driveShared'
+import { watchCovers } from './lib/coverStore'
 import { onVaultOpen } from './lib/vault'
 import { RemotePad } from './components/DeviceLink'
 
@@ -71,6 +72,8 @@ export default function App() {
   useEffect(() => watchProfiles(), [])
   // The Kalender, „Weiter bei“ and Wrapped's journal (1.3.8): the same on every device, through Drive.
   useEffect(() => watchShared(), [])
+  // The covers from other addresses, small, in Drive (1.3.17).
+  useEffect(() => watchCovers(), [])
   // New chapters of kept titles in „Quellen“, looked for by themselves (Android app only; the module loads there alone).
   useEffect(() => {
     if (!ANDROID_BRIDGE) return

@@ -51,7 +51,7 @@ export function ReadText({ source, name, stacked = false }: { source: () => Prom
 
   return (
     <div className="flex min-w-0 flex-col gap-[12px]" data-read-text>
-      <div role="group" aria-label="Sprache im Bild" className="flex flex-wrap gap-[4px]">
+      <div role="group" aria-label="Sprache im Bild" className="flex flex-wrap gap-[6px]">
         {TEXT_LANGUAGES.map(({ id, label }) => (
           <button
             key={id}
@@ -59,7 +59,7 @@ export function ReadText({ source, name, stacked = false }: { source: () => Prom
             aria-pressed={languages.includes(id)}
             disabled={step !== null}
             onClick={() => choose(id)}
-            className={`press rounded-pill px-[10px] py-[7px] text-small leading-none disabled:opacity-40 ${languages.includes(id) ? 'bg-ink text-on-ink' : 'bg-panel-soft text-prose ring-1 ring-inset ring-line hover:bg-panel-mid'}`}
+            className={`press min-h-[36px] rounded-pill px-[13px] text-small leading-none disabled:opacity-40 ${languages.includes(id) ? 'bg-ink font-semibold text-on-ink' : 'text-ink ring-1 ring-inset ring-rule hover:bg-panel-soft'}`}
           >
             {label}
           </button>
@@ -127,7 +127,7 @@ export function ReadTextDialog({ blob, name, onClose }: { blob: Blob | null; nam
     return () => URL.revokeObjectURL(made)
   }, [blob])
   return (
-    <Dialog open={blob !== null} onClose={onClose} title="Text aus dem Bild" size="lg">
+    <Dialog open={blob !== null} onClose={onClose} title="Text aus dem Bild" size="lg" shape="squircle">
       {blob ? (
         <div className="grid items-start gap-[20px] sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           {url ? <img src={url} alt={name} className="mx-auto max-h-[60vh] max-w-full rounded-card bg-panel-soft object-contain max-sm:max-h-[28vh]" /> : null}

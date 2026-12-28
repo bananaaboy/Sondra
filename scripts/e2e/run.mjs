@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '../..')
-const ALL = ['startseite', 'geraete', 'fernbedienung', 'untertitel', 'modelle', 'ordner', 'ordner-handy', 'ordner-zuletzt', 'bewegung', 'pausieren', 'abspielen', 'merkliste', 'serien', 'cover', 'ziele', 'kalender', 'downloader-kalender', 'lesen', 'buch', 'bilder', 'spiegeln', 'app-update', 'laden-handy', 'widgets', 'geplant', 'quellen', 'sperre', 'sperre-groessen', 'sperre-bereiche', 'tresor', 'sperre-geraete', 'einstellungen', 'lesen-neu', 'profile', 'galerie', 'wrapped', 'spenden', 'abgleich', 'lesen-abgleich', 'comick', 'update']
+const ALL = ['startseite', 'geraete', 'fernbedienung', 'untertitel', 'modelle', 'ordner', 'ordner-handy', 'ordner-zuletzt', 'bewegung', 'pausieren', 'abspielen', 'merkliste', 'serien', 'cover', 'cover-holen', 'ziele', 'kalender', 'downloader-kalender', 'lesen', 'buch', 'bilder', 'spiegeln', 'app-update', 'laden-handy', 'widgets', 'geplant', 'quellen', 'sperre', 'sperre-groessen', 'sperre-bereiche', 'tresor', 'sperre-geraete', 'einstellungen', 'lesen-neu', 'profile', 'galerie', 'galerie-fenster', 'wrapped', 'spenden', 'abgleich', 'lesen-abgleich', 'comick', 'update']
 const wanted = process.argv.slice(2)
 const names = wanted.length ? wanted : ALL
 

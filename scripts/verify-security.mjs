@@ -240,6 +240,42 @@ check('… und an Origin', isForeign({ headers: { origin: 'https://boese.example
   })())
 }
 
+/* -- /api/cover: a cover for the page, nothing else, nothing kept (1.3.17) ------------------------------------- */
+{
+  const { default: cover } = await import('../api/cover.js')
+  let from = 0
+  const ask = async (body, { method = 'POST', headers = {}, address = `198.51.100.${(from += 1)}` } = {}) => {
+    const kept = new Map()
+    const response = {
+      statusCode: 0,
+      body: null,
+      setHeader: (name, value) => kept.set(name.toLowerCase(), String(value)),
+      getHeader: (name) => kept.get(name.toLowerCase()),
+      status(code) {
+        this.statusCode = code
+        return this
+      },
+      json(value) {
+        this.body = value
+        return this
+      },
+      end(value) {
+        this.body = value ?? this.body
+        return this
+      },
+    }
+    await cover({ method, headers: { host: 'sondra.test', 'x-forwarded-for': address, ...headers }, body, query: {}, socket: { remoteAddress: address } }, response)
+    return { status: response.statusCode, headers: kept, body: response.body }
+  }
+  check('Cover: nur als POST — die Adresse steht nie in der Zeile des Protokolls', (await ask(null, { method: 'GET' })).status === 405)
+  const inner = ['http://127.0.0.1/x.png', 'https://127.0.0.1/x.png', 'https://localhost/x.png', 'https://169.254.169.254/latest', 'https://[::1]/x.png', 'https://10.0.0.8/x.png', 'file:///etc/passwd', 'https://name:wort@bilder.beispiel.ch/x.png', 'keine-adresse', '']
+  const refused = await Promise.all(inner.map((u) => ask({ u })))
+  check('Cover: nichts aus dem eigenen Netz, keine andere Art von Adresse', refused.every((answer) => answer.status === 400 || answer.status === 502), JSON.stringify(refused.map((answer) => answer.status)))
+  check('Cover: Unlesbares ist eine Absage, kein Absturz', (await ask('{kaputt')).status === 400 && (await ask({ u: 7 })).status === 400 && (await ask({ u: `https://x.ch/${'a'.repeat(3000)}` })).status === 400)
+  check('Cover: keine fremde Seite darf fragen', (await ask({ u: 'https://bilder.beispiel.ch/x.png' }, { headers: { origin: 'https://fremd.test', 'sec-fetch-site': 'cross-site' } })).status === 403)
+  check('Cover: die Antwort bleibt nirgends liegen', refused[0].headers.get('cache-control') === 'no-store')
+}
+
 site.close()
 site.closeAllConnections?.()
 console.log(failures === 0 ? '\nSicherheit des Servers: alles in Ordnung.' : `\n${failures} Prüfung(en) fehlgeschlagen.`)

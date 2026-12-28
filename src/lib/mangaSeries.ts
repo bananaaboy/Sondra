@@ -138,14 +138,14 @@ export function setSeriesPrefs(title: string, patch: Partial<SeriesPrefs>): void
 }
 
 /** One change to many series, written once (`BulkEdit`): each gets the patch its present settings give. */
-export function setManySeriesPrefs(titles: string[], patch: (prefs: SeriesPrefs) => Partial<SeriesPrefs> | null): void {
+export function setManySeriesPrefs(titles: string[], patch: (prefs: SeriesPrefs, title: string) => Partial<SeriesPrefs> | null): void {
   const map = { ...useSeriesPrefs.getState().map }
   const now = Date.now()
   let changed = false
   for (const title of titles) {
     const key = seriesKey(title)
     const before = map[key] ?? {}
-    const change = patch(before)
+    const change = patch(before, title)
     if (!change) continue
     const next: SeriesPrefs = { ...before, ...change }
     for (const field of Object.keys(next) as (keyof SeriesPrefs)[]) {

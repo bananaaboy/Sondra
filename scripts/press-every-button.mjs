@@ -90,6 +90,7 @@ const seed = {
   paths: [...[1, 2, 3, 4, 5, 6].map((n) => `downloads/Quelle/Lange Reise/Chapter ${n}.cbz`), 'downloads/Quelle/Kurz/Chapter 1.cbz'],
   cbz: cbz.toString('base64'),
   stands: { 'lange reise|chapter 1': { page: 9, total: 10, at: now - 5e6 } },
+  books: ['Vagabond', 'Gantz'].map((title, index) => ({ source: 'comick', sourceName: 'Comick', lang: 'all', url: `hid-${index}`, title, thumbnail: null, added: now - index, upTo: 12, state: 'paused', web: 'https://comick.beispiel.test/comic/x' })),
 }
 
 /* -- Where the buttons are ------------------------------------------------------------------------------------ */
@@ -102,6 +103,21 @@ const withFile = (hash, name, mimeType, buffer) => ({
 })
 const sound = (hash) => withFile(hash, 'Ton.wav', 'audio/wav', wav)
 const video = (hash) => withFile(hash, 'Frieren S01E05.webm', 'video/webm', film)
+const fillGallery = async (page) => {
+  await page.locator('input[type=file][accept="image/*"][multiple]').setInputFiles(['Eins.png', 'Zwei.png', 'Drei.png'].map((name, index) => ({ name, mimeType: 'image/png', buffer: Buffer.concat([png, Buffer.from([index])]) })))
+  await page.locator('[data-pick]').nth(2).waitFor()
+  await page.waitForTimeout(400)
+}
+const chooseTwo = async (page) => {
+  for (const at of [0, 1]) await page.locator('main [data-pick]').nth(at).getByRole('button').first().click({ modifiers: ['Control'] })
+  await page.locator('[data-bulk-dock]').getByText('2 ausgewählt').waitFor()
+  await page.waitForTimeout(400)
+}
+const openKept = async (page) => {
+  await page.locator('[data-lesen-switch]').getByRole('button', { name: 'Quellen' }).click()
+  await page.locator('[data-book]').first().waitFor()
+  await page.waitForTimeout(300)
+}
 const PLACES = {
   start: { hash: '' },
   serien: { hash: '#serien' },
@@ -125,6 +141,30 @@ const PLACES = {
     },
   },
   galerie: { hash: '#galerie' },
+  // 1.3.17: with pictures, one of them open, some chosen; the same for the lists; and what is kept in „Quellen“.
+  'galerie-bilder': { hash: '#galerie', prepare: fillGallery },
+  'galerie-betrachter': {
+    hash: '#galerie',
+    prepare: async (page) => {
+      await fillGallery(page)
+      await page.locator('[data-pick]').nth(1).getByRole('button').first().click()
+      await page.locator('[data-gallery-picture="full"]').waitFor()
+      await page.waitForTimeout(400)
+    },
+  },
+  'galerie-auswahl': { hash: '#galerie', prepare: async (page) => (await fillGallery(page), await chooseTwo(page)) },
+  'serien-auswahl': { hash: '#serien', prepare: chooseTwo },
+  'lesen-auswahl': { hash: '#lesen', prepare: chooseTwo },
+  quellen: { hash: '#lesen', prepare: openKept },
+  'quellen-titel': {
+    hash: '#lesen',
+    prepare: async (page) => {
+      await openKept(page)
+      await page.locator('[data-book]').first().click()
+      await page.locator('[data-kept-title]').waitFor()
+      await page.waitForTimeout(300)
+    },
+  },
   abspielen: { hash: '#abspielen' },
   'abspielen-film': video('#abspielen'),
   ordner: { hash: '#ordner' },
@@ -165,7 +205,7 @@ const browser = await launch(['--autoplay-policy=no-user-gesture-required', '--u
 async function open(place) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
   await context.route((url) => /^https?:/.test(url.href) && !url.href.startsWith(BASE), (route) => route.abort())
-  await context.addInitScript(({ merk, events, paths, stands, cbz }) => {
+  await context.addInitScript(({ merk, events, paths, stands, cbz, books }) => {
     const chapter = () => Uint8Array.from(atob(cbz), (letter) => letter.charCodeAt(0))
     const folder = (name, prefix) => ({
       name,
@@ -197,6 +237,7 @@ async function open(place) {
     localStorage.setItem('sondra:saved_links', JSON.stringify(merk))
     localStorage.setItem('sondra:kalender', JSON.stringify(events))
     localStorage.setItem('sondra:lesen:stand', JSON.stringify(stands))
+    localStorage.setItem('sondra:lesen:quellen', JSON.stringify(books))
   }, seed)
   const page = await context.newPage()
   const errors = []

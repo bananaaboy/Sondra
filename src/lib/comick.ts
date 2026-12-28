@@ -17,6 +17,9 @@
  *   authorize / token   https://comick.dev/api/auth/oauth2/…
  *   library             https://api.comick.dev/integrations/v1/me/library/{hid}
  *   search              …/titles?q=…&media_type=manga&limit=20
+ *   one title           …/titles/{hid}
+ *   the whole library   …/me/library   (as another reader of Comick's asks for it; its pages are not written down
+ *                       anywhere — see `fetchComickLibrary`)
  *
  * Tokens live in this browser's `localStorage`, like the AniList token.
  */
@@ -582,6 +585,191 @@ export async function searchComick(query: string): Promise<ComickHit[]> {
   return (body?.data ?? []).map((item) => ({ hid: item.hid, title: item.title, year: item.year ?? null, country: item.country ?? null, cover: item.cover_url ?? null }))
 }
 
+/** One title as Comick shows it — for its cover, once a series is linked. */
+export async function comickTitle(hid: string): Promise<ComickHit | null> {
+  const body = await api<{ data?: Record<string, unknown> }>(`/titles/${encodeURIComponent(hid)}`)
+  const item = body?.data
+  if (!item) return null
+  return {
+    hid,
+    title: typeof item.title === 'string' ? item.title : '',
+    year: typeof item.year === 'number' ? item.year : null,
+    country: typeof item.country === 'string' ? item.country : null,
+    cover: httpsOnly(item.cover_url),
+  }
+}
+
+/* -- The whole library, to copy it over (1.3.17) ------------------------------------------------------- */
+
+/** A title of the person's Comick library. */
+export interface ComickTitle {
+  hid: string
+  title: string
+  cover: string | null
+  /** Its page at Comick. */
+  web: string | null
+  state: ReadStatus | null
+  /** Read up to this chapter, 0 for nothing. */
+  upTo: number
+  /** Stars, 0 for none. */
+  stars: number
+}
+
+const httpsOnly = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null
+  try {
+    return new URL(value).protocol === 'https:' ? value : null
+  } catch {
+    return null
+  }
+}
+const asRecord = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
+const STATE_OF: Record<number, ReadStatus> = { 1: 'reading', 2: 'done', 3: 'paused', 4: 'dropped', 5: 'later' }
+
+function readTitle(raw: unknown): ComickTitle | null {
+  const item = asRecord(raw)
+  // The title's own fields stand beside the reading, or one level down.
+  const inner = asRecord(item.title ?? item.comic ?? item.manga)
+  const hid = item.hid ?? inner.hid
+  const title = typeof item.title === 'string' ? item.title : inner.title
+  if (typeof hid !== 'string' || !hid || typeof title !== 'string' || !title.trim()) return null
+  const web = httpsOnly(item.url ?? inner.url)
+  return {
+    hid,
+    title: title.trim(),
+    cover: httpsOnly(item.cover_url ?? inner.cover_url),
+    web: web && /(^|\.)comick\.[a-z]+$/.test(new URL(web).hostname) ? web : null,
+    state: STATE_OF[Number(item.status)] ?? null,
+    upTo: remoteNumber(item as ComickEntry),
+    stars: starsOf(typeof item.rating === 'number' ? item.rating : Number(item.rating) || 0),
+  }
+}
+
+/** What an answer says about its next part: where it is, that there is none, or nothing at all. */
+export function nextPart(raw: unknown, had: number, page: number): Record<string, string> | 'end' | null {
+  const body = asRecord(raw)
+  for (const box of [asRecord(body.pagination), asRecord(body.meta), asRecord(body.page_info), body]) {
+    const cursor = box.next_cursor ?? box.nextCursor
+    if ((typeof cursor === 'string' && cursor) || typeof cursor === 'number') return { cursor: String(cursor) }
+    const links = asRecord(box.links)
+    if ([box.next_cursor, box.nextCursor, box.next, box.next_page_url, links.next].includes(null)) return 'end'
+    const address = box.next ?? box.next_page_url ?? links.next
+    if (typeof address === 'string' && address) {
+      // Only what it asks for is taken from it, never where: the request goes to Comick's own address either way.
+      const query = address.includes('?') ? Object.fromEntries(new URLSearchParams(address.slice(address.indexOf('?') + 1))) : {}
+      if (Object.keys(query).length > 0) return query
+    }
+    const more = box.has_more ?? box.hasMore ?? box.has_next_page ?? box.hasNextPage
+    if (more === false) return 'end'
+    const last = Number(box.last_page ?? box.total_pages ?? box.totalPages ?? box.pages)
+    if (last > 0) return page >= last ? 'end' : { page: String(page + 1) }
+    const total = Number(box.total ?? box.total_count)
+    if (total > 0) {
+      if (had >= total) return 'end'
+      return typeof box.offset === 'number' ? { offset: String(had) } : { page: String(page + 1) }
+    }
+    if (more === true) return { page: String(page + 1) }
+  }
+  return null
+}
+
+/** How many Comick was seen to give at once where it says nothing about more. */
+const USUAL_PART = 50
+const MAX_PARTS = 200
+
+/**
+ * Everything in the person's Comick library. One plain request, as every reader of Comick's sends it, and then
+ * whatever the answer says about more. Where it says nothing and the answer is a round number of fifty or more, the usual ways
+ * of asking for the next part are tried, one after the other (a page, an offset, each stand by itself); one that
+ * brings nothing new, or is refused, is not tried again. `complete` is false when there may be more that Comick did
+ * not hand out — then the page says so instead of calling it everything.
+ */
+export async function fetchComickLibrary(onProgress?: (titles: number) => void, signal?: AbortSignal): Promise<{ titles: ComickTitle[]; complete: boolean }> {
+  const found = new Map<string, ComickTitle>()
+  const ask = async (query: Record<string, string> = {}): Promise<{ body: unknown; items: number; fresh: number }> => {
+    if (signal?.aborted) throw new ComickError('cancelled')
+    const text = new URLSearchParams(query).toString()
+    const body = await api<unknown>(`/me/library${text ? `?${text}` : ''}`)
+    const box = asRecord(body)
+    const list = [body, box.data, box.items, box.results, box.library, asRecord(box.data).items].find(Array.isArray) as unknown[] | undefined
+    if (list === undefined && Object.keys(query).length === 0) throw new ComickError('failed', body === null ? 'HTTP 404' : 'unbekannte Antwort')
+    let fresh = 0
+    for (const raw of list ?? []) {
+      const title = readTitle(raw)
+      if (!title || found.has(title.hid)) continue
+      found.set(title.hid, title)
+      fresh += 1
+    }
+    onProgress?.(found.size)
+    return { body, items: list?.length ?? 0, fresh }
+  }
+  /** Asked further as `next` says until nothing new comes; true when it came to its end. */
+  const follow = async (start: Record<string, string> | 'end' | null, next: (body: unknown, part: number) => Record<string, string> | 'end' | null): Promise<boolean> => {
+    let query = start
+    for (let part = 2; part <= MAX_PARTS && query && query !== 'end'; part += 1) {
+      const got = await ask(query)
+      if (got.fresh === 0) return got.items === 0 || part > 2
+      query = next(got.body, part)
+    }
+    return query === 'end'
+  }
+  /** A way of asking that Comick may not know: refused is not failed. */
+  const attempt = async (way: () => Promise<boolean>): Promise<boolean> => {
+    try {
+      return await way()
+    } catch (error) {
+      if (error instanceof ComickError && error.code === 'failed') return false
+      throw error
+    }
+  }
+
+  const first = await ask()
+  const hint = nextPart(first.body, found.size, 1)
+  if (hint === 'end') return { titles: [...found.values()], complete: true }
+  if (hint) {
+    const complete = await follow(hint, (body, part) => nextPart(body, found.size, part) ?? 'end')
+    return { titles: [...found.values()], complete }
+  }
+  // A part is a round number; 312 at once are all there are.
+  if (first.items < USUAL_PART || (first.items % 10 !== 0 && first.items % 16 !== 0)) return { titles: [...found.values()], complete: true }
+  const size = first.items
+  if (await attempt(() => follow({ page: '2' }, (_, part) => ({ page: String(part + 1) })))) return { titles: [...found.values()], complete: true }
+  if (await attempt(() => follow({ offset: String(found.size) }, () => ({ offset: String(found.size) })))) return { titles: [...found.values()], complete: true }
+  // Each stand by itself: a full one may again be only its first part.
+  let whole = true
+  for (const status of Object.values(STATUS)) {
+    const got = await ask({ status: String(status) }).catch((error: unknown) => {
+      if (error instanceof ComickError && error.code === 'failed') return null
+      throw error
+    })
+    if (!got || got.items >= size) whole = false
+  }
+  return { titles: [...found.values()], complete: whole }
+}
+
+/**
+ * Titles copied from the library are linked to it, all in one write: how far Comick has them and how they stand there
+ * is by definition known there, so nothing of it is sent back. A title linked to another one here keeps its link.
+ */
+export function linkCopied(titles: Pick<ComickTitle, 'hid' | 'title' | 'upTo'>[]): void {
+  const links = { ...state().links }
+  const now = Date.now()
+  for (const one of titles) {
+    const key = linkKey(one.title)
+    const have = links[key]
+    if (have?.hid && have.hid !== one.hid) continue
+    links[key] = {
+      ...(have?.hid ? have : { at: now }),
+      hid: one.hid,
+      title: one.title,
+      ...(one.upTo > 0 || have?.reported !== undefined ? { reported: Math.max(have?.reported ?? 0, one.upTo) } : {}),
+      meta: metaMark(prefsOf(one.title)),
+      metaAt: now,
+    }
+  }
+  saveLinks(links)
+}
+
 /** Comick's reading statuses. */
 export const STATUS = { reading: 1, completed: 2, onHold: 3, dropped: 4, plan: 5 } as const
 
@@ -715,6 +903,9 @@ const looseKey = (name: string) =>
       .replace(/['’‘`´]/g, '')
       .replace(/&/g, ' and '),
   )
+
+/** Whether two names are one title's: the same words, aside from case, accents and punctuation. */
+export const sameName = (a: string, b: string) => linkKey(a) === linkKey(b) || (looseKey(a) !== '' && looseKey(a) === looseKey(b))
 
 /** Looks the series up at Comick and links it if exactly one name fits; answers whether it did. */
 export async function matchSeries(series: Pick<Series, 'title'>): Promise<boolean> {

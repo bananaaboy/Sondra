@@ -3,17 +3,16 @@
  * immer in Bibliothek da sein und auf Desktop halt nur die wo geladen sind“). Shown whatever the library was
  * read from, even before any — a kept title needs no folder. A title whose chapters already lie in the library
  * stands there once, as that series. A tap opens it in „Quellen“, read from the source without downloading.
- * The website and the Windows app never show this: there the list of kept titles may arrive (it travels with
- * „Lesen“), but nothing can read from a source there.
+ * What was copied from Comick is not here but in „Quellen“ (1.3.17): it is found there, and read once connected to a
+ * source. The website and the Windows app never show this: nothing can read from a source there.
  */
-import { useLesenShown, useCoversShown } from '../../../lib/profiles'
-import { useEffect, useMemo, useState } from 'react'
-import { currentStandPrefix, isFinished, readStands, seriesKey } from '../../../lib/manga'
+import { useLesenShown } from '../../../lib/profiles'
+import { useEffect } from 'react'
+import { seriesKey } from '../../../lib/manga'
 import { displayName, useSeriesPrefs } from '../../../lib/mangaSeries'
-import { pictureUrl } from '../../../lib/quellen'
-import { reloadBooks, useBooks, type QBook } from '../../../lib/quellenLibrary'
+import { COMICK_SOURCE, reloadBooks, useBooks, type QBook } from '../../../lib/quellenLibrary'
 import { lesenReady } from '../../../lib/sondraDb'
-import { CoverImage } from '../../CoverImage'
+import { BookCover, useReadCounts } from './KeptShelf'
 
 export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; query: string; onOpen: (book: QBook) => void }) {
   const books = useBooks((state) => state.books)
@@ -25,23 +24,10 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
   }, [])
   const prefsMap = useSeriesPrefs((state) => state.map)
   const lesenShows = useLesenShown()
-  // Read once per render of the list: what was read to the end, by title.
-  const stands = readStands()
-  const prefix = currentStandPrefix()
-  const readBy = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const [whole, stand] of Object.entries(stands)) {
-      // Only the stands of the profile in use (its own, or the shared ones).
-      if (!isFinished(stand) || !whole.startsWith(prefix) || (!prefix && whole.startsWith('@'))) continue
-      const key = whole.slice(prefix.length)
-      const title = key.slice(0, key.indexOf('|'))
-      counts.set(title, (counts.get(title) ?? 0) + 1)
-    }
-    return counts
-  }, [stands, prefix])
+  const readBy = useReadCounts()
   const needle = query.trim().toLowerCase()
   const shown = books
-    .filter((book) => !exclude.has(seriesKey(book.title)) && lesenShows(seriesKey(book.title)))
+    .filter((book) => book.source !== COMICK_SOURCE && !exclude.has(seriesKey(book.title)) && lesenShows(seriesKey(book.title)))
     .filter((book) => !needle || `${book.title} ${displayName(book.title, prefsMap[seriesKey(book.title)] ?? {})} ${book.sourceName}`.toLowerCase().includes(needle))
   if (shown.length === 0) return null
   return (
@@ -60,7 +46,9 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
           return (
             <li key={`${book.source}:${book.url}`} className="max-w-none">
               <button type="button" onClick={() => onOpen(book)} className="press group flex w-full flex-col gap-[6px] text-left" data-book={book.title}>
-                <Cover book={book} cover={prefs.cover ?? null} frame={prefs.coverFrame} mark={book.fresh ? `${book.fresh} neu` : null} />
+                <BookCover book={book}>
+                  {book.fresh ? <span className="absolute left-[6px] top-[6px] rounded-pill bg-ink px-[8px] py-[2px] text-micro font-semibold text-on-ink">{book.fresh} neu</span> : null}
+                </BookCover>
                 <span className="line-clamp-2 text-small font-medium text-ink group-hover:underline">{displayName(book.title, prefs)}</span>
                 <span className="truncate text-micro text-muted">
                   {read > 0 ? `${read} gelesen · ` : ''}
@@ -72,25 +60,5 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
         })}
       </ul>
     </section>
-  )
-}
-
-/** The series' own cover when one was set in „Lesen“, else the source's picture, else the name. */
-function Cover({ book, cover, frame, mark }: { book: QBook; cover: string | null; frame?: Parameters<typeof CoverImage>[0]['frame']; mark: string | null }) {
-  const [failed, setFailed] = useState(false)
-  const quiet = !useCoversShown()
-  const src = quiet ? null : pictureUrl(book.source, book.thumbnail)
-  if (quiet) cover = null
-  return (
-    <span className="relative block aspect-[2/3] w-full overflow-hidden rounded-card bg-panel-mid">
-      {cover ? (
-        <CoverImage src={cover} frame={frame} />
-      ) : src && !failed ? (
-        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
-      ) : (
-        <span className="absolute inset-0 flex items-center justify-center p-[10px] text-center text-small text-prose">{book.title}</span>
-      )}
-      {mark ? <span className="absolute left-[6px] top-[6px] rounded-pill bg-ink px-[8px] py-[2px] text-micro font-semibold text-on-ink">{mark}</span> : null}
-    </span>
   )
 }

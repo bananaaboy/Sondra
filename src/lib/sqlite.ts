@@ -19,6 +19,8 @@
  *   - `lesen_entfernt`: places taken away (a chapter marked unread), for the sync
  *   - `lesen_comick`: series linked to a Comick title
  *   - `lesen_einstellungen`: the reader's general settings and when the data was saved
+ *   - `lesen_gemerkt`: titles kept in „Quellen“, also those copied from Comick (1.3.17);
+ *     a row without `buch_json` is a title that was taken off
  *
  * One database for both: the Merkliste and „Lesen“ live in the same file, on
  * the device and in Drive. A file without the `lesen_*` tables (written by an
@@ -136,6 +138,11 @@ export const SONDRA_TABLES: Record<string, SqlTableDefinition> = {
     name: 'lesen_einstellungen',
     createSql: 'CREATE TABLE lesen_einstellungen (key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL)',
     columns: ['key', 'value', 'updated_at'],
+  },
+  lesen_gemerkt: {
+    name: 'lesen_gemerkt',
+    createSql: 'CREATE TABLE lesen_gemerkt (quelle TEXT NOT NULL, adresse TEXT NOT NULL, titel TEXT, buch_json TEXT, geaendert INTEGER NOT NULL)',
+    columns: ['quelle', 'adresse', 'titel', 'buch_json', 'geaendert'],
   },
 }
 
@@ -838,6 +845,9 @@ export interface SqliteLesenSnapshot {
   series: Record<string, Record<string, unknown>>
   settings: { value: string; at: number } | null
   comickLinks: Record<string, unknown>
+  /** Titles kept in „Quellen“, and when others were taken off (`bookList.ts`). Missing: the file says nothing about them. */
+  books?: Record<string, Record<string, unknown>>
+  booksGone?: Record<string, number>
 }
 
 export interface SqliteMerklisteSnapshot<TItem = Record<string, unknown>> {
@@ -1004,12 +1014,18 @@ function lesenTables(lesen: SqliteLesenSnapshot): { definition: SqlTableDefiniti
   const comickRows: SqlValue[][] = Object.entries(lesen.comickLinks).map(([key, link]) => [key, JSON.stringify(link ?? null)])
   const settingRows: SqlValue[][] = [['saved_at', String(lesen.savedAt), lesen.savedAt]]
   if (lesen.settings) settingRows.push(['reader', lesen.settings.value, lesen.settings.at])
+  const bookRows: SqlValue[][] = Object.values(lesen.books ?? {}).map((book) => [String(book.source ?? ''), String(book.url ?? ''), text(book.title), JSON.stringify(book), typeof book.at === 'number' ? book.at : 0])
+  for (const [key, at] of Object.entries(lesen.booksGone ?? {})) {
+    const cut = key.indexOf('\u0000')
+    if (cut > 0) bookRows.push([key.slice(0, cut), key.slice(cut + 1), null, null, at])
+  }
   return [
     { definition: SONDRA_TABLES.lesen_serien, rows: seriesRows },
     { definition: SONDRA_TABLES.lesen_staende, rows: standRows },
     { definition: SONDRA_TABLES.lesen_entfernt, rows: removedRows },
     { definition: SONDRA_TABLES.lesen_comick, rows: comickRows },
     { definition: SONDRA_TABLES.lesen_einstellungen, rows: settingRows },
+    { definition: SONDRA_TABLES.lesen_gemerkt, rows: bookRows },
   ]
 }
 
@@ -1018,7 +1034,7 @@ export function readLesenTables(db: ParsedSqliteDatabase): SqliteLesenSnapshot |
   const seriesTable = db.tables.get('lesen_serien')
   const standsTable = db.tables.get('lesen_staende')
   if (!seriesTable && !standsTable) return null
-  const lesen: SqliteLesenSnapshot = { savedAt: 0, stands: {}, removed: {}, series: {}, settings: null, comickLinks: {} }
+  const lesen: SqliteLesenSnapshot = { savedAt: 0, stands: {}, removed: {}, series: {}, settings: null, comickLinks: {}, books: {}, booksGone: {} }
   for (const row of seriesTable?.rows ?? []) {
     const key = typeof row[0] === 'string' ? row[0] : ''
     if (!key) continue
@@ -1055,6 +1071,13 @@ export function readLesenTables(db: ParsedSqliteDatabase): SqliteLesenSnapshot |
   for (const row of db.tables.get('lesen_einstellungen')?.rows ?? []) {
     if (row[0] === 'saved_at' && typeof row[2] === 'number') lesen.savedAt = row[2]
     if (row[0] === 'reader' && typeof row[1] === 'string' && typeof row[2] === 'number') lesen.settings = { value: row[1], at: row[2] }
+  }
+  for (const row of db.tables.get('lesen_gemerkt')?.rows ?? []) {
+    if (typeof row[0] !== 'string' || typeof row[1] !== 'string' || !row[0] || !row[1]) continue
+    const key = `${row[0]}\u0000${row[1]}`
+    const book = safeJsonParse<Record<string, unknown>>(row[3])
+    if (book && typeof book === 'object') lesen.books![key] = { ...book, source: row[0], url: row[1] }
+    else if (typeof row[4] === 'number') lesen.booksGone![key] = row[4]
   }
   return lesen
 }

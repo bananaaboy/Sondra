@@ -9,7 +9,7 @@
  * rounds never write the file over each other; `lesenStep` is the „Lesen“
  * half of it. What goes: the places in the chapters, the stars, notes, tags,
  * covers and the way each series is read, the general settings, the links to
- * Comick titles. Rounds run when Sondra starts and when Lesen opens, 2.5 s after any change, at once when the
+ * Comick titles, and the titles kept in „Quellen“ (1.3.17). Rounds run when Sondra starts and when Lesen opens, 2.5 s after any change, at once when the
  * page is left or put away, each minute while it is open, and whenever Sondra comes back to the front.
  * A device signed in to Comick sends on what a round brought (`reportFromDatabase` in `comick.ts`).
  *
@@ -22,6 +22,7 @@ import { emptyLesen, lesenKey, mergeLesen, type LesenFile } from './lesenMerge'
 import { useLesenSync } from './lesenSyncState'
 import { patience, removedText, standsText } from './placesText'
 import { vaultWritable } from './vault'
+import { BOOKS_GONE_KEY, BOOKS_KEY, readBookList, readGone, travellingBooks, withTravelled } from './bookList'
 
 export interface LesenIo {
   /** Signed in, switched on, and a token to use right now. */
@@ -58,6 +59,8 @@ export function localLesen(): LesenFile {
   const settings = getLesen(KEYS.settings)
   file.settings = settings === null ? null : { value: settings, at: lesenTime(KEYS.settings) }
   file.comickLinks = parse(KEYS.links, {})
+  file.books = travellingBooks(readBookList(getLesen(BOOKS_KEY)))
+  file.booksGone = readGone(parse(BOOKS_GONE_KEY, {}))
   return file
 }
 
@@ -69,6 +72,8 @@ export function onLesenApplied(hook: () => void): () => void {
   appliedHooks.add(hook)
   return () => appliedHooks.delete(hook)
 }
+
+const sorted = <T>(map: Record<string, T>) => Object.entries(map).sort(([a], [b]) => (a < b ? -1 : 1))
 
 /** Puts the merged copy in place; answers whether anything changed. */
 function apply(file: LesenFile): boolean {
@@ -85,6 +90,11 @@ function apply(file: LesenFile): boolean {
     put(KEYS.series, JSON.stringify(file.series))
     put(KEYS.settings, file.settings ? file.settings.value : null)
     put(KEYS.links, JSON.stringify(file.comickLinks))
+    // Only when a title came, went or changed: what this device alone knows of each stays as it is.
+    const books = readBookList(getLesen(BOOKS_KEY))
+    const kept = withTravelled(books, file.books)
+    if (JSON.stringify(sorted(travellingBooks(books))) !== JSON.stringify(sorted(travellingBooks(kept)))) put(BOOKS_KEY, JSON.stringify(kept))
+    if (Object.keys(file.booksGone).length > 0 || getLesen(BOOKS_GONE_KEY) !== null) put(BOOKS_GONE_KEY, JSON.stringify(file.booksGone))
   } finally {
     applying = false
   }

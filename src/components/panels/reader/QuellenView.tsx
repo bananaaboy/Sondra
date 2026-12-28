@@ -21,14 +21,17 @@
 import { Loading } from '../../ShapeArt'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { MoreMenu, MenuItem } from '../../MerkParts'
-import { useBulkPick } from '../../BulkEdit'
+import { BULK_GLYPHS, BulkDock, countOf, PickButton, useBulkPick, type BulkAction, type BulkDone } from '../../BulkEdit'
 import { MangaReader } from './MangaReader'
 import { driveLinked, driveReadable, useDrive } from '../../../lib/googleDrive'
 import { checkChapter, checkKept, checkText, deleteChapters } from '../../../lib/quellenCheck'
-import { readStands, type MangaRoot, type Series } from '../../../lib/manga'
+import { markChapters, readStands, type MangaRoot, type Series } from '../../../lib/manga'
 import { MarkedDock, useMarking } from './MarkedDock'
 import { SeriesTracking } from './ComickTracking'
-import { comickConnected, comickLinkOf, syncComickLibrary, useComick } from '../../../lib/comick'
+import { chapterText, ComickLibraryDialog, ConnectDialog } from './ComickLibrary'
+import { KeptShelf, KeptTitle } from './KeptShelf'
+import { displayName, prefsOf } from '../../../lib/mangaSeries'
+import { comickConnected, comickLinkOf, reportMarked, syncComickLibrary, useComick } from '../../../lib/comick'
 import { directToDrive, feedAppDrive, onSentToDrive, phoneToDriveOn, quellenSettings, sendPhoneChaptersToDrive, setPhoneToDrive, setQuellenSettings, settingsChanged } from '../../../lib/mihonDrive'
 import { lesenReady } from '../../../lib/sondraDb'
 import { Button, Dialog, Notice, TextInput, Toggle } from '../../ui/primitives'
@@ -55,6 +58,7 @@ import {
   asSeries,
   baseLang,
   checkBooks,
+  COMICK_SOURCE,
   useBookCheck,
   dropBook,
   findBook,
@@ -68,6 +72,7 @@ import {
   rankRows,
   readChapters,
   readIcons,
+  readIn,
   readNumbersOf,
   reloadBooks,
   sawBook,
@@ -94,6 +99,7 @@ type Screen =
   | { at: 'manga'; source: QSource; manga: QManga; note?: string; preloaded?: Preloaded; chapter?: string | null }
   | { at: 'address'; url: string }
   | { at: 'search'; query: string; from?: MigrateFrom }
+  | { at: 'kept'; book: QBook }
 
 const ADULT_KEY = 'sondra:quellen:erwachsene'
 
@@ -109,7 +115,7 @@ let keptTab: 'quellen' | 'erweiterungen' = 'quellen'
 /** „MangaDex (EN)“, as Mihon names a source's folder too. */
 const sourceLabel = (source: QSource) => `${source.name} (${source.lang.toUpperCase()})`
 
-export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
+export function QuellenView({ onLibrary, onSeries }: { onLibrary: () => void; /** A series of the library, by name. */ onSeries: (title: string) => void }) {
   const [status, setStatus] = useState<QStatus | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [screen, setScreen] = useState<Screen>(() => {
@@ -171,6 +177,7 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
     const book = takeBook()
     const source = book ? status.installed.flatMap((ext) => ext.sources).find((item) => item.id === book.source) : undefined
     if (book && source) setScreen({ at: 'manga', source, manga: { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo } })
+    else if (book) setScreen({ at: 'kept', book })
   }, [status, pendingBook])
 
   // Each screen starts at its top.
@@ -196,9 +203,13 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
   const sourceOf = (id: string): QSource | undefined => status.installed.flatMap((ext) => ext.sources).find((source) => source.id === id)
   const openBook = (book: QBook) => {
     const source = sourceOf(book.source)
-    if (!source) return
+    // Copied from Comick, or its extension is gone: a page of its own, with the way to a source.
+    if (!source) return setScreen({ at: 'kept', book })
     setScreen({ at: 'manga', source, manga: { url: book.url, title: book.title, thumbnail: book.thumbnail, memo: book.memo } })
   }
+
+  /** One title looked for in every source by hand; what is read of it goes along. */
+  const connectOne = (book: QBook) => setScreen({ at: 'search', query: displayName(book.title, prefsOf(book.title)), from: { title: book.title, book, readNumbers: [], readUpTo: book.upTo } })
 
   return (
     <>
@@ -209,7 +220,16 @@ export function QuellenView({ onLibrary }: { onLibrary: () => void }) {
           onSearch={(query) => searchOrOpen(query, (q) => setScreen({ at: 'search', query: q }))}
           onSource={(group) => setScreen({ at: 'source', group, source: group.sources[0] })}
           onBook={openBook}
+          onConnectOne={connectOne}
           sourceOf={sourceOf}
+        />
+      ) : screen.at === 'kept' ? (
+        <KeptTitle
+          key={`${screen.book.source}:${screen.book.url}`}
+          book={findBook(screen.book.source, screen.book.url) ?? screen.book}
+          onBack={() => setScreen({ at: 'home' })}
+          onConnect={() => connectOne(screen.book)}
+          onLibrary={onSeries}
         />
       ) : screen.at === 'source' ? (
         <SourcePage
@@ -403,6 +423,7 @@ function Home({
   onSearch,
   onSource,
   onBook,
+  onConnectOne,
   sourceOf,
 }: {
   status: QStatus
@@ -410,9 +431,13 @@ function Home({
   onSearch: (query: string) => void
   onSource: (group: SourceGroup) => void
   onBook: (book: QBook) => void
+  onConnectOne: (book: QBook) => void
   sourceOf: (id: string) => QSource | undefined
 }) {
   const [tab, setTab] = useState(keptTab)
+  const [copying, setCopying] = useState(false)
+  const [connecting, setConnecting] = useState<QBook[] | null>(null)
+  const held = useBooks((state) => state.books.length > 0)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<QStore | null>(null)
   const [offers, setOffers] = useState<Record<string, QOffer[]>>({})
@@ -435,6 +460,25 @@ function Home({
       .filter((offer) => offer.supported && have.has(offer.pkg) && offer.versionCode > (have.get(offer.pkg) ?? 0))
   }, [offers, status.installed])
 
+  // One of them is looked for by hand, several run through the sources by themselves.
+  const connect = (books: QBook[]) => (books.length === 1 ? onConnectOne(books[0]) : setConnecting(books))
+  const shelf = (
+    <KeptShelf
+      onOpen={onBook}
+      onConnect={connect}
+      runs={(book) => sourceOf(book.source) !== undefined}
+      aside={<CheckLine />}
+      empty={
+        <p className="m-0 max-w-[64ch] text-small text-prose">
+          Was Sie auf einer Titelseite merken, steht hier — gelesen wird direkt aus der Quelle, ohne etwas herunterzuladen.{' '}
+          <button type="button" onClick={() => setCopying(true)} className="press underline decoration-rule hover:decoration-ink">
+            Oder holen Sie Ihre Comick-Bibliothek herüber.
+          </button>
+        </p>
+      }
+    />
+  )
+
   return (
     <section className="flex flex-col gap-[24px]" aria-label="Quellen">
       <header className="flex flex-col gap-[14px]">
@@ -443,23 +487,25 @@ function Home({
             <h2 className="display-md">Quellen</h2>
             <p className="mt-[4px] max-w-[60ch] text-body text-prose">Titel aus Erweiterungen wie in Mihon: direkt lesen, merken oder auf dieses Handy laden.</p>
           </div>
-          {!empty ? (
-            <MoreMenu>
-              <MenuItem onClick={() => setAdding(true)}>Store hinzufügen …</MenuItem>
+          <MoreMenu>
+              <MenuItem onClick={() => setCopying(true)}>Von Comick kopieren …</MenuItem>
+              {empty ? null : <MenuItem onClick={() => setAdding(true)}>Store hinzufügen …</MenuItem>}
               {status.stores.map((store) => (
                 <MenuItem key={store.indexUrl} onClick={() => setRemoving(store)}>
                   „{store.name}“ entfernen …
                 </MenuItem>
               ))}
-            </MoreMenu>
-          ) : null}
+          </MoreMenu>
         </div>
         {groups.length > 0 ? <SearchField onSearch={onSearch} /> : null}
         <LanguageLine installed={status.installed} offers={Object.values(offers).flat()} />
       </header>
 
       {empty ? (
-        <AddStore onAdded={onChanged} first />
+        <>
+          <AddStore onAdded={onChanged} first />
+          {held ? shelf : null}
+        </>
       ) : (
         <>
           <nav aria-label="Bereich" className="flex flex-wrap gap-[6px]" data-quellen-teil>
@@ -473,7 +519,7 @@ function Home({
 
           {tab === 'quellen' ? (
             <>
-              <Shelf onBook={onBook} sourceOf={sourceOf} />
+              {shelf}
               <Tiles groups={groups} installed={status.installed.length} onSource={onSource} onExtensions={() => setTab('erweiterungen')} />
               <Storage />
               <p className="max-w-[70ch] rounded-card bg-panel-cool px-[16px] py-[12px] text-small text-ink">
@@ -508,6 +554,26 @@ function Home({
         </>
       )}
 
+      {copying ? (
+        <ComickLibraryDialog
+          onClose={() => setCopying(false)}
+          onQuellen={() => (setCopying(false), setTab('quellen'))}
+          onConnect={() => {
+            setCopying(false)
+            setTab('quellen')
+            setConnecting(useBooks.getState().books.filter((book) => book.source === COMICK_SOURCE))
+          }}
+        />
+      ) : null}
+      {connecting ? (
+        <ConnectDialog
+          books={connecting}
+          sources={searchableSources(status.installed, langs).map((source) => ({ source, label: sourceLabel(source) }))}
+          onClose={() => setConnecting(null)}
+          onSearch={(book) => (setConnecting(null), onConnectOne(book))}
+          onInstall={() => (setConnecting(null), setTab('erweiterungen'))}
+        />
+      ) : null}
       <Dialog open={adding} onClose={() => setAdding(false)} title="Store hinzufügen" size="md">
         <AddStore onAdded={async () => (await onChanged(), setAdding(false))} />
       </Dialog>
@@ -537,12 +603,13 @@ function Home({
   )
 }
 
-/** What is kept: read from the source, without downloading. */
-function Shelf({ onBook, sourceOf }: { onBook: (book: QBook) => void; sourceOf: (id: string) => QSource | undefined }) {
-  const books = useBooks((state) => state.books)
+/** „Nach neuen Kapiteln suchen“ beside the shelf, and what the round found. */
+function CheckLine() {
   // A round started here or by the automatic check (every few hours while Sondra runs, `quellenWatch.ts`).
   const checking = useBookCheck((state) => state)
   const [said, setSaid] = useState<string | null>(null)
+  const asked = useBooks((state) => state.books.some((book) => book.source !== COMICK_SOURCE))
+  if (!asked) return null
   const check = async () => {
     setSaid(null)
     const result = await checkBooks()
@@ -553,44 +620,12 @@ function Shelf({ onBook, sourceOf }: { onBook: (book: QBook) => void; sourceOf: 
     )
   }
   return (
-    <section className="flex flex-col gap-[12px]" aria-label="Gemerkt" data-quellen-gemerkt>
-      <div className="flex flex-wrap items-baseline justify-between gap-[12px] border-b border-line pb-[10px]">
-        <h3 className="flex items-baseline gap-[10px] text-subheading text-ink">
-          Gemerkt
-          {books.length > 0 ? <span className="value text-small text-muted">{books.length}</span> : null}
-        </h3>
-        {books.length > 0 ? (
-          <button type="button" disabled={checking !== null} onClick={() => void check()} className="press text-small text-prose underline decoration-rule hover:text-ink disabled:no-underline">
-            {checking ? `Sucht neue Kapitel … ${checking.done}/${checking.total}` : 'Nach neuen Kapiteln suchen'}
-          </button>
-        ) : null}
-      </div>
-      {said ? <p className="text-small text-prose">{said}</p> : null}
-      {books.length === 0 ? (
-        <p className="max-w-[64ch] text-small text-prose">Was Sie auf einer Titelseite merken, steht hier — gelesen wird direkt aus der Quelle, ohne etwas herunterzuladen.</p>
-      ) : (
-        <ul className="rise-list grid grid-cols-3 gap-x-[12px] gap-y-[16px] sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8">
-          {books.map((book) => {
-            const source = sourceOf(book.source)
-            return (
-              <li key={`${book.source}:${book.url}`}>
-                <button
-                  type="button"
-                  disabled={!source}
-                  onClick={() => onBook(book)}
-                  className="press group flex w-full flex-col gap-[6px] text-left disabled:opacity-60"
-                  data-book={book.title}
-                >
-                  <Poster source={book.source} manga={book} mark={book.fresh ? `${book.fresh} neu` : null} />
-                  <span className="line-clamp-2 text-small font-medium text-ink group-hover:underline">{book.title}</span>
-                  <span className="truncate text-micro text-muted">{source ? book.sourceName : `${book.sourceName} · nicht installiert`}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </section>
+    <span className="flex flex-wrap items-baseline gap-x-[14px] gap-y-[2px] text-small text-prose">
+      {said ? <span role="status">{said}</span> : null}
+      <button type="button" disabled={checking !== null} onClick={() => void check()} className="press underline decoration-rule hover:text-ink disabled:no-underline">
+        {checking ? `Sucht neue Kapitel … ${checking.done}/${checking.total}` : 'Nach neuen Kapiteln suchen'}
+      </button>
+    </span>
   )
 }
 
@@ -1339,13 +1374,15 @@ function SearchPage({
   const found = rows.filter((row) => row.mangas.length > 0).length
 
   return (
-    <section className="flex flex-col gap-[20px]" aria-label={from ? `„${from.title}“ migrieren` : 'Suche in allen Quellen'} data-quellen-suche>
+    <section className="flex flex-col gap-[20px]" aria-label={from ? `„${from.title}“ ${from.book?.source === COMICK_SOURCE ? 'verbinden' : 'migrieren'}` : 'Suche in allen Quellen'} data-quellen-suche>
       <header className="flex flex-col gap-[12px]">
         <BackLink label="Quellen" onClick={onBack} />
         <div>
-          <h2 className="display-md break-words">{from ? `„${from.title}“ migrieren` : 'In allen Quellen'}</h2>
+          <h2 className="display-md break-words">{from ? `„${from.title}“ ${from.book?.source === COMICK_SOURCE ? 'verbinden' : 'migrieren'}` : 'In allen Quellen'}</h2>
           <p className="mt-[4px] max-w-[64ch] text-body text-prose">
-            {from
+            {from?.book?.source === COMICK_SOURCE
+              ? 'Wählen Sie den Titel in der Quelle, aus der Sie ihn lesen möchten. Was bei Comick gelesen ist, gilt dann auch dort.'
+              : from
               ? 'Wählen Sie, aus welcher Quelle der Titel künftig kommt. Gelesenes und Ihre Angaben gehen mit; geladene Kapitel bleiben auf dem Handy.'
               : `${sources.length} Quellen in Ihren Sprachen — ${busy > 0 ? `noch ${busy} am Suchen` : `${found} mit Treffern`}.`}
           </p>
@@ -1429,17 +1466,20 @@ function MigrateDialog({
       live = false
     }
   }, [target])
-  const numbers = new Set(from.readNumbers.map((n) => Math.round(n * 1000)))
-  const matching = found ? found.chapters.filter((chapter) => chapter.number >= 0 && numbers.has(Math.round(chapter.number * 1000))).length : 0
+  const matching = found ? readIn(from, found.chapters).length : 0
+  // Copied from Comick there is no list of chapters, only how far it is read.
+  const upTo = from.readUpTo ?? 0
+  const nothingRead = from.readNumbers.length === 0 && upTo === 0
+  const copied = from.book?.source === COMICK_SOURCE
   const go = (keepOld: boolean) => {
     if (!found) return
     const result = migrate(from, { source: target.source, sourceName: sourceLabel(target.source), manga: found.manga, chapters: found.chapters }, { read, settings, keepOld })
     onDone(
-      `${keepOld ? 'Kopiert' : 'Migriert'} nach ${sourceLabel(target.source)}${read && from.readNumbers.length > 0 ? ` — ${result.read === 1 ? 'ein gelesenes Kapitel' : `${result.read} gelesene Kapitel`} übernommen` : ''}.`,
+      `${copied ? 'Verbunden mit' : keepOld ? 'Kopiert nach' : 'Migriert nach'} ${sourceLabel(target.source)}${read && !nothingRead ? ` — ${result.read === 1 ? 'ein gelesenes Kapitel' : `${result.read} gelesene Kapitel`} übernommen` : ''}.`,
     )
   }
   return (
-    <Dialog open onClose={onClose} title="Migrieren" size="md">
+    <Dialog open onClose={onClose} title={copied ? 'Mit dieser Quelle verbinden' : 'Migrieren'} size="md">
       <div className="flex flex-col gap-[16px]" data-migrate-dialog>
         <div className="grid grid-cols-[72px_1fr] gap-[14px]">
           <Poster source={target.source.id} manga={found?.manga ?? target.manga} />
@@ -1454,20 +1494,28 @@ function MigrateDialog({
           checked={read}
           onChange={setRead}
           label="Gelesene Kapitel übernehmen"
-          hint={from.readNumbers.length === 0 ? 'Bisher ist nichts gelesen.' : found ? `${matching} von ${from.readNumbers.length} gelesenen Kapiteln gibt es dort (nach Nummer).` : undefined}
+          hint={
+            nothingRead
+              ? 'Bisher ist nichts gelesen.'
+              : !found
+                ? undefined
+                : upTo > 0 && from.readNumbers.length === 0
+                  ? `Bei Comick gelesen bis Kapitel ${chapterText(upTo)} — das sind hier ${matching} Kapitel.`
+                  : `${matching} von ${from.readNumbers.length} gelesenen Kapiteln gibt es dort (nach Nummer).`
+          }
         />
         <Toggle checked={settings} onChange={setSettings} label="Sterne, Notiz, Stand und Cover übernehmen" hint="Was beim neuen Titel schon eingetragen ist, bleibt." />
         <div className="flex flex-wrap justify-end gap-[8px]">
           <Button size="sm" variant="quiet" onClick={onClose}>
             Abbrechen
           </Button>
-          {from.book ? (
+          {from.book && !copied ? (
             <Button size="sm" variant="quiet" disabled={!found} onClick={() => go(true)}>
               Kopieren
             </Button>
           ) : null}
           <Button size="sm" disabled={!found} onClick={() => go(false)}>
-            Migrieren
+            {copied ? 'Verbinden' : 'Migrieren'}
           </Button>
         </div>
       </div>
@@ -1661,8 +1709,9 @@ function MangaPage({
   const next = oldestFirst.slice(lastRead + 1).find((chapter) => !readSet.has(chapter.url)) ?? (lastRead < 0 ? oldestFirst[0] : undefined)
   const nextFive = oldestFirst.slice(lastRead + 1).filter((chapter) => !isKept(chapter) && !waiting(chapter)).slice(0, 5)
 
-  const download = async (list: QChapter[]) => {
-    if (list.length === 0) return
+  /** Into the queue; false when the app did not take it (the page says why). */
+  const download = async (list: QChapter[]): Promise<boolean> => {
+    if (list.length === 0) return false
     setSending(true)
     setProblem(null)
     try {
@@ -1671,8 +1720,10 @@ function MangaPage({
       const direct = await directToDrive()
       await quellen.download(source.id, details, [...list].sort((a, b) => a.number - b.number), direct)
       if (direct) void feedAppDrive()
+      return true
     } catch (error) {
       setProblem(problemText(error))
+      return false
     } finally {
       setSending(false)
     }
@@ -1728,8 +1779,6 @@ function MangaPage({
     // `refreshRead` is this render's; once per visit is all this does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comickOn, series, book])
-  /** Everything up to a chapter, oldest first — as „bis hier“ on a series' page. */
-  const markUpTo = (chapter: QChapter) => mark(oldestFirst.slice(0, oldestFirst.indexOf(chapter) + 1), true, true)
 
   const toggleKeep = () => {
     if (book) dropBook(source.id, manga.url)
@@ -1740,6 +1789,50 @@ function MangaPage({
   const deletable = (chapter: QChapter) => Boolean(dir && chapter.kept && chapter.file)
   const pick = useBulkPick(ordered.map((chapter) => chapter.url))
   const chosen = ordered.filter((chapter) => pick.chosen.has(chapter.url))
+
+  const toLoad = chosen.filter((chapter) => !isKept(chapter) && !waiting(chapter))
+  const toDelete = chosen.filter(deletable)
+  /** Marked from the dock: said there, with the way back, instead of in the line at the foot of the list. */
+  const markChosen = (list: QChapter[], read: boolean, upTo = false): BulkDone => {
+    const names = new Set(list.map((chapter) => chapter.name))
+    const done = markChapters(series, series.chapters.filter((chapter) => names.has(chapter.title)), read)
+    refreshRead()
+    if (read) reportMarked(series)
+    if (done.count === 0) return { said: upTo ? 'Bis hier war schon alles gelesen.' : 'Daran war nichts zu ändern.' }
+    return { said: `${countOf(done.count, 'Ein Kapitel', 'Kapitel')} als ${read ? 'gelesen' : 'ungelesen'} markiert.`, undo: () => (done.undo(), refreshRead()) }
+  }
+  const chapterActions: BulkAction[] = [
+    {
+      id: 'load',
+      label: toLoad.length > 0 ? `Laden (${toLoad.length})` : 'Laden',
+      glyph: BULK_GLYPHS.load,
+      off: sending || toLoad.length === 0,
+      run: async () => {
+        const count = toLoad.length
+        if (!(await download(toLoad))) return null
+        pick.stop()
+        return { said: `${countOf(count, 'Ein Kapitel ist', 'Kapitel sind')} in der Schlange.` }
+      },
+    },
+    { id: 'seen', label: 'Gelesen', glyph: BULK_GLYPHS.seen, run: () => markChosen(chosen, true) },
+    { id: 'unseen', label: 'Ungelesen', glyph: BULK_GLYPHS.unseen, run: () => markChosen(chosen, false) },
+    ...(chosen.length === 1
+      ? [
+          {
+            id: 'upTo',
+            label: 'Bis hier',
+            title: 'Bis hier gelesen',
+            glyph: BULK_GLYPHS.upTo,
+            run: () => {
+              const answer = markChosen(oldestFirst.slice(0, oldestFirst.indexOf(chosen[0]) + 1), true, true)
+              pick.stop()
+              return answer
+            },
+          },
+        ]
+      : []),
+    ...(dir ? [{ id: 'delete', label: toDelete.length > 0 ? `Löschen (${toDelete.length})` : 'Löschen', title: 'Löschen …', glyph: BULK_GLYPHS.remove, off: toDelete.length === 0, run: () => setDeleting(toDelete) }] : []),
+  ]
 
   const checkOne = async (chapter: QChapter) => {
     if (!chapter.file) return
@@ -1864,9 +1957,12 @@ function MangaPage({
                 {chapters.some(isKept) ? ` · ${chapters.filter(isKept).length} geladen` : ''}
               </span>
             </h3>
-            <button type="button" onClick={() => setNewestFirst((on) => !on)} className="press text-small text-prose underline decoration-rule hover:text-ink">
-              {newestFirst ? 'Älteste zuerst' : 'Neueste zuerst'}
-            </button>
+            <span className="flex flex-wrap items-center gap-[14px]">
+              <button type="button" onClick={() => setNewestFirst((on) => !on)} className="press text-small text-prose underline decoration-rule hover:text-ink">
+                {newestFirst ? 'Älteste zuerst' : 'Neueste zuerst'}
+              </button>
+              {chapters.length > 1 ? <PickButton pick={pick} /> : null}
+            </span>
           </div>
           {chapters.length === 0 ? <p className="text-body text-prose">Diese Quelle nennt keine Kapitel.</p> : null}
           <ul className="m-0 flex max-w-none list-none flex-col p-0" {...pick.capture}>
@@ -1898,7 +1994,7 @@ function MangaPage({
                   )}
                   <button type="button" disabled={opening} onClick={() => void read(chapter)} className="press flex min-w-0 flex-1 items-center gap-[12px] px-[4px] py-[10px] text-left hover:bg-panel-soft" data-read-chapter>
                     {pick.active ? (
-                      <span aria-hidden className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ${picked ? 'bg-ink text-on-ink' : 'ring-1 ring-inset ring-rule'}`}>
+                      <span aria-hidden className={`grid size-[24px] shrink-0 place-items-center [clip-path:var(--shape-flower)] ${picked ? 'bg-ink text-on-ink' : 'bg-panel-mid'}`}>
                         {picked ? <TickIcon /> : null}
                       </span>
                     ) : null}
@@ -1942,56 +2038,8 @@ function MangaPage({
               )
             })}
           </ul>
-          {pick.active ? (
-            <div
-              role="toolbar"
-              aria-label="Ausgewählte Kapitel"
-              data-bulk-dock
-              className="dock sticky bottom-[12px] z-20 flex flex-wrap items-center gap-[8px] rounded-card bg-raised p-[10px] text-small shadow-[var(--shadow-lift)] ring-1 ring-inset ring-rule"
-            >
-              <span className="value px-[4px] font-semibold text-ink" aria-live="polite">
-                {chosen.length === 0 ? 'Nichts ausgewählt' : `${chosen.length} ausgewählt`}
-              </span>
-              <Button size="sm" variant="ghost" onClick={chosen.length === ordered.length ? pick.none : pick.all}>
-                {chosen.length === ordered.length ? 'Keine' : 'Alle'}
-              </Button>
-              <span aria-hidden className="mx-[2px] hidden h-[22px] w-px bg-line sm:block" />
-              {(() => {
-                const toLoad = chosen.filter((chapter) => !isKept(chapter) && !waiting(chapter))
-                const toDelete = chosen.filter(deletable)
-                return (
-                  <>
-                    <Button size="sm" variant="quiet" disabled={sending || toLoad.length === 0} onClick={() => void download(toLoad).then(pick.stop)}>
-                      Laden{toLoad.length > 0 ? ` (${toLoad.length})` : ''}
-                    </Button>
-                    <Button size="sm" variant="quiet" disabled={chosen.length === 0} onClick={() => mark(chosen, true)}>
-                      Gelesen
-                    </Button>
-                    {chosen.length === 1 ? (
-                      <Button size="sm" variant="quiet" onClick={() => (markUpTo(chosen[0]), pick.stop())}>
-                        Bis hier gelesen
-                      </Button>
-                    ) : null}
-                    <Button size="sm" variant="quiet" disabled={chosen.length === 0} onClick={() => mark(chosen, false)}>
-                      Ungelesen
-                    </Button>
-                    {dir ? (
-                      <Button size="sm" variant="quiet" disabled={toDelete.length === 0} onClick={() => setDeleting(toDelete)} data-bulk-delete>
-                        Löschen …{toDelete.length > 0 ? ` (${toDelete.length})` : ''}
-                      </Button>
-                    ) : null}
-                  </>
-                )
-              })()}
-              <span className="ml-auto">
-                <Button size="sm" variant="quiet" onClick={pick.stop}>
-                  Fertig
-                </Button>
-              </span>
-            </div>
-          ) : (
-            <MarkedDock marking={marking} />
-          )}
+          <BulkDock pick={pick} total={ordered.length} label="Ausgewählte Kapitel" actions={chapterActions} />
+          {pick.active ? null : <MarkedDock marking={marking} />}
         </div>
       ) : null}
 

@@ -15,7 +15,6 @@ import {
   OPEN_GALERIE_EVENT,
   OPEN_GALERIE_STORAGE_KEY,
   OPEN_LESEN_EVENT,
-  OPEN_LESEN_STORAGE_KEY,
   OPEN_PALETTE_EVENT,
   openCommandPalette,
   searchGlobal,
@@ -28,6 +27,7 @@ import {
 } from '../lib/globalSearch'
 import { haptic } from '../lib/haptics'
 import { requestOpenSeries } from '../lib/merkliste'
+import { wantLesen } from '../lib/openPart'
 import { lesenTitles, useSeriesPrefs } from '../lib/mangaSeries'
 import { standPrefix, useLesenShown, useMerkView } from '../lib/profiles'
 import { useSession, type PanelId } from '../state/store'
@@ -353,14 +353,9 @@ export function CommandPalette() {
         setPanel('merkliste')
         break
       case 'lesen': {
-        const detail = { title: action.title, seriesId: action.seriesId }
-        try {
-          sessionStorage.setItem(OPEN_LESEN_STORAGE_KEY, JSON.stringify(detail))
-        } catch {
-          // Storage blocked: the custom event still reaches an already mounted LesenPanel.
-        }
+        wantLesen({ title: action.title, seriesId: action.seriesId })
         setPanel('reader')
-        window.dispatchEvent(new CustomEvent(OPEN_LESEN_EVENT, { detail }))
+        window.dispatchEvent(new Event(OPEN_LESEN_EVENT))
         break
       }
       case 'galerie': {

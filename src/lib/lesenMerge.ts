@@ -13,6 +13,7 @@
 import type { ReadStand } from './manga'
 import { mergePageBookmarks, mergeSeriesReader, type PageBookmark, type SeriesPrefs } from './mangaSeries'
 import type { SqliteLesenSnapshot } from './sqlite'
+import { mergeBooks, readGone, readTravelling, type TravellingBook } from './bookList'
 
 export { mergePageBookmarks, type PageBookmark }
 
@@ -28,9 +29,12 @@ export interface LesenFile {
   settings: { value: string; at: number } | null
   /** Series that are linked to a Comick title, as stored. */
   comickLinks: Record<string, unknown>
+  /** Titles kept in „Quellen“ (1.3.17), by `bookKey`, and when others were taken off. A file without them says nothing about them. */
+  books: Record<string, TravellingBook>
+  booksGone: Record<string, number>
 }
 
-export const emptyLesen = (): LesenFile => ({ kind: 'sondra-lesen', version: 1, savedAt: 0, stands: {}, removed: {}, series: {}, settings: null, comickLinks: {} })
+export const emptyLesen = (): LesenFile => ({ kind: 'sondra-lesen', version: 1, savedAt: 0, stands: {}, removed: {}, series: {}, settings: null, comickLinks: {}, books: {}, booksGone: {} })
 
 const MAX_STANDS = 100_000
 const MAX_SERIES = 3000
@@ -63,6 +67,8 @@ export function readLesenFile(text: string): LesenFile | null {
   }
   if (isObject(raw.settings) && typeof raw.settings.value === 'string' && typeof raw.settings.at === 'number') file.settings = { value: raw.settings.value, at: raw.settings.at }
   if (isObject(raw.comickLinks)) file.comickLinks = raw.comickLinks
+  file.books = readTravelling(raw.books)
+  file.booksGone = readGone(raw.booksGone)
   return file
 }
 
@@ -166,6 +172,9 @@ export function mergeLesen(local: LesenFile, remote: LesenFile): Merged {
     const link = mergeComickLink(local.comickLinks[key], remote.comickLinks[key])
     if (link) file.comickLinks[key] = link
   }
+  const kept = mergeBooks({ books: local.books, gone: local.booksGone }, { books: remote.books, gone: remote.booksGone })
+  file.books = kept.books
+  file.booksGone = kept.gone
   file.savedAt = Math.max(local.savedAt, remote.savedAt)
   return { file, received }
 }
@@ -188,7 +197,7 @@ const ordered = (value: unknown): unknown => {
 
 /** What two files hold, without when they were saved: equal means nothing needs writing. */
 export function lesenKey(file: LesenFile): string {
-  return JSON.stringify(ordered({ stands: file.stands, removed: file.removed, series: file.series, settings: file.settings, comickLinks: file.comickLinks }))
+  return JSON.stringify(ordered({ stands: file.stands, removed: file.removed, series: file.series, settings: file.settings, comickLinks: file.comickLinks, books: file.books, booksGone: file.booksGone }))
 }
 
 /** The tables of the shared SQLite file (`lib/sqlite.ts`) as a file of „Lesen“, and back. */
@@ -201,6 +210,8 @@ export const lesenFromTables = (tables: SqliteLesenSnapshot): LesenFile => ({
   series: tables.series as Record<string, SeriesPrefs>,
   settings: tables.settings,
   comickLinks: tables.comickLinks,
+  books: readTravelling(tables.books),
+  booksGone: readGone(tables.booksGone),
 })
 export const lesenToTables = (file: LesenFile): SqliteLesenSnapshot => ({
   savedAt: file.savedAt,
@@ -209,4 +220,6 @@ export const lesenToTables = (file: LesenFile): SqliteLesenSnapshot => ({
   series: file.series as Record<string, Record<string, unknown>>,
   settings: file.settings,
   comickLinks: file.comickLinks,
+  books: file.books as unknown as Record<string, Record<string, unknown>>,
+  booksGone: file.booksGone,
 })
