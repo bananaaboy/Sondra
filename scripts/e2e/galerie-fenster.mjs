@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+import { BASE, OUT, check, finish, harmless, launch, restWhileBusy } from './lib.mjs'
 
 const browser = await launch()
 const errors = []
@@ -204,7 +204,7 @@ const windowFits = (page) =>
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await viewerOf(page).waitFor({ state: 'detached' })
-  check('Nach dem Schliessen steht das zuletzt gezeigte Bild unter den Tasten', await page.evaluate(() => Boolean(document.activeElement?.closest('[data-pick]'))))
+  check('Nach dem Schliessen steht das zuletzt gezeigte Bild unter den Tasten', await page.waitForFunction(() => Boolean(document.activeElement?.closest('[data-pick]')), null, { timeout: 5_000 }).then(() => true, () => false))
 
   /* many at once */
   const dock = page.locator('[data-bulk-dock]')
@@ -301,7 +301,14 @@ const windowFits = (page) =>
   await page.waitForTimeout(650)
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   const dock = page.locator('[data-bulk-dock]')
-  await dock.getByText('1 ausgewählt').waitFor()
+  const rested = await dock.getByText('1 ausgewählt').waitFor().then(() => true, () => false)
+  check('Handy: ein ruhender Finger wählt', rested, rested ? '' : `Betrachter ${await viewerOf(page).count()} · Leiste ${await dock.count()} · gewählt ${await page.locator('[data-chosen]').count()}`)
+  await page.screenshot({ path: `${OUT}galerie-fenster-handy-gedrueckt.png` })
+  await dock.getByRole('button', { name: 'Fertig' }).tap()
+  await dock.waitFor({ state: 'detached' })
+  await restWhileBusy(page.locator('[data-pick]').first())
+  await dock.getByText('1 ausgewählt').waitFor({ timeout: 5_000 }).catch(() => undefined)
+  check('… auch wenn die Seite gerade beschäftigt ist: es öffnet sich nichts', (await dock.getByText('1 ausgewählt').count()) === 1 && (await viewerOf(page).count()) === 0)
   await page.locator('[data-pick]').nth(1).tap()
   await dock.getByText('2 ausgewählt').waitFor()
   check('Handy: langes Drücken wählt das erste, ein Tipp das nächste — nichts öffnet sich', (await viewerOf(page).count()) === 0)

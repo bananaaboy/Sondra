@@ -42,7 +42,7 @@ export interface BulkPick {
     onMouseDownCapture: (event: MouseEvent<HTMLElement>) => void
     onPointerDownCapture: (event: PointerEvent<HTMLElement>) => void
     onPointerMoveCapture: (event: PointerEvent<HTMLElement>) => void
-    onPointerUpCapture: () => void
+    onPointerUpCapture: (event: PointerEvent<HTMLElement>) => void
     onPointerCancelCapture: () => void
     onContextMenuCapture: (event: MouseEvent<HTMLElement>) => void
     'data-picking'?: ''
@@ -110,9 +110,24 @@ export function useBulkPick(order: string[]): BulkPick {
   }, [active, stop, all])
 
   // A finger resting on a tile (1.3.17), as in the Ordner tab: it takes the tile, and taps go on from there.
-  const press = useRef<{ timer: number; x: number; y: number; took: number } | null>(null)
+  // `since` is when the finger came down, `off` that it moved on: a page that was busy meanwhile hears of its leaving
+  // before the timer had its turn, and it still rested as long as it did.
+  const press = useRef<{ id: string; timer: number; since: number; x: number; y: number; off: boolean; took: number } | null>(null)
   const letGo = () => {
     if (press.current) window.clearTimeout(press.current.timer)
+  }
+  const drop = () => {
+    letGo()
+    if (press.current) press.current.off = true
+  }
+  const take = () => {
+    const mine = press.current
+    if (!mine || mine.took || mine.off) return
+    mine.took = Date.now()
+    haptic('long')
+    anchor.current = mine.id
+    setTapping(true)
+    setChosen(new Set([mine.id]))
   }
   useEffect(() => () => window.clearTimeout(press.current?.timer), [])
 
@@ -124,23 +139,17 @@ export function useBulkPick(order: string[]): BulkPick {
       press.current = null
       const id = pickOf(event)
       if (event.pointerType !== 'touch' || !event.isPrimary || !id || tappingRef.current || chosenRef.current.size > 0) return
-      const timer = window.setTimeout(() => {
-        if (press.current) press.current.took = Date.now()
-        haptic('long')
-        anchor.current = id
-        setTapping(true)
-        setChosen(new Set([id]))
-      }, LONG_PRESS)
-      press.current = { timer, x: event.clientX, y: event.clientY, took: 0 }
+      press.current = { id, timer: window.setTimeout(take, LONG_PRESS), since: event.timeStamp, x: event.clientX, y: event.clientY, off: false, took: 0 }
     },
     onPointerMoveCapture: (event) => {
-      if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > LONG_PRESS_SLACK) letGo()
+      if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > LONG_PRESS_SLACK) drop()
     },
-    onPointerUpCapture: () => {
+    onPointerUpCapture: (event) => {
       letGo()
+      if (press.current && event.timeStamp - press.current.since >= LONG_PRESS) take()
       if (press.current?.took) press.current.took = Date.now()
     },
-    onPointerCancelCapture: letGo,
+    onPointerCancelCapture: drop,
     // The browser's own menu for a finger that rests on a picture or a link.
     onContextMenuCapture: (event) => {
       if (press.current && pickOf(event)) event.preventDefault()

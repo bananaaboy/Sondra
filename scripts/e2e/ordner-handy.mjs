@@ -1,6 +1,6 @@
 // „Ordner“ on a phone, with a finger: a tap plays, a long press selects and then a tap selects,
 // the sheet holds what the bar no longer has to, groups by series, new and unseen.
-import { BASE, OUT, check, create, drive, finish, FOLDER, harmless, launch } from './lib.mjs'
+import { BASE, OUT, check, create, drive, finish, FOLDER, harmless, launch, restWhileBusy } from './lib.mjs'
 
 const root = create({ name: 'Sondra', mimeType: FOLDER })
 const dl = create({ name: 'Heruntergeladen', mimeType: FOLDER, parents: [root.id] })
@@ -68,6 +68,12 @@ await tile('Frieren S01E03').tap()
 await tile('Frieren S01E02').tap()
 await page.waitForTimeout(300)
 check('…und wählt auch wieder ab', (await chosen()) === 0)
+// The same with a page that is busy while the finger rests.
+await restWhileBusy(tile('Frieren S01E02'))
+await page.waitForTimeout(300)
+check('Langes Drücken wählt auch, wenn die Seite gerade beschäftigt ist', (await chosen()) === 1 && /#ordner/.test(page.url()), page.url())
+await tile('Frieren S01E02').tap()
+await page.waitForTimeout(300)
 await page.screenshot({ path: `${OUT}ordner-handy-auswahl.png` })
 
 // Nothing selected: a tap plays.

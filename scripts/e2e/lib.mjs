@@ -209,4 +209,17 @@ export async function drive(route) {
   return json(route, { error: { message: `unhandled ${method} ${path}` } }, 400)
 }
 
-
+/**
+ * A finger that rests while the page is busy: it hears of the finger leaving before any timer had its turn. (What a
+ * finger does through the browser waits for the page, so this order never comes about that way.)
+ */
+export const restWhileBusy = (locator, ms = 700) =>
+  locator.evaluate((node, ms) => {
+    const box = node.getBoundingClientRect()
+    const at = { bubbles: true, cancelable: true, composed: true, pointerType: 'touch', isPrimary: true, pointerId: 77, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }
+    const under = document.elementFromPoint(at.clientX, at.clientY) ?? node
+    under.dispatchEvent(new PointerEvent('pointerdown', at))
+    for (const from = performance.now(); performance.now() - from < ms; );
+    under.dispatchEvent(new PointerEvent('pointerup', at))
+    under.dispatchEvent(new PointerEvent('click', { ...at, detail: 1 }))
+  }, ms)

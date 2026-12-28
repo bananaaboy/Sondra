@@ -2212,7 +2212,10 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   seinem Feld, holt er den Fokus zurück, sonst gingen die Tasten nicht mehr. **Was aus einem Dateifeld kommt, wird sofort
   in ein Array genommen**, vor dem ersten `await`: das Feld wird gleich geleert, und auf einem langsamen Gerät waren Bilder,
   die vor den Ordnern der Galerie da waren, ohne ein Wort weg. `verify:buttons` kennt dazu `galerie-bilder`,
-  `galerie-betrachter`, `galerie-auswahl`, `serien-auswahl`, `lesen-auswahl`, `quellen`, `quellen-titel`. **Übergaben zwischen Reitern** (`lib/openPart.ts`)
+  `galerie-betrachter`, `galerie-auswahl`, `serien-auswahl`, `lesen-auswahl`, `quellen`, `quellen-titel`. **Langes Drücken
+  zählt nach der Uhr des Fingers** (`event.timeStamp`), nicht nur nach dem Zeitgeber: war die Seite währenddessen
+  beschäftigt, kam das Loslassen zuerst an, und das Bild ging auf statt gewählt zu werden (`BulkEdit.tsx`, `FolderPanel.tsx`;
+  Szenarien „galerie-fenster“, „ordner-handy“ mit `restWhileBusy`). **Übergaben zwischen Reitern** (`lib/openPart.ts`)
   tragen Titel nur noch im Speicher der Seite: `sessionStorage` ist nicht versiegelt. **Nicht gelaufen:** gegen das echte
   Comick, AniList und Google Drive, auf einem Telefon.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen

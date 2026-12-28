@@ -337,7 +337,7 @@ function FileItem({
    * finger a tap plays — unless something is selected, then it selects —
    * and a long press selects.
    */
-  const press = useRef<{ x: number; y: number; timer: number | null; long: boolean } | null>(null)
+  const press = useRef<{ x: number; y: number; since: number; timer: number | null; long: boolean } | null>(null)
   const wasTouch = useRef(false)
   const stopPress = () => {
     if (press.current?.timer) window.clearTimeout(press.current.timer)
@@ -351,14 +351,23 @@ function FileItem({
       press.current = null
       return
     }
-    const mine = { x: event.clientX, y: event.clientY, timer: null as number | null, long: false }
-    mine.timer = window.setTimeout(() => {
-      mine.timer = null
-      mine.long = true
-      haptic('long')
-      onLongPress()
-    }, LONG_PRESS_MS)
+    const mine = { x: event.clientX, y: event.clientY, since: event.timeStamp, timer: null as number | null, long: false }
+    mine.timer = window.setTimeout(rested, LONG_PRESS_MS)
     press.current = mine
+  }
+  const rested = () => {
+    const mine = press.current
+    if (!mine) return
+    mine.timer = null
+    mine.long = true
+    haptic('long')
+    onLongPress()
+  }
+  // A page that was busy hears of the finger leaving before the timer had its turn: how long it rested still counts.
+  const pointerUp = (event: ReactPointerEvent) => {
+    const waiting = Boolean(press.current?.timer)
+    stopPress()
+    if (waiting && press.current && event.timeStamp - press.current.since >= LONG_PRESS_MS) rested()
   }
   const pointerMove = (event: ReactPointerEvent) => {
     const mine = press.current
@@ -399,7 +408,7 @@ function FileItem({
     },
     onPointerDown: pointerDown,
     onPointerMove: pointerMove,
-    onPointerUp: stopPress,
+    onPointerUp: pointerUp,
     onPointerCancel: stopPress,
     // A long press would open the system's own menu over the selection.
     onContextMenu: (event: ReactMouseEvent) => {
