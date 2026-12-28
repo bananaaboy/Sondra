@@ -293,6 +293,8 @@ const windowFits = (page) =>
 
   // A finger that rests takes the picture; taps go on from there.
   const session = await context.newCDPSession(page)
+  // Closing rolls the page to the picture shown last, a frame later: only then is it still.
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest('[data-pick]')), null, { timeout: 5_000 }).catch(() => undefined)
   await page.locator('[data-pick]').first().evaluate((node) => node.scrollIntoView({ block: 'center' }))
   await page.waitForTimeout(300)
   const box = await page.locator('[data-pick]').first().boundingBox()
@@ -302,7 +304,7 @@ const windowFits = (page) =>
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   const dock = page.locator('[data-bulk-dock]')
   const rested = await dock.getByText('1 ausgewählt').waitFor().then(() => true, () => false)
-  check('Handy: ein ruhender Finger wählt', rested, rested ? '' : `Betrachter ${await viewerOf(page).count()} · Leiste ${await dock.count()} · gewählt ${await page.locator('[data-chosen]').count()}`)
+  check('Handy: ein ruhender Finger wählt', rested, rested ? '' : `Betrachter ${await viewerOf(page).count()} · Leiste ${await dock.count()} · gewählt ${await page.locator('[data-chosen]').count()} · Finger bei ${Math.round(point.x)}, ${Math.round(point.y)}`)
   await page.screenshot({ path: `${OUT}galerie-fenster-handy-gedrueckt.png` })
   await dock.getByRole('button', { name: 'Fertig' }).tap()
   await dock.waitFor({ state: 'detached' })

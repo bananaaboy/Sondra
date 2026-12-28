@@ -671,7 +671,8 @@ const setUp = async (options) => {
   check('… und gemerkt ist der Titel jetzt dort', (await panel.locator('[data-keep]').getAttribute('aria-pressed')) === 'true')
   await panel.locator('[data-back]').click()
   await shelf.locator('[data-book="Sternenpfad"]').waitFor({ timeout: 5_000 })
-  check('Gemerkt: einmal, bei der neuen Quelle', (await shelf.locator('[data-book]').count()) === 1 && (await shelf.locator('[data-book]').innerText()).includes('Mangaquelle'))
+  // `textContent`: a tile's `innerText` is empty until its first frame (`content-visibility`).
+  check('Gemerkt: einmal, bei der neuen Quelle', (await shelf.locator('[data-book]').count()) === 1 && ((await shelf.locator('[data-book]').textContent()) ?? '').includes('Mangaquelle'), (await shelf.locator('[data-book]').allTextContents()).join(' | '))
 
   // Download, one chapter fails, „Erneut versuchen“.
   await tile('Beispielquelle').click()
