@@ -200,8 +200,9 @@ check('… und an Origin', isForeign({ headers: { origin: 'https://boese.example
   const path = await import('node:path')
   const { spawnSync } = await import('node:child_process')
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefung-'))
-  const before = process.env.TMPDIR
-  process.env.TMPDIR = own
+  // Windows reads TEMP, everybody else TMPDIR.
+  const before = ['TMPDIR', 'TEMP', 'TMP'].map((name) => [name, process.env[name]])
+  for (const [name] of before) process.env[name] = own
   const work = workFolder('ff')
   fs.writeFileSync(path.join(work.folder, 'film.mkv'), 'film')
   // A process that is over, one that still runs, and a folder from before with nobody's name.
@@ -224,8 +225,10 @@ check('… und an Origin', isForeign({ headers: { origin: 'https://boese.example
   check('… und der eigene Ordner geht mit seiner Arbeit', !fs.existsSync(work.folder))
   const left = spawnSync(process.execPath, ['--input-type=module', '-e', `const { workFolder } = await import(${JSON.stringify(new URL('../desktop/leftovers.mjs', import.meta.url).href)}); console.log(workFolder('ff').folder); process.exit(0)`], { encoding: 'utf8', env: process.env })
   check('… oder wenn Sondra endet', left.stdout.includes('sondra-ff-') && !fs.existsSync(left.stdout.trim()), left.stderr)
-  if (before === undefined) delete process.env.TMPDIR
-  else process.env.TMPDIR = before
+  for (const [name, value] of before) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
   fs.rmSync(own, { recursive: true, force: true })
 }
 
