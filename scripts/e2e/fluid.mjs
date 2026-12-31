@@ -110,6 +110,18 @@ for (const [label, viewport, calm] of [
   await page.waitForTimeout(400)
   check('… und wieder zu', (await release.locator('li').count()) === 0 && (await tall()) < open / 2, `${shut} → ${await tall()}`)
   await page.keyboard.press('Escape')
+
+  /* -- what stands in the flow just goes: it was put back and taken out for ever, and the whole page stood still ------- */
+  await page.evaluate(() => {
+    const row = document.createElement('div')
+    row.innerHTML = '<span class="pop">Nur Andere</span>'
+    document.querySelector('main').append(row)
+    setTimeout(() => row.remove(), 50)
+  })
+  await page.waitForTimeout(400)
+  const alive = await Promise.race([page.evaluate(() => document.querySelectorAll('main > div > .pop').length === 0), new Promise((resolve) => setTimeout(() => resolve(false), 5_000))])
+  check(`${label}: was in der Zeile stand, verschwindet, und die Seite lebt`, alive)
+  if (!alive) process.exit(1)
   check(`${label}: keine Fehler`, errors.length === 0, errors.join(' | '))
   await context.close()
 }

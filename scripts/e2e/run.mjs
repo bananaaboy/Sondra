@@ -49,6 +49,8 @@ for (let tries = 0; ; tries += 1) {
   await new Promise((done) => setTimeout(done, 250))
 }
 
+// A page that never comes to rest again must not hold the run for ever; the longest scenario takes a third of this.
+const LIMIT = 15 * 60_000
 let failed = 0
 for (const name of names) {
   console.log(`\n── ${name} ──`)
@@ -58,7 +60,16 @@ for (const name of names) {
       env: { ...process.env, E2E_BASE: `http://127.0.0.1:${port}/` },
       stdio: 'inherit',
     })
-    child.on('exit', (status) => resolve(status ?? 1))
+    const limit = setTimeout(() => {
+      console.log(`FAIL  ${name}: nach ${LIMIT / 60_000} Minuten nicht fertig, die Seite steht wohl still`)
+      // Playwright closes its browser on this one.
+      child.kill('SIGTERM')
+      setTimeout(() => child.kill('SIGKILL'), 10_000).unref()
+    }, LIMIT)
+    child.on('exit', (status) => {
+      clearTimeout(limit)
+      resolve(status ?? 1)
+    })
   })
   if (code !== 0) failed += 1
 }

@@ -695,13 +695,19 @@ mit den Teilen als Pillen (`role="tablist"`), immer nur einer offen, „Fertig�
 rechts — statt aller Felder untereinander. Eine Wahl mit Erklärung ist eine
 Liste aus Zeilen (Name, ein Satz), kein `select`.
 
-**Die Vibrations-Demo** (1.3.3, `VibrationDemo.tsx`): die eine Stelle ausserhalb der
-Sperre, an der Formen sich bewegen dürfen — sie zeigt Bewegung, also bewegt sie
-sich. Jede Szene hat ihre eigene Bühne; alles, was sich dreht oder federt, dreht
-um seine eigene Mitte und wird mit `left`/`top` und negativem Rand gesetzt, nie
-mit Tailwinds `translate` (das ist eine eigene Eigenschaft und addiert sich zu
-einem `transform` der Animation: so stand der Ring von 1.3.1 neben dem Ball).
-Bewegung und Stösse laufen auf einer Uhr; die Zeitleiste darunter zeigt sie.
+**Vibration ausprobieren** (1.3.18, `components/vibration/`; vorher vier kurze Szenen zum Zusehen): die eine Stelle
+ausserhalb der Sperre, an der Formen sich bewegen dürfen — hier wird gespielt, also bewegen sie sich. Vier Dinge, alle aus
+den Formen gemacht: Kiste, Polster, Rad, Rhythmus; darunter ein Streifen, der jeden Stoss so hoch zeichnet, wie er war.
+Was sich bewegt und was man spürt, kommt aus derselben Rechnung, nie aus zwei Uhren nebeneinander. Bühne auf `panel-soft`,
+die Formen in den Farben der Palette. Mit weniger Bewegung: keine Kiste, das Rad steht gleich am Feld, Polster und Pads
+bleiben.
+
+**Die Festtage** (1.3.18, `lib/festScene.ts`, `components/fest/`): die eine Stelle mit fremden Farben (`--fest-*`, je ein
+Satz für Papier und dunkles Blatt), und deshalb mit festem Platz: eine Girlande in ihrem eigenen Band unter der Linie der
+Kopfzeile, eine kleine Szene auf der Linie der Fusszeile, dazwischen nur eine Handvoll winziger Teile, die vorbeiziehen.
+Flach, in voller Deckkraft, in Sondras Formen (eine Kugel ist ein `cookie`, eine Blüte die `flower`). Gerechnet für die
+Breite, die da ist — ganze Bögen, nie ein abgeschnittener —, und nie über Text oder hinter einem Block. Auf dem Handy
+höchstens 60 px hoch, quer 52.
 
 **Die Zwei-Stärken-Regel.** Es gibt genau zwei Linien: die Haarlinie der
 Tabelle und die schwerere Linie, die einen Abschnitt eröffnet. Beide sind eigene Farbtokens und
@@ -1409,12 +1415,24 @@ mehr Herkunft. Jede Bewegung hat genau eine Bedeutung:
   richtige dreht die Formen auf (`pin-open`) und hebt die Sperre weg
   (`lock-away`), erst dann lädt Sondra (650 ms, ohne Bewegung sofort).
 
+**Fluid** (31.12.2026, 1.3.18: „lass alles fluid sein von Animationen her“) — nichts springt mehr, wo sich etwas auf der
+Seite verändert:
+
+- **Abschied** (`lib/exits.ts`) — was schwebt, geht, wie es kam, nur schneller (120–220 ms): `drop`, `pop`, `dock`,
+  `sheet`. Eine Klasse genügt, kein Bauteil weiss davon. Beim Sperren gibt es keinen Abschied.
+- **Reise** (`lib/travel.ts`, View Transitions) — das angetippte Cover wird das Cover im Kopf der Serie, das Bild der
+  Galerie wächst in den Betrachter, und beides kehrt an seinen Platz zurück. Immer nur eines auf einmal, der Rest blendet.
+- **Gleiten** (`Glide.tsx`) — gefiltert, sortiert oder um etwas kürzer: was bleibt, gleitet an seinen neuen Platz.
+- **Falten** (`Fold.tsx`, `<details>` in `theme.css`) — der eine Ort, an dem sich eine Höhe bewegt, weil das Darunter
+  Platz machen muss. Neues Aufklappbares nimmt `Fold`, nie ein nacktes `{open && …}`.
+- **Balken** laufen mit `scaleX`, nicht mit einer Breite.
+
 Drei Dauern (`--dur-fast` 130 ms Rückmeldung, `--dur-base` 240 ms Zustand,
 `--dur-slow` 420 ms Weg) und zwei Kurven (`--ease-out`, `--ease-settle`), kein
 Federn — ausser auf der Sperre. Eintritte füllen `backwards`: ist eine Ankunft vorbei, hält sie nichts
 mehr fest — sonst schluckte ihre Füllung den `press`-Versatz, und ein
 `fixed`-Kind (der fensterfüllende Player) blieb in ihr gefangen. Alles nur
-Transform und Deckkraft, und `prefers-reduced-motion` neutralisiert es
+Transform und Deckkraft (ausser beim Falten), und `prefers-reduced-motion` neutralisiert es
 vollständig (der Themenwechsel springt dann).
 
 ## Do's and Don'ts

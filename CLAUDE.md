@@ -1669,7 +1669,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   entfernter ebenso. Was ein Gerät hat, steht in seinen signierten `caps` (`pin`, `pin-off`, `pin-shared`).
   **Einstellungen neu** (`SettingsDialog.tsx`, im Stil der Sperre: je Teil ein Bild aus drei Formen, links die
   Liste, am Handy erst die Liste): dazu **Geräte** (dieses Gerät mit Namen und PIN-Stand, die anderen mit
-  „offen“, gesehen und PIN, Entfernen nur für nicht offene) und die **Vibrations-Demo** (`VibrationDemo.tsx`:
+  „offen“, gesehen und PIN, Entfernen nur für nicht offene) und die **Vibrations-Demo** (bis 1.3.17 `VibrationDemo.tsx`, s. 1.3.18:
   drei kleine Animationen, die Stösse genau auf ihren Schlägen). **Schnee** (`lib/snow.ts`, `Snow.tsx`,
   `sondra:schnee`: Dezember — die Vorgabe —, Immer, Aus): ein Canvas über allem, das keinen Klick fängt, ruht im
   Hintergrund und bei ruhiger Bewegung (ab 16.12.2026 erweitert auf sieben **Festtage**, s. unter 1.3.5). **„Was ist neu“** neu gestaltet (`WhatsNew.tsx`): Kopf mit den Formen,
@@ -1740,7 +1740,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   und im Abgleich, steht nur nicht in der Liste, sondern unter der Pille „Archiv“. **Kopf und Leiste neu** (DESIGN.md,
   „Der Kopf einer Liste“). **Einstellungen des Herunterladens** in fünf Teilen (Wohin, Datei, Sprache, Danach,
   Rechner; `SETTINGS_PARTS` in `DownloaderPanel.tsx`), „Ändern“ in der Zeile „Wohin die Datei geht“ öffnet „Wohin“.
-  **Vibrations-Demo neu** (`VibrationDemo.tsx`): vier Szenen (Hüpfen: tap, tap, tick; Drehen: sechs tick, dann
+  **Vibrations-Demo neu** (bis 1.3.17; s. 1.3.18): vier Szenen (Hüpfen: tap, tap, tick; Drehen: sechs tick, dann
   toggle-on; Einrasten: long, success; Daneben: tap, error) je mit eigener Bühne, Zeitleiste mit einem Punkt je Stoss,
   dazu „Selbst ausprobieren“: Drehknopf (`role="slider"`, zwölf Rasten, ein tick je Raste, magnetisch, Pfeiltasten)
   und „Gedrückt halten“ (tap, nach 900 ms success; früher losgelassen toggle-off). **Nicht gelaufen:** auf einem
@@ -1849,7 +1849,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Dekodieren beim ersten Zeichnen ruckt — **dort nicht gemessen.** Szenarien „lesen“ (Feld, Wachhalten, Schicht,
   Fuge, Automatisch und Taste A) und „lesen-neu“ (Wischen folgt dem Finger, kurzer Zug federt zurück, links weiter,
   rechts zurück, gleitet herein). Auf keinem Telefon gewischt; der Bildschirm-Wachhalter ist nur als Aufruf geprüft.
-  **Festtage** (16.12.2026, Wunsch: saisonale Dekorationen als Erweiterung von `Schnee`; `lib/festtage.ts`,
+  **Festtage** (wo und wie sie gezeichnet sind, seit 1.3.18 ganz neu, s. dort; 16.12.2026, Wunsch: saisonale Dekorationen als Erweiterung von `Schnee`; `lib/festtage.ts`,
   `components/Festtage.tsx` — re-exportiert als `Snow` in `Snow.tsx` —, `SettingsDialog.tsx`): sieben Anlässe
   (`neujahr` 31.12.–2.1., `valentin` 14.2., `ostern` Karfreitag–Ostermontag nach Gauss/Meeus, `bundesfeier` 1.8.,
   `halloween` 29.–31.10., `schnee` 1.–31.12. mit Priorität 1 hinter Weihnachten/Neujahr, `weihnachten` 24.–26.12.
@@ -2113,7 +2113,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   seither prüft es das Szenario „modelle“ mit einem winzigen Ersatzmodell. **Windows-App:** `origin.mjs` (genau dieselbe
   Herkunft und der eigene Name, für jede Route und jede IPC-Nachricht: `page.handle`), `programs.mjs` (Programme nur mit
   vollem Pfad), `files.mjs` (versiegelte Dateien; geschrieben wird nur in gewählte Ordner), nie
-  `--no-check-certificates`, WebDAV und ntfy ohne https nur im eigenen Netz, Electron 44.13.3 mit `electronFuses`. Das arm64-Setup startet
+  `--no-check-certificates`, WebDAV und ntfy ohne https nur im eigenen Netz, Electron (44.13.4 seit 1.3.18) mit `electronFuses`. Das arm64-Setup startet
   NSIS 3.12 direkt als `.exe` (`armNsis` in `build-desktop.mjs`): über die `.cmd` kommen Anführungszeichen seit
   cross-spawn 7.1 doppelt an, und ältere Fassungen haben kritische Lücken. Eine
   Brücke von vor 1.3.13 meldet das Herunterladen. **Android:** `allowBackup=false`, nie gemischte Inhalte. **Abläufe:**
@@ -2218,6 +2218,53 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Szenarien „galerie-fenster“, „ordner-handy“ mit `restWhileBusy`). **Übergaben zwischen Reitern** (`lib/openPart.ts`)
   tragen Titel nur noch im Speicher der Seite: `sessionStorage` ist nicht versiegelt. **Nicht gelaufen:** gegen das echte
   Comick, AniList und Google Drive, auf einem Telefon.
+- **1.3.18** (31.12.2026; Szenarien „doppelte“, „cover-quellen“, „film-bild“, „fluid“, „einstellungen“, „startseite“;
+  `verify:festtage`, `verify:twins`, `verify:player-shot`, `verify:vibration`, `verify:security`; Wunsch: „von der
+  Dekoration her sind sie nicht alle ganz schön auf dem Handy und absolut nicht responsive“, „erkennt keine doppelten“,
+  „Covers von einer Quelle wählen, wo definitiv die meisten der Serie hat“, „das Screenshot … brauche ich in Serien auch“,
+  „lass alles fluid sein“, „der Vibrations-Test ist sehr dry“, „mach noch Security Review und fix alle Probleme“):
+  **Festtage neu gezeichnet** (`lib/festScene.ts` rechnet, `components/fest/` zeichnet): drei Orte mit eigenem Platz —
+  die **Girlande** unter der Kopfzeile (`FestTop`, `data-fest-frieze`: gehört zur Seite, rollt mit ihr weg, liegt nie auf
+  einer Überschrift), eine kleine **Szene** auf der Linie der Fusszeile (`FestBottom`) und das **Wetter**
+  (`Festtage`: winzig, wenig, je Teil eine einzige `transform`-Animation). Wie viele Bögen, wie viele Anhänger und wie gross,
+  folgt aus der Breite (`festUnit`, `frieze`): `verify:festtage` hält jede Breite von 280 bis 3840 gegen die Regeln.
+  Nichts wird mehr in eine Ecke geschoben, halb durchsichtig oder hinter einen Block gelegt; was unter 1.3.5 bis 1.3.7 über
+  `z-[15]` und zwei Schichten steht, gilt nicht mehr. **Ein Szenario, das eine Höhe misst, rechnet die Girlande heraus**
+  (`ordner-handy`), sonst hängt es am Datum. **Doppelte** (`lib/titleTwins.ts` rein, `lib/twinCleanup.ts` räumt,
+  `reader/Twins.tsx`): sicher ist nur derselbe Name ohne Gross/klein, Akzente, Zeichen und „(Official)“ — oder derselbe
+  verknüpfte Comick-Titel; Ähnliches, andere Namen und Ausgaben („Colored“) sind „Vielleicht“ und nie von selbst gewählt.
+  **Wer bleibt, hat der Nutzer festgelegt:** was Kapitel hier hat, vor dem, was keine hat; haben beide welche, der mit
+  mehr; sonst, was sich lesen lässt, dann, was früher da war. Der Bleibende ist mit seinem Grund markiert, die übrigen
+  sind vorgewählt, und vor dem Löschen steht da, wie viele Kapitel mitgehen. Was der Gehende wusste (Gelesenes, Sterne,
+  Stand, Schlagwörter, Notiz, Cover, Comick), bekommt der Bleibende **vorher**; gelöscht wird nur, was Sondra selbst
+  geladen hat, in Drive in den Papierkorb, nie etwas in einem eigenen Ordner. „Von Comick kopieren“ legt einen Titel, den
+  es hier schon gibt, nicht mehr ein zweites Mal an, sondern verknüpft ihn. „Kein Doppel“ merkt sich das Paar.
+  **Cover je Quelle** (`lib/coverSources.ts`): jede installierte Quelle steht für sich (`q:<id>`) mit der Zahl ihrer
+  Cover, die mit den meisten zuerst; für viele Serien zählt Sondra an höchstens zwölf (`countCovers`, `COMPARED`), wer die
+  meisten kennt, und was der besten fehlt, darf auf Wunsch von den anderen kommen. AniList zählt erst auf den Klick mit.
+  **Bild aus dem Player** (`lib/playerShot.ts`, `player/PlayerShot.tsx`; Knopf im Bild, Taste G, mit Umschalt der
+  Ausschnitt): das ganze Bild oder ein Stück davon, aus den Bildpunkten des Films statt vom Bildschirm (Zoom und Fenstergrösse machen nichts unscharf, Helligkeit
+  und Spiegeln gehen mit), nach „Screenshots“ der Galerie mit Serie, Folge und Zeit im Namen; von der Karte
+  aus auch als Cover. Ein Film aus dem Tresor hat den Knopf nicht. **Übergänge** (`lib/exits.ts`, `lib/travel.ts`,
+  `Glide.tsx`, `Fold.tsx`; DESIGN.md, „Motion“): Menüs, Blätter und Leisten gehen, wie sie kamen — ein Beobachter für die
+  ganze Seite, kein Bauteil muss etwas wissen —, ein Cover wächst aus seiner Kachel in den Kopf der Serie und zurück,
+  gefilterte Listen gleiten, Aufklappbares entfaltet sich, Balken laufen über `transform`. Beim Sperren ist alles sofort
+  weg. **Ein Szenario, das nach dem Schliessen nachsieht, wartet auf das Verschwinden:** der gehende Knoten steht noch
+  rund 0,2 s da, ohne Kennung, Rolle und `data-…`. **Vibration ausprobieren** (`components/vibration/`, `lib/pit.ts`,
+  `lib/wheel.ts`, `lib/rhythms.ts`): Kiste mit Formen (werfen, kippen, schütteln), Polster zum Platzen gegen die Zeit,
+  Glücksrad, acht Pads mit Rhythmen und Aufnahme, darunter ein Streifen, der jeden Stoss aufzeichnet. `haptic(kind, power)`
+  kennt dafür eine Stärke; eine App vor 1.3.18 macht daraus den üblichen Stoss, ein Browser einen längeren.
+  **Sicherheit, noch einmal durchgesehen:** die Android-App öffnet von aussen nur Seiten von Sondra, nie eine ihrer
+  inneren Adressen (`isPage` in `MainActivity`, `isInner` in `Bridge`; **eine neue Adresse unter `/__app/` antwortet mit
+  `guarded()`** — nosniff, CSP-Sandbox — und nennt nie HTML oder SVG), und nimmt geteilte Dateien nur als `content:` aus
+  fremder Hand; der Emulator prüft es. Links aus fremden Daten (Quellen, Stores, Kalender) gehen durch
+  `webLink`/`openLink` (`lib/webLink.ts`). Server: eine Playlist hat höchstens 60 000 Zeilen, bei IPv6 gilt nur, was
+  wirklich im Internet liegt. Windows-App: Arbeitsordner für FFmpeg und WebDAV heissen nach ihrem Prozess
+  (`desktop/leftovers.mjs`: `workFolder` statt `mkdtemp`), gehen mit Sondra und nach einem Absturz beim nächsten Start; eine
+  unlesbare Adresse beendet nur ihre eigene Anfrage; das Anmeldefenster für Comick bekommt keinerlei Rechte. Antworten von
+  Comick und AniList holt die Seite mit `no-store`, und die angefangene Anmeldung bei Comick liegt versiegelt statt im
+  `sessionStorage`. **Nicht gelaufen:** auf einem Telefon (Vibration nie gespürt, Kippen und Schütteln nur nachgestellt),
+  gegen das echte Comick, AniList und Google Drive. Eine ältere Android-App ist erst nach dem Update geschützt.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

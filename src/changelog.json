@@ -2,6 +2,20 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.18",
+      "date": "2026-12-31",
+      "items": [
+        "Festtage sind neu gezeichnet: eine Girlande unter der Kopfzeile, eine kleine Szene am Ende der Seite, dazwischen Schnee, Konfetti oder Blüten. Alles passt sich jedem Bildschirm an, vom kleinen Handy bis zum grossen Monitor, und nichts liegt mehr über Text.",
+        "„Lesen“: Doppelte Titel lassen sich aufräumen. Sondra zeigt sie nebeneinander und markiert, was bleibt: der Titel mit geladenen Kapiteln, bei zweien der mit mehr, sonst der frühere. Gelesenes, Sterne, Notizen und Cover gehen auf ihn über, und bevor etwas gelöscht wird, sehen Sie, wie viel.",
+        "„Von Comick kopieren“ erkennt, was Sie schon haben, und legt es nicht mehr doppelt an.",
+        "Cover holen: Jede Ihrer Quellen steht jetzt für sich, mit der Zahl ihrer Cover. Die mit den meisten steht oben, auch wenn Sie Cover für viele Serien auf einmal holen.",
+        "Abspielen: Nehmen Sie ein Bild aus dem Film auf, ganz oder nur einen Ausschnitt (Taste G). Es liegt danach in der Galerie unter „Screenshots“ und lässt sich gleich als Cover verwenden.",
+        "Alles bewegt sich flüssiger: Cover wachsen in ihre Seite und zurück, Listen gleiten beim Filtern, Menüs schliessen so sanft, wie sie sich öffnen, und Aufklappbares entfaltet sich. Wer weniger Bewegung eingestellt hat, sieht davon nichts.",
+        "Einstellungen → Vibration ausprobieren ist neu: eine Kiste voller Formen zum Werfen, Kippen und Schütteln, Luftpolster zum Platzen, ein Glücksrad und acht Tasten, auf denen Sie eigene Rhythmen spielen und aufnehmen.",
+        "Sicherheit: Sondra ist noch einmal ganz durchgesehen worden, und was dabei auffiel, ist behoben, auf der Website, in der Windows-App und in der Android-App. Bitte aktualisieren Sie die Android-App bald, dort war es am wichtigsten."
+      ]
+    },
+    {
       "version": "1.3.17",
       "date": "2026-12-28",
       "items": [

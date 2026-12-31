@@ -61,7 +61,7 @@ function leave(node: HTMLElement, parent: Node, before: Node | null): void {
 
 export function watchExits(): void {
   if (typeof MutationObserver === 'undefined' || typeof Element.prototype.animate !== 'function') return
-  new MutationObserver((records) => {
+  const watcher = new MutationObserver((records) => {
     let quiet: boolean | undefined
     for (const record of records) {
       for (const node of record.removedNodes) {
@@ -73,5 +73,9 @@ export function watchExits(): void {
         if (!quiet) leave(node, record.target, record.nextSibling)
       }
     }
-  }).observe(document.body, { childList: true, subtree: true })
+    // What was put back and taken out again just now was done here. Seen as news, a node that stands in the flow went in
+    // and out for ever, and the page stood still.
+    watcher.takeRecords()
+  })
+  watcher.observe(document.body, { childList: true, subtree: true })
 }

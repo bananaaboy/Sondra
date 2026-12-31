@@ -83,7 +83,7 @@ const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('son
   check('Kopfzeile: „Mehr“ hält Verlauf, Würfeln, Statistiken, Teilen', (await menu.getByText('Verlauf').count()) === 1 && (await menu.getByText(/Statistiken/).count()) === 1 && (await menu.getByText('Liste teilen').count()) === 1)
   await page.screenshot({ path: `${OUT}serien-mehr.png` })
   await page.keyboard.press('Escape')
-  check('Escape schliesst „Mehr“', (await page.locator('div.drop').count()) === 0)
+  check('Escape schliesst „Mehr“', (await page.locator('div.drop:not([data-leaving])').count()) === 0)
   check('Die Kopfzeile selbst: Suche fehlt bei wenigen Einträgen, „Würfeln“ steht nicht mehr daneben', (await page.getByRole('button', { name: 'Würfeln' }).count()) === 0)
 
   // The series page: one way forward.

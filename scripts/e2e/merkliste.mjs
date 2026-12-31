@@ -296,6 +296,8 @@ await broken.close()
   check('Mehrfach: ein Schlagwort lässt sich auch wieder wegnehmen', !/Wochenende/.test(JSON.stringify(await stored())))
   await dock.locator('[data-bulk="stars"]').click()
   await desk.keyboard.press('Escape')
+  // It folds up before it goes.
+  await dock.locator('[data-bulk-panel]').waitFor({ state: 'detached', timeout: 2_000 }).catch(() => undefined)
   check('Mehrfach: Escape schliesst zuerst, was in der Leiste offen ist', (await dock.locator('[data-bulk-panel]').count()) === 0 && (await dock.getByText('2 ausgewählt').count()) === 1)
   await desk.keyboard.press('Escape')
   await dock.getByText('ausgewählt').waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined)

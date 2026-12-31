@@ -90,7 +90,7 @@ const seed = {
   paths: [...[1, 2, 3, 4, 5, 6].map((n) => `downloads/Quelle/Lange Reise/Chapter ${n}.cbz`), 'downloads/Quelle/Kurz/Chapter 1.cbz'],
   cbz: cbz.toString('base64'),
   stands: { 'lange reise|chapter 1': { page: 9, total: 10, at: now - 5e6 } },
-  books: ['Vagabond', 'Gantz'].map((title, index) => ({ source: 'comick', sourceName: 'Comick', lang: 'all', url: `hid-${index}`, title, thumbnail: null, added: now - index, upTo: 12, state: 'paused', web: 'https://comick.beispiel.test/comic/x' })),
+  books: ['Vagabond', 'Gantz', 'Gantz (Official)'].map((title, index) => ({ source: 'comick', sourceName: 'Comick', lang: 'all', url: `hid-${index}`, title, thumbnail: null, added: now - index, upTo: 12, state: 'paused', web: 'https://comick.beispiel.test/comic/x' })),
 }
 
 /* -- Where the buttons are ------------------------------------------------------------------------------------ */
@@ -165,6 +165,16 @@ const PLACES = {
       await page.waitForTimeout(300)
     },
   },
+  // 1.3.18: two of one name side by side, and the four plays of the vibration.
+  doppelte: {
+    hash: '#lesen',
+    prepare: async (page) => {
+      await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
+      await page.getByText('Doppelte suchen …').click()
+      await page.locator('[data-twin-group]').first().waitFor()
+      await page.waitForTimeout(400)
+    },
+  },
   abspielen: { hash: '#abspielen' },
   'abspielen-film': video('#abspielen'),
   ordner: { hash: '#ordner' },
@@ -192,6 +202,19 @@ const PLACES = {
       await page.waitForTimeout(500)
     },
   },
+  ...Object.fromEntries(['kiste', 'polster', 'rad', 'rhythmus'].map((play) => [`vibration-${play}`, {
+    hash: '',
+    // Only a phone can buzz, so only there it is offered.
+    phone: true,
+    prepare: async (page) => {
+      await PLACES.einstellungen.prepare(page)
+      await page.locator('[data-settings-nav="darstellung"]').click()
+      const button = page.locator(`[data-play="${play}"]`)
+      await button.scrollIntoViewIfNeeded()
+      await button.click()
+      await page.waitForTimeout(900)
+    },
+  }])),
 }
 
 const server = spawn(process.execPath, [path.join(root, 'scripts/dev-service.mjs')], { cwd: root, env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore' })
@@ -203,7 +226,7 @@ for (let tries = 0; tries < 60; tries += 1) {
 const browser = await launch(['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'])
 
 async function open(place) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
+  const context = await browser.newContext({ ...(place.phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 900 } }), serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
   await context.route((url) => /^https?:/.test(url.href) && !url.href.startsWith(BASE), (route) => route.abort())
   await context.addInitScript(({ merk, events, paths, stands, cbz, books }) => {
     const chapter = () => Uint8Array.from(atob(cbz), (letter) => letter.charCodeAt(0))
