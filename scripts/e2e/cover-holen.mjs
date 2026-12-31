@@ -214,6 +214,7 @@ await until('das Cover in Drive', () => coversInDrive().length === 1)
 
 /* -- Many at once ------------------------------------------------------------------------------------------------------------- */
 await panel.getByRole('button', { name: /^Lesen$/ }).click()
+await panel.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
 const tile = (name) => page.locator('main [data-pick]', { hasText: name }).first()
 await tile('Berserk').waitFor()
 await tile('Berserk').getByRole('button').first().click({ modifiers: ['Control'] })
@@ -392,6 +393,7 @@ for (const [width, height] of [[390, 844], [320, 568]]) {
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('dialog[open]'))
   await panel.getByRole('button', { name: /^Lesen$/ }).click()
+  await panel.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
 }
 
 check('Keine Fehler in der Seite', errors.length === 0, errors.join(' | '))

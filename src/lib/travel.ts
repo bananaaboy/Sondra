@@ -10,6 +10,8 @@ import { calm } from './motion'
 import { onVaultState, vaultState } from './vault'
 
 let running: ViewTransition | null = null
+/** Milliseconds a click may wait for its journey to begin. */
+const PATIENCE = 150
 // What goes behind the lock is gone at once, not faded over.
 onVaultState(() => vaultState().locked && running?.skipTransition())
 
@@ -122,6 +124,8 @@ export function travel(from: Element | null | undefined, change: () => void, to:
     if (onScreen(target)) name(target)
   })
   running = transition
+  // The browser first takes a picture of the page as it was. Where that takes long, the click counts more than the way.
+  setTimeout(() => changed || transition.skipTransition(), PATIENCE)
   // A browser that calls it off must still have changed the page.
   transition.ready.catch(() => undefined)
   transition.updateCallbackDone.catch(once)

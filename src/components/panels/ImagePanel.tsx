@@ -166,6 +166,9 @@ export function ImagePanel() {
   // of bug you can only find by trying every pair of edits in both orders.
   const [history, setHistory] = useState<ImageOps[]>([DEFAULT_IMAGE_OPS])
   const [step, setStep] = useState(0)
+  // Format and quality stay with a reset: they belong to the file that comes out, not to the picture.
+  const plain: ImageOps = { ...DEFAULT_IMAGE_OPS, format: ops.format, quality: ops.quality }
+  const untouched = (Object.keys(plain) as (keyof ImageOps)[]).every((key) => ops[key] === plain[key])
 
   const [result, setResult] = useState<{ bytes: Uint8Array; mime: string; width: number; height: number } | null>(
     null,
@@ -597,7 +600,8 @@ export function ImagePanel() {
             </IconButton>
             <IconButton
               label="Alles zurücksetzen"
-              onClick={() => setOps({ ...DEFAULT_IMAGE_OPS, format: ops.format, quality: ops.quality })}
+              onClick={() => setOps(plain)}
+              disabled={untouched}
             >
               <svg viewBox="0 0 20 20" className="h-[17px] w-[17px]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M4 10a6 6 0 106-6 6 6 0 00-4.6 2.2M5.4 3.4v2.9h2.9" />

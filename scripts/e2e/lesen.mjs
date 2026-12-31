@@ -7,14 +7,17 @@ import { BASE, FOLDER, OUT, check, create as driveCreate, drive as fakeDrive, fi
 import { makePdf } from '../pdf-fixture.mjs'
 
 /** The chapter rows' names, without the day the file came (`data-chapter-date`, 1.3.2). */
-const chapterNames = (page) =>
-  page.locator('ol li > button:first-child').evaluateAll((buttons) =>
+// The page changes a frame or two after the click: the browser first keeps a picture of the old one (`lib/travel.ts`).
+const chapterNames = async (page) => {
+  await page.locator('ol li > button:first-child').first().waitFor({ timeout: 10_000 })
+  return page.locator('ol li > button:first-child').evaluateAll((buttons) =>
     buttons.map((button) => {
       const copy = button.cloneNode(true)
       copy.querySelectorAll('[data-chapter-date]').forEach((date) => date.remove())
       return copy.textContent ?? ''
     }),
   )
+}
 import { makeRar5 } from '../rar-fixture.mjs'
 
 /* -- Fixtures: real PNGs and a real CBZ, made here -------------------------------------------------- */
@@ -300,6 +303,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
 
   /* -- A CBZ ----------------------------------------------------------------------------------------------------------- */
   await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
+  await page.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
   const cbzRows = (await chapterNames(page)).map((r) => r.replace(/\s+/g, ' ').trim())
   check('CBZ: Kapitel ohne Scanlator-Vorsatz, als „Kapitel n“', cbzRows.join('|') === 'Kapitel 1|Kapitel 2', cbzRows.join('|'))
@@ -1130,6 +1134,7 @@ async function saveKeepsHeader(page, label) {
 
   // Back in the library: the name, the star, the filter.
   await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
+  await page.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
   check('Die Kachel zeigt den eigenen Namen und die Bewertung', (await tile('Berserk (meins)').count()) === 1 && /★\s*4/.test((await tile('Berserk (meins)').textContent()) ?? ''))
   await page.waitForTimeout(700)
   const drawn = await tile('Berserk (meins)').locator('canvas').evaluate((canvas) => {
@@ -1146,6 +1151,7 @@ async function saveKeepsHeader(page, label) {
   await page.keyboard.press('Escape')
   await dialogsClosed(page)
   await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
+  await page.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
   check('Nach „Sondra raten lassen“ steht sie unter „Fertig“', (await page.locator('main section[aria-label="Fertig"] div.group').count()) === 1)
   await page.getByRole('radio', { name: /^Fertig/ }).click()
   check('Filter „Fertig“ zeigt nur diese Serie', (await page.locator('main div.group > button.rounded-card').count()) === 1)
@@ -1228,6 +1234,7 @@ async function saveKeepsHeader(page, label) {
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
   await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
+  await page.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
   await fromMenu('Verlauf')
   check('Verlauf: das eben gelesene Kapitel steht da, mit „heute“', /Berserk \(meins\)\s*·\s*Kapitel/.test((await page.locator('dialog[open]').textContent()) ?? '') && /heute/.test((await page.locator('dialog[open]').textContent()) ?? ''))
   await page.keyboard.press('Escape')

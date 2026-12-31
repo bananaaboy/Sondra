@@ -83,7 +83,11 @@ const open = async (title) => {
   await main.getByRole('button', { name: new RegExp(title) }).first().click()
   await page.getByRole('heading', { name: title }).waitFor()
 }
-const back = () => page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
+const back = async () => {
+  await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
+  // The list stands a frame or two later (`lib/travel.ts`).
+  await page.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
+}
 const counted = async () => /(\d+) von \d+ gelesen/.exec((await page.locator('[data-series-next]').textContent()) ?? '')?.[1]
 const until = async (test, timeout = 15_000) => {
   const end = Date.now() + timeout
