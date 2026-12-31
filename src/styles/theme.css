@@ -955,6 +955,64 @@ table,
   animation-timing-function: var(--ease-out);
 }
 
+/* Something that travels (`lib/travel.ts`): a cover from its tile into the head of its page and back, a picture into the
+   viewer. The rest of the page only fades over, quicker, and the page takes clicks all the while. */
+::view-transition {
+  pointer-events: none;
+}
+:root[data-travel]::view-transition-old(root),
+:root[data-travel]::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+::view-transition-group(sondra-travel) {
+  animation-duration: 400ms;
+  animation-timing-function: var(--ease-settle);
+}
+/* Both forms fill the way between them: a 2:3 tile and a 4:5 one meet without a jump. */
+::view-transition-old(sondra-travel),
+::view-transition-new(sondra-travel) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  overflow: clip;
+  animation-duration: 260ms;
+}
+
+/* --- folds ------------------------------------------------------------------
+   A `<details>` unfolds to its height and folds up again (`Fold.tsx` does the same for parts that are only there while
+   open). Browsers that cannot reckon with `auto` open it at once, as before. */
+:root {
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  block-size: 0;
+  overflow-y: clip;
+  opacity: 0;
+  transition:
+    block-size var(--dur-base) var(--ease-settle),
+    opacity var(--dur-base) var(--ease-out),
+    content-visibility var(--dur-base) allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+  overflow-y: visible;
+  opacity: 1;
+  /* Cut off only on the way: a menu or a focus ring inside reaches over the edge again afterwards. */
+  animation: sondra-fold-clip var(--dur-base);
+}
+@keyframes sondra-fold-clip {
+  from,
+  to {
+    overflow-y: clip;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  details::details-content {
+    transition: none;
+    animation: none;
+  }
+}
+
 /* --- long lists --------------------------------------------------------------
    A folder of thousands of files is rendered, but what lies off screen is not
    laid out or painted until it comes near (`content-visibility`): the nodes

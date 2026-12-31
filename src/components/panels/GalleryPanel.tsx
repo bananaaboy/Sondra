@@ -46,6 +46,8 @@ import { useVault } from '../../lib/useVault'
 import { useSession } from '../../state/store'
 import { askAction, BULK_GLYPHS, BulkDock, countOf, PickButton, useBulkPick, type BulkAction, type BulkDone } from '../BulkEdit'
 import { GalleryThumb, ratioOf } from '../GalleryThumb'
+import { travel } from '../../lib/travel'
+import { Glide } from '../Glide'
 import { FavoriteIcon, favoriteTargetOf, fileName, FolderChoice, GalleryViewer, Icon, mimeOf, usePhone, withoutPlace } from '../GalleryViewer'
 import { createZip } from '../../lib/zip'
 import { MenuItem, MoreMenu } from '../MerkParts'
@@ -100,6 +102,10 @@ function AskWindow({ shapes, glyph, children }: { shapes: [ShapeName, ShapeName,
     </div>
   )
 }
+
+/** A picture's place on the page, and the one in the viewer. */
+const tileOf = (id: string | undefined): Element | null => (id ? document.querySelector(`[data-pick="${CSS.escape(id)}"] button`) : null)
+const bigPicture = (): Element | null => document.querySelector('[data-gallery-picture]')
 
 export function GalleryPanel() {
   const [folders, setFolders] = useState<GalleryFolder[]>([])
@@ -413,8 +419,15 @@ export function GalleryPanel() {
   stopPicking.current = pick.stop
   const chosenItems = shown.filter((item) => pick.chosen.has(item.id))
   const openViewerAt = (idx: number, slideshow = false) => {
-    setStartSlideshow(slideshow)
-    setViewing(idx)
+    // The picture one touched grows into the viewer, and goes back into its place.
+    travel(
+      tileOf(shown[idx]?.id),
+      () => {
+        setStartSlideshow(slideshow)
+        setViewing(idx)
+      },
+      bigPicture,
+    )
   }
   const launchSlideshow = () => {
     if (shown.length === 0) return
@@ -982,6 +995,7 @@ export function GalleryPanel() {
             )
           ) : (
             <div className="flex flex-col gap-[20px]" {...pick.capture}>
+              <Glide watch={`${folder?.id ?? ''}|${look.mode}|${look.size}|${drawn.map((item) => item.id).join('|')}`}>
               {look.mode === 'liste' ? (
                 <ul className="m-0 flex max-w-none list-none flex-col p-0" data-gallery-list>
                   {drawn.map((item, index) => {
@@ -1037,6 +1051,7 @@ export function GalleryPanel() {
                   {look.mode === 'raster' ? null : <li aria-hidden className="max-w-none" style={{ flexGrow: 1000, flexBasis: 0, height: 0 }} />}
                 </ul>
               )}
+              </Glide>
               {shown.length > limit ? (
                 <div ref={moreRef} className="flex justify-center">
                   <Button size="sm" variant="quiet" onClick={() => setLimit((count) => count + PAGE)}>
@@ -1063,8 +1078,14 @@ export function GalleryPanel() {
           onIndex={setViewing}
           onClose={() => {
             const last = shown[Math.min(viewing, shown.length - 1)]?.id
-            setViewing(null)
-            setStartSlideshow(false)
+            travel(
+              bigPicture(),
+              () => {
+                setViewing(null)
+                setStartSlideshow(false)
+              },
+              () => tileOf(last),
+            )
             // The page stands where one left the pictures, with the last one under the keys.
             window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-pick="${CSS.escape(last ?? '')}"] button:not([aria-hidden])`)?.focus())
           }}

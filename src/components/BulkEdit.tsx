@@ -22,6 +22,7 @@ import { haptic } from '../lib/haptics'
 import type { ShapeName } from '../lib/shapes'
 import { ShapeMark, stateShape } from './ShapeArt'
 import { StarIcon } from './MerkParts'
+import { Fold } from './Fold'
 
 export interface BulkPick {
   chosen: Set<string>
@@ -380,8 +381,9 @@ export function BulkDock({
       data-bulk-dock
       className="dock sticky bottom-[calc(12px+var(--edge-bottom))] z-20 flex flex-col overflow-hidden rounded-card bg-raised text-small shadow-[var(--shadow-lift)] ring-1 ring-inset ring-rule max-sm:-mx-[6px]"
     >
-      {current?.panel ? (
-        <div role="group" aria-label={current.title ?? current.label} data-bulk-panel={current.id} className="rise flex max-h-[min(52dvh,420px)] flex-col gap-[12px] overflow-y-auto border-b border-line px-[14px] py-[14px] sm:px-[16px]">
+      <Fold open={Boolean(current?.panel)}>
+        {current?.panel ? (
+        <div role="group" aria-label={current.title ?? current.label} data-bulk-panel={current.id} className="flex max-h-[min(52dvh,420px)] flex-col gap-[12px] overflow-y-auto border-b border-line px-[14px] py-[14px] sm:px-[16px]">
           <div className="flex items-center justify-between gap-[12px]">
             <p className="m-0 font-semibold text-ink">{current.title ?? current.label}</p>
             <button type="button" onClick={() => setOpen(null)} aria-label="Auswahl schliessen" className="press icon-shape grid size-[30px] shrink-0 place-items-center text-prose hover:text-ink">
@@ -392,7 +394,8 @@ export function BulkDock({
           </div>
           {current.panel(done)}
         </div>
-      ) : null}
+        ) : null}
+      </Fold>
       {said ? (
         <p role="status" className="m-0 flex max-w-none flex-wrap items-center gap-x-[14px] gap-y-[2px] border-b border-line px-[16px] py-[9px] text-prose last:border-b-0" data-bulk-said>
           <span className="min-w-0">{said.said}</span>

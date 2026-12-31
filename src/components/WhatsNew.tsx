@@ -19,6 +19,7 @@ import changelog from '../changelog.json'
 import { APP_VERSION } from '../lib/version'
 import { ART_STEPS, shapePath, type ShapeName } from '../lib/shapes'
 import { Dialog, TextInput } from './ui/primitives'
+import { Fold } from './Fold'
 
 interface Release {
   version: string
@@ -114,8 +115,8 @@ function ReleaseRow({ release, index, open, onToggle, only, last }: { release: R
             </span>
           )}
         </button>
-        {open ? (
-          <ul className="rise-list m-0 flex list-none flex-col gap-[10px] p-0">
+        <Fold open={open}>
+          <ul className="m-0 flex list-none flex-col gap-[10px] p-0">
             {items.map((item) => {
               const [head, rest] = splitLead(item)
               return (
@@ -126,7 +127,7 @@ function ReleaseRow({ release, index, open, onToggle, only, last }: { release: R
               )
             })}
           </ul>
-        ) : null}
+        </Fold>
       </div>
     </li>
   )

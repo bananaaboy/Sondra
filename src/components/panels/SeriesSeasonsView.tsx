@@ -22,6 +22,7 @@ import {
 import { Loading, ShapeMark } from '../ShapeArt'
 import { Button, Card, Notice } from '../ui/primitives'
 import type { AniworldLanguagePref } from './DownloaderPanel'
+import { Fold } from '../Fold'
 
 export interface SeasonQueueEpisode {
   url: string
@@ -365,7 +366,7 @@ export function SeriesSeasonsView({
                 ) : null}
               </div>
 
-              {isOpen ? (
+              <Fold open={isOpen}>
                 <div className="border-t border-line bg-panel-soft/60 px-[14px] py-[10px]">
                   {isLoading ? (
                     <Loading className="py-[8px]">Folgenliste wird geladen …</Loading>
@@ -464,7 +465,7 @@ export function SeriesSeasonsView({
                     </>
                   )}
                 </div>
-              ) : null}
+              </Fold>
             </div>
           )
         })}

@@ -253,8 +253,8 @@ function JobRow({ job }: { job: DriveJob }) {
       {running ? (
         <div className="h-[3px] overflow-hidden rounded-pill bg-panel-mid" aria-hidden>
           <div
-            className="h-full bg-ink transition-[width] duration-200"
-            style={{ width: `${job.total > 0 ? Math.max(2, (job.loaded / job.total) * 100) : 2}%` }}
+            className="h-full origin-left bg-ink transition-transform duration-200"
+            style={{ transform: `scaleX(${job.total > 0 ? Math.max(0.02, job.loaded / job.total) : 0.02})` }}
           />
         </div>
       ) : null}

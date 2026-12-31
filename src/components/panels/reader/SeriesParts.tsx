@@ -958,7 +958,7 @@ function LesenTableRow({ root, series, stands, chosen, onOpen }: { root: MangaRo
     >
       <td className="max-w-[210px] px-[10px] py-[7px] sm:max-w-[320px]">
         <span className="flex min-w-0 items-center gap-[10px]">
-          <span ref={holder as React.RefObject<HTMLSpanElement>} aria-hidden className="relative block w-[26px] shrink-0 overflow-hidden rounded-[5px] bg-panel-mid" style={{ aspectRatio: ratioOf(formatOf(prefs)) }}>
+          <span ref={holder as React.RefObject<HTMLSpanElement>} data-cover-box aria-hidden className="relative block w-[26px] shrink-0 overflow-hidden rounded-[5px] bg-panel-mid" style={{ aspectRatio: ratioOf(formatOf(prefs)) }}>
             {cover && shownCovers ? <CoverImage src={cover} frame={prefs.coverFrame} /> : null}
           </span>
           <button

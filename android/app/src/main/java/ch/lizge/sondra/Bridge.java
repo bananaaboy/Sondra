@@ -174,7 +174,7 @@ final class Bridge {
 
             // --- A short buzz where a finger did something that counts (1.2.23); no answer ---
             case "haptic":
-                activity.haptic(message.optString("kind"));
+                activity.haptic(message.optString("kind"), message.optDouble("power", 0));
                 break;
 
             // --- „Quellen“: extensions written for Mihon, chapters into Download/Sondra/Lesen ---

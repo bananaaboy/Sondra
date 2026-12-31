@@ -18,6 +18,8 @@
     <!-- The microphone tool, asked for when it is opened. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- A knock as hard as it was („Vibration ausprobieren“, MainActivity.knock); asks nobody anything. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Notification for active downloads progress -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Chapters and downloads keep coming down with the screen off or Sondra in the background

@@ -21,7 +21,8 @@ export function ProgressBar({ fraction, label, thick = false }: { fraction: numb
       aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
       className={`block w-full overflow-hidden rounded-pill bg-rule/80 ${thick ? 'h-[6px]' : 'h-[4px]'}`}
     >
-      <span className="block h-full rounded-pill bg-ink transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-settle)]" style={{ width: `${Math.round((fraction ?? 0) * 100)}%` }} />
+      {/* Pushed in from the left, not widened: nothing is laid out again while it moves. */}
+      <span className="block h-full rounded-pill bg-ink transition-transform duration-[var(--dur-slow)] ease-[var(--ease-settle)]" style={{ transform: `translateX(${Math.round((fraction ?? 0) * 100) - 100}%)` }} />
     </span>
   )
 }
@@ -527,6 +528,7 @@ export function PosterTile({ face, focused = false, root, tabbable = true }: { f
     <div {...root} className="group flex min-w-0 flex-col gap-[9px] rounded-card text-left outline-none">
       <button
         ref={face.holder as React.Ref<HTMLButtonElement>}
+        data-cover-box
         type="button"
         tabIndex={tabbable ? undefined : -1}
         onClick={face.onOpen}
@@ -541,7 +543,7 @@ export function PosterTile({ face, focused = false, root, tabbable = true }: { f
         <RatingBadge value={face.rating} />
         {under ? (
           <span aria-hidden className="absolute inset-x-0 bottom-0 h-[5px] bg-stage/75">
-            <span className="block h-full bg-stage-accent" style={{ width: `${Math.max(3, Math.round((face.fraction ?? 0) * 100))}%` }} />
+            <span className="block h-full origin-left bg-stage-accent transition-transform duration-[var(--dur-slow)] ease-[var(--ease-settle)]" style={{ transform: `scaleX(${Math.max(0.03, face.fraction ?? 0).toFixed(3)})` }} />
           </span>
         ) : null}
       </button>
@@ -569,7 +571,7 @@ export function CompactEntry({ face, focused = false, root, tabbable = true }: {
       onClick={face.onOpen}
       className={`group relative flex h-[58px] min-w-0 cursor-pointer items-center gap-[11px] rounded-t-[8px] pr-[4px] text-left outline-none hover:bg-panel-soft ${focused ? 'ring-2 ring-inset ring-ink' : 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink'}`}
     >
-      <span ref={face.holder as React.Ref<HTMLSpanElement>} aria-hidden className={`relative block h-[46px] w-[32px] shrink-0 overflow-hidden rounded-[5px] ${face.poster ? 'bg-stage' : 'bg-panel-mid'}`}>
+      <span ref={face.holder as React.Ref<HTMLSpanElement>} data-cover-box aria-hidden className={`relative block h-[46px] w-[32px] shrink-0 overflow-hidden rounded-[5px] ${face.poster ? 'bg-stage' : 'bg-panel-mid'}`}>
         {face.poster ?? <span className="absolute inset-0 grid place-items-center text-small font-semibold text-ink/70">{face.title.trim().slice(0, 1)}</span>}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
@@ -590,7 +592,7 @@ export function CompactEntry({ face, focused = false, root, tabbable = true }: {
       </span>
       <CountOrSteps count={face.count} steps={face.steps} ground="bg-panel-soft pointer-coarse:bg-transparent" />
       <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-line">
-        <span className="block h-full bg-ink" style={{ width: `${Math.round((face.fraction ?? 0) * 100)}%` }} />
+        <span className="block h-full origin-left bg-ink transition-transform duration-[var(--dur-slow)] ease-[var(--ease-settle)]" style={{ transform: `scaleX(${(face.fraction ?? 0).toFixed(3)})` }} />
       </span>
     </div>
   )
@@ -643,7 +645,7 @@ export function SegmentBar({ segments, label, thick = false, labels = true }: { 
             className={`h-full min-w-[8px] overflow-hidden rounded-[3px] ${part.open ? 'outline-1 -outline-offset-1 outline-dashed outline-rule' : 'bg-rule/80'}`}
             style={grow(part)}
           >
-            <span className="block h-full bg-ink" style={{ width: `${Math.round(part.fraction * 100)}%` }} />
+            <span className="block h-full origin-left bg-ink transition-transform duration-[var(--dur-slow)] ease-[var(--ease-settle)]" style={{ transform: `scaleX(${part.fraction.toFixed(3)})` }} />
           </span>
         ))}
       </span>
@@ -709,7 +711,7 @@ export function LineEntry({
         chosen ? 'rounded-nav bg-panel-soft ring-2 ring-inset ring-ink' : focused ? 'rounded-nav ring-2 ring-inset ring-ink' : 'hover:bg-panel-soft/70'
       }`}
     >
-      <span ref={face.holder as React.Ref<HTMLSpanElement>} aria-hidden className={`relative row-span-2 block w-full self-start overflow-hidden rounded-[8px] md:row-span-1 ${face.poster ? 'bg-stage' : 'bg-panel-mid'}`} style={{ aspectRatio: face.ratio }}>
+      <span ref={face.holder as React.Ref<HTMLSpanElement>} data-cover-box aria-hidden className={`relative row-span-2 block w-full self-start overflow-hidden rounded-[8px] md:row-span-1 ${face.poster ? 'bg-stage' : 'bg-panel-mid'}`} style={{ aspectRatio: face.ratio }}>
         {face.poster ?? <NamePoster title={face.title} />}
       </span>
       <span className="flex min-w-0 flex-col gap-[3px]">
@@ -779,6 +781,7 @@ export function ContinueCard({
     >
       {/* The poster is the card's own button: the keyboard's way in, and what a screen reader names. */}
       <button
+        data-cover-box
         type="button"
         onClick={face.onOpen}
         aria-label={face.label}
@@ -928,6 +931,7 @@ export function SeriesHead({
         <span aria-hidden className="absolute -left-[90px] -top-[70px] -z-10 size-[420px] bg-panel-mid/70 max-sm:hidden" style={{ clipPath: shapePath(shape) }} />
         <span
           ref={holder as React.Ref<HTMLSpanElement>}
+          data-cover-box="head"
           className={`relative col-start-1 row-start-1 block w-full self-start overflow-hidden rounded-nav sm:row-span-2 sm:rounded-card ${poster ? 'bg-stage' : 'bg-panel-strong'}`}
           style={{ aspectRatio: ratio }}
         >
@@ -1116,7 +1120,7 @@ export function KachelFrame({
   const [state, more] = stateLabel.split(' · ')
   return (
     <div className="@container group relative flex aspect-[4/5] min-w-0 flex-col overflow-hidden rounded-card bg-panel-mid focus-within:ring-2 focus-within:ring-ink focus-within:ring-offset-2 focus-within:ring-offset-canvas" data-kachel>
-      <button ref={holder} type="button" onClick={onOpen} aria-label={label} className="press absolute inset-0 block overflow-hidden text-left">
+      <button ref={holder} data-cover-box type="button" onClick={onOpen} aria-label={label} className="press absolute inset-0 block overflow-hidden text-left">
         {cover ?? (
           <span aria-hidden className="absolute inset-x-0 top-0 bottom-[38%] flex items-center justify-center p-[12%] text-center text-subheading font-semibold leading-[1.15] text-ink/45">
             <span className="line-clamp-3 break-words">{fallback}</span>

@@ -273,7 +273,7 @@ function StandProgress({ stand, onStop }: { stand: Stand; onStop: () => void }) 
             <span className="value ml-[8px] text-stage-muted">{percent} %</span>
           </p>
           <div className="h-[3px] w-full max-w-[280px] bg-stage-line" aria-hidden>
-            <div className="h-full bg-stage-ink transition-[width] duration-[var(--dur-fast)]" style={{ width: `${percent}%` }} />
+            <div className="h-full origin-left bg-stage-ink transition-transform duration-[var(--dur-fast)]" style={{ transform: `scaleX(${percent / 100})` }} />
           </div>
           <p className="max-w-[46ch] text-small leading-[1.5] text-stage-muted">{stand.why}</p>
           <button

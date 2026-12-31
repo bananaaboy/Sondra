@@ -8,7 +8,7 @@ import { lessMotion } from '../../lib/snow'
 import type { ThemeChoice } from '../../lib/theme'
 import { FestFrieze } from '../fest/Frieze'
 import { ShapeMark } from '../ShapeArt'
-import { VibrationDemo } from '../VibrationDemo'
+import { VibrationPlay } from '../vibration/VibrationPlay'
 import { useVault } from '../../lib/useVault'
 import { seals } from '../../lib/vault'
 import { pinWidget, useWidgetPin } from '../../lib/widgetPin'
@@ -237,7 +237,7 @@ export function LookPart({ themeChoice, onThemeChange }: { themeChoice: ThemeCho
                   : 'Ein kurzes Antippen beim Entsperren, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist.'
               }
             />
-            <VibrationDemo enabled={vibration} />
+            <VibrationPlay enabled={vibration} />
           </>
         ) : (
           <p className="m-0 text-small text-prose">Vibration gibt es auf einem Handy — in der Android-App und in Chrome auf Android. Dieses Gerät kann nicht vibrieren.</p>

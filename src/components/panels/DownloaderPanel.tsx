@@ -108,6 +108,7 @@ import { useVault } from '../../lib/useVault'
 import { Locked } from '../VaultGate'
 import { addPlan, planTaken, usePlans, whenText, type DownloadPlan, type PlannedItem } from '../../lib/downloadPlan'
 import { PlanDialog, PlannedDownloads, type PlanChoice } from './DownloadPlan'
+import { Fold } from '../Fold'
 
 export type AudioOutputFormat = 'original' | 'mp3' | 'wav' | 'm4a' | 'flac' | 'opus'
 
@@ -583,7 +584,7 @@ function NotLocalNotice() {
           {open ? 'Weniger' : 'Hinweis'}
         </button>
       </div>
-      {open ? (
+      <Fold open={open}>
         <ul className="mt-[8px] grid gap-x-[20px] gap-y-[6px] border-t border-line pt-[8px] text-small leading-[1.45] text-prose sm:grid-cols-3 [&_li]:max-w-none">
           <li>
             Die Adresse geht an einen Dienst dieser Seite. Ihre lokalen Dateien sieht er nie.
@@ -595,7 +596,7 @@ function NotLocalNotice() {
             Ich hafte dafür absolut nicht. Laden Sie nur herunter, was Sie herunterladen dürfen. Kopierschutz wird nicht umgangen.
           </li>
         </ul>
-      ) : null}
+      </Fold>
     </div>
   )
 }
@@ -632,13 +633,13 @@ function AppNotice({ where }: { where: 'Rechner' | 'Telefon' }) {
           {open ? 'Weniger' : 'Hinweis'}
         </button>
       </div>
-      {open ? (
+      <Fold open={open}>
         <p className="mt-[6px] border-t border-line pt-[6px] text-small leading-[1.45] text-prose">
           Sondra fragt die Seite direkt auf {where === 'Telefon' ? 'diesem Telefon' : 'diesem Rechner'} an, ohne fremden Server dazwischen
           {where === 'Telefon' ? ' — AniWorld und seine Hoster gehen weiter über Sondras eigenen Dienst' : ''}. Ich hafte dafür absolut nicht;
           Kopierschutz wird nicht umgangen.
         </p>
-      ) : null}
+      </Fold>
     </div>
   )
 }
@@ -3052,14 +3053,13 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
 
           <div className="h-[3px] w-full overflow-hidden rounded-pill bg-stage-line">
             <div
-              className="h-full bg-stage-accent transition-[width] duration-[var(--dur-fast)]"
+              className="h-full origin-left bg-stage-accent transition-transform duration-[var(--dur-fast)]"
               style={{
-                width:
+                transform: `scaleX(${
                   batchBusy && batchEntries
-                    ? `${Math.min(100, Math.round(((batchEntries.filter((e) => e.status === 'done').length + (batchEntries.filter((e) => e.status === 'downloading').length > 0 ? 0.5 : 0)) / batchEntries.length) * 100))}%`
-                    : progressShare(progress) !== null
-                      ? `${Math.round(progressShare(progress)! * 100)}%`
-                      : '30%',
+                    ? Math.min(1, (batchEntries.filter((e) => e.status === 'done').length + (batchEntries.some((e) => e.status === 'downloading') ? 0.5 : 0)) / batchEntries.length)
+                    : (progressShare(progress) ?? 0.3)
+                })`,
               }}
             />
           </div>
@@ -3350,7 +3350,9 @@ export function DownloaderPanel({ hidden = false }: { hidden?: boolean } = {}) {
                 </button>
                 .
               </p>
-              {showServices ? <p className="text-prose">{SERVICES.join(' · ')}</p> : null}
+              <Fold open={showServices}>
+                <p className="text-prose">{SERVICES.join(' · ')}</p>
+              </Fold>
               <input
                 ref={fileInputRef}
                 type="file"

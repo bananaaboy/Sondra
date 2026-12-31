@@ -128,6 +128,8 @@ import { sendAppNotification } from '../../lib/notifications'
 import { useSession } from '../../state/store'
 import { ChoiceRow } from '../editor/EditorShell'
 import { CoverField, CoverWithFormat, Group, ratioOf } from '../CoverField'
+import { coverOf as tileCover, headCover, travel } from '../../lib/travel'
+import { Glide } from '../Glide'
 import { askAction, BULK_GLYPHS, BulkChoices, BulkDock, countOf, Pickable, PickButton, starsAction, stateAction, tagAction, useBulkPick, type BulkAction, type BulkDone } from '../BulkEdit'
 import type { CoverJob } from '../../lib/coverSources'
 import { ProfileSwitch, useProfileAction } from '../Profiles'
@@ -568,13 +570,25 @@ export function MerklistePanel() {
   // through history opens it again.
   const [openId, setOpenId] = useState<string | null>(() => openFromHistory(window.history.state))
   const scrollBack = useRef(0)
+  const openNow = useRef(openId)
+  openNow.current = openId
   useEffect(() => {
-    const onPop = () => {
+    const onPop = (event: PopStateEvent) => {
       // The entry that stands now, not the event's: an address `#merkliste/<id>` (`lib/openPart.ts`) opens its series
       // while the same event is still being told.
       const id = openFromHistory(window.history.state)
-      setOpenId(id)
-      if (!id) requestAnimationFrame(() => window.scrollTo({ top: scrollBack.current }))
+      const left = openNow.current
+      // Its cover goes back into its tile — unless the browser has already drawn a way back of its own (a swipe).
+      travel(
+        id || !left || event.hasUAVisualTransition ? null : headCover(),
+        () => setOpenId(id),
+        () => (left ? tileCover(left) : null),
+        (stands) => {
+          if (id) return
+          if (stands) window.scrollTo({ top: scrollBack.current })
+          else requestAnimationFrame(() => window.scrollTo({ top: scrollBack.current }))
+        },
+      )
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -583,8 +597,8 @@ export function MerklistePanel() {
     scrollBack.current = window.scrollY
     const state: unknown = window.history.state
     window.history.pushState({ ...(state && typeof state === 'object' ? state : {}), merkliste: id }, '')
-    setOpenId(id)
-    window.scrollTo({ top: 0 })
+    // The cover one touched grows into the head of its page.
+    travel(tileCover(id), () => setOpenId(id), headCover, () => window.scrollTo({ top: 0 }))
   }
   const closeSeries = () => {
     if (openFromHistory(window.history.state)) window.history.back()
@@ -1106,6 +1120,7 @@ export function MerklistePanel() {
       <PrivateLine count={lockedCount} one="Eine Serie ist einzeln gesperrt." many="Serien sind einzeln gesperrt." />
 
       <div {...pick.capture} className="contents">
+      <Glide watch={`${view}|${order.join('|')}`}>
       {items.length === 0 ? (
         <EmptyState onAdd={() => setAdding(true)} onFolder={() => setPanel('folder')} />
       ) : groups.length === 0 ? (
@@ -1163,7 +1178,7 @@ export function MerklistePanel() {
           />
         </div>
       )}
-
+      </Glide>
       </div>
 
       <BulkDock pick={pick} total={order.length} label="Ausgewählte Serien" actions={bulkActions} news={coversDone} />
@@ -3935,7 +3950,7 @@ function StatsDialog({ items, onClose }: { items: SavedLinkItem[]; onClose: () =
                       <div
                         key={share.value}
                         style={{ width: `${share.percent}%` }}
-                        className={`h-full first:rounded-l-full last:rounded-r-full transition-all ${share.tone}`}
+                        className={`h-full first:rounded-l-full last:rounded-r-full ${share.tone}`}
                         title={`${share.count} ${share.label.toLowerCase()} (${share.percent}%)`}
                       />
                     ))}
@@ -3973,7 +3988,7 @@ function StatsDialog({ items, onClose }: { items: SavedLinkItem[]; onClose: () =
                 </div>
                 <div className="h-[8px] w-full overflow-hidden rounded-full bg-panel-mid">
                   <div
-                    className="h-full rounded-full bg-ink transition-all"
+                    className="h-full rounded-full bg-ink"
                     style={{ width: `${stats.overallProgressPercent ?? 0}%` }}
                   />
                 </div>
@@ -3992,7 +4007,7 @@ function StatsDialog({ items, onClose }: { items: SavedLinkItem[]; onClose: () =
                 </div>
                 <div className="h-[8px] w-full overflow-hidden rounded-full bg-panel-mid">
                   <div
-                    className="h-full rounded-full bg-ink transition-all"
+                    className="h-full rounded-full bg-ink"
                     style={{ width: `${stats.totalSeasons > 0 ? (stats.completedSeasons / stats.totalSeasons) * 100 : 0}%` }}
                   />
                 </div>
@@ -4033,7 +4048,7 @@ function StatsDialog({ items, onClose }: { items: SavedLinkItem[]; onClose: () =
                         <span className="flex w-[38px] items-center justify-end gap-[3px] font-medium text-ink/80">{stars} <StarIcon filled className="size-[11px] text-ink" /></span>
                         <div className="h-[8px] flex-1 overflow-hidden rounded-full bg-panel-mid">
                           <div
-                            className="h-full rounded-full bg-ink transition-all"
+                            className="h-full rounded-full bg-ink"
                             style={{ width: `${pct}%` }}
                             title={`${count} Serien (${pct}%)`}
                           />
@@ -5324,7 +5339,7 @@ function MerkTable({
               >
                 <td className="max-w-[210px] px-[10px] py-[7px] sm:max-w-[320px]">
                   <span className="flex min-w-0 items-center gap-[10px]">
-                    <span aria-hidden className="relative block w-[26px] shrink-0 overflow-hidden rounded-[5px] bg-panel-mid" style={{ aspectRatio: ratioOf(item.tileFormat) }}>
+                    <span data-cover-box aria-hidden className="relative block w-[26px] shrink-0 overflow-hidden rounded-[5px] bg-panel-mid" style={{ aspectRatio: ratioOf(item.tileFormat) }}>
                       {cover ? <CoverImage src={cover.src} frame={cover.frame} /> : null}
                     </span>
                     <button

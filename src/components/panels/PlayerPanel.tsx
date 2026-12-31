@@ -3346,7 +3346,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
                         {fetching.fraction !== null ? <span className="value ml-[10px] text-stage-muted">{Math.round(fetching.fraction * 100)} %</span> : null}
                       </p>
                       <div className="h-[4px] w-full max-w-[300px] overflow-hidden rounded-pill bg-stage-line" aria-hidden>
-                        <div className="h-full rounded-pill bg-stage-accent transition-[width] duration-[var(--dur-fast)]" style={{ width: `${(fetching.fraction ?? 0) * 100}%` }} />
+                        <div className="h-full rounded-pill bg-stage-accent transition-transform duration-[var(--dur-fast)]" style={{ transform: `translateX(${(fetching.fraction ?? 0) * 100 - 100}%)` }} />
                       </div>
                       <p className="max-w-[46ch] text-small leading-[1.5] text-stage-muted">
                         Dieser Browser kann nicht direkt aus Drive streamen; die Datei kommt deshalb ganz, bevor sie spielt.
@@ -3380,7 +3380,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
                         <span className="value ml-[10px] text-stage-muted">{Math.round(version.fraction * 100)} %</span>
                       </p>
                       <div className="h-[4px] w-full max-w-[300px] overflow-hidden rounded-pill bg-stage-line" aria-hidden>
-                        <div className="h-full rounded-pill bg-stage-accent transition-[width] duration-[var(--dur-fast)]" style={{ width: `${version.fraction * 100}%` }} />
+                        <div className="h-full rounded-pill bg-stage-accent transition-transform duration-[var(--dur-fast)]" style={{ transform: `translateX(${version.fraction * 100 - 100}%)` }} />
                       </div>
                       {known ? <p className="max-w-[46ch] text-small leading-[1.5] text-stage-muted">{STAND_TEXT[version.remedy].why(known)}</p> : null}
                       <button type="button" onClick={stopJob} className="press rounded-nav px-[14px] py-[8px] text-small ring-1 ring-inset ring-stage-line hover:bg-stage-soft">

@@ -18,6 +18,8 @@ import { haptic } from '../../lib/haptics'
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { keepLesenPlace, lastReadIndex, lesenPlace, type LesenPlace } from '../../lib/lesenPlace'
 import { soleKey } from '../../lib/titleTwins'
+import { coverOf, headCover, travel, travelling } from '../../lib/travel'
+import { Glide } from '../Glide'
 import { useShelf } from '../../lib/lesenShelf'
 import { TwinsLine } from './reader/TwinsLine'
 import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, markMany, progressOf, seriesKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../lib/manga'
@@ -677,9 +679,12 @@ function LesenLibrary({
     } else {
       const y = lesenPlace().libraryScroll
       keepLesenPlace({ openId: null }, true)
+      if (travelling()) window.scrollTo({ top: y })
       requestAnimationFrame(() => window.scrollTo({ top: y }))
     }
   }, [openId])
+  /** The cover one touched grows into the head of its page. */
+  const openByHand = (id: string) => travel(coverOf(id), () => setOpenId(id), headCover)
   useEffect(() => {
     readingOpen.current = reading !== null
     if (!restoring.current) keepLesenPlace({ reading: reading?.series.id ?? null }, true)
@@ -914,7 +919,7 @@ function LesenLibrary({
   const tile = (series: Series, dense: boolean) =>
     root ? (
       <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
-        <SeriesTile root={root} series={series} stands={stands} dense={dense} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+        <SeriesTile root={root} series={series} stands={stands} dense={dense} onOpen={() => openByHand(series.id)} onMark={(chapter) => markNext(series, chapter)} />
       </Pickable>
     ) : null
   const choosing = !root && !busy && !starting
@@ -984,7 +989,7 @@ function LesenLibrary({
           series={opened}
           stands={stands}
           onStands={() => setStands(readStands())}
-          onBack={() => setOpenId(null)}
+          onBack={() => travel(headCover(), () => setOpenId(null), () => (openId ? coverOf(openId) : null))}
           onRead={(start, startPage) => setReading({ series: opened, start, startPage })}
           onMigrate={onMigrate ? () => onMigrate(opened, stands) : undefined}
         />
@@ -1241,16 +1246,17 @@ function LesenLibrary({
               </div>
 
               <div {...pick.capture} className="contents">
+              <Glide watch={`${view.layout}|${order.join('|')}`}>
               {groups.length === 0 ? (
                 <p className="text-small text-prose">{needle ? `Keine Serie passt zu „${query}“.` : 'Keine Serie passt zu dieser Auswahl.'}</p>
               ) : (
                 view.layout === 'tabelle' ? (
-                  <LesenTable root={root} rows={tableRows} stands={stands} sort={view.sort} reversed={reversed} onSort={sortTable} onOpen={setOpenId} chosen={pick.chosen} />
+                  <LesenTable root={root} rows={tableRows} stands={stands} sort={view.sort} reversed={reversed} onSort={sortTable} onOpen={openByHand} chosen={pick.chosen} />
                 ) : view.layout === 'kacheln' ? (
                   <div data-lesen-tiles className="rise-list grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-[12px] sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] sm:gap-[14px]">
                     {groups.flatMap((group) => group.entries).map((series) => (
                       <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
-                        <SeriesKachel root={root} series={series} stands={stands} onOpen={() => setOpenId(series.id)} onMark={(chapter) => markNext(series, chapter)} />
+                        <SeriesKachel root={root} series={series} stands={stands} onOpen={() => openByHand(series.id)} onMark={(chapter) => markNext(series, chapter)} />
                       </Pickable>
                     ))}
                   </div>
@@ -1273,7 +1279,7 @@ function LesenLibrary({
                               series={series}
                               stands={stands}
                               chosen={pick.chosen.has(series.id)}
-                              onOpen={() => setOpenId(series.id)}
+                              onOpen={() => openByHand(series.id)}
                               onRead={(start) => setReading({ series, start })}
                               onMark={(chapter) => markNext(series, chapter)}
                             />
@@ -1297,7 +1303,7 @@ function LesenLibrary({
                                   root={root}
                                   series={series}
                                   stands={stands}
-                                  onOpen={() => setOpenId(series.id)}
+                                  onOpen={() => openByHand(series.id)}
                                   onRead={(start) => setReading({ series, start })}
                                   onMark={(chapter) => markNext(series, chapter)}
                                 />
@@ -1314,6 +1320,7 @@ function LesenLibrary({
                   </div>
                 )
               )}
+              </Glide>
               </div>
               <BulkDock pick={pick} total={order.length} label="Ausgewählte Serien" actions={bulkActions} news={coversDone} />
               {library.unsupported > 0 ? (

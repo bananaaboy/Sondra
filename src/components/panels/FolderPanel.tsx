@@ -78,6 +78,7 @@ import { haptic } from '../../lib/haptics'
 import { EmptyState, ToolHead } from '../PageHead'
 import { useVault } from '../../lib/useVault'
 import { waitForSafe } from '../../lib/tresor'
+import { Fold } from '../Fold'
 
 type View = 'kacheln' | 'liste'
 interface Preferences {
@@ -958,7 +959,7 @@ function DuplicatesSection({
               {open ? 'Gruppen verbergen' : 'Gruppen zeigen'}
             </button>
           </div>
-          {open ? (
+          <Fold open={open}>
             <ul className="flex flex-col">
               {report.groups.map((group) => (
                 <li key={group.files[0].path} className="flex flex-col gap-[2px] border-t border-line py-[8px] first:border-t-0">
@@ -976,7 +977,7 @@ function DuplicatesSection({
                 </li>
               ))}
             </ul>
-          ) : null}
+          </Fold>
         </div>
       ) : null}
     </section>

@@ -9,6 +9,7 @@ import { BAND_OPTIONS, DIRECTION_OPTIONS, FIT_OPTIONS, LookPicture, lookWords, M
 import { ReaderComfort } from '../panels/reader/ReaderComfort'
 import { Toggle } from '../ui/primitives'
 import { Group } from './pieces'
+import { Fold } from '../Fold'
 
 /** Each kind its own still shape, as the states of a series have theirs. */
 const KIND_SHAPE: Record<PresetKind, ShapeName> = { manga: 'flower', manhwa: 'cookie4', comic: 'clover', other: 'squircle' }
@@ -48,8 +49,8 @@ function KindPreset({ hand, kind, open, onToggle }: { hand: Hand; kind: PresetKi
           <path d="M6 8l4 4 4-4" />
         </svg>
       </button>
-      {open ? (
-        <div id={body} className="part-in flex flex-col gap-[14px] px-[12px] pb-[14px] pt-[6px]">
+      <Fold open={open}>
+        <div id={body} className="flex flex-col gap-[14px] px-[12px] pb-[14px] pt-[6px]">
           {kind === 'other' ? <p className="m-0 text-small leading-[1.45] text-prose">Serien, deren Art Sondra nicht erkennt — die meisten Ordner mit schlichten Namen.</p> : null}
           <TileChoice label="Ansicht" value={look.mode} options={MODE_OPTIONS(look)} onChange={(mode) => setKindPreset(hand, kind, { mode })} />
           {look.mode === 'strip' ? (
@@ -66,7 +67,7 @@ function KindPreset({ hand, kind, open, onToggle }: { hand: Hand; kind: PresetKi
             </button>
           ) : null}
         </div>
-      ) : null}
+      </Fold>
     </div>
   )
 }

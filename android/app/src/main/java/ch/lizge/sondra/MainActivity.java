@@ -19,6 +19,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -417,11 +422,12 @@ public class MainActivity extends ComponentActivity {
     /**
      * The page's buzz (1.2.23, `lib/haptics.ts`): the system's own haptic feedback on the WebView, so it has the
      * strength the phone is set to and stays silent when the phone's touch feedback is off. Newer kinds where the
-     * phone knows them, an older near one where it does not.
+     * phone knows them, an older near one where it does not. `power` (1.3.18) is for a knock of its own strength.
      */
     @SuppressLint("InlinedApi") // every newer constant stands behind its SDK_INT check
-    void haptic(String kind) {
+    void haptic(String kind, double power) {
         if (webView == null) return;
+        if (power > 0 && knock((float) Math.min(1, power))) return;
         int effect;
         switch (kind) {
             case "tick":
@@ -449,6 +455,36 @@ public class MainActivity extends ComponentActivity {
                 return;
         }
         webView.performHapticFeedback(effect);
+    }
+
+    /**
+     * A knock as hard as it was („Vibration ausprobieren“): the phone's own click, scaled — from Android 11, where its
+     * motor knows it. It is touch feedback like the rest: with that switched off in the phone it stays silent (true:
+     * nothing more to do). False where the phone cannot, then the nearest kind does it.
+     */
+    private boolean knock(float power) {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        Vibrator motor = Build.VERSION.SDK_INT >= 31
+                ? getSystemService(VibratorManager.class).getDefaultVibrator()
+                : getSystemService(Vibrator.class);
+        if (motor == null || !motor.hasVibrator()) return true;
+        if (Settings.System.getInt(getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return true;
+        int click = VibrationEffect.Composition.PRIMITIVE_CLICK;
+        if (!motor.areAllPrimitivesSupported(click)) return false;
+        VibrationEffect.Composition feel = VibrationEffect.startComposition().addPrimitive(click, power);
+        // The hardest ones get weight behind the click.
+        int thud = VibrationEffect.Composition.PRIMITIVE_THUD;
+        if (Build.VERSION.SDK_INT >= 31 && power > 0.7f && motor.areAllPrimitivesSupported(thud)) feel.addPrimitive(thud, power);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                motor.vibrate(feel.compose(), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
+            } else {
+                motor.vibrate(feel.compose());
+            }
+        } catch (RuntimeException refused) {
+            return false;
+        }
+        return true;
     }
 
     void setPageDark(boolean dark) {

@@ -27,6 +27,7 @@ import { haptic } from '../lib/haptics'
 import { DeviceGlyph } from './DeviceSend'
 import { ShapeMark } from './ShapeArt'
 import { Button, Dialog, Toggle } from './ui/primitives'
+import { Fold } from './Fold'
 
 /* -- On the asked device --------------------------------------------------------------------------------------------- */
 
@@ -254,7 +255,7 @@ function Pad({ link }: { link: Link }) {
               <button type="button" aria-expanded={list} onClick={() => setList((value) => !value)} className="press flex items-center justify-between text-left text-small font-semibold text-ink">
                 Liste <span className="value font-normal text-prose">{at >= 0 ? `${at + 1} von ${shows.list.length}` : shows.list.length}</span>
               </button>
-              {list ? (
+              <Fold open={list}>
                 <ol className="m-0 flex max-h-[32dvh] list-none flex-col overflow-y-auto p-0">
                   {shows.list.map((entry) => (
                     <li key={entry.id} className="max-w-none">
@@ -269,7 +270,7 @@ function Pad({ link }: { link: Link }) {
                     </li>
                   ))}
                 </ol>
-              ) : null}
+              </Fold>
             </div>
           ) : null}
         </>

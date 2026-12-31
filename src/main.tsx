@@ -5,12 +5,14 @@ import './styles/theme.css'
 import { installVaultShim, rewriteSmallStorage, sealOldCopies, setCopyHolders, settleSmallStorage, startDeviceKey, vaultOpen, vaultSettings } from './lib/vault'
 import { painted, watchCover } from './lib/privacyCover'
 import { watchScrolling } from './lib/scrolling'
+import { watchExits } from './lib/exits'
 
 // Before any module reads the Merkliste or „Lesen“: guarded keys are sealed and opened from here on (1.2.21, PIN).
 installVaultShim()
 setCopyHolders(() => Promise.all([import('./lib/gallery'), import('./lib/mangaCache'), import('./lib/lesenStore'), import('./lib/sondraDb'), import('./lib/sessionStore'), import('./lib/adbKey')]))
 watchCover()
 watchScrolling()
+watchExits()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root fehlt')

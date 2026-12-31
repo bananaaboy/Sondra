@@ -420,21 +420,23 @@ export function Progress({ value, label }: { value: number | null; label?: strin
         aria-valuemin={0}
         aria-valuemax={100}
       >
-        <div
-          className={`relative h-full rounded-pill bg-ink transition-[width] duration-[var(--dur-base)] ease-[var(--ease-out)] ${
-            percent === null ? 'sondra-drift w-1/3' : 'min-w-[8px]'
-          }`}
-          style={percent === null ? undefined : { width: `${percent}%` }}
-        >
-          {/* The head of the bar rolls along with it: a cookie on the way, a flower when it is there (1.3.16). */}
-          {percent === null ? null : (
-            <span
-              aria-hidden
-              className="shape-morph absolute right-[-3px] top-1/2 mt-[-8px] size-[16px] bg-ink"
-              style={{ clipPath: shapePath(percent >= 100 ? 'flower' : 'cookie9'), rotate: `${percent * 7.2}deg` }}
-            />
-          )}
-        </div>
+        {percent === null ? (
+          <div className="sondra-drift relative h-full w-1/3 rounded-pill bg-ink" />
+        ) : (
+          <>
+            {/* Pushed along, not widened: nothing is laid out again while it moves. */}
+            <span className="absolute inset-0 overflow-hidden rounded-pill">
+              <span className="block h-full rounded-pill bg-ink transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]" style={{ transform: `translateX(${percent - 100}%)` }} />
+            </span>
+            {/* The head of the bar rolls along with it: a cookie on the way, a flower when it is there (1.3.16). */}
+            <span aria-hidden className="pointer-events-none absolute inset-0 transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]" style={{ transform: `translateX(${percent}%)` }}>
+              <span
+                className="shape-morph absolute left-[-13px] top-1/2 mt-[-8px] size-[16px] bg-ink"
+                style={{ clipPath: shapePath(percent >= 100 ? 'flower' : 'cookie9'), rotate: `${percent * 7.2}deg`, translate: percent < 8 ? `${13 - percent * 1.6}px 0` : undefined }}
+              />
+            </span>
+          </>
+        )}
       </div>
     </div>
   )

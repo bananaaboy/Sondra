@@ -19,6 +19,7 @@ import { BULK_GLYPHS, BulkDock, countOf, Pickable, PickButton, askAction, starsA
 import { CoverImage } from '../../CoverImage'
 import { ChoiceRow } from '../../editor/EditorShell'
 import { HeadNote, MenuItem, MenuPart, MoreMenu, NamePoster, Rating, RatingBadge, SeriesHead, StatePills, useGrowingRows } from '../../MerkParts'
+import { Glide } from '../../Glide'
 import { EmptyState, PageHead } from '../../PageHead'
 import { useProfileAction } from '../../Profiles'
 import { PAGE_GLYPHS, ShapeArt, stateShape } from '../../ShapeArt'
@@ -259,6 +260,7 @@ export function KeptShelf({ onOpen, onConnect, runs, aside, empty }: ShelfHands 
           ) : null}
           {list.length === 0 ? <p className="m-0 text-small text-prose">Kein gemerkter Titel passt dazu.</p> : null}
           <div {...pick.capture} className="contents">
+            <Glide watch={list.slice(0, shown).map(idOf).join('|')}>
             <ul className="rise-list m-0 grid max-w-none list-none grid-cols-2 gap-x-[12px] gap-y-[20px] p-0 min-[420px]:grid-cols-3 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] sm:gap-x-[16px]">
               {list.slice(0, shown).map((book) => {
                 const prefs = prefsOf(book)
@@ -279,6 +281,7 @@ export function KeptShelf({ onOpen, onConnect, runs, aside, empty }: ShelfHands 
                 )
               })}
             </ul>
+            </Glide>
           </div>
           {shown < list.length ? (
             <p ref={sentinel} className="m-0 text-small text-prose">

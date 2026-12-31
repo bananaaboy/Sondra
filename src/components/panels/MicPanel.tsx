@@ -70,7 +70,7 @@ function LevelMeter({ analyser, compact = false }: { analyser: AnalyserNode; com
         hold = peakDb
         holdUntil = now + 1200
       }
-      if (barRef.current) barRef.current.style.width = `${toPercent(rmsDb)}%`
+      if (barRef.current) barRef.current.style.transform = `scaleX(${toPercent(rmsDb) / 100})`
       if (peakRef.current) {
         peakRef.current.style.left = `${toPercent(hold)}%`
         peakRef.current.dataset.over = hold > -1 ? 'true' : 'false'
@@ -97,7 +97,7 @@ function LevelMeter({ analyser, compact = false }: { analyser: AnalyserNode; com
         {/* The last six dB are the danger zone; marked, not coloured red — the
             palette has no red and needs none. */}
         <div aria-hidden className="absolute inset-y-0 right-0 w-[10%] bg-panel-mid" />
-        <div ref={barRef} className="absolute inset-y-0 left-0 bg-ink transition-[width] duration-75" style={{ width: '0%' }} />
+        <div ref={barRef} className="absolute inset-0 origin-left bg-ink transition-transform duration-75" style={{ transform: 'scaleX(0)' }} />
         <div
           ref={peakRef}
           aria-hidden

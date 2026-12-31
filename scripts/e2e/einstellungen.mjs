@@ -543,11 +543,12 @@ await searchBackup.close()
 const app = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })
 await app.addInitScript(() => {
   window.__haptics = []
+  window.__powers = []
   const port = {
     onmessage: null,
     postMessage(raw) {
       const m = JSON.parse(raw)
-      if (m.type === 'haptic') return void window.__haptics.push(m.kind)
+      if (m.type === 'haptic') return void (window.__haptics.push(m.kind), window.__powers.push(m.power))
       setTimeout(() => port.onmessage?.({ data: JSON.stringify({ id: m.id, answer: m.type === 'opened' ? [] : { ok: false, error: 'rejected' } }) }), 5)
     },
   }
@@ -571,55 +572,129 @@ const vibration = phoneSheet.getByRole('switch', { name: 'Vibration' })
 await vibration.waitFor()
 check('In der App: „Vibration“ ist ein Schalter, an', (await vibration.count()) === 1 && (await vibration.getAttribute('aria-checked')) === 'true')
 
-// The demo (1.3.1): a bounce taps at each landing, the dial ticks at each notch and switches on.
-await phone.evaluate(() => (window.__haptics.length = 0))
-await phoneSheet.locator('[data-demo="huepfen"]').click()
-await phone.waitForTimeout(1800)
-let demo = await buzzes()
-check('„Hüpfen“: zweimal Antippen, dann ein Klicken — im Takt der Landungen', demo.filter((kind) => kind === 'tap').length === 2 && demo.includes('tick'), demo.join(','))
-await phone.evaluate(() => (window.__haptics.length = 0))
-await phoneSheet.locator('[data-demo="drehen"]').click()
-await phone.waitForTimeout(1600)
-demo = await buzzes()
-check('„Drehen“: sechs Klicken und am Ende „ein“', demo.filter((kind) => kind === 'tick').length === 6 && demo.at(-1) === 'toggle-on', demo.join(','))
-await phone.evaluate(() => (window.__haptics.length = 0))
-await phoneSheet.locator('[data-demo="einrasten"]').click()
-await phone.waitForTimeout(1700)
-demo = await buzzes()
-check('„Einrasten“: langes Drücken, dann „geschafft“', demo.join(',') === 'long,success', demo.join(','))
-// 1.3.3: a fourth scene, and two things to try by hand.
-await phone.evaluate(() => (window.__haptics.length = 0))
-await phoneSheet.locator('[data-demo="daneben"]').click()
-await phone.waitForTimeout(1700)
-demo = await buzzes()
-check('„Daneben“: Anstossen, dann „falsch“', demo.join(',') === 'tap,error', demo.join(','))
-check('… jeder Stoss hat seinen Punkt auf der Zeitleiste', (await phoneSheet.locator('[data-demo-timeline] > span[title]').count()) === 2)
-await phone.evaluate(() => (window.__haptics.length = 0))
-const knob = phoneSheet.locator('[data-demo-knob]')
-await knob.focus()
-for (let n = 0; n < 3; n += 1) {
-  await phone.keyboard.press('ArrowRight')
-  await phone.waitForTimeout(60)
+// „Vibration ausprobieren“ (1.3.18): four things to play with, and every knock as hard as it was.
+const powers = () => phone.evaluate(() => window.__powers.filter((power) => typeof power === 'number'))
+const quiet = () => phone.evaluate(() => ((window.__haptics.length = 0), (window.__powers.length = 0)))
+const said = phoneSheet.locator('[data-play-said]')
+const open = async (id) => {
+  await phoneSheet.locator(`[data-play="${id}"]`).click()
+  await phoneSheet.locator('[data-play-stage]').evaluate((node) => node.scrollIntoView({ block: 'center' }))
+  await phone.waitForTimeout(400)
+  await quiet()
 }
-demo = await buzzes()
-check('Drehknopf: drei Rasten, drei Klicken', demo.filter((kind) => kind === 'tick').length === 3 && (await knob.getAttribute('aria-valuenow')) === '3', demo.join(','))
-await phone.evaluate(() => (window.__haptics.length = 0))
-const hold = phoneSheet.locator('[data-demo-hold]')
-await hold.focus()
-await phone.keyboard.down('Space')
-await phone.waitForTimeout(250)
-await phone.keyboard.up('Space')
-check('Zu früh losgelassen: Antippen, dann „aus“', (await buzzes()).join(',') === 'tap,toggle-off' && (await hold.getAttribute('data-demo-hold')) === 'early', (await buzzes()).join(','))
-await phone.waitForTimeout(120)
-await phone.evaluate(() => (window.__haptics.length = 0))
-await phone.keyboard.down('Space')
+/** Where each shape of the box lies. */
+const lying = () => phoneSheet.locator('[data-pit-body]').evaluateAll((all) => all.map((node) => { const box = node.getBoundingClientRect(); const stage = node.parentElement.getBoundingClientRect(); return { x: box.x + box.width / 2 - stage.x, y: box.y + box.height / 2 - stage.y, r: node.offsetWidth / 2, w: stage.width, h: stage.height } }))
+const settled = async () => {
+  for (let n = 0; n < 40; n += 1) {
+    const before = JSON.stringify(await lying())
+    await phone.waitForTimeout(500)
+    if (JSON.stringify(await lying()) === before) return true
+  }
+  return false
+}
+await phoneSheet.locator('[data-play-stage]').evaluate((node) => node.scrollIntoView({ block: 'center' }))
+check('Kiste: die Formen fallen hinein und kommen zur Ruhe', (await settled()) && (await lying()).length >= 7)
+let pit = await lying()
+check('… alle liegen darin, keine über dem Rand', pit.every((one) => one.x >= one.r - 2 && one.x <= one.w - one.r + 2 && one.y >= one.r - 2 && one.y <= one.h - one.r + 2), JSON.stringify(pit.slice(0, 2)))
+await quiet()
+await phoneSheet.locator('[data-pit-shake]').click()
+await phone.waitForTimeout(1600)
+let felt = await powers()
+check('Schütteln: es prasselt, jeder Stoss so stark wie er war', felt.length >= 6 && new Set(felt).size >= 4 && felt.every((power) => power > 0 && power <= 1), felt.join(' '))
+check('… für eine ältere App steht die nächste bekannte Art daneben', (await buzzes()).every((kind) => ['tick', 'tap', 'long'].includes(kind)), (await buzzes()).join(' '))
+await settled()
+await phone.screenshot({ path: `${OUT}vibration-kiste.png` })
+// Thrown: the shape follows the finger, and where the finger was it is no more.
+{
+  pit = await lying()
+  const top = pit.map((one, index) => ({ ...one, index })).sort((a, b) => a.y - b.y)[0]
+  const stage = await phoneSheet.locator('[data-pit]').boundingBox()
+  await phone.mouse.move(stage.x + top.x, stage.y + top.y)
+  await phone.mouse.down()
+  await phone.mouse.move(stage.x + 60, stage.y + 60, { steps: 12 })
+  await phone.waitForTimeout(250)
+  const held = (await lying())[top.index]
+  check('Eine Form folgt dem Finger', Math.hypot(held.x - 60, held.y - 60) < 30, `${Math.round(held.x)}, ${Math.round(held.y)}`)
+  await phone.mouse.up()
+  await settled()
+  check('… losgelassen fällt sie wieder', (await lying())[top.index].y > 90)
+}
+// The phone leaned to the right: everything slides there. Its sensor says so.
+const tilt = (x, y, ms) =>
+  phone.evaluate(
+    async ([ax, ay, time]) => {
+      const until = performance.now() + time
+      while (performance.now() < until) {
+        window.dispatchEvent(new DeviceMotionEvent('devicemotion', { accelerationIncludingGravity: { x: ax, y: ay, z: 0 } }))
+        await new Promise((done) => setTimeout(done, 30))
+      }
+    },
+    [x, y, ms],
+  )
+await tilt(-9.8, 0, 2500)
+pit = await lying()
+check('Das Handy gekippt: alles rutscht dorthin', pit.reduce((sum, one) => sum + one.x / one.w, 0) / pit.length > 0.55, String(pit.reduce((sum, one) => sum + one.x / one.w, 0) / pit.length))
+check('… und die Zeile sagt es', /Kippen und schütteln/.test(await said.textContent()))
+await tilt(0, 9.8, 1500)
+
+await open('polster')
+const sheet2 = phoneSheet.locator('[data-bubbles]')
+const bubbles = Number(await sheet2.getAttribute('data-bubbles'))
+const popped = () => phoneSheet.locator('[data-bubble][data-popped]').count()
+{
+  const first = await phoneSheet.locator('[data-bubble="0"]').boundingBox()
+  const second = await phoneSheet.locator('[data-bubble="3"]').boundingBox()
+  await phone.mouse.move(first.x + first.width / 2, first.y + first.height / 2)
+  await phone.mouse.down()
+  await phone.mouse.move(second.x + second.width / 2, second.y + second.height / 2, { steps: 24 })
+  await phone.mouse.up()
+}
+check('Polster: ein Strich über vier Blasen, vier geplatzt', (await popped()) === 4, String(await popped()))
+check('… vier Stösse', (await powers()).length === 4, (await powers()).join(' '))
+await phoneSheet.locator('[data-bubble="4"]').focus()
+await phone.keyboard.press('Enter')
+await phone.keyboard.press('ArrowRight')
+await phone.keyboard.press('Space')
+check('… auch mit den Tasten', (await popped()) === 6, String(await popped()))
+for (let index = 6; index < bubbles; index += 1) await phoneSheet.locator(`[data-bubble="${index}"]`).tap()
+await phone.waitForFunction(() => window.__haptics.includes('success'), null, { timeout: 5_000 })
+check('Alle geplatzt: die Zeit steht da, „geschafft“', new RegExp(`Alle ${bubbles} in [\\d.’]+ s`).test(await said.textContent()), await said.textContent())
+await phone.waitForFunction(() => !document.querySelector('[data-bubble][data-popped]'), null, { timeout: 5_000 })
+check('… und ein neues Polster liegt da', (await popped()) === 0)
+
+await open('rad')
+await phoneSheet.locator('[data-wheel-spin]').click()
+await phone.waitForFunction(() => /spielt es vor/.test(document.querySelector('[data-play-said]')?.textContent ?? ''), null, { timeout: 25_000 })
+felt = await powers()
+check('Rad: es klickt an jedem Stift vorbei und bleibt auf einem Rhythmus stehen', felt.length > 8 && (await buzzes()).includes('success'), `${felt.length} · ${await said.textContent()}`)
+const atLanding = (await buzzes()).length
+await phone.waitForTimeout(1800)
+check('… und spielt ihn vor', (await buzzes()).length > atLanding, `${atLanding} → ${(await buzzes()).length}`)
+
+await open('rhythmus')
+await phoneSheet.locator('[data-rhythm="herz"]').click()
+await phone.waitForTimeout(2100)
+felt = await powers()
+check('Herzschlag: zwei Stösse, der erste fester, im Kreis', felt.length >= 5 && felt[0] === 0.95 && felt[1] === 0.5 && felt[2] === 0.95, felt.join(' '))
+await phoneSheet.locator('[data-rhythm="herz"]').click()
+await quiet()
 await phone.waitForTimeout(1100)
-await phone.keyboard.up('Space')
-check('Gehalten, bis der Ring voll ist: „geschafft“', (await buzzes()).join(',') === 'tap,success' && (await hold.getAttribute('data-demo-hold')) === 'done', (await buzzes()).join(','))
-await phoneSheet.locator('[data-vibration-demo]').scrollIntoViewIfNeeded()
-await phoneSheet.locator('[data-demo="einrasten"]').click()
-await phone.waitForTimeout(1050)
-await phone.screenshot({ path: `${OUT}vibration-demo.png` })
+check('… noch einmal gedrückt: still', (await buzzes()).length === 0, (await buzzes()).join(' '))
+await phoneSheet.locator('[data-record]').click()
+await phoneSheet.locator('[data-pad="5"]').tap()
+await phone.waitForTimeout(220)
+await phoneSheet.locator('[data-pad="0"]').tap()
+await phone.waitForTimeout(220)
+await phoneSheet.locator('[data-pad="7"]').tap()
+await phone.waitForTimeout(220)
+await quiet()
+await phoneSheet.locator('[data-record]').click()
+await phone.waitForTimeout(1900)
+const own = await buzzes()
+check('Aufgenommen: der eigene Rhythmus läuft im Kreis', /3 Stösse/.test(await said.textContent()) && own.slice(0, 3).join(',') === 'long,tick,error' && own.length > 4, own.join(','))
+await phone.screenshot({ path: `${OUT}vibration-rhythmus.png` })
+check('Der Streifen zählt mit', Number(await phoneSheet.locator('[data-play-count]').innerText()) > bubbles)
+await phoneSheet.locator('[data-rhythm="eigener"]').click()
 
 await phoneNav('abspielen')
 await phone.evaluate(() => (window.__haptics.length = 0))
@@ -653,9 +728,9 @@ await vibration.click()
 check('Vibration aus: gemerkt', (await phone.evaluate(() => localStorage.getItem('sondra:vibration'))) === 'off' && (await vibration.getAttribute('aria-checked')) === 'false')
 await phone.evaluate(() => (window.__haptics.length = 0))
 await phoneSheet.getByRole('radio', { name: 'Dunkel' }).click()
-await phoneSheet.locator('[data-demo="huepfen"]').click()
-await phone.waitForTimeout(1600)
-check('… dann bleibt das Handy still, auch bei der Demo', (await buzzes()).length === 0, (await buzzes()).join(','))
+await phoneSheet.locator('[data-pit-shake]').click()
+await phone.waitForTimeout(1200)
+check('… dann bleibt das Handy still, auch beim Ausprobieren', (await buzzes()).length === 0, (await buzzes()).join(','))
 await vibration.click()
 check('Wieder an: ein Antippen zur Bestätigung', (await buzzes()).includes('toggle-on'))
 await app.close()
