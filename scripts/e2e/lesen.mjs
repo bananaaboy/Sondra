@@ -8,6 +8,7 @@ import { makePdf } from '../pdf-fixture.mjs'
 
 /** The chapter rows' names, without the day the file came (`data-chapter-date`, 1.3.2). */
 // The page changes a frame or two after the click: the browser first keeps a picture of the old one (`lib/travel.ts`).
+const seriesStands = (page) => page.locator('[data-cover-box="head"]').waitFor({ timeout: 10_000 })
 const chapterNames = async (page) => {
   await page.locator('ol li > button:first-child').first().waitFor({ timeout: 10_000 })
   return page.locator('ol li > button:first-child').evaluateAll((buttons) =>
@@ -210,6 +211,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
 
   /* -- A series ------------------------------------------------------------------------------------------ */
   await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await seriesStands(page)
   const rows = await chapterNames(page)
   check('Jedes Kapitel aus dem Ordner sagt, seit wann es da ist', (await page.locator('ol li [data-chapter-date]').count()) === 3)
   check('Kapitel natürlich sortiert (1, 2, 10), als „Kapitel n“', rows.map((r) => r.replace(/\s+/g, ' ').trim()).join('|') === 'Kapitel 1|Kapitel 2|Kapitel 10', rows.join('|'))
@@ -305,6 +307,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   await page.locator('[role="tabpanel"]').getByRole('button', { name: /^Lesen$/ }).click()
   await page.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  await seriesStands(page)
   const cbzRows = (await chapterNames(page)).map((r) => r.replace(/\s+/g, ' ').trim())
   check('CBZ: Kapitel ohne Scanlator-Vorsatz, als „Kapitel n“', cbzRows.join('|') === 'Kapitel 1|Kapitel 2', cbzRows.join('|'))
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
@@ -408,6 +411,7 @@ async function saveKeepsHeader(page, label) {
   await saveKeepsHeader(page, 'Handy')
   await page.screenshot({ path: `${OUT}lesen-handy-gespeichert.png` })
   await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await seriesStands(page)
   const poster = await page.locator('main span[style*="aspect-ratio"]').first().boundingBox()
   const name = await page.locator('main h2').first().boundingBox()
   check('Handy: auf der Serienseite steht das Titelbild neben dem Namen', poster !== null && name !== null && name.x >= poster.x + poster.width - 2 && name.y + name.height > poster.y, JSON.stringify({ poster, name }))
@@ -587,6 +591,7 @@ async function saveKeepsHeader(page, label) {
     check('Drive: die Bibliothek aus den Namen, wie vom Gerät', (await page.getByRole('button', { name: /Berserk/ }).count()) >= 1 && (await page.getByRole('button', { name: /Solo Leveling/ }).count()) >= 1)
     check('Drive: die Kopfzeile nennt die Quelle', /„Mihon“ in Google Drive/.test((await page.locator('main header').first().innerText()) ?? ''))
     await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+    await seriesStands(page)
     await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
     await dialog(page).waitFor()
     await loaded(page).first().waitFor({ timeout: 20_000 })
@@ -675,6 +680,7 @@ async function saveKeepsHeader(page, label) {
   comick.patches.length = 0
 
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  await seriesStands(page)
   check('Tracking: die Serienseite nennt den verknüpften Comick-Titel', /Comick: Solo Leveling/.test((await page.locator('main').textContent()) ?? ''))
   await page.locator('main').getByRole('button', { name: 'Tracking', exact: true }).click()
   await page.getByText(/Verknüpft mit/).waitFor()
@@ -764,6 +770,7 @@ async function saveKeepsHeader(page, label) {
 
   comick.entry = { data: { hid: 'Hid12345', status: 1, progress: { number: '2' }, rating: 8 } }
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  await seriesStands(page)
   await page.locator('main').getByRole('button', { name: 'Tracking', exact: true }).click()
   await page.getByRole('button', { name: 'Von Comick holen' }).click()
   await page.getByText(/Comick steht auf Kapitel 2/).waitFor({ timeout: 15_000 })
@@ -793,6 +800,7 @@ async function saveKeepsHeader(page, label) {
   await dialogsClosed(page)
   check('Mihon: Berserk steht jetzt unter „Am Lesen“, bei Kapitel 10', (await page.locator('main section[aria-label="Am Lesen"]').getByRole('button', { name: /^Berserk: Kapitel 10/ }).count()) === 1)
   await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  await seriesStands(page)
   await page.locator('ol li').first().waitFor()
   const gelesen = await page.locator('ol li').evaluateAll((rows) => rows.map((row) => /gelesen/.test(row.textContent ?? '')))
   check('Mihon: Kapitel 1 und 2 stehen als „gelesen“, 10 nicht', JSON.stringify(gelesen) === JSON.stringify([true, true, false]), JSON.stringify(gelesen))
@@ -807,6 +815,7 @@ async function saveKeepsHeader(page, label) {
   await page.getByRole('button', { name: 'Ordner wählen' }).first().click()
   await toLibrary(page, 15_000)
   await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  await seriesStands(page)
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()
   await loaded(page).first().waitFor({ timeout: 15_000 })
@@ -1313,6 +1322,7 @@ async function saveKeepsHeader(page, label) {
   await page.getByRole('radio', { name: /^Alle\s*1/ }).waitFor({ timeout: 15_000 })
   check('Formate: das Fremde (CB7) wird gezählt, .cbr und .pdf nicht', (await page.getByText('1 Datei (CB7, 7z) liest Sondra noch nicht.').count()) === 1)
   await page.getByRole('button', { name: /Rarbuch/ }).first().click()
+  await seriesStands(page)
   const rows = await page.locator('ol li > button:first-child').allTextContents()
   check('Formate: .cbr, .cbr (ein ZIP) und .pdf sind drei Kapitel', rows.length === 3, rows.join('|'))
   for (const [index, label] of [[0, '.cbr (RAR)'], [1, '.cbr, das ein ZIP ist'], [2, '.pdf']]) {
@@ -1335,6 +1345,7 @@ async function saveKeepsHeader(page, label) {
   await page.goto(`${BASE}#lesen`)
   await page.getByRole('button', { name: 'Ordner wählen' }).click()
   await page.getByRole('button', { name: /Halb/ }).first().click()
+  await seriesStands(page)
   await page.locator('ol li > button:first-child').first().click()
   await dialog(page).getByText('Das ist keine ZIP- oder CBZ-Datei.').waitFor({ timeout: 15_000 }).catch(() => undefined)
   const needPages = ['Vergrössern', 'Verkleinern', 'Bild', 'Seite merken']
@@ -1364,6 +1375,7 @@ async function saveKeepsHeader(page, label) {
   await page.goto(`${BASE}#lesen`)
   await toLibrary(page, 15_000)
   await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await seriesStands(page)
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '4 von 5' }).click()
   await page.keyboard.press('Escape')
@@ -1449,6 +1461,7 @@ async function saveKeepsHeader(page, label) {
   check('Lesen: danach ist der Ordner neu gelesen, die Bibliothek unverändert', (await page.getByText('Sucht nach neuen Kapiteln').count()) === 0 && (await page.getByRole('radio', { name: /^Alle\s*3/ }).count()) === 1)
 
   await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await seriesStands(page)
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()
   await loaded(page).first().waitFor({ timeout: 15_000 })
@@ -1648,6 +1661,7 @@ async function saveKeepsHeader(page, label) {
   check('Der geschlossene Leser bleibt zu: zurück in „Lesen“ steht die Serie, nicht der Leser', (await page.locator('[data-reader]').count()) === 0)
   await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
   await page.getByRole('button', { name: /Solo Leveling/ }).first().click()
+  await seriesStands(page)
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Aus der Galerie' }).click()
   const picker = page.locator('dialog[open]').filter({ hasText: 'Cover aus der Galerie' })
@@ -1668,6 +1682,7 @@ async function saveKeepsHeader(page, label) {
   await toLibrary(page, 15_000)
   await saveKeepsHeader(page, 'Schreibtisch')
   await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await seriesStands(page)
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   const editor = page.getByRole('dialog')
   // A cover from a file (a large picture: it is made small, and still well over the tables' page size).
@@ -1782,6 +1797,7 @@ async function saveKeepsHeader(page, label) {
     await page.goto(`${BASE}#lesen`)
     await toLibrary(page, 15_000)
     await page.getByRole('button', { name: /Berserk/ }).first().click()
+    await seriesStands(page)
     await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
     const editor = page.getByRole('dialog')
     await editor.getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '5 von 5' }).click()
@@ -1897,6 +1913,7 @@ async function saveKeepsHeader(page, label) {
   await toLibrary(page, 15_000)
   await page.waitForTimeout(2500)
   await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await seriesStands(page)
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   const editor = page.getByRole('dialog')
   await editor.locator('input[type=file][accept="image/*"]').setInputFiles({ name: 'eigen.png', mimeType: 'image/png', buffer: png(600, 900, [30, 90, 200]) })
@@ -1918,6 +1935,7 @@ async function saveKeepsHeader(page, label) {
   await toLibrary(page, 15_000)
   await page.waitForTimeout(2000)
   await page.getByRole('button', { name: /Berserk/ }).first().click()
+  await seriesStands(page)
   await page.locator('main').getByRole('button', { name: 'Bearbeiten', exact: true }).click()
   const stars = await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '2 von 5' }).getAttribute('aria-checked')
   const notes = await page.getByRole('dialog').getByPlaceholder('Wo es spannend wurde, wo Sie weiterlesen wollen …').inputValue()
@@ -1936,6 +1954,7 @@ async function saveKeepsHeader(page, label) {
   await toLibrary(page, 15_000)
   check('Archiv: ohne Archiviertes keine Pille „Archiv“', (await page.locator('[data-pill="archive"]').count()) === 0)
   await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  await seriesStands(page)
   await page.locator('main').getByRole('button', { name: 'Mehr', exact: true }).click()
   await page.getByRole('button', { name: 'Archivieren', exact: true }).click()
   await page.locator('[data-archived]').waitFor({ timeout: 5_000 })
@@ -1952,6 +1971,7 @@ async function saveKeepsHeader(page, label) {
   check('Archiv: nach dem Neuladen bleibt Berserk im Archiv', (await page.getByRole('radio', { name: /^Alle\s*2/ }).count()) === 1)
   await page.locator('[data-pill="archive"]').click()
   await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  await seriesStands(page)
   await page.locator('[data-archived]').getByRole('button', { name: 'Zurückholen' }).click()
   await page.locator('[data-archived]').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
   await page.locator('[role="tabpanel"]').getByRole('button', { name: 'Lesen', exact: true }).click()
@@ -1979,6 +1999,7 @@ async function saveKeepsHeader(page, label) {
     await page.goto(`${BASE}#lesen`)
     await toLibrary(page, 15_000)
     await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+    await seriesStands(page)
     await page.getByRole('button', { name: /^(Lesen: Kapitel|Weiterlesen)/ }).first().click()
     await dialog(page).waitFor()
   }
@@ -2035,6 +2056,7 @@ async function saveKeepsHeader(page, label) {
 
   // Page bookmarks: set bookmark with note on page 2, move on, verify series section, jump back, remove cleanly.
   await page.locator('main div.group', { hasText: 'Berserk' }).locator('button.rounded-card').first().click()
+  await seriesStands(page)
   check('Lesezeichen: ohne gemerkte Stellen kein Bereich „Lesezeichen“ auf der Serienseite', (await page.locator('[data-series-bookmarks]').count()) === 0)
   await page.getByRole('button', { name: 'Lesen: Kapitel 1' }).click()
   await dialog(page).waitFor()

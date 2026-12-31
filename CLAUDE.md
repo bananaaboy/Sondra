@@ -2247,9 +2247,12 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   und Spiegeln gehen mit), nach „Screenshots“ der Galerie mit Serie, Folge und Zeit im Namen; von der Karte
   aus auch als Cover. Ein Film aus dem Tresor hat den Knopf nicht. **Übergänge** (`lib/exits.ts`, `lib/travel.ts`,
   `Glide.tsx`, `Fold.tsx`; DESIGN.md, „Motion“): Menüs, Blätter und Leisten gehen, wie sie kamen — ein Beobachter für die
-  ganze Seite, kein Bauteil muss etwas wissen —, ein Cover wächst aus seiner Kachel in den Kopf der Serie und zurück,
+  ganze Seite, kein Bauteil muss etwas wissen; was er selbst
+  einsetzt und wegnimmt, muss er übersehen (`takeRecords`), sonst dreht er sich endlos und die Seite steht —, ein Cover wächst aus seiner Kachel in den Kopf der Serie und zurück,
   gefilterte Listen gleiten, Aufklappbares entfaltet sich, Balken laufen über `transform`. Beim Sperren ist alles sofort
-  weg. **Ein Szenario, das nach dem Schliessen nachsieht, wartet auf das Verschwinden:** der gehende Knoten steht noch
+  weg. Der Browser fotografiert vor einer Reise die alte Seite ab: höchstens 0,15 s lang (`PATIENCE`), dann wechselt sie
+  ohne Übergang, und ein Druck unterwegs beendet die Reise und landet, wo er hinzeigt (`watchPresses`). **Ein Szenario, das
+  eine Serie öffnet, wartet auf `[data-cover-box="head"]`,** bevor es liest. **Ein Szenario, das nach dem Schliessen nachsieht, wartet auf das Verschwinden:** der gehende Knoten steht noch
   rund 0,2 s da, ohne Kennung, Rolle und `data-…`. **Vibration ausprobieren** (`components/vibration/`, `lib/pit.ts`,
   `lib/wheel.ts`, `lib/rhythms.ts`): Kiste mit Formen (werfen, kippen, schütteln), Polster zum Platzen gegen die Zeit,
   Glücksrad, acht Pads mit Rhythmen und Aufnahme, darunter ein Streifen, der jeden Stoss aufzeichnet. `haptic(kind, power)`
