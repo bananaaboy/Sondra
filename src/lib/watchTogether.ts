@@ -97,6 +97,12 @@ export class Together {
   private holdsThere = false
   private blocked = false
   private loadingSince: number | null = null
+  /**
+   * The invited side's film has come to rest on the timeline. Until then its player opens the film as always — begins by
+   * itself, from the start —, and that is nobody's doing: taken for it, it threw both back to the beginning (1.3.18).
+   */
+  private arrived = false
+  private restful = 0
   private lastPing = -Infinity
   /** Came before the clocks were compared: its moment cannot be read yet. */
   private early: (TogetherMessage & { t: 'act' }) | null = null
@@ -111,6 +117,7 @@ export class Together {
   /** Asks for the other clock a few times; what the player shows here becomes the timeline if `lead`. */
   start(lead: boolean): void {
     this.lead = lead
+    this.arrived = lead
     for (let n = 0; n < 4; n += 1) this.ping()
     if (lead) this.set(this.player.playing(), this.player.time())
   }
@@ -169,6 +176,7 @@ export class Together {
     if (this.atEnd() && !playing) return
     const rate = this.player.rate()
     const jumped = Math.abs(time - this.expected()) > JUMP
+    if (!this.arrived && ((playing && !this.agreed.playing) || jumped)) return this.follow()
     if (this.holdsThere) {
       // Waiting for the other: this player stands still because of that. Only a jump is news.
       if (playing) this.player.pause()
@@ -259,6 +267,11 @@ export class Together {
     const now = this.clock()
     if (now - this.lastPing > 5000) this.ping()
     if (!this.agreed || this.blocked) return this.report()
+    if (!this.arrived) {
+      const there = this.player.ready() && this.player.playing() === this.agreed.playing && Math.abs(this.player.time() - this.expected(now)) < JUMP
+      this.restful = there ? this.restful + 1 : 0
+      this.arrived = this.restful > 1
+    }
     if (this.agreed.playing && !this.holdsThere && !this.atEnd()) {
       if (this.player.ready()) {
         this.loadingSince = null

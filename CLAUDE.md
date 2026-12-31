@@ -2254,6 +2254,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   `lib/wheel.ts`, `lib/rhythms.ts`): Kiste mit Formen (werfen, kippen, schütteln), Polster zum Platzen gegen die Zeit,
   Glücksrad, acht Pads mit Rhythmen und Aufnahme, darunter ein Streifen, der jeden Stoss aufzeichnet. `haptic(kind, power)`
   kennt dafür eine Stärke; eine App vor 1.3.18 macht daraus den üblichen Stoss, ein Browser einen längeren.
+  **„Gemeinsam schauen“:** solange der Film der eingeladenen Seite noch nicht auf der gemeinsamen Stelle ruht (`arrived` in
+  `lib/watchTogether.ts`), ist sein eigenes Losspielen niemandes Klick — vorher warf es beide an den Anfang, wenn es sich
+  mit einem Sprung kreuzte.
   **Sicherheit, noch einmal durchgesehen:** die Android-App öffnet von aussen nur Seiten von Sondra, nie eine ihrer
   inneren Adressen (`isPage` in `MainActivity`, `isInner` in `Bridge`; **eine neue Adresse unter `/__app/` antwortet mit
   `guarded()`** — nosniff, CSP-Sandbox — und nennt nie HTML oder SVG), und nimmt geteilte Dateien nur als `content:` aus

@@ -190,6 +190,37 @@ const acts = (list: TogetherMessage[]) => list.filter((m) => m.t === 'act').leng
   await run(p, 3)
   check('Beide drücken zugleich auf Abspielen: es läuft, im Takt', p.a.on && p.b.on && apart(p) < 0.12, apart(p).toFixed(3))
 }
+{
+  // 1.3.18: the film the invited side had to fetch opens there as every film does — it begins by itself, from the start.
+  const p = pair()
+  p.b.loaded = false
+  p.A.start(true)
+  p.B.start(false)
+  await run(p, 0.6)
+  p.b.loaded = true
+  p.b.click.play()
+  await run(p, 0.01)
+  p.a.click.jump(5)
+  await run(p, 2)
+  check('Der Film beginnt drüben von selbst: das ist niemandes Klick, und der Sprung hier gilt', !p.a.on && !p.b.on && p.a.t === 5 && apart(p) < 0.06, `${p.a.t} / ${p.b.t}`)
+  p.b.click.play()
+  await run(p, 1)
+  check('… danach zählt drüben jeder Klick', p.a.on && p.b.on && apart(p) < 0.12, apart(p).toFixed(3))
+}
+{
+  const p = pair()
+  p.a.t = 300
+  p.a.on = true
+  p.b.loaded = false
+  p.A.start(true)
+  p.B.start(false)
+  await run(p, 0.5)
+  p.b.t = 0
+  p.b.loaded = true
+  p.b.click.play()
+  await run(p, 2)
+  check('Läuft er hier schon, wirft das Öffnen drüben niemanden an den Anfang', p.a.t > 301 && p.a.on && p.b.on && apart(p) < 0.15, `${p.a.t.toFixed(2)} / ${p.b.t.toFixed(2)}`)
+}
 
 check('Von der Leitung: Unsinn wird nicht gelesen', [null, 1, {}, { t: 'act', time: 'x' }, { t: 'act', time: NaN, at: 1, rate: 1 }, { t: 'ping' }].every((m) => readTogether(m) === null))
 check('Ein Befehl: nur bekannte, Zahlen in Grenzen', JSON.stringify([readCommand({ do: 'volume', value: 9 }), readCommand({ do: 'seek', value: -4 }), readCommand({ do: 'löschen' }), readCommand({ do: 'seek' }), readCommand('toggle'), readCommand({ do: 'toggle', extra: 1 })]) === JSON.stringify([{ do: 'volume', value: 1 }, { do: 'seek', value: 0 }, null, null, null, { do: 'toggle' }]))
