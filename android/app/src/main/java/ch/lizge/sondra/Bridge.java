@@ -29,6 +29,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FilterInputStream;
@@ -524,6 +525,7 @@ final class Bridge {
             tell("opened");
             return;
         }
+        uris.removeIf((uri) -> !fromElsewhere(uri));
         if (uris.isEmpty()) return;
         // Taken now, so a second share does not repeat the first one.
         intent.setAction(Intent.ACTION_MAIN);
@@ -597,6 +599,10 @@ final class Bridge {
     WebResourceResponse intercept(WebResourceRequest request) {
         Uri url = request.getUrl();
         if (url == null || !MainActivity.isOwn(url) || url.getPath() == null) return null;
+        // Read by the page, never shown as one: what comes from elsewhere would act as Sondra.
+        if (request.isForMainFrame() && isInner(url)) {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", QuellenBridge.guarded(), new ByteArrayInputStream(new byte[0]));
+        }
         if (QuellenBridge.PAGE_PATH.equals(url.getPath())) return QuellenBridge.page(url);
         if (url.getPath().startsWith("/__app/quellen/")) return QuellenBridge.picture(url);
         if (url.getPath().startsWith(QuellenBridge.KEPT_PATH)) {
@@ -613,7 +619,7 @@ final class Bridge {
         String token = url.getPath().substring(OPENED_PATH.length());
         Uri uri = served.remove(token);
         String type = servedTypes.remove(token);
-        Map<String, String> headers = new HashMap<>();
+        Map<String, String> headers = QuellenBridge.guarded();
         headers.put("Cache-Control", "no-store");
         if (uri == null) {
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, null);
@@ -634,6 +640,17 @@ final class Bridge {
         } catch (FileNotFoundException | SecurityException e) {
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, null);
         }
+    }
+
+    /** Whether an address is one the app answers itself. */
+    static boolean isInner(Uri url) {
+        return url.getPath() != null && url.getPath().startsWith("/__app/");
+    }
+
+    /** Only files another app hands over: an address into Sondra's own folder is none of its business. */
+    private static boolean fromElsewhere(Uri uri) {
+        String owner = uri.getAuthority();
+        return "content".equals(uri.getScheme()) && owner != null && !owner.contains("ch.lizge.sondra");
     }
 
     static String quote(String text) {

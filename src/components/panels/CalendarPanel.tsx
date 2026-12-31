@@ -73,6 +73,7 @@ import { Button, Dialog, Field, Reveal, Select, TextInput } from '../ui/primitiv
 import { EmptyState, ToolHead } from '../PageHead'
 import { ShapeMark } from '../ShapeArt'
 import { driveLinked, useDrive } from '../../lib/googleDrive'
+import { webLink } from '../../lib/webLink'
 
 /** Ticks each half minute, so „heute“ moves on at midnight with the page open. */
 function useToday(): string {
@@ -907,7 +908,7 @@ function FeedEntryDialog({
       normalizeSeriesMatchKey(item.title) === (entry.seriesKey || normalizeSeriesMatchKey(entry.title)),
   )
   const subtitle = formatFeedEntrySubtitle(feed, entry)
-  const targetUrl = entry.url || entry.seriesUrl
+  const targetUrl = webLink(entry.url) ?? webLink(entry.seriesUrl)
 
   return (
     <Dialog open onClose={onClose} title={entry.title} size="md">

@@ -30,6 +30,12 @@ export function createComick({ getWindow, openExternal, log = () => undefined })
     return new Promise((resolve) => {
       // In memory only: nothing of this sign-in stays on the disk but what Sondra keeps itself.
       const ses = session.fromPartition(`sondra-comick-${Date.now()}`)
+      // A page of somebody else's: no camera, no microphone, no place, no notice, and nothing laid onto the disk. Without
+      // these Electron says yes to all of it.
+      ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+      ses.setPermissionCheckHandler(() => false)
+      ses.setDevicePermissionHandler(() => false)
+      ses.on('will-download', (event) => event.preventDefault())
       const parent = getWindow() ?? undefined
       const win = new BrowserWindow({
         parent,

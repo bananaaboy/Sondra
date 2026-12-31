@@ -28,6 +28,7 @@ import { Button, Dialog, Select, TextInput } from '../../ui/primitives'
 import { chapterText, ComickLibraryDialog } from './ComickLibrary'
 import { SeriesTracking } from './ComickTracking'
 import { TwinsLine } from './TwinsLine'
+import { openLink } from '../../../lib/webLink'
 
 const CoverSearchDialog = later(() => import('../../CoverSearch').then((module) => module.CoverSearchDialog))
 const TwinsDialog = later(() => import('./Twins').then((module) => module.TwinsDialog))
@@ -343,7 +344,7 @@ export function KeptTitle({ book, onBack, onConnect, onLibrary }: { book: QBook;
               Mit einer Quelle verbinden …
             </Button>
           ) : book.web ? (
-            <Button variant="quiet" onClick={() => window.open(book.web, '_blank', 'noopener')}>
+            <Button variant="quiet" onClick={() => openLink(book.web)}>
               Bei Comick ansehen
             </Button>
           ) : null
@@ -360,7 +361,7 @@ export function KeptTitle({ book, onBack, onConnect, onLibrary }: { book: QBook;
             </Button>
             <MoreMenu align="left">
               {connected ? <MenuItem onClick={() => setTracking(true)}>Tracking (Comick) …</MenuItem> : null}
-              {book.web && (inLibrary || onConnect) ? <MenuItem onClick={() => window.open(book.web, '_blank', 'noopener')}>Bei Comick ansehen</MenuItem> : null}
+              {book.web && (inLibrary || onConnect) ? <MenuItem onClick={() => openLink(book.web)}>Bei Comick ansehen</MenuItem> : null}
               <MenuItem onClick={() => (dropBooks([book]), onBack())}>Nicht mehr merken</MenuItem>
             </MoreMenu>
           </>

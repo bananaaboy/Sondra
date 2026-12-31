@@ -138,6 +138,7 @@ export async function searchAniListMedia(
 
   try {
     const res = await fetch(ANILIST_GRAPHQL, {
+      cache: 'no-store',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -258,6 +259,7 @@ export async function verifyAniListToken(
   `
   try {
     const res = await fetch(ANILIST_GRAPHQL, {
+      cache: 'no-store',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -324,6 +326,7 @@ export async function syncProgressToTrackers(entry: {
       }
     `
     const res = await fetch(ANILIST_GRAPHQL, {
+      cache: 'no-store',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -394,6 +397,7 @@ export async function fetchAniListCollection(): Promise<
   `
   try {
     const res = await fetch(ANILIST_GRAPHQL, {
+      cache: 'no-store',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

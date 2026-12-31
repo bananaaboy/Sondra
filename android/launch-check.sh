@@ -79,6 +79,12 @@ fi
 check "Link auf die Seite" "Adresse: https://sondra.lizge.ch/#abspielen" \
   -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://sondra.lizge.ch/#abspielen" "${main[@]}"
 
+# What the app answers itself is data for the page (1.3.18): a link from outside never opens it as one.
+check "Innere Adresse von aussen" "Von aussen nicht geöffnet" \
+  -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://sondra.lizge.ch/__app/quellen/bild?q=1" "${main[@]}"
+log="$(adb logcat -d)"
+if grep -q "Seite geladen: https://sondra.lizge.ch/__app/" <<< "$log"; then fail "Innere Adresse: sie wurde als Seite geladen"; fi
+
 # A share of a file the app cannot read: taken without a crash, the page gets told.
 check "Teilen" "Geteilt oder geöffnet: 1 Datei(en)" \
   -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM "content://media/external/video/media/999999" "${main[@]}"

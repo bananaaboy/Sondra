@@ -38,6 +38,8 @@ async function targetFor(claim, fresh = false) {
 
 /** Playlists are text and small; anything past this is not one. */
 const PLAYLIST_LIMIT = 8 * 1024 * 1024
+/** A film in pieces of two seconds has a few thousand; each one gets a seal of its own, so a list without end is refused. */
+const PLAYLIST_LINES = 60_000
 const PLAYLIST_TYPE = /^application\/(?:vnd\.apple\.mpegurl|x-mpegurl)/i
 
 /**
@@ -176,12 +178,12 @@ export default async function handler(request, response) {
           if (!full.ok || !full.body) throw new Error(`Playlist: HTTP ${full.status}`)
           playlist = full.body
         }
-        const text = await readUpTo(playlist, PLAYLIST_LIMIT)
-        if (!text) {
+        const text = (await readUpTo(playlist, PLAYLIST_LIMIT))?.toString('utf8')
+        if (!text || text.split('\n', PLAYLIST_LINES + 1).length > PLAYLIST_LINES) {
           response.status(502).json({ error: 'upstream', message: 'Die Playlist ist zu gross.' })
           return
         }
-        const rewritten = Buffer.from(rewritePlaylist(text.toString('utf8'), upstream.url || target.href, referer ? { ref: referer } : {}), 'utf8')
+        const rewritten = Buffer.from(rewritePlaylist(text, upstream.url || target.href, referer ? { ref: referer } : {}), 'utf8')
         response.status(200)
         response.setHeader('content-type', 'application/vnd.apple.mpegurl')
         response.setHeader('content-length', String(rewritten.byteLength))

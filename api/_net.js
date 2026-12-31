@@ -56,12 +56,11 @@ export function isPrivateIp(ip) {
       return true
     }
     if (g[0] === 0x64 && g[1] === 0xff9b) return g.slice(2, 6).every((n) => n === 0) ? isPrivateIp(v4Of(g[6], g[7])) : true // NAT64
+    // The internet's own addresses all begin with the bits 001; everything else is local, multicast or not given out (1.3.18).
+    if ((g[0] & 0xe000) !== 0x2000) return true
     if (g[0] === 0x2002) return isPrivateIp(v4Of(g[1], g[2])) // 6to4
-    if (g[0] === 0x2001 && g[1] === 0) return true // Teredo
-    if ((g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0) return true // link-local, site-local
-    if ((g[0] & 0xfe00) === 0xfc00) return true // unique local
-    if ((g[0] & 0xff00) === 0xff00) return true // multicast
-    if (g[0] === 0x100 || (g[0] === 0x2001 && g[1] === 0xdb8)) return true // discard, documentation
+    if (g[0] === 0x2001 && (g[1] < 0x200 || g[1] === 0xdb8)) return true // Teredo and other protocol assignments, documentation
+    if (g[0] === 0x3fff && g[1] < 0x1000) return true // documentation
     return false
   }
   return false

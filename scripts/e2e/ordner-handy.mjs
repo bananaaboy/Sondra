@@ -96,7 +96,12 @@ check('…wirklich nebeneinander', Math.abs(rowBox.y - buttonBox.y) < 20, `${Mat
 check('Sortierung und Art stehen nicht mehr davor', !(await page.getByLabel('Sortieren').isVisible()) && !(await page.getByRole('radio', { name: /^Video/ }).isVisible()))
 check('„Papierkorb“ bleibt in Sicht', await page.getByRole('button', { name: /^Papierkorb/ }).isVisible())
 const firstTile = await tile('Frieren S01E01').boundingBox()
-check('Die erste Datei beginnt in der oberen Hälfte des Schirms', firstTile.y < 430, `${Math.round(firstTile.y)} px`)
+// On a Festtag its garland hangs above and scrolls away with the page; the layout below is what is measured here.
+const garland = await page.evaluate(() => {
+  const band = document.querySelector('[data-festtag][data-fest-frieze]')
+  return band ? band.getBoundingClientRect().height + parseFloat(getComputedStyle(band).marginBottom) : 0
+})
+check('Die erste Datei beginnt in der oberen Hälfte des Schirms', firstTile.y - garland < 430, `${Math.round(firstTile.y)} px, davon Girlande ${Math.round(garland)}`)
 await page.screenshot({ path: `${OUT}ordner-handy-leiste.png` })
 await view.tap()
 const sheet = page.getByRole('dialog', { name: 'Ansicht und Ordner' })

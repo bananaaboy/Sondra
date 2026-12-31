@@ -270,6 +270,17 @@ object QuellenBridge {
             .put("openUrl", true)
     }
 
+    /** What every answer of the app under `/__app/` carries: it is data, whatever it says it is, and nothing in it runs. */
+    @JvmStatic
+    fun guarded(): MutableMap<String, String> = mutableMapOf(
+        "X-Content-Type-Options" to "nosniff",
+        "Content-Security-Policy" to "default-src 'none'; frame-ancestors 'none'; sandbox",
+    )
+
+    /** A picture stays one, whatever a site sent: anything else is passed on as a picture that cannot be drawn. */
+    private fun pictureType(bytes: ByteArray): String =
+        URLConnection.guessContentTypeFromStream(ByteArrayInputStream(bytes))?.takeIf { it.startsWith("image/") && !it.contains("svg") } ?: "image/jpeg"
+
     /**
      * A source's picture for the page, fetched with the source's client and
      * headers. Runs on the WebView's request thread; null for any other address.
@@ -286,8 +297,8 @@ object QuellenBridge {
                     source.client.newCall(GET(address, source.headers)).awaitSuccess().use { it.body.bytes() }
                 }
             }
-            val type = URLConnection.guessContentTypeFromStream(ByteArrayInputStream(bytes)) ?: "image/jpeg"
-            WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), ByteArrayInputStream(bytes))
+            val type = pictureType(bytes)
+            WebResourceResponse(type, null, 200, "OK", guarded() + ("Cache-Control" to "max-age=86400"), ByteArrayInputStream(bytes))
         } catch (e: Throwable) {
             missing()
         }
@@ -354,10 +365,10 @@ object QuellenBridge {
                 }
                 result ?: throw (last ?: IOException("page"))
             }
-            val type = URLConnection.guessContentTypeFromStream(ByteArrayInputStream(bytes)) ?: "image/jpeg"
-            WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(bytes))
+            val type = pictureType(bytes)
+            WebResourceResponse(type, null, 200, "OK", guarded() + ("Cache-Control" to "no-store"), ByteArrayInputStream(bytes))
         } catch (e: Throwable) {
-            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), ByteArrayInputStream((e.rootMessage).toByteArray()))
+            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", guarded(), ByteArrayInputStream((e.rootMessage).toByteArray()))
         }
     }
 
@@ -382,7 +393,7 @@ object QuellenBridge {
             val input = descriptor.createInputStream()
             val type = if (wanted.endsWith(".jpg")) "image/jpeg" else "application/zip"
             val match = range?.let { Regex("""bytes=(\d*)-(\d*)""").find(it) }
-            val headers = mutableMapOf("Accept-Ranges" to "bytes", "Cache-Control" to "no-store")
+            val headers = guarded().apply { putAll(mapOf("Accept-Ranges" to "bytes", "Cache-Control" to "no-store")) }
             if (match == null) {
                 headers["Content-Length"] = size.toString()
                 return WebResourceResponse(type, null, 200, "OK", headers, input)

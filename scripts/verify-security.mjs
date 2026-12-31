@@ -128,7 +128,7 @@ check('… und an Origin', isForeign({ headers: { origin: 'https://boese.example
 
 /* -- nothing leads into a private network ------------------------------------------------------------------ */
 {
-  for (const [ip, wanted] of [['127.0.0.1', true], ['10.1.2.3', true], ['192.168.1.1', true], ['169.254.169.254', true], ['100.100.1.1', true], ['8.8.8.8', false], ['::1', true], ['::ffff:192.168.1.1', true], ['::ffff:7f00:1', true], ['64:ff9b::7f00:1', true], ['64:ff9b::808:808', false], ['2002:c0a8:101::', true], ['fd12::1', true], ['fe80::1', true], ['::127.0.0.1', true], ['2a00:1450:4001:81b::200e', false], ['nichts:hier', false]]) {
+  for (const [ip, wanted] of [['127.0.0.1', true], ['10.1.2.3', true], ['192.168.1.1', true], ['169.254.169.254', true], ['100.100.1.1', true], ['8.8.8.8', false], ['::1', true], ['::ffff:192.168.1.1', true], ['::ffff:7f00:1', true], ['64:ff9b::7f00:1', true], ['64:ff9b::808:808', false], ['2002:c0a8:101::', true], ['fd12::1', true], ['fe80::1', true], ['::127.0.0.1', true], ['2a00:1450:4001:81b::200e', false], ['nichts:hier', false], ['::ffff:0:7f00:1', true], ['2001:10::1', true], ['2001:4860:4860::8888', false], ['3fff::1', true], ['4000::1', true], ['5f00::1', true]]) {
     check(`${ip} ist ${wanted ? 'privat' : 'öffentlich'}`, isPrivateIp(ip) === wanted)
   }
   for (const url of ['https://[64:ff9b::7f00:1]/', 'https://2130706433/', 'https://0x7f.1/', 'https://fritz.box/', 'https://nas.home.arpa/']) check(`${url} ist kein Ziel`, allowedTarget(url) === null)
@@ -175,6 +175,77 @@ check('… und an Origin', isForeign({ headers: { origin: 'https://boese.example
   const reach = await run(`globalThis.r='nichts'; import('x').catch((e)=>{globalThis.r=e.constructor.constructor('return typeof process')()}); return {p: typeof process, q: typeof require, f: typeof fetch, c: this.constructor.constructor('return typeof process')(), r: globalThis.r}`)
   check('… und kommt an nichts von Node', Object.values(reach).every((value) => value === 'undefined' || value === 'nichts'), JSON.stringify(reach))
   check('eine Endlosschleife endet', /abgebrochen/.test(String(await run('for(;;){}', 200))))
+}
+
+/* -- a playlist without end (1.3.18) ------------------------------------------------------------------------- */
+{
+  const ask = async (lines) => {
+    globalThis.fetch = async () => new Response(`#EXTM3U\n${'a\n'.repeat(lines)}`, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } })
+    const began = Date.now()
+    const answer = await native(`${base}/api/stream?t=${encodeURIComponent(sign('https://medien.beispiel.ch/x.m3u8', { isHls: true }))}`)
+    await answer.arrayBuffer()
+    globalThis.fetch = native
+    return { status: answer.status, ms: Date.now() - began }
+  }
+  const film = await ask(6_000)
+  check('eine Liste mit 6 000 Stücken geht', film.status === 200, JSON.stringify(film))
+  const endless = await ask(2_000_000)
+  check('eine mit zwei Millionen wird abgelehnt, bevor daran gerechnet wird', endless.status === 502 && endless.ms < 3_000, JSON.stringify(endless))
+}
+
+/* -- nothing readable is left in the system's temporary folder (1.3.18) --------------------------------------- */
+{
+  const { sweepLeftovers, workFolder } = await import('../desktop/leftovers.mjs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { spawnSync } = await import('node:child_process')
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'pruefung-'))
+  const before = process.env.TMPDIR
+  process.env.TMPDIR = own
+  const work = workFolder('ff')
+  fs.writeFileSync(path.join(work.folder, 'film.mkv'), 'film')
+  // A process that is over, one that still runs, and a folder from before with nobody's name.
+  const over = spawnSync(process.execPath, ['-e', '']).pid
+  const put = (name, days = 0) => {
+    const folder = path.join(own, name)
+    fs.mkdirSync(folder)
+    fs.writeFileSync(path.join(folder, 'film.mkv'), 'film')
+    if (days) fs.utimesSync(folder, new Date(Date.now() - days * 86_400_000), new Date(Date.now() - days * 86_400_000))
+    return folder
+  }
+  const crashed = put(`sondra-ff-${over}-abc123`)
+  const other = put(`sondra-webdav-${process.ppid}-abc123`)
+  const old = put('sondra-webdav-XyZ123', 2)
+  const fresh = put('sondra-ff-XyZ456')
+  const foreign = put('andere-app-1', 9)
+  check('was ein Absturz liegen liess, ist beim nächsten Start weg', sweepLeftovers() === 2 && !fs.existsSync(crashed) && !fs.existsSync(old))
+  check('… was noch gebraucht wird oder anderen gehört, bleibt', [work.folder, other, fresh, foreign].every((folder) => fs.existsSync(folder)))
+  work.drop()
+  check('… und der eigene Ordner geht mit seiner Arbeit', !fs.existsSync(work.folder))
+  const left = spawnSync(process.execPath, ['--input-type=module', '-e', `const { workFolder } = await import(${JSON.stringify(new URL('../desktop/leftovers.mjs', import.meta.url).href)}); console.log(workFolder('ff').folder); process.exit(0)`], { encoding: 'utf8', env: process.env })
+  check('… oder wenn Sondra endet', left.stdout.includes('sondra-ff-') && !fs.existsSync(left.stdout.trim()), left.stderr)
+  if (before === undefined) delete process.env.TMPDIR
+  else process.env.TMPDIR = before
+  fs.rmSync(own, { recursive: true, force: true })
+}
+
+/* -- what is not Sondra's own gets no rights and no page of Sondra's (1.3.18) ---------------------------------- */
+{
+  const comick = read('desktop/comick.mjs')
+  check('das Anmeldefenster für Comick bekommt weder Kamera noch Mikrofon noch Downloads', /setPermissionRequestHandler\(.*callback\(false\)/.test(comick) && /setPermissionCheckHandler\(\(\) => false\)/.test(comick) && /will-download/.test(comick))
+  const activity = read('android/app/src/main/java/ch/lizge/sondra/MainActivity.java')
+  const bridge = read('android/app/src/main/java/ch/lizge/sondra/Bridge.java')
+  const sources = read('android/app/src/main/kotlin/ch/lizge/sondra/quellen/QuellenBridge.kt')
+  check('Android: innere Adressen gehen nie als Seite auf', /isForMainFrame\(\) && isInner/.test(bridge) && (activity.match(/isPage\(/g) ?? []).length >= 6 && !/isOwn\((?:uri|data)\)\)? (?:return|webView)/.test(activity))
+  check('Android: jede Antwort der App ist als Daten gekennzeichnet', (sources.match(/guarded\(\)/g) ?? []).length >= 5)
+  // The browser writes an answer to its disk even without being told to: what says something about a person never is.
+  for (const name of ['comick', 'anilist', 'sequel', 'coverSources']) {
+    const code = read(`src/lib/${name}.ts`)
+    const asked = [...code.matchAll(/\bfetch\((?:url|URL_|ANILIST_GRAPHQL|pictureUrl)/g)]
+    check(`${name}: keine Antwort bleibt lesbar auf der Platte`, asked.length > 0 && asked.every((one) => code.slice(one.index, one.index + 420).includes("'no-store'")), `${asked.length} Anfragen`)
+  }
+  const { webLink } = await import('../src/lib/webLink.ts')
+  check('ein Link von anderswo ist eine Webseite oder keiner', ['javascript:alert(1)', 'data:text/html,x', 'file:///c:/x', 'https://a:b@c.ch/', '', null, 5].every((one) => webLink(one) === null) && webLink(' https://aniworld.to/anime/x ') === 'https://aniworld.to/anime/x')
 }
 
 /* -- the same protective headers on every host ------------------------------------------------------------- */

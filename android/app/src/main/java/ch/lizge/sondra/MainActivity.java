@@ -297,7 +297,7 @@ public class MainActivity extends ComponentActivity {
     /** The page's address for an intent: a link, a shortcut, else the start page. */
     private String addressFrom(Intent intent) {
         Uri data = intent != null ? intent.getData() : null;
-        if (data != null && "https".equals(data.getScheme()) && isOwn(data) && !fromSignIn(intent)) return data.toString();
+        if (data != null && isPage(data) && !fromSignIn(intent)) return data.toString();
         return getString(R.string.launchUrl);
     }
 
@@ -312,7 +312,8 @@ public class MainActivity extends ComponentActivity {
             bridge.signInReturned(data);
             return;
         }
-        if (data == null || !"https".equals(data.getScheme()) || !isOwn(data) || webView == null) return;
+        if (data != null && isOwn(data) && Bridge.isInner(data)) Log.i(TAG, "Von aussen nicht geöffnet");
+        if (data == null || !isPage(data) || webView == null) return;
         String url = data.toString();
         Log.i(TAG, "Adresse: " + url);
         Uri current = webView.getUrl() != null ? Uri.parse(webView.getUrl()) : null;
@@ -401,6 +402,14 @@ public class MainActivity extends ComponentActivity {
     static boolean isOwn(Uri uri) {
         String host = uri.getHost();
         return host != null && (host.equals(HOST) || host.equals("www." + HOST));
+    }
+
+    /**
+     * An address to show as a page (1.3.18). What the app answers itself (`/__app/…`: pictures and files for the page) is
+     * data and never one: a link from outside must not open it.
+     */
+    static boolean isPage(Uri uri) {
+        return "https".equals(uri.getScheme()) && isOwn(uri) && !Bridge.isInner(uri);
     }
 
     /** Hands an address to whatever opens it: the browser, a mail app, the Play Store. */
@@ -688,8 +697,8 @@ public class MainActivity extends ComponentActivity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            if ("https".equals(uri.getScheme()) && isOwn(uri)) return false;
-            openOutside(uri);
+            if (isPage(uri)) return false;
+            if (!Bridge.isInner(uri)) openOutside(uri);
             return true;
         }
 
@@ -727,7 +736,7 @@ public class MainActivity extends ComponentActivity {
             view.destroy();
             webView = null;
             createWebView();
-            webView.loadUrl(url != null && isOwn(Uri.parse(url)) ? url : getString(R.string.launchUrl));
+            webView.loadUrl(url != null && isPage(Uri.parse(url)) ? url : getString(R.string.launchUrl));
             return true;
         }
     }
@@ -808,8 +817,8 @@ public class MainActivity extends ComponentActivity {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
                     Uri uri = request.getUrl();
-                    if ("https".equals(uri.getScheme()) && isOwn(uri)) webView.loadUrl(uri.toString());
-                    else openOutside(uri);
+                    if (isPage(uri)) webView.loadUrl(uri.toString());
+                    else if (!Bridge.isInner(uri)) openOutside(uri);
                     w.destroy();
                     return true;
                 }

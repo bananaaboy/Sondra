@@ -117,7 +117,7 @@ async function ask(variables: { search: string } | { id: number }, signal?: Abor
   const query = `query (${by}) { Media(${where}, type: ANIME) { ${FIELDS} relations { edges { relationType(version: 2) node { type ${FIELDS} } } } } }`
   let response: Response
   try {
-    response = await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables }), signal })
+    response = await fetch(URL_, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables }), signal })
   } catch (error) {
     if (signal?.aborted) throw error
     throw new SequelOffline('offline')

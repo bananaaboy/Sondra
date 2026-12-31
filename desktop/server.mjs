@@ -24,6 +24,7 @@ import { harmlessType, wouldRun } from '../api/_gate.js'
 import { boundedFetch } from '../api/extractors.js'
 import { createJsonFile, createSealer } from './files.mjs'
 import { protect } from './headers.mjs'
+import { sweepLeftovers, workFolder } from './leftovers.mjs'
 import { isOwnRequest, namesThisServer } from './origin.mjs'
 import { PICTURE_PATH, sendPicture, turnedHere } from './pictures.mjs'
 import { findProgram } from './programs.mjs'
@@ -130,7 +131,7 @@ export const staysInside = (arg) =>
 async function runNativeFfmpeg(bin, payload) {
   const rawArgs = Array.isArray(payload.args) ? payload.args.map(String) : []
   if (!rawArgs.every(staysInside)) return { ok: false, code: -1, logs: ['Nicht erlaubt: eine Angabe führt aus dem Arbeitsordner hinaus.'] }
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sondra-ff-'))
+  const { folder: workDir, drop } = workFolder('ff')
   /** A name of the page's as a file in the work folder, or null when it leads out of it. */
   const inWork = (name) => {
     const full = path.resolve(workDir, '.' + path.posix.normalize('/' + String(name).replace(/\\/g, '/')))
@@ -200,9 +201,7 @@ async function runNativeFfmpeg(bin, payload) {
     }
     return { ok: true, files, logs, gpuEncoder: usedGpu }
   } finally {
-    try {
-      fs.rmSync(workDir, { recursive: true, force: true })
-    } catch {}
+    drop()
   }
 }
 
@@ -480,7 +479,21 @@ export async function startServer({ root, port, dataDir, onError, webdav = null,
   }
   const isOwn = (request) => isOwnRequest(request, ownPort())
 
-  const server = http.createServer(async (request, response) => {
+  // What a crash left in the system's temporary folder: never in the way of the start.
+  setTimeout(() => {
+    const gone = sweepLeftovers()
+    if (gone > 0) onError?.(`${gone} Arbeitsordner von früher entfernt`)
+  }, 5000).unref()
+
+  // An answer that fails ends that answer, never the server: an address nobody can read among them.
+  const server = http.createServer((request, response) => {
+    answer(request, response).catch((failure) => {
+      onError?.(`Anfrage gescheitert: ${failure?.message ?? failure}`)
+      if (!response.headersSent) response.statusCode = 400
+      response.end()
+    })
+  })
+  const answer = async (request, response) => {
     const safeUrl = (request.url ?? '/').replace(/^\/{2,}/, '/')
     const url = new URL(safeUrl, 'http://localhost')
     // A name that is not this server's (a website pointing its own name here): nothing at all.
@@ -639,11 +652,10 @@ export async function startServer({ root, port, dataDir, onError, webdav = null,
             response.status(409).json({ ok: false, error: 'webdav-not-configured' })
             return
           }
-          const tempDir = keepLocal ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'sondra-webdav-'))
+          const work = keepLocal ? null : workFolder('webdav')
+          const tempDir = work?.folder ?? null
           const finalDir = tempDir ?? (parts.length ? path.join(baseDir, ...parts) : baseDir)
-          const dropTemp = () => {
-            if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true })
-          }
+          const dropTemp = () => work?.drop()
           try {
             fs.mkdirSync(finalDir, { recursive: true })
           } catch (failure) {
@@ -857,7 +869,7 @@ export async function startServer({ root, port, dataDir, onError, webdav = null,
       response.end()
     })
     stream.pipe(response)
-  })
+  }
 
   // Node cuts a request that takes longer than five minutes to arrive. A
   // download sent on to a NAS arrives as fast as the NAS takes it (a film over a

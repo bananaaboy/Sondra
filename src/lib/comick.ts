@@ -230,7 +230,8 @@ export const comickRedirectUri = (): string => (appDoor() ? SITE_REDIRECT : type
 /** `fetch`, or the app's request to Comick where there is an app; the answer is a `Response` either way. */
 async function comickFetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Response> {
   const door = appDoor()
-  if (!door) return fetch(url, init)
+  // Never kept: the browser writes every answer to its disk, readable — here what somebody reads, title by title (1.3.18).
+  if (!door) return fetch(url, { ...init, cache: 'no-store' })
   const answer = (await door('fetch', { url, method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body })) as { status?: number; text?: string; error?: string } | null
   if (!answer || typeof answer.status !== 'number') throw new Error(answer?.error === 'network' ? 'keine Verbindung zu Comick' : 'keine Antwort der App')
   return new Response(answer.status === 204 || answer.status === 205 ? null : (answer.text ?? ''), { status: answer.status })
@@ -404,11 +405,16 @@ export async function connectComick(): Promise<boolean> {
 const PENDING_KEY = 'sondra:comick:anmeldung'
 let browserAttempt: Attempt | null = null
 
+/** How long a code may take to come back by hand. */
+const PENDING_MS = 30 * 60_000
+
+// In `localStorage`, which is sealed (`vault.ts`); until 1.3.17 in `sessionStorage`, which the browser lays readable on its disk.
 function rememberAttempt(attempt: Attempt | null) {
   browserAttempt = attempt
   try {
-    if (attempt) sessionStorage.setItem(PENDING_KEY, JSON.stringify(attempt))
-    else sessionStorage.removeItem(PENDING_KEY)
+    sessionStorage.removeItem(PENDING_KEY)
+    if (attempt) localStorage.setItem(PENDING_KEY, JSON.stringify({ ...attempt, at: Date.now() }))
+    else localStorage.removeItem(PENDING_KEY)
   } catch {
     // Kept in memory only.
   }
@@ -416,8 +422,9 @@ function rememberAttempt(attempt: Attempt | null) {
 function recallAttempt(): Attempt | null {
   if (browserAttempt) return browserAttempt
   try {
-    const stored = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null') as Attempt | null
-    if (stored?.verifier && stored.stateId) browserAttempt = stored
+    const stored = JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null') as (Attempt & { at?: number }) | null
+    if (stored?.verifier && stored.stateId && Date.now() - (stored.at ?? 0) < PENDING_MS) browserAttempt = stored
+    else if (stored) localStorage.removeItem(PENDING_KEY)
   } catch {
     // Nothing kept.
   }

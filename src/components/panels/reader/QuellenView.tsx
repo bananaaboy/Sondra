@@ -93,6 +93,7 @@ import {
   type SearchRow,
   type SourceGroup,
 } from '../../../lib/quellenLibrary'
+import { openLink, webLink } from '../../../lib/webLink'
 
 type Screen =
   | { at: 'home' }
@@ -952,7 +953,7 @@ function AddStore({ onAdded, first = false }: { onAdded: () => Promise<void> | v
             {found.store.website ? (
               <>
                 {' · '}
-                <a href={found.store.website} target="_blank" rel="noreferrer" className="underline decoration-rule hover:decoration-ink">
+                <a href={webLink(found.store.website) ?? undefined} target="_blank" rel="noreferrer" className="underline decoration-rule hover:decoration-ink">
                   {found.store.website.replace(/^https?:\/\//, '')}
                 </a>
               </>
@@ -1927,7 +1928,7 @@ function MangaPage({
             {dir && chapters?.some(deletable) ? <MenuItem onClick={() => setDeleting(chapters.filter(deletable))}>Geladene löschen … ({chapters.filter(deletable).length})</MenuItem> : null}
             {dir ? <MenuItem onClick={() => void checkAll()}>Stand prüfen (Handy und Drive)</MenuItem> : null}
             {details.web ? (
-              <MenuItem onClick={() => window.open(details.web ?? '', '_blank', 'noopener')}>Im Browser öffnen</MenuItem>
+              <MenuItem onClick={() => openLink(details.web)}>Im Browser öffnen</MenuItem>
             ) : null}
           </MoreMenu>
         </div>
