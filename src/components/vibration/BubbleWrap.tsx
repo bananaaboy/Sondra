@@ -127,6 +127,7 @@ export function BubbleWrap({ feel, done, burst, onSaid }: { feel: (power: number
             type="button"
             data-bubble={index}
             data-popped={gone || undefined}
+            aria-disabled={gone || undefined}
             tabIndex={index === focus ? 0 : -1}
             aria-label={`Blase ${index + 1}${gone ? ', geplatzt' : ''}`}
             onFocus={() => setFocus(index)}
