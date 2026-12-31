@@ -26,6 +26,7 @@
 
 import { create } from 'zustand'
 
+import { readNames } from './bookList'
 import { getLesen, onLesenChange, setLesen } from './lesenStore'
 import { certainNumber, chapterKey, currentStandPrefix, isFinished, markChapters, progressOf, readStands, standKey, trackedNumber, type ReadStand, type Series, readRemovedStands, saveStands, isBook } from './manga'
 import { prefsOf, setSeriesPrefs, statusFor, type ReadStatus, type SeriesKind, type SeriesPrefs, useSeriesPrefs, reloadSeriesPrefs } from './mangaSeries'
@@ -613,6 +614,8 @@ export interface ComickTitle {
   upTo: number
   /** Stars, 0 for none. */
   stars: number
+  /** Other names, where Comick names any. */
+  also?: string[]
 }
 
 const httpsOnly = (value: unknown): string | null => {
@@ -634,6 +637,7 @@ function readTitle(raw: unknown): ComickTitle | null {
   const title = typeof item.title === 'string' ? item.title : inner.title
   if (typeof hid !== 'string' || !hid || typeof title !== 'string' || !title.trim()) return null
   const web = httpsOnly(item.url ?? inner.url)
+  const also = [item, inner].flatMap((box) => [box.alt_titles, box.md_titles, box.titles, box.aliases].flatMap(readNames)).filter((name) => name !== title)
   return {
     hid,
     title: title.trim(),
@@ -642,6 +646,7 @@ function readTitle(raw: unknown): ComickTitle | null {
     state: STATE_OF[Number(item.status)] ?? null,
     upTo: remoteNumber(item as ComickEntry),
     stars: starsOf(typeof item.rating === 'number' ? item.rating : Number(item.rating) || 0),
+    ...(also.length > 0 ? { also: readNames(also) } : {}),
   }
 }
 
@@ -750,12 +755,14 @@ export async function fetchComickLibrary(onProgress?: (titles: number) => void, 
 /**
  * Titles copied from the library are linked to it, all in one write: how far Comick has them and how they stand there
  * is by definition known there, so nothing of it is sent back. A title linked to another one here keeps its link.
+ * `as`: the name Sondra has it under already, where that is another one.
  */
-export function linkCopied(titles: Pick<ComickTitle, 'hid' | 'title' | 'upTo'>[]): void {
+export function linkCopied(titles: (Pick<ComickTitle, 'hid' | 'title' | 'upTo'> & { as?: string })[]): void {
   const links = { ...state().links }
   const now = Date.now()
   for (const one of titles) {
-    const key = linkKey(one.title)
+    const name = one.as ?? one.title
+    const key = linkKey(name)
     const have = links[key]
     if (have?.hid && have.hid !== one.hid) continue
     links[key] = {
@@ -763,7 +770,7 @@ export function linkCopied(titles: Pick<ComickTitle, 'hid' | 'title' | 'upTo'>[]
       hid: one.hid,
       title: one.title,
       ...(one.upTo > 0 || have?.reported !== undefined ? { reported: Math.max(have?.reported ?? 0, one.upTo) } : {}),
-      meta: metaMark(prefsOf(one.title)),
+      meta: metaMark(prefsOf(name)),
       metaAt: now,
     }
   }

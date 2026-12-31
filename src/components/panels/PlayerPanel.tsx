@@ -19,7 +19,7 @@
  */
 
 import { getLanguageOrder } from '../../lib/languages'
-import { merkView, useMerkView } from '../../lib/profiles'
+import { useMerkView } from '../../lib/profiles'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 
 import { useIngestFiles } from '../../hooks/useIngest'
@@ -94,7 +94,8 @@ import { decodeHead, findIntro, keepIntro, keptIntro, learnIntro, printTag, type
 import { EqualizerDrawer } from '../player/EqualizerDrawer'
 import { SettingsMenu, type ListeningState, type Page as MenuPage, type Quality, type QualityState, type TrackState } from '../player/SettingsMenu'
 import { MerklisteTick } from '../player/MerklisteTick'
-import { ArrowRight, Button, Dialog, Select } from '../ui/primitives'
+import { usePlayerShot } from '../player/PlayerShot'
+import { ArrowRight, Button } from '../ui/primitives'
 import { ToolHead, Feature, Features } from '../PageHead'
 import { DropArt, DropField } from '../FileDrop'
 import { syncShared, useShared } from '../../lib/driveShared'
@@ -250,6 +251,7 @@ function Control({
   active,
   disabled,
   wideOnly = false,
+  room = '',
   toggle,
   eqToggle,
   children,
@@ -259,6 +261,8 @@ function Control({
   active?: boolean
   disabled?: boolean
   wideOnly?: boolean
+  /** Steps aside where the bar is too narrow for all; what it does is in the settings menu too. */
+  room?: string
   toggle?: string
   eqToggle?: string
   children: ReactNode
@@ -274,7 +278,7 @@ function Control({
       data-own-focus
       data-settings-toggle={toggle}
       data-eq-toggle={eqToggle}
-      className={`press ${wideOnly ? 'hidden sm:grid' : 'grid'} relative h-[40px] w-[40px] shrink-0 place-items-center rounded-pill text-white outline-none transition-colors duration-[var(--dur-fast)] hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white disabled:opacity-35 disabled:hover:bg-transparent`}
+      className={`press ${wideOnly ? 'hidden sm:grid' : 'grid'} ${room} relative h-[40px] w-[40px] shrink-0 @max-[360px]:w-[36px] place-items-center rounded-pill text-white outline-none transition-colors duration-[var(--dur-fast)] hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white disabled:opacity-35 disabled:hover:bg-transparent`}
     >
       {children}
       {active ? <span className="absolute bottom-[5px] h-[3px] w-[14px] rounded-pill bg-stage-accent" aria-hidden /> : null}
@@ -599,6 +603,9 @@ interface Version {
   totalDuration?: number
 }
 
+/** The person's own picture: the same on the stage and in a picture taken from it. */
+const pictureFilterOf = (settings: PlayerSettings) => `brightness(${settings.brightness}) contrast(${settings.contrast}) saturate(${settings.saturation})`
+
 type Spec = Pick<Version, 'reason' | 'remedy' | 'height' | 'audioIndex'>
 
 let nextId = 0
@@ -607,66 +614,6 @@ const newId = () => `p${Date.now().toString(36)}${(nextId++).toString(36)}`
 /* -------------------------------------------------------------------------- */
 /* The panel                                                                   */
 /* -------------------------------------------------------------------------- */
-
-function CoverPickerModal(props: { image: string; onClose: () => void }) {
-  const { hidden } = useVault()
-  if (!hidden) return <CoverPicker {...props} />
-  return (
-    <Dialog open onClose={props.onClose} title="Standbild als Cover einer Serie" size="md">
-      <Locked what="„Serien“" />
-    </Dialog>
-  )
-}
-function CoverPicker({ image, onClose }: { image: string; onClose: () => void }) {
-  const list = merkView()
-  const [selectedId, setSelectedId] = useState<string>(() => list[0]?.id ?? '')
-  const [saved, setSaved] = useState(false)
-
-  const handleSave = () => {
-    if (!selectedId) return
-    updateMerkItem(selectedId, { cover: image, coverFrame: undefined })
-    setSaved(true)
-    setTimeout(() => {
-      onClose()
-    }, 1000)
-  }
-
-  return (
-    <Dialog open onClose={onClose} title="Standbild als Cover einer Serie" size="md">
-      <div className="flex flex-col gap-[14px]">
-        <div className="flex justify-center overflow-hidden rounded-card bg-panel-mid p-[4px]">
-          <img src={image} alt="Vorschau" className="max-h-[180px] w-auto rounded object-contain" />
-        </div>
-        {list.length === 0 ? (
-          <p className="py-[8px] text-center text-small text-muted">
-            Sie haben noch keine Serien.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-[6px]">
-            <label className="text-small font-semibold text-ink">Serie auswählen:</label>
-            <Select value={selectedId} onChange={(e) => setSelectedId(e.target.value)} className="w-full font-sans">
-              {list.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
-        <div className="mt-[12px] flex items-center justify-between">
-          <Button type="button" size="sm" variant="quiet" onClick={onClose}>
-            Abbrechen
-          </Button>
-          {list.length > 0 ? (
-            <Button type="button" size="sm" onClick={handleSave} disabled={saved}>
-              {saved ? 'Gespeichert!' : 'Als Cover festlegen'}
-            </Button>
-          ) : null}
-        </div>
-      </div>
-    </Dialog>
-  )
-}
 
 export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {}) {
   // Locked (1.3.10), the player goes on as behind another tool: what runs runs on, without a name.
@@ -753,7 +700,6 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
   const [remaining, setRemaining] = useState(false)
   const [loopA, setLoopA] = useState<number | null>(null)
   const [loopB, setLoopB] = useState<number | null>(null)
-  const [coverPickerImage, setCoverPickerImage] = useState<string | null>(null)
   const [pinned, setPinned] = useState(false)
 
   const toggleAlwaysOnTop = async () => {
@@ -762,20 +708,6 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
       const res = await APP_BRIDGE.setAlwaysOnTop(next)
       setPinned(res)
     }
-  }
-
-  const captureCurrentFrame = () => {
-    const node = video()
-    if (!node || node.videoWidth === 0 || node.videoHeight === 0) return
-    const canvas = document.createElement('canvas')
-    const scale = Math.min(1, 720 / Math.max(node.videoWidth, node.videoHeight))
-    canvas.width = Math.round(node.videoWidth * scale)
-    canvas.height = Math.round(node.videoHeight * scale)
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.drawImage(node, 0, 0, canvas.width, canvas.height)
-    const dataUrl = canvas.toDataURL('image/webp', 0.9)
-    setCoverPickerImage(dataUrl.startsWith('data:image/webp') ? dataUrl : canvas.toDataURL('image/jpeg', 0.9))
   }
 
   useEffect(() => {
@@ -1720,7 +1652,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !current) return
 
     const artwork: MediaImage[] = []
-    const coverSrc = shut ? null : series?.item.cover || coverPickerImage
+    const coverSrc = shut ? null : series?.item.cover
     if (coverSrc) {
       artwork.push({ src: coverSrc, sizes: '512x512', type: 'image/webp' })
     }
@@ -1760,7 +1692,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
         try { navigator.mediaSession.setActionHandler(action, null) } catch {}
       })
     }
-  }, [current?.id, current?.name, series, series?.item.cover, coverPickerImage, index, items.length, shut])
+  }, [current?.id, current?.name, series, series?.item.cover, index, items.length, shut])
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return
@@ -2112,6 +2044,21 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
     return () => observer.disconnect()
   }, [hasCurrent])
   const menuBelow = !immersive && frameHeight > 0 && frameHeight < 400
+  /** Pictures from the film, into the gallery. What lies in the safe stays there: no picture leaves it either. */
+  const canShoot = isVideo && current?.remote?.kind !== 'safe' && !shut
+  const shot = usePlayerShot({
+    video,
+    stage: stageRef,
+    look: { filter: pictureFilterOf(settings), mirrored: settings.mirror, fit: settings.fit },
+    about: () => {
+      const at = clock(realTime())
+      const file = current ? current.name.replace(/\.[^.]+$/, '') : 'Film'
+      if (!series) return { name: `${file} - ${at.replace(/:/g, '.')}`, from: `${file} · ${at}` }
+      const { item, season, episode } = series
+      return { name: `${item.title} - ${season === 0 ? `Film ${episode}` : `S${season}E${episode}`} - ${at.replace(/:/g, '.')}`, from: `${item.title} · ${season === 0 ? `Film ${episode}` : `Staffel ${season}, Folge ${episode}`} · ${at}` }
+    },
+    below: menuBelow,
+  })
 
   // Smart Prefetch: once playback reaches 75%, resolve the next episode in the background.
   useEffect(() => {
@@ -2300,7 +2247,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
 
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined)
   keys.current = (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || !current || menuOpen) return
+    if (event.metaKey || event.ctrlKey || event.altKey || !current || menuOpen || shot.cropping) return
     const target = event.target as HTMLElement | null
     if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return
     if (target?.getAttribute('role') === 'tab' || target?.getAttribute('role') === 'slider') return
@@ -2323,6 +2270,8 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
     else if ((key === 'w' || key === 'W') && isVideo) setFill((value) => !value)
     else if ((key === 't' || key === 'T') && isVideo) setTheater((value) => !value)
     else if ((key === 'c' || key === 'C') && current.subtitles.length > 0) setCaptions((value) => (value >= 0 ? -1 : 0))
+    else if (key === 'g' && canShoot) shot.take()
+    else if (key === 'G' && canShoot) shot.crop()
     else if (key === 'n' || key === 'N') goTo(1)
     else if (key === 's' || key === 'S') skipOpening()
     else if (key === 'p' || key === 'P') goTo(-1)
@@ -2764,7 +2713,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
   const captionLabels = current.subtitles.map((track) => track.label)
   /** The lyrics of a song, while they are on. */
   const sung = current.kind === 'audio' && current.subtitles[captions]?.lines.length ? current.subtitles[captions] : null
-  const pictureFilter = `brightness(${settings.brightness}) contrast(${settings.contrast}) saturate(${settings.saturation})`
+  const pictureFilter = pictureFilterOf(settings)
   const title = current.name.replace(/\.[^.]+$/, '')
   const extension = /\.([a-z0-9]{2,5})$/i.exec(current.name)?.[1]?.toUpperCase() ?? null
   const meta = [
@@ -2847,6 +2796,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
       }}
       zoom={zoomer.zoom.scale}
       onZoom={(direction) => (direction === 0 ? zoomer.reset() : zoomer.step(direction))}
+      onShot={canShoot ? (part) => (setMenuOpen(false), part ? shot.crop() : shot.take()) : undefined}
       page={menuPage}
       onClose={() => setMenuOpen(false)}
     />
@@ -3641,7 +3591,8 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
                 isVideo={isVideo}
                 onSeek={seek}
               />
-              <div data-player-controls className="flex items-center gap-[2px]">
+              <div className="@container">
+              <div data-player-controls className="flex items-center gap-[2px] @max-[360px]:gap-0">
                 <Control label="Vorheriges (P)" onClick={() => goTo(-1)} disabled={index <= 0} wideOnly>
                   <PrevIcon />
                 </Control>
@@ -3742,6 +3693,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
                         : 'Liedtext laden oder erkennen'
                   }
                   active={captions >= 0 && current.subtitles.length > 0}
+                  room="@max-[290px]:hidden"
                   onClick={() => {
                     if (current.subtitles.length) setCaptions((value) => (value >= 0 ? -1 : 0))
                     else if (isVideo) subtitlePickRef.current?.click()
@@ -3753,6 +3705,11 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
                 >
                   <CaptionIcon />
                 </Control>
+                {canShoot ? (
+                  <Control label="Bild aufnehmen (G)" onClick={shot.take} room="@max-[330px]:hidden">
+                    <CameraIcon />
+                  </Control>
+                ) : null}
                 <Control
                   wideOnly
                   label={eqDrawerOpen ? 'Equalizer schliessen' : 'Equalizer (5-Band)'}
@@ -3790,11 +3747,6 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
                     <GearIcon />
                   </span>
                 </Control>
-                {isVideo ? (
-                  <Control label="Standbild als Cover" onClick={captureCurrentFrame} wideOnly>
-                    <CameraIcon />
-                  </Control>
-                ) : null}
                 {isVideo && canPip ? (
                   <Control label="Bild im Bild" onClick={togglePip} wideOnly>
                     <PipIcon />
@@ -3826,14 +3778,18 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
                   </Control>
                 ) : null}
               </div>
+              </div>
             </div>
 
+            {canShoot ? shot.layer : null}
+            {canShoot && !menuBelow && !menuOpen && !eqDrawerOpen ? shot.card : null}
             {eqDrawerOpen && !menuBelow ? equalizerDrawer : null}
             {menuOpen && !menuBelow ? settingsMenu : null}
           </div>
 
           {/* A frame too low for the menu — a phone, a sound file — opens it
               underneath instead of squeezing it between title and controls. */}
+          {canShoot && menuBelow ? shot.card : null}
           {eqDrawerOpen && menuBelow ? equalizerDrawer : null}
           {menuOpen && menuBelow ? settingsMenu : null}
 
@@ -3897,7 +3853,6 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
 
       {!sideBySide ? playlist : null}
       {sessionRow}
-      {coverPickerImage ? <CoverPickerModal image={coverPickerImage} onClose={() => setCoverPickerImage(null)} /> : null}
     </div>
     </>
   )

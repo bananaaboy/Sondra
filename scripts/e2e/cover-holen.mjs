@@ -228,7 +228,7 @@ check('Vier gewählt, eine hat schon ein Cover: drei zu holen, und das wird gesa
 await page.screenshot({ path: `${OUT}cover-holen.png` })
 await run.locator('[data-cover-run-start]').click()
 await run.getByRole('button', { name: 'Fertig' }).waitFor({ timeout: 25_000 })
-check('Geholt: zwei mit Cover, eine ohne Treffer, eine behielt ihres', /3 von 3 · 2 mit Cover · 1 ohne Treffer · 1 behielt ihr eigenes/.test(await run.locator('[data-cover-run-state]').innerText()), await run.locator('[data-cover-run-state]').innerText())
+check('Geholt: zwei mit Cover, eine ohne Treffer, eine behielt ihres', /3 von 3 · 2 mit Cover · 1 ohne Treffer · 1 behielt ihres/.test(await run.locator('[data-cover-run-state]').innerText()), await run.locator('[data-cover-run-state]').innerText())
 {
   const prefs = await read(page, 'sondra:lesen:serien')
   check('… nur der Titel mit genau demselben Namen („Berserk“, nicht „Berserk of Gluttony“)', prefs.berserk?.cover === cover('berserk') && prefs.dorohedoro?.cover === cover('doro') && !prefs['selbst gescannt']?.cover && prefs['solo leveling']?.cover === cover('solo'), JSON.stringify(prefs))
@@ -252,7 +252,7 @@ await tile('Frieren').waitFor()
 await panel.getByRole('button', { name: 'Mehr', exact: true }).click()
 await page.getByRole('button', { name: 'Cover holen …' }).click()
 await run.waitFor()
-check('Serien: AniList steht bereit, gefragt ist noch nichts', (await run.locator('[data-cover-source="anilist"]').getAttribute('aria-pressed')) === 'true' && anilist.length === 0)
+check('Serien: AniList steht bereit, gefragt ist noch nichts', (await run.locator('[data-cover-source="anilist"]').getAttribute('aria-checked')) === 'true' && anilist.length === 0)
 await run.locator('[data-cover-run-start]').click()
 await run.getByRole('button', { name: 'Fertig' }).waitFor({ timeout: 40_000 })
 {

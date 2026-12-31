@@ -18,7 +18,7 @@ import { later } from '../../../lib/later'
 import { BULK_GLYPHS, BulkDock, countOf, Pickable, PickButton, askAction, starsAction, stateAction, tagAction, useBulkPick, type BulkAction, type BulkDone } from '../../BulkEdit'
 import { CoverImage } from '../../CoverImage'
 import { ChoiceRow } from '../../editor/EditorShell'
-import { HeadNote, MenuItem, MenuPart, MoreMenu, Rating, RatingBadge, SeriesHead, StatePills, useGrowingRows } from '../../MerkParts'
+import { HeadNote, MenuItem, MenuPart, MoreMenu, NamePoster, Rating, RatingBadge, SeriesHead, StatePills, useGrowingRows } from '../../MerkParts'
 import { EmptyState, PageHead } from '../../PageHead'
 import { useProfileAction } from '../../Profiles'
 import { PAGE_GLYPHS, ShapeArt, stateShape } from '../../ShapeArt'
@@ -26,8 +26,10 @@ import { lockAction } from '../../VaultGate'
 import { Button, Dialog, Select, TextInput } from '../../ui/primitives'
 import { chapterText, ComickLibraryDialog } from './ComickLibrary'
 import { SeriesTracking } from './ComickTracking'
+import { TwinsLine } from './TwinsLine'
 
 const CoverSearchDialog = later(() => import('../../CoverSearch').then((module) => module.CoverSearchDialog))
+const TwinsDialog = later(() => import('./Twins').then((module) => module.TwinsDialog))
 const CoverRunDialog = later(() => import('../../CoverSearch').then((module) => module.CoverRunDialog))
 
 /** The series' own cover when one was set in „Lesen“, else the picture it was kept with, else the name. */
@@ -47,10 +49,24 @@ export function BookCover({ book, className = 'aspect-[2/3]', children }: { book
       ) : turned && !failed.includes(turned) ? (
         <img src={turned} alt="" loading="lazy" decoding="async" onError={() => gone(turned)} className="size-full object-cover" />
       ) : (
-        <span className="absolute inset-0 flex items-center justify-center p-[10px] text-center text-small text-prose">{book.title}</span>
+        <NamePoster title={book.title} />
       )}
       {children}
     </span>
+  )
+}
+
+/** „Cover suchen …“ for a kept title: what is picked is its cover everywhere, its source's own picture if that was picked. */
+export function BookCoverSearch({ book, onClose }: { book: QBook; onClose: () => void }) {
+  const prefs = useSeriesPrefs((state) => state.map[seriesKey(book.title)]) ?? {}
+  return (
+    <CoverSearchDialog
+      subject={{ of: 'lesen', title: book.title, name: prefs.name, kind: prefs.kind }}
+      current={prefs.cover ?? book.thumbnail ?? undefined}
+      format="poster"
+      onClose={onClose}
+      onPick={(cover) => setSeriesPrefs(book.title, { cover: cover === book.thumbnail ? undefined : cover, coverFrame: undefined })}
+    />
   )
 }
 
@@ -130,6 +146,7 @@ export function KeptShelf({ onOpen, onConnect, runs, aside, empty }: ShelfHands 
   const tags = [...new Set(visible.flatMap((book) => prefsOf(book).tags ?? []))].sort((a, b) => a.localeCompare(b, 'de'))
   const [covering, setCovering] = useState<CoverJob[] | null>(null)
   const [news, setNews] = useState<BulkDone | null>(null)
+  const [cleaning, setCleaning] = useState(false)
 
   const change = (patch: (prefs: SeriesPrefs) => Partial<SeriesPrefs> | null, said: (count: string) => string, comick = false): BulkDone => {
     const back = new Map<string, Partial<SeriesPrefs>>()
@@ -206,6 +223,7 @@ export function KeptShelf({ onOpen, onConnect, runs, aside, empty }: ShelfHands 
         empty
       ) : (
         <>
+          <TwinsLine onOpen={() => setCleaning(true)} />
           {visible.length > 5 ? (
             <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] text-small">
               <StatePills<ReadStatus | 'all'>
@@ -233,6 +251,7 @@ export function KeptShelf({ onOpen, onConnect, runs, aside, empty }: ShelfHands 
                       </MenuItem>
                     </>
                   ) : null}
+                  <MenuItem onClick={() => setCleaning(true)}>Doppelte suchen …</MenuItem>
                 </MoreMenu>
                 <PickButton pick={pick} />
               </div>
@@ -270,6 +289,7 @@ export function KeptShelf({ onOpen, onConnect, runs, aside, empty }: ShelfHands 
       )}
       <BulkDock pick={pick} total={list.length} label="Ausgewählte Titel" actions={actions} news={news} />
       {covering ? <CoverRunDialog of="lesen" jobs={covering} onClose={() => setCovering(null)} onDone={setNews} /> : null}
+      {cleaning ? <TwinsDialog onClose={() => setCleaning(false)} /> : null}
     </section>
   )
 }
@@ -365,13 +385,7 @@ export function KeptTitle({ book, onBack, onConnect, onLibrary }: { book: QBook;
         </div>
       </div>
       {looking ? (
-        <CoverSearchDialog
-          subject={{ of: 'lesen', title: book.title, name: prefs.name, kind: prefs.kind }}
-          current={prefs.cover ?? book.thumbnail ?? undefined}
-          format="poster"
-          onClose={() => setLooking(false)}
-          onPick={(cover) => setSeriesPrefs(book.title, { cover: cover === book.thumbnail ? undefined : cover, coverFrame: undefined })}
-        />
+        <BookCoverSearch book={book} onClose={() => setLooking(false)} />
       ) : null}
       <Dialog open={tracking} onClose={() => setTracking(false)} title="Tracking" size="md">
         {tracking ? <SeriesTracking series={{ id: book.url, title: book.title, source: book.sourceName, dir: '', chapters: [], cover: null }} /> : null}

@@ -9,22 +9,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { comickConnected, comickProblem, fetchComickLibrary, useComick, type ComickTitle } from '../../../lib/comick'
-import { compareTitles, connectBooks, copyTitles, type ConnectRun, type CopyRow } from '../../../lib/comickCopy'
+import { chosenAtFirst, compareTitles, connectBooks, copyTitles, type ConnectRun, type CopyRow } from '../../../lib/comickCopy'
 import { READ_STATUS_OPTIONS } from '../../../lib/mangaSeries'
 import { useBooks, type QBook } from '../../../lib/quellenLibrary'
 import type { QSource } from '../../../lib/quellen'
 import { haptic } from '../../../lib/haptics'
+import { later } from '../../../lib/later'
 import { CoverImage } from '../../CoverImage'
 import { ProgressBar, Stars, StatePills, useGrowingRows } from '../../MerkParts'
 import { EmptyState } from '../../PageHead'
 import { Loading, PAGE_GLYPHS } from '../../ShapeArt'
 import { Button, Dialog, TextInput } from '../../ui/primitives'
 import { ComickAccount } from './ComickTracking'
+import { useTwinCount } from './TwinsLine'
+
+const TwinsDialog = later(() => import('./Twins').then((module) => module.TwinsDialog))
 
 /** „12,5“ — a chapter's number as it is written here. */
 export const chapterText = (number: number) => String(Math.round(number * 100) / 100).replace('.', ',')
 
-const HERE: Record<CopyRow['here'], string | null> = { copied: 'schon kopiert', source: 'schon gemerkt', library: 'in Ihrer Bibliothek', new: null }
+const HERE: Record<CopyRow['here'], string | null> = { copied: 'schon kopiert', source: 'schon gemerkt', library: 'in Ihrer Bibliothek', twice: 'doppelt bei Comick', new: null }
 
 /** The mark of a chosen row, as on the tiles: a check in a flower. */
 function Tick({ on }: { on: boolean }) {
@@ -53,9 +57,11 @@ function Row({ row, on, onToggle }: { row: CopyRow; on: boolean; onToggle: () =>
             <span>{[state, row.upTo > 0 ? `bis Kapitel ${chapterText(row.upTo)}` : null].filter(Boolean).join(' · ') || 'ohne Stand'}</span>
             <Stars value={row.stars || undefined} size="size-[10px]" />
             {HERE[row.here] ? <span className="font-medium text-ink sm:hidden">{HERE[row.here]}</span> : null}
+            {row.as && row.as !== row.title ? <span className="min-w-0 [overflow-wrap:anywhere]">in Sondra „{row.as}“</span> : null}
           </span>
         </span>
-        {HERE[row.here] ? <span className="shrink-0 rounded-pill px-[10px] py-[3px] text-micro text-ink ring-1 ring-inset ring-rule max-sm:hidden">{HERE[row.here]}</span> : null}
+        {/* What Sondra has it as, where that reads differently. */}
+        {HERE[row.here] ? <span title={row.as && row.as !== row.title ? `In Sondra: „${row.as}“` : undefined} className="shrink-0 rounded-pill px-[10px] py-[3px] text-micro text-ink ring-1 ring-inset ring-rule max-sm:hidden">{HERE[row.here]}</span> : null}
       </button>
     </li>
   )
@@ -73,6 +79,8 @@ export function ComickLibraryDialog({ onClose, onQuellen, onConnect }: { onClose
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [done, setDone] = useState<ReturnType<typeof copyTitles> | null>(null)
+  const [cleaning, setCleaning] = useState(false)
+  const twins = useTwinCount()
   const running = useRef<AbortController | null>(null)
 
   const load = useCallback(async () => {
@@ -88,7 +96,7 @@ export function ComickLibraryDialog({ onClose, onQuellen, onConnect }: { onClose
       setTitles(got.titles)
       setComplete(got.complete)
       // What is not over here yet is chosen; bringing the rest up to date is a click.
-      setChosen(new Set(compareTitles(got.titles).filter((row) => row.here !== 'copied').map((row) => row.hid)))
+      setChosen(new Set(compareTitles(got.titles).filter(chosenAtFirst).map((row) => row.hid)))
     } catch (error) {
       if (!stop.signal.aborted) setProblem(comickProblem(error))
     }
@@ -102,9 +110,9 @@ export function ComickLibraryDialog({ onClose, onQuellen, onConnect }: { onClose
   // As it was before copying: the rows must not turn to „schon kopiert“ under the result.
   const rows = useMemo(() => (titles ? compareTitles(titles, books) : []), [titles, books])
   const needle = query.trim().toLowerCase()
-  const shown = rows.filter((row) => (filter === 'all' || (filter === 'new' ? row.here !== 'copied' : row.state === filter)) && (!needle || row.title.toLowerCase().includes(needle)))
+  const shown = rows.filter((row) => (filter === 'all' || (filter === 'new' ? row.here === 'new' : row.state === filter)) && (!needle || row.title.toLowerCase().includes(needle)))
   const { shown: drawn, sentinel } = useGrowingRows(shown.length, 80)
-  const fresh = rows.filter((row) => row.here !== 'copied').length
+  const fresh = rows.filter((row) => row.here === 'new').length
   const allOn = shown.length > 0 && shown.every((row) => chosen.has(row.hid))
   const toggle = (hids: string[], on: boolean) =>
     setChosen((have) => {
@@ -119,6 +127,7 @@ export function ComickLibraryDialog({ onClose, onQuellen, onConnect }: { onClose
     setDone(copyTitles(picked))
   }
 
+  if (cleaning) return <TwinsDialog onClose={() => setCleaning(false)} />
   return (
     <Dialog open onClose={onClose} title="Von Comick kopieren" size="lg">
       <div className="flex flex-col gap-[16px]" data-comick-library>
@@ -151,13 +160,21 @@ export function ComickLibraryDialog({ onClose, onQuellen, onConnect }: { onClose
             <p data-comick-copied>
               {[
                 done.updated > 0 ? `${done.updated === 1 ? 'Ein Titel war' : `${done.updated} Titel waren`} schon da und ${done.updated === 1 ? 'ist' : 'sind'} aufgefrischt.` : null,
-                done.linked > 0 ? `${done.linked === 1 ? 'Einer ist' : `${done.linked} sind`} schon aus einer Quelle gemerkt und jetzt mit Comick verknüpft.` : null,
+                done.linked > 0 ? `${done.linked === 1 ? 'Einer stand' : `${done.linked} standen`} schon in Sondra — statt doppelt ${done.linked === 1 ? 'ist er' : 'sind sie'} jetzt mit Comick verknüpft.` : null,
                 'Bei Comick hat sich nichts geändert.',
                 onConnect ? 'Zum Lesen verbinden Sie die Titel mit einer Ihrer Quellen.' : null,
               ]
                 .filter(Boolean)
                 .join(' ')}
             </p>
+            {twins.sure > 0 ? (
+              <p>
+                {twins.sure === 1 ? 'Ein Titel steht' : `${twins.sure} Titel stehen`} von früher doppelt da.{' '}
+                <button type="button" onClick={() => setCleaning(true)} className="press font-semibold text-ink underline decoration-rule underline-offset-[3px] hover:decoration-ink" data-comick-twins>
+                  Doppelte aufräumen …
+                </button>
+              </p>
+            ) : null}
           </EmptyState>
         ) : problem ? (
           <EmptyState shapes={['cookie5', 'clover', 'gem']} glyph={PAGE_GLYPHS.lesen} title="Comick gab die Liste nicht heraus." actions={<Button onClick={() => void load()}>Erneut versuchen</Button>}>
@@ -172,7 +189,7 @@ export function ComickLibraryDialog({ onClose, onQuellen, onConnect }: { onClose
         ) : (
           <>
             <p className="m-0 max-w-[72ch] text-small leading-[1.55] text-prose">
-              Kopiert werden Titel, Cover, Stand, Sterne und bis wohin Sie gelesen haben — die Kapitel selbst gibt Comick nicht heraus. Was in Sondra schon eingetragen ist, bleibt.
+              Kopiert werden Titel, Cover, Stand, Sterne und bis wohin Sie gelesen haben — die Kapitel selbst gibt Comick nicht heraus. Was Sondra schon hat, wird nicht doppelt kopiert, auch wenn es etwas anders heisst; was dort eingetragen ist, bleibt.
               {complete ? '' : ` Comick gab ${rows.length} Titel heraus und sagt nicht, ob das alle sind. Fehlt etwas, liegt es daran.`}
             </p>
             <div className="flex flex-wrap items-center gap-[10px]">

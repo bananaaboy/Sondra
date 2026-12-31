@@ -181,7 +181,9 @@ export function NamePoster({ title }: { title: string }) {
     <span aria-hidden className="absolute inset-0 flex items-center justify-center overflow-hidden p-[10%] text-center font-semibold leading-[1.2] text-ink [container-type:inline-size]">
       {/* Without a cover a series still has a face: its own shape, always the same one (1.3.16). */}
       <span className="absolute inset-x-[-14%] top-1/2 aspect-square -translate-y-1/2 rotate-[-12deg] bg-panel-strong" style={{ clipPath: shapePath(shapeFor(title)) }} />
-      <span className="relative line-clamp-5 text-[length:clamp(11px,12cqi,26px)] [overflow-wrap:anywhere] hyphens-auto">{title}</span>
+      <span className="relative line-clamp-5 text-[length:clamp(11px,12cqi,26px)] [overflow-wrap:anywhere] hyphens-auto @max-[80px]:hidden">{title}</span>
+      {/* On a tile no wider than a thumb a name is only cut off: its first letter. */}
+      <span className="relative hidden text-small @max-[80px]:block">{[...title.trim()][0]}</span>
     </span>
   )
 }

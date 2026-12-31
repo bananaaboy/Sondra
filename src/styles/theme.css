@@ -294,6 +294,15 @@ body {
   animation: sondra-flash 620ms var(--ease-out) forwards;
 }
 
+/* A picture taken from the film: the shutter, once and short. */
+@keyframes sondra-shutter {
+  0% { opacity: 0.7; }
+  100% { opacity: 0; }
+}
+@utility shutter {
+  animation: sondra-shutter 260ms var(--ease-out) forwards;
+}
+
 @utility field-glow {
   background: var(--color-panel-soft);
 }

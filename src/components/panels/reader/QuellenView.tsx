@@ -20,7 +20,7 @@
 
 import { Loading } from '../../ShapeArt'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { MoreMenu, MenuItem } from '../../MerkParts'
+import { MoreMenu, MenuItem, NamePoster } from '../../MerkParts'
 import { BULK_GLYPHS, BulkDock, countOf, PickButton, useBulkPick, type BulkAction, type BulkDone } from '../../BulkEdit'
 import { MangaReader } from './MangaReader'
 import { driveLinked, driveReadable, useDrive } from '../../../lib/googleDrive'
@@ -29,7 +29,7 @@ import { markChapters, readStands, type MangaRoot, type Series } from '../../../
 import { MarkedDock, useMarking } from './MarkedDock'
 import { SeriesTracking } from './ComickTracking'
 import { chapterText, ComickLibraryDialog, ConnectDialog } from './ComickLibrary'
-import { KeptShelf, KeptTitle } from './KeptShelf'
+import { BookCover, BookCoverSearch, KeptShelf, KeptTitle } from './KeptShelf'
 import { displayName, prefsOf } from '../../../lib/mangaSeries'
 import { comickConnected, comickLinkOf, reportMarked, syncComickLibrary, useComick } from '../../../lib/comick'
 import { directToDrive, feedAppDrive, onSentToDrive, phoneToDriveOn, quellenSettings, sendPhoneChaptersToDrive, setPhoneToDrive, setQuellenSettings, settingsChanged } from '../../../lib/mihonDrive'
@@ -81,6 +81,7 @@ import {
   setLanguages,
   takeAddress,
   takeBook,
+  takeUpTo,
   takeMigrate,
   useBooks,
   usePendingAddress,
@@ -390,7 +391,7 @@ function Poster({ source, manga, mark }: { source: string; manga: Pick<QManga, '
       {src && !failed ? (
         <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />
       ) : (
-        <span className="absolute inset-0 flex items-center justify-center p-[10px] text-center text-small text-prose">{manga.title}</span>
+        <NamePoster title={manga.title} />
       )}
       {mark ? <span className="absolute left-[6px] top-[6px] rounded-pill bg-ink px-[8px] py-[2px] text-micro font-semibold text-on-ink">{mark}</span> : null}
     </span>
@@ -1652,6 +1653,7 @@ function MangaPage({
   const [checkNote, setCheckNote] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<QChapter[] | null>(null)
   const [tracking, setTracking] = useState(false)
+  const [covering, setCovering] = useState(false)
   const autoChecked = useRef(false)
   const book = useBooks((state) => findBook(source.id, manga.url, state.books))
   const label = sourceLabel(source)
@@ -1663,6 +1665,7 @@ function MangaPage({
       setDetails(found.manga)
       setChapters(found.chapters)
       setDir(found.dir ?? null)
+      takeUpTo(source.id, manga.url, found.manga.title, found.chapters)
       setReadSet(readChapters(found.manga.title, found.chapters))
       sawBook(source.id, manga.url, found.chapters.length, found.manga)
     } catch (error) {
@@ -1675,6 +1678,7 @@ function MangaPage({
   useEffect(() => {
     if (fromAddress.current && preloaded) {
       fromAddress.current = false
+      takeUpTo(source.id, manga.url, preloaded.manga.title, preloaded.chapters)
       setReadSet(readChapters(preloaded.manga.title, preloaded.chapters))
       sawBook(source.id, manga.url, preloaded.chapters.length, preloaded.manga)
       return
@@ -1871,7 +1875,7 @@ function MangaPage({
       <BackLink label="Quellen" onClick={onBack} />
       {note ? <Notice>{note}</Notice> : null}
       <header className="grid grid-cols-[104px_minmax(0,1fr)] gap-x-[16px] gap-y-[14px] sm:grid-cols-[176px_minmax(0,1fr)] sm:gap-x-[28px]">
-        <Poster source={source.id} manga={details} />
+        {book ? <BookCover book={{ ...book, thumbnail: details.thumbnail ?? book.thumbnail }} /> : <Poster source={source.id} manga={details} />}
         <div className="flex min-w-0 flex-col gap-[8px]">
           <h2 className="display-md break-words">{details.title}</h2>
           <p className="text-small text-prose">
@@ -1913,6 +1917,7 @@ function MangaPage({
           </Button>
           <MoreMenu align="left" size="md">
             <MenuItem onClick={() => setTracking(true)}>Tracking (Comick) …</MenuItem>
+            {book ? <MenuItem onClick={() => setCovering(true)}>Cover suchen …</MenuItem> : null}
             <MenuItem onClick={() => onMigrate(migrateFrom())}>Migrieren …</MenuItem>
             {nextFive.length > 0 ? <MenuItem onClick={() => void download(nextFive)}>Nächste {nextFive.length} laden</MenuItem> : null}
             {unreadMissing.length > 0 && unreadMissing.length !== missing.length ? <MenuItem onClick={() => void download(unreadMissing)}>Ungelesene laden ({unreadMissing.length})</MenuItem> : null}
@@ -2046,6 +2051,7 @@ function MangaPage({
       <Dialog open={tracking} onClose={() => setTracking(false)} title="Tracking" size="md">
         {tracking ? <SeriesTracking series={series} onChanged={refreshRead} /> : null}
       </Dialog>
+      {covering && book ? <BookCoverSearch book={book} onClose={() => setCovering(false)} /> : null}
 
       {deleting ? (
         <DeleteChapters

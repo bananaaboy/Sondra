@@ -17,6 +17,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { haptic } from '../../lib/haptics'
 import { allowed, canPickFolder, type DirectoryHandle } from '../../lib/folder'
 import { keepLesenPlace, lastReadIndex, lesenPlace, type LesenPlace } from '../../lib/lesenPlace'
+import { soleKey } from '../../lib/titleTwins'
+import { useShelf } from '../../lib/lesenShelf'
+import { TwinsLine } from './reader/TwinsLine'
 import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, scanMangaFolder, standKey, markChapters, markMany, progressOf, seriesKey, unreadCount, type Chapter, type MangaRoot, type ReadStand, type Series } from '../../lib/manga'
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, setSeriesPrefs, type SeriesKind, type SeriesPrefs, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
@@ -55,6 +58,7 @@ import { onBooks } from '../../lib/openBooks'
 import { lesenAsked, OPEN_LESEN_EVENT, OPEN_NEW_EVENT, takeLesen, takeNewChaptersWanted, wantLesen, type OpenLesenRequest } from '../../lib/openPart'
 
 const QuellenLite = later(() => import('./reader/KeptShelf').then((m) => m.QuellenLite))
+const TwinsDialog = later(() => import('./reader/Twins').then((m) => m.TwinsDialog))
 const ComickLibraryDialog = later(() => import('./reader/ComickLibrary').then((m) => m.ComickLibraryDialog))
 /** The sources themselves only exist in the Android app; elsewhere „Quellen“ is what is kept (`QuellenLite`), and this code is never fetched. */
 const QuellenView = later(() => import('./reader/QuellenView').then((m) => m.QuellenView))
@@ -81,6 +85,8 @@ let keptPart: 'library' | 'quellen' = 'library'
  * „Quellen“ — extension stores as in Mihon, chapters downloaded onto the phone.
  * Elsewhere it is the library alone.
  */
+/** Doubles cleaned away with their chapters (`useShelf.stale`): up to which the folder was read again since. */
+let readStale = 0
 /** A kept Drive scan from before 1.3.2 has no dates; the fresh one replaces it even with the same names. */
 const datedScan = (drive: Record<string, unknown[]> | undefined): boolean => !drive || Object.values(drive).some((entry) => entry.length > 2)
 
@@ -210,7 +216,7 @@ function LesenLibrary({
   const comickOn = useComick((state) => comickConnected(state.settings) && state.settings.autoAdd)
   const comickLinked = useComick((state) => comickConnected(state.settings))
   const comickSync = useComick((state) => state.sync)
-  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | 'new' | 'archive' | 'copy' | null>(null)
+  const [dialog, setDialog] = useState<'drive' | 'mihon' | 'comick' | 'log' | 'stats' | 'dice' | 'backup' | 'pin' | 'new' | 'archive' | 'copy' | 'twins' | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const changeView = (next: Partial<LibraryView>) => {
     const merged = { ...view, ...next }
@@ -263,6 +269,11 @@ function LesenLibrary({
     () => (fullLibrary ? { ...fullLibrary, series: fullLibrary.series.filter((series) => lesenShows(seriesKey(series.title))) } : fullLibrary),
     [fullLibrary, lesenShows],
   )
+  const shelfNames = useMemo(() => new Set((fullLibrary?.series ?? []).map((series) => soleKey(series.title))), [fullLibrary])
+  // What is open here, for „Doppelte aufräumen“ wherever it is opened.
+  useEffect(() => {
+    useShelf.setState({ shelf: root && fullLibrary ? { root, series: fullLibrary.series, place: source } : null })
+  }, [root, fullLibrary, source])
   // The stands of another profile: read again when the profile changes.
   useEffect(() => {
     setStands(readStands())
@@ -465,6 +476,14 @@ function LesenLibrary({
       setRefreshing(false)
     }
   }
+  const stale = useShelf((state) => state.stale)
+  useEffect(() => {
+    if (stale === readStale || !root || refreshing || busy) return
+    readStale = stale
+    void refresh()
+    // `refresh` is this render's; once per change is all this does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stale, root, refreshing, busy])
   useEffect(() => {
     if (!refreshNote) return undefined
     const timer = window.setTimeout(() => setRefreshNote(null), 8000)
@@ -1042,6 +1061,7 @@ function LesenLibrary({
                       <MenuItem onClick={() => setDialog('stats')}>Statistiken</MenuItem>
                       <MenuItem onClick={() => setDialog('backup')}>Sicherung …</MenuItem>
                       <MenuItem onClick={() => setCovering(all.map(coverJobOf))}>Cover holen …</MenuItem>
+                      <MenuItem onClick={() => setDialog('twins')}>Doppelte suchen …</MenuItem>
                       {library.series.length > 1 ? <MenuItem onClick={pick.start}>Mehrere auswählen</MenuItem> : null}
                     </>
                   ) : null}
@@ -1156,6 +1176,7 @@ function LesenLibrary({
 
           {root && library && library.series.length > 0 ? (
             <>
+              <TwinsLine onOpen={() => setDialog('twins')} />
               <div className="-mt-[12px] flex flex-col gap-[10px]">
                 <div className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] text-small">
                   <StatePills<LibraryFilter>
@@ -1305,7 +1326,7 @@ function LesenLibrary({
           ) : null}
 
           {onBook && !busy ? (
-            <KeptBooks exclude={new Set((fullLibrary?.series ?? []).map((series) => seriesKey(series.title)))} query={query} onOpen={onBook} />
+            <KeptBooks exclude={shelfNames} query={query} onOpen={onBook} />
           ) : null}
         </>
       )}
@@ -1379,6 +1400,7 @@ function LesenLibrary({
           />
         ) : null}
       </Dialog>
+      {dialog === 'twins' ? <TwinsDialog onClose={() => setDialog(null)} /> : null}
       {dialog === 'copy' ? <ComickLibraryDialog onClose={() => setDialog(null)} onQuellen={() => (setDialog(null), onQuellen?.())} /> : null}
       <Dialog open={dialog === 'comick'} onClose={() => setDialog(null)} title="Comick" size="md">
         {dialog === 'comick' ? <ComickAccount onCopy={() => setDialog('copy')} onSync={library ? () => void syncComickLibrary(library.series, readStands(), { force: true }) : undefined} /> : null}

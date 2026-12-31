@@ -320,6 +320,7 @@ export function SettingsMenu({
   onForgetIntros,
   zoom = 1,
   onZoom,
+  onShot,
   onClose,
 }: {
   kind: 'video' | 'audio'
@@ -364,6 +365,8 @@ export function SettingsMenu({
   /** Zoom of the picture, 1 = none. */
   zoom?: number
   onZoom?: (direction: 1 | -1 | 0) => void
+  /** Takes the picture standing there: whole, or a stretch to be drawn (video only, never from the safe). */
+  onShot?: (part: boolean) => void
   onClose: () => void
 }) {
   const [page, setPage] = useState<Page>(asked ?? 'main')
@@ -606,6 +609,19 @@ export function SettingsMenu({
 
         {page === 'picture' ? (
           <>
+            {onShot ? (
+              <Group title="Aufnehmen">
+                <div className="flex flex-wrap gap-[8px] px-[16px] py-[8px]">
+                  <button type="button" onClick={() => onShot(false)} className="press min-h-[40px] rounded-pill bg-stage-ink px-[16px] font-semibold text-stage hover:bg-stage-accent">
+                    Ganzes Bild
+                  </button>
+                  <button type="button" onClick={() => onShot(true)} className="press min-h-[40px] rounded-pill bg-white/10 px-[16px] text-stage-ink hover:bg-white/15">
+                    Ausschnitt …
+                  </button>
+                </div>
+                <p className="px-[16px] pb-[8px] text-micro text-stage-muted">Kommt in die Galerie, zu den Screenshots.<span className="[@media(pointer:coarse)]:hidden"> Tasten G und Umschalt + G.</span></p>
+              </Group>
+            ) : null}
             <Group title="Grösse">
               {FITS.map((fit) => (
                 <Option key={fit.id} label={fit.label} hint={fit.hint} selected={settings.fit === fit.id} onClick={() => update({ fit: fit.id })} />

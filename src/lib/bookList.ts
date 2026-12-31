@@ -39,6 +39,8 @@ export interface QBook {
   state?: ReadStatus
   /** Its page at Comick, for „Bei Comick ansehen“. */
   web?: string
+  /** Other names Comick knows the title by (1.3.18): how a double under another name is noticed. */
+  also?: string[]
   /** Chapters the source had when last looked at — what is beyond it is new. */
   chapters?: number
   /** When it was last looked at (opened or checked for new chapters). */
@@ -55,6 +57,14 @@ export const bookKey = (source: string, url: string) => `${source}\u0000${url}`
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 const STATES: readonly string[] = ['reading', 'later', 'paused', 'done', 'dropped']
 const MAX = 5000
+const MAX_NAMES = 12
+
+/** Other names of a title, as text and not too many of them. */
+export function readNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const names = raw.map((one) => (typeof one === 'string' ? one : isObject(one) && typeof one.title === 'string' ? one.title : '').trim()).filter((name) => name && name.length <= 200)
+  return [...new Set(names)].slice(0, MAX_NAMES)
+}
 
 /** One book as it came from storage, a file or another device; null when it is none. */
 export function readBook(raw: unknown): QBook | null {
@@ -73,6 +83,7 @@ export function readBook(raw: unknown): QBook | null {
     ...optional('upTo', number(raw.upTo)),
     ...optional('state', typeof raw.state === 'string' && STATES.includes(raw.state) ? (raw.state as ReadStatus) : undefined),
     ...optional('web', typeof raw.web === 'string' && raw.web.startsWith('https://') ? raw.web : undefined),
+    ...optional('also', readNames(raw.also).length > 0 ? readNames(raw.also) : undefined),
     ...optional('chapters', number(raw.chapters)),
     ...optional('checked', number(raw.checked)),
     ...optional('fresh', number(raw.fresh)),
@@ -110,6 +121,7 @@ export function travellingBook(book: QBook): TravellingBook {
     ...(book.upTo !== undefined ? { upTo: book.upTo } : {}),
     ...(book.state !== undefined ? { state: book.state } : {}),
     ...(book.web !== undefined ? { web: book.web } : {}),
+    ...(book.also && book.also.length > 0 ? { also: book.also } : {}),
   }
 }
 

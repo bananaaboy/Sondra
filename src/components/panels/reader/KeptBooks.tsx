@@ -12,8 +12,10 @@ import { seriesKey } from '../../../lib/manga'
 import { displayName, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { COMICK_SOURCE, reloadBooks, useBooks, type QBook } from '../../../lib/quellenLibrary'
 import { lesenReady } from '../../../lib/sondraDb'
+import { soleKey } from '../../../lib/titleTwins'
 import { BookCover, useReadCounts } from './KeptShelf'
 
+/** `exclude`: the names of the library's series (`soleKey`) — a title written a little differently is no second one. */
 export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; query: string; onOpen: (book: QBook) => void }) {
   const books = useBooks((state) => state.books)
   // The kept titles as the newest copy has them (IndexedDB may hold a newer list than localStorage).
@@ -27,7 +29,7 @@ export function KeptBooks({ exclude, query, onOpen }: { exclude: Set<string>; qu
   const readBy = useReadCounts()
   const needle = query.trim().toLowerCase()
   const shown = books
-    .filter((book) => book.source !== COMICK_SOURCE && !exclude.has(seriesKey(book.title)) && lesenShows(seriesKey(book.title)))
+    .filter((book) => book.source !== COMICK_SOURCE && !exclude.has(soleKey(book.title)) && lesenShows(seriesKey(book.title)))
     .filter((book) => !needle || `${book.title} ${displayName(book.title, prefsMap[seriesKey(book.title)] ?? {})} ${book.sourceName}`.toLowerCase().includes(needle))
   if (shown.length === 0) return null
   return (

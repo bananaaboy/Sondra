@@ -89,42 +89,55 @@ export interface DeleteResult {
   phoneFailed: number
   /** Drive would not take these into its bin. */
   driveFailed: number
+  /** The files now in Drive's bin, by id. */
+  binned: string[]
 }
 
 /**
- * Chapters (paths as the app lists them) deleted from the phone and/or Drive. Drive goes first, into Drive's own
- * bin (30 days); only what Drive took — or never held — loses its mark „in Drive“. A title's cover goes along in
- * Drive when none of its chapters is left there; on the phone the app does the same.
+ * Chapters of „Sondra/Lesen“ into Drive's own bin (30 days), each title's cover along with its last chapter there.
+ * Answers which files went (their ids, for the way back) and which paths Drive would not take. Works on the website and
+ * in the Windows app too: Sondra put the files there itself.
+ */
+export async function binChaptersInDrive(paths: string[]): Promise<{ ids: string[]; gone: string[]; stayed: Set<string> }> {
+  if (!driveReadable()) throw new QuellenError('drive-signin')
+  const wanted = new Set(paths)
+  const dirs = [...new Set(paths.map((path) => path.slice(0, path.lastIndexOf('/'))))]
+  const going: InDrive[] = []
+  for (const dir of dirs) {
+    const { files } = await titleInDrive(dir)
+    going.push(...files.filter((file) => wanted.has(file.path)))
+    const left = files.some((file) => file.path.endsWith('.cbz') && !wanted.has(file.path))
+    if (!left) going.push(...files.filter((file) => file.path === `${dir}/cover.jpg`))
+  }
+  const { trashed } = going.length > 0 ? await trashDriveFiles(going.map((file) => file.id)) : { trashed: [] as string[] }
+  const taken = new Set(trashed)
+  const stayed = new Set(going.filter((file) => !taken.has(file.id)).map((file) => file.path))
+  // What Drive took, and what it never held, is no longer „in Drive“ (covers included).
+  return { ids: trashed, gone: [...new Set([...paths, ...going.map((file) => file.path)])].filter((path) => !stayed.has(path)), stayed }
+}
+
+/**
+ * Chapters (paths as the app lists them) deleted from the phone and/or Drive. Drive goes first; only what Drive took —
+ * or never held — loses its mark „in Drive“. On the phone the app takes a title's cover with its last chapter.
  */
 export async function deleteChapters(paths: string[], where: { phone: boolean; drive: boolean }): Promise<DeleteResult> {
   const stayed = new Set<string>()
   let phoneFailed = 0
   let driveFailed = 0
+  let binned: string[] = []
   if (where.drive) {
-    if (!driveReadable()) throw new QuellenError('drive-signin')
-    const wanted = new Set(paths)
-    const dirs = [...new Set(paths.map((path) => path.slice(0, path.lastIndexOf('/'))))]
-    const ids: InDrive[] = []
-    for (const dir of dirs) {
-      const { files } = await titleInDrive(dir)
-      ids.push(...files.filter((file) => wanted.has(file.path)))
-      const left = files.some((file) => file.path.endsWith('.cbz') && !wanted.has(file.path))
-      if (!left) ids.push(...files.filter((file) => file.path === `${dir}/cover.jpg`))
-    }
-    const { trashed } = ids.length > 0 ? await trashDriveFiles(ids.map((file) => file.id)) : { trashed: [] as string[] }
-    const gone = new Set(trashed)
-    for (const file of ids) if (!gone.has(file.id)) stayed.add(file.path)
+    const drive = await binChaptersInDrive(paths)
+    for (const path of drive.stayed) stayed.add(path)
+    binned = drive.ids
     driveFailed = paths.filter((path) => stayed.has(path)).length
-    // What Drive took, and what it never held, is no longer „in Drive“ (covers included).
-    const unmarked = [...new Set([...paths, ...ids.map((file) => file.path)])].filter((path) => !stayed.has(path))
-    if (unmarked.length > 0) await quellen.deleteKept(unmarked, { phone: false, drive: true })
+    if (drive.gone.length > 0) await quellen.deleteKept(drive.gone, { phone: false, drive: true })
   }
   if (where.phone) {
     const answer = await quellen.deleteKept(paths, { phone: true, drive: false })
     for (const path of answer.failed) stayed.add(path)
     phoneFailed = answer.failed.length
   }
-  return { deleted: paths.filter((path) => !stayed.has(path)).length, phoneFailed, driveFailed }
+  return { deleted: paths.filter((path) => !stayed.has(path)).length, phoneFailed, driveFailed, binned }
 }
 
 /** A short sentence for what a check changed. */

@@ -228,6 +228,26 @@ export function dropBooks(list: Pick<QBook, 'source' | 'url'>[]): () => void {
 }
 export const dropBook = (source: string, url: string): void => void dropBooks([{ source, url }])
 
+/** One field or more of a kept title changed by hand (a double cleaned away hands on what it knew, 1.3.18). */
+export function patchBook(source: string, url: string, patch: Partial<Pick<QBook, 'upTo' | 'state' | 'web' | 'also'>>): void {
+  const books = useBooks.getState().books
+  const have = findBook(source, url, books)
+  if (have) writeBooks(books.map((book) => (book === have ? { ...have, ...patch, at: stampFor(bookKey(source, url)) } : book)))
+}
+
+/**
+ * „Read up to chapter 80“ as a kept title of a source holds it — handed on by a double that was cleaned away, before
+ * anybody knew this source's chapters. Now they are known: those count as read, once.
+ */
+export function takeUpTo(source: string, url: string, title: string, chapters: QChapter[]): number {
+  const book = findBook(source, url)
+  if (!book?.upTo || book.source === COMICK_SOURCE || chapters.length === 0) return 0
+  const read = readIn({ readNumbers: [], readUpTo: book.upTo }, chapters)
+  const { count } = markChapters({ title }, read.map((chapter) => ({ title: chapter.name })), true)
+  patchBook(source, url, { upTo: undefined })
+  return count
+}
+
 /** The title was opened: what it has now is no longer new. */
 export function sawBook(source: string, url: string, chapters: number, manga?: QManga): void {
   const books = useBooks.getState().books

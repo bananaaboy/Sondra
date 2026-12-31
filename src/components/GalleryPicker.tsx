@@ -235,8 +235,15 @@ export function CoverTarget({ item, open, onClose, onDone }: { item: GalleryItem
       })
       .sort((a, b) => Number(b.origin) - Number(a.origin) || a.name.localeCompare(b.name, 'de'))
   }, [prefsMap, fromKey, books, privateHidden])
-  const serien = useMemo((): Target[] => merk.map((entry) => ({ key: `merk:${entry.id}`, kind: 'merk', id: entry.id, name: entry.title || 'Ohne Namen', cover: entry.cover, frame: entry.coverFrame, format: entry.tileFormat })), [merk])
-  const [where, setWhere] = useState<'lesen' | 'merk'>(() => (lesen.length > 0 || serien.length === 0 ? 'lesen' : 'merk'))
+  const serien = useMemo(
+    (): Target[] =>
+      merk
+        .map((entry): Target => ({ key: `merk:${entry.id}`, kind: 'merk', id: entry.id, name: entry.title || 'Ohne Namen', cover: entry.cover, frame: entry.coverFrame, format: entry.tileFormat, origin: Boolean(fromKey) && seriesKey(entry.title) === fromKey }))
+        .sort((a, b) => Number(b.origin) - Number(a.origin)),
+    [merk, fromKey],
+  )
+  // Where the picture came from decides: a film's opens at „Serien“ (1.3.18).
+  const [where, setWhere] = useState<'lesen' | 'merk'>(() => (serien[0]?.origin && !lesen[0]?.origin ? 'merk' : lesen.length > 0 || serien.length === 0 ? 'lesen' : 'merk'))
   const needle = query.trim().toLowerCase()
   const fits = (entry: Target) => !needle || entry.name.toLowerCase().includes(needle)
   const found = { lesen: lesen.filter(fits), merk: serien.filter(fits) }
