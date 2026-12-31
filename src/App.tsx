@@ -13,7 +13,7 @@ import { useKeptSession } from './hooks/useKeptSession'
 import { useNewEpisodes } from './hooks/useNewEpisodes'
 import { usePanelRoute } from './hooks/usePanelRoute'
 import { useTheme } from './hooks/useTheme'
-import { Festtage } from './components/Festtage'
+import { FestBottom, Festtage, FestTop } from './components/Festtage'
 import { WrappedHost } from './components/wrapped/WrappedHost'
 import { PinShareLine } from './components/PinShareLine'
 import { SharedListDialog } from './components/MerklisteShare'
@@ -102,11 +102,13 @@ export default function App() {
     <ErrorBoundary>
       <div className="isolate flex min-h-dvh flex-col bg-canvas">
         <Header themeChoice={choice} onThemeChange={setChoice} />
+        <FestTop />
         <WhatsNewLine />
         <PinShareLine />
         <main className="flex-1">
           <Dashboard theme={resolved} />
         </main>
+        <FestBottom />
         <Footer />
         <CommandPalette />
         <ShortcutHelp />

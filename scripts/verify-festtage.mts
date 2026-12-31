@@ -51,6 +51,7 @@ if (initMode === 'legacy-always') {
 
 const festtage = await import('../src/lib/festtage')
 const snow = await import('../src/lib/snow')
+const scene = await import('../src/lib/festScene')
 
 let failures = 0
 function check(label: string, actual: unknown, expected: unknown) {
@@ -331,9 +332,30 @@ check('snowing() liefert im Dezember true für december, im Juli false, immer tr
   snow.snowing('off', d(2026, 12, 10)),
 ], [true, false, true, false])
 
-const flake = snow.makeFlake(1000, 800, () => 0.5)
-const stepped = snow.stepFlake(flake, 1, 0, 1000, 800, () => 0.5)
-check('Flocken-Helfer unverändert vorhanden', typeof snow.lessMotion === 'function' && snow.flakeCount(1000, 800) >= 18 && stepped.y > flake.y, true)
+/* -- Where everything hangs and stands (1.3.18) ------------------------------------------------------- */
+
+const problems: string[] = []
+for (const id of festtage.FESTTAG_IDS) {
+  for (const tall of [390, 844, 1200]) {
+    for (let w = 280; w <= 3840; w += 20) {
+      const plan = scene.frieze(id, w, tall)
+      const at = `${id} ${w}×${tall}`
+      const sorted = [...plan.hangers].sort((a, b) => a.x - b.x)
+      if (sorted.length < 2) problems.push(`${at}: nur ${sorted.length} Anhänger`)
+      if (sorted.some((one) => one.x - one.size / 2 < 0 || one.x + one.size / 2 > w)) problems.push(`${at}: über den Rand`)
+      if (sorted.some((one, i) => i > 0 && one.x - one.size / 2 < sorted[i - 1].x + sorted[i - 1].size / 2 - 1)) problems.push(`${at}: übereinander`)
+      if (sorted.some((one) => one.y + one.drop + one.size > plan.height)) problems.push(`${at}: tiefer als das Band`)
+      if (sorted.some((one) => one.size < 11)) problems.push(`${at}: zu klein`)
+      if (Math.abs(plan.swags[plan.swags.length - 1].x1 - w) > 0.5 || plan.swags[0].x0 !== 0) problems.push(`${at}: Girlande nicht von Rand zu Rand`)
+      if (plan.height > (tall < 480 ? 62 : w < 640 ? 76 : 100)) problems.push(`${at}: Band ${plan.height} px hoch`)
+      const { figures } = scene.ground(id, w - 32)
+      if (figures.some((one) => one.x < -0.5 || one.x + one.w > w - 32 + 0.5)) problems.push(`${at}: Figur ausserhalb`)
+    }
+  }
+}
+check('Girlande und Szene passen auf jede Breite von 280 bis 3840', problems.slice(0, 6), [])
+check('Ein Handy bekommt höchstens 14 Flocken, ein grosser Monitor höchstens 38', [scene.weatherCount(390, 844) <= 14, scene.weatherCount(3840, 2160) <= 38], [true, true])
+check('Das Jahr auf den Wimpeln: im Dezember das nächste, sonst dieses', [scene.greetedYear(d(2026, 12, 31)), scene.greetedYear(d(2027, 1, 1)), scene.greetedYear(d(2027, 7, 1))], [2027, 2027, 2027])
 
 /* -- Fresh module init checks (legacy migration & corrupt JSON) ---------------------------------- */
 

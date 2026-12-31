@@ -6,6 +6,7 @@ import { activeFesttag, allFesttageOff, allFesttageSeasonal, FESTTAGE, festtagPe
 import { HAPTICS_SUPPORTED, haptic, setHapticsEnabled, useHapticsEnabled } from '../../lib/haptics'
 import { lessMotion } from '../../lib/snow'
 import type { ThemeChoice } from '../../lib/theme'
+import { FestFrieze } from '../fest/Frieze'
 import { ShapeMark } from '../ShapeArt'
 import { VibrationDemo } from '../VibrationDemo'
 import { useVault } from '../../lib/useVault'
@@ -98,7 +99,7 @@ function Widgets() {
 
 function festtageStatusText(choices: FesttageMap, active: FesttagId | null, reducedMotion: boolean, now: Date): string {
   if (reducedMotion) {
-    return 'Dieses Gerät bittet um weniger Bewegung — deshalb bleiben alle Festtage still, was auch gewählt ist.'
+    return 'Dieses Gerät bittet um weniger Bewegung — deshalb steht der Schmuck still, und es fällt weder Schnee noch Konfetti.'
   }
   const alwaysEntry = FESTTAGE.find((entry) => choices[entry.id] === 'always')
   if (alwaysEntry) {
@@ -168,13 +169,18 @@ export function LookPart({ themeChoice, onThemeChange }: { themeChoice: ThemeCho
           {FESTTAGE.map((entry) => {
             const mode = choices[entry.id]
             const inSeason = isFesttagInSeason(entry.id, now)
-            const isActive = !reducedMotion && active === entry.id
+            const isActive = active === entry.id
             return (
               <div
                 key={entry.id}
                 data-festtag-row={entry.id}
-                className="flex flex-col gap-[8px] py-[10px] first:pt-[4px] last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-[14px]"
+                className="flex flex-col gap-[10px] py-[16px] first:pt-[4px] last:pb-0"
               >
+                {/* What it looks like, whatever the date: the window hides the page behind it. */}
+                <div className={`overflow-hidden rounded-card bg-canvas ring-1 ring-inset ring-line transition-opacity duration-200 ${mode === 'off' ? 'opacity-45' : ''}`}>
+                  <FestFrieze id={entry.id} moving={false} preview />
+                </div>
+                <div className="flex flex-col gap-[8px] sm:flex-row sm:items-center sm:justify-between sm:gap-[14px]">
                 <div className="flex min-w-0 flex-1 items-start gap-[10px]">
                   <ShapeMark shape={entry.shape} tint={isActive ? 'bg-ink' : 'bg-panel-mid'} className="mt-[1px] size-[28px]">
                     <FesttagGlyph id={entry.id} active={isActive} />
@@ -210,6 +216,7 @@ export function LookPart({ themeChoice, onThemeChange }: { themeChoice: ThemeCho
                       </button>
                     )
                   })}
+                </div>
                 </div>
               </div>
             )

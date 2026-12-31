@@ -56,7 +56,7 @@ export const FESTTAGE: readonly FesttagMeta[] = [
     period: '31. Dez. – 2. Jan.',
     priority: 2,
     shape: 'burst',
-    summary: 'Sternengirlanden, Konfetti und aufsteigende Funken',
+    summary: 'Wimpel mit der Jahreszahl, Raketen und Konfetti',
   },
   {
     id: 'valentin',
@@ -64,7 +64,7 @@ export const FESTTAGE: readonly FesttagMeta[] = [
     period: '14. Februar',
     priority: 2,
     shape: 'clover',
-    summary: 'Feine Herzen in den Ecken und schwebende Herzchen',
+    summary: 'Eine Herzgirlande, Ballons und aufsteigende Herzchen',
   },
   {
     id: 'ostern',
@@ -72,7 +72,7 @@ export const FESTTAGE: readonly FesttagMeta[] = [
     period: 'Karfreitag – Ostermontag',
     priority: 2,
     shape: 'flower',
-    summary: 'Frühlingsblüten, Ostereier und ein Hase, der manchmal hervorschaut',
+    summary: 'Ein Blütenzweig mit Eiern, und unten wartet der Hase',
   },
   {
     id: 'bundesfeier',
@@ -80,7 +80,7 @@ export const FESTTAGE: readonly FesttagMeta[] = [
     period: '1. August',
     priority: 2,
     shape: 'cookie4',
-    summary: 'Lampions in den Ecken und warme Abendfunken',
+    summary: 'Lampions, Höhenfeuer und Funken in der Luft',
   },
   {
     id: 'halloween',
@@ -88,7 +88,7 @@ export const FESTTAGE: readonly FesttagMeta[] = [
     period: '29.–31. Oktober',
     priority: 2,
     shape: 'cookie7',
-    summary: 'Spinnweben, Fledermäuse und Geister, die manchmal auftauchen',
+    summary: 'Kürbisse, Geister, Spinnweben und fliegende Fledermäuse',
   },
   {
     id: 'schnee',
@@ -96,7 +96,7 @@ export const FESTTAGE: readonly FesttagMeta[] = [
     period: '1.–31. Dezember',
     priority: 1,
     shape: 'cookie9',
-    summary: 'Leiser Schneefall über der Seite',
+    summary: 'Schnee auf der Kopfzeile, Kristalle und ein Schneemann',
   },
   {
     id: 'weihnachten',
@@ -104,7 +104,7 @@ export const FESTTAGE: readonly FesttagMeta[] = [
     period: '24.–26. Dezember',
     priority: 2,
     shape: 'gem',
-    summary: 'Tannenzweige, Kugeln, Sterne und leiser Schnee',
+    summary: 'Eine Tannengirlande mit Lichtern, der Baum und leiser Schnee',
   },
 ]
 
@@ -333,3 +333,6 @@ export function setAllFesttage(mode: 'season' | 'off'): void {
   writeChoices(next)
   useFesttage.setState({ choices: next })
 }
+
+/** The seam for the browser scenario: every Festtag in turn, without a reload and without storing anything. */
+Object.assign(globalThis, { __sondraFesttag: (choices: unknown) => useFesttage.setState({ choices: normalizeFesttageMap(choices) }) })

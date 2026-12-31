@@ -72,7 +72,7 @@ const entry = await sheet.locator('[data-settings-part="drive"]').evaluate((node
 check('Ein Teil kommt ruhig herein, ohne Drehung', entry.name === 'part-in' && !/rotate/.test(entry.frames), JSON.stringify(entry))
 await nav('darstellung')
 
-// Festtage (erweitert Schnee aus 1.3.1): Standardzustand nach Datum, Verriegelung bei „Immer“, Zurückstufen und WAAPI-Keyframes.
+// Festtage (erweitert Schnee aus 1.3.1): Standardzustand nach Datum, Verriegelung bei „Immer“, Zurückstufen, und wie sie auf jeder Grösse stehen.
 const FESTTAG_TITLES = [
   ['neujahr', 'Silvester & Neujahr'],
   ['valentin', 'Valentinstag'],
@@ -144,23 +144,24 @@ check(
 await festtagGroup('Halloween').getByRole('radio', { name: 'Immer' }).click()
 const halloweenModes = await allFesttagModes()
 check(
-  'Halloween „Immer“: Spooky-Overlay ohne Schnee und alle anderen 6 Festtage auf „Nie“',
+  'Halloween „Immer“: Girlande, Szene und Blätter ohne Schnee, alle anderen 6 Festtage auf „Nie“',
   (await page.locator('[data-festtag="halloween"]').count()) === 1 &&
-    (await page.locator('[data-festtag="halloween"] [data-fest-decor]').count()) >= 1 &&
-    (await page.locator('[data-fest-behind="halloween"] [data-fest-actor="ghost"]').count()) >= 1 &&
+    (await page.locator('[data-festtag="halloween"] [data-fest-ornament]').count()) >= 5 &&
+    (await page.locator('[data-fest-ground="halloween"] [data-fest-figure]').count()) >= 3 &&
+    (await page.locator('[data-fest-weather="halloween"]').count()) === 1 &&
     (await page.locator('[data-snow]').count()) === 0 &&
     (await page.locator('[data-festtag="halloween"]').evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none' &&
+    (await page.locator('[data-fest-weather]').evaluate((node) => getComputedStyle(node).pointerEvents)) === 'none' &&
     FESTTAG_TITLES.every(([id]) => halloweenModes[id] === (id === 'halloween' ? 'Immer' : 'Nie')),
   JSON.stringify(halloweenModes),
 )
+check('Jeder Festtag zeigt in den Einstellungen, wie er aussieht', (await sheet.locator('[data-festtag-row] [data-fest-preview]').count()) === 7 && (await sheet.locator('[data-festtag-row="ostern"] [data-fest-ornament]').count()) >= 3)
 
-const halloweenAnims = await page.evaluate(() => {
-  const root = document.querySelector('[data-festtag="halloween"]')
-  const behind = document.querySelector('[data-fest-behind="halloween"]')
-  if (!root || !behind) return { ok: false, count: 0, bad: ['kein [data-festtag="halloween"] / [data-fest-behind]'] }
+const festAnims = await page.evaluate(() => {
+  const roots = [...document.querySelectorAll('[data-festtag], [data-fest-weather], [data-fest-ground]')]
   const anims = document.getAnimations().filter((anim) => {
     const target = anim.effect && 'target' in anim.effect ? anim.effect.target : null
-    return target instanceof Element && (root.contains(target) || behind.contains(target))
+    return target instanceof Element && roots.some((root) => root.contains(target))
   })
   const meta = new Set(['offset', 'computedOffset', 'easing', 'composite'])
   const bad = []
@@ -173,137 +174,59 @@ const halloweenAnims = await page.evaluate(() => {
       }
     }
   }
-  return { ok: anims.length > 0 && bad.length === 0, count: anims.length, bad }
+  return { ok: anims.length > 5 && bad.length === 0, count: anims.length, bad }
 })
-check(
-  'Halloween-Animationen laufen via WAAPI nur auf transform/opacity ohne var()',
-  halloweenAnims.ok,
-  `${halloweenAnims.count} Animationen${halloweenAnims.bad.length ? ` (${halloweenAnims.bad.join(', ')})` : ''}`,
-)
+check('Der Festtag bewegt sich nur mit transform/opacity', festAnims.ok, `${festAnims.count} Animationen${festAnims.bad.length ? ` (${festAnims.bad.join(', ')})` : ''}`)
 
-// 1.3.7: the figures pass behind the page — never over a heading, a word or a button.
-const behindPage = await page.evaluate(() => {
-  const behind = document.querySelector('[data-fest-behind="halloween"]')
-  const shell = document.querySelector('#root > div')
-  if (!behind || !shell) return { ok: false, reason: 'fehlt' }
-  const covered = []
-  for (const actor of behind.querySelectorAll('[data-fest-actor]')) {
-    const animation = document.getAnimations().find((item) => item.effect && 'target' in item.effect && item.effect.target === actor)
-    if (!animation) continue
-    const timing = animation.effect.getComputedTiming()
-    const saved = animation.currentTime
-    animation.currentTime = Number(timing.duration) * 0.84 - Number(timing.delay || 0)
-    const box = actor.getBoundingClientRect()
-    const stack = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2)
-    const at = stack.findIndex((node) => actor.contains(node) || node === actor)
-    const textAbove = stack.slice(0, Math.max(0, at)).some((node) => node.closest('main') || node.closest('header'))
-    const firstMain = stack.findIndex((node) => node.closest('main'))
-    if (at !== -1 && firstMain !== -1 && at < firstMain) covered.push(actor.dataset.festActor)
-    animation.currentTime = saved
-    void textAbove
-  }
-  return {
-    ok: getComputedStyle(behind).zIndex === '-1' && getComputedStyle(shell).isolation === 'isolate' && covered.length === 0,
-    z: getComputedStyle(behind).zIndex,
-    isolation: getComputedStyle(shell).isolation,
-    covered,
-  }
-})
-check('Figuren laufen hinter der Seite, nie über Inhalt', behindPage.ok, JSON.stringify(behindPage))
-
-const spiderThread = await page.evaluate(() => {
-  const root = document.querySelector('[data-festtag="halloween"]')
-  const spider = root?.querySelector('[data-fest-decor="spider"]')
-  const line = spider?.querySelector('svg line')
-  const body = spider?.querySelector('svg circle')
-  if (!root || !spider || !line || !body) return { ok: false, reason: 'Element fehlt' }
-  const anim = document.getAnimations().find((item) => item.effect && 'target' in item.effect && item.effect.target === spider)
-  if (!anim) return { ok: false, reason: 'keine Spinnen-Animation' }
-  const rootTop = root.getBoundingClientRect().top
-  const timing = anim.effect.getComputedTiming()
-  const duration = Number(timing.duration) || 14500
-  const savedTime = anim.currentTime
-  const bad = []
-  let maxTop = -Infinity
-  let minBottom = Infinity
-  let maxGapToBody = -Infinity
-  const steps = 24
-  for (let i = 0; i <= steps; i += 1) {
-    anim.currentTime = (duration * i) / steps
-    const lineRect = line.getBoundingClientRect()
-    const bodyRect = body.getBoundingClientRect()
-    maxTop = Math.max(maxTop, lineRect.top)
-    minBottom = Math.min(minBottom, lineRect.bottom)
-    maxGapToBody = Math.max(maxGapToBody, bodyRect.top - lineRect.bottom)
-    if (lineRect.top > rootTop || lineRect.bottom <= rootTop + 10 || bodyRect.top > lineRect.bottom + 2) {
-      bad.push({ step: i, lineTop: Number(lineRect.top.toFixed(1)), lineBottom: Number(lineRect.bottom.toFixed(1)), bodyTop: Number(bodyRect.top.toFixed(1)) })
-    }
-  }
-  anim.currentTime = savedTime
-  return {
-    ok: bad.length === 0 && maxTop <= rootTop && minBottom > rootTop + 10 && maxGapToBody <= 2,
-    rootTop: Number(rootTop.toFixed(1)),
-    maxTop: Number(maxTop.toFixed(1)),
-    minBottom: Number(minBottom.toFixed(1)),
-    maxGapToBody: Number(maxGapToBody.toFixed(1)),
-    bad,
-  }
-})
-check(
-  'Halloween-Spinnenfaden reicht über den ganzen Ablauf bis zur Oberkante ohne Lücke',
-  spiderThread.ok,
-  JSON.stringify(spiderThread),
-)
-
-// 1.3.6: Overlay sitzt bündig unter <header>, oben wie auch nach dem Scrollen.
-const measureFesttagAnchor = () =>
-  page.evaluate(() => {
-    const header = document.querySelector('#root > div > header') ?? document.querySelector('header.sticky')
-    const root = document.querySelector('[data-festtag="halloween"]')
-    if (!header || !root) return null
-    const headerBottom = header.getBoundingClientRect().bottom
-    const rootTop = root.getBoundingClientRect().top
-    return {
-      scrollY: Math.round(window.scrollY),
-      headerBottom: Number(headerBottom.toFixed(2)),
-      rootTop: Number(rootTop.toFixed(2)),
-      diff: Number(Math.abs(rootTop - headerBottom).toFixed(2)),
-    }
-  })
-const anchorTop = await measureFesttagAnchor()
+// 1.3.18: the garland and the scene have room of their own, at every width: nothing lies over the page, nothing is cut
+// off at a side, the page never scrolls sideways, and the garland hangs from the rule of the header without a gap.
 await page.keyboard.press('Escape')
 await sheet.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined)
-await page.evaluate(() => {
-  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
-  if (maxScroll < 160) {
-    document.body.dataset.e2eScrollPad = '1'
-    document.body.style.minHeight = `${window.innerHeight + 500}px`
+const deskSize = page.viewportSize()
+for (const [width, height] of [[320, 640], [390, 844], [844, 390], [1440, 900], [2200, 1200]]) {
+  await page.setViewportSize({ width, height })
+  await page.waitForTimeout(450)
+  const wide = []
+  for (const id of FESTTAG_TITLES.map(([entry]) => entry)) {
+    await page.evaluate((active) => {
+      const map = Object.fromEntries(['neujahr', 'valentin', 'ostern', 'bundesfeier', 'halloween', 'schnee', 'weihnachten'].map((one) => [one, one === active ? 'always' : 'off']))
+      window.__sondraFesttag?.(map)
+    }, id)
+    await page.waitForTimeout(80)
+    const seen = await page.evaluate((active) => {
+      const band = document.querySelector(`[data-festtag="${active}"]`)
+      const ground = document.querySelector(`[data-fest-ground="${active}"]`)
+      const header = document.querySelector('#root > div > header')
+      const main = document.querySelector('main')
+      const footer = document.querySelector('footer')
+      if (!band || !ground || !header || !main || !footer) return ['fehlt']
+      for (const anim of document.getAnimations()) if (band.contains(anim.effect?.target) || ground.contains(anim.effect?.target)) anim.pause()
+      const bad = []
+      if (Math.abs(band.getBoundingClientRect().top - header.getBoundingClientRect().bottom) > 1.5) bad.push('Lücke unter der Kopfzeile')
+      const first = [...main.querySelectorAll('h1, h2, p, button, a, input')].map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0).reduce((low, box) => Math.min(low, box.top), Infinity)
+      const ornaments = [...band.querySelectorAll('[data-fest-ornament]')].map((node) => node.getBoundingClientRect())
+      if (ornaments.length < 2) bad.push(`nur ${ornaments.length} Anhänger`)
+      for (const box of ornaments) {
+        if (box.left < -4 || box.right > innerWidth + 4) bad.push('am Rand abgeschnitten')
+        if (box.bottom > first + 1) bad.push(`hängt über den Inhalt (${Math.round(box.bottom)} > ${Math.round(first)})`)
+      }
+      const sorted = ornaments.sort((a, b) => a.left - b.left)
+      for (let i = 1; i < sorted.length; i += 1) if (sorted[i].left < sorted[i - 1].right - 6) bad.push('Anhänger liegen übereinander')
+      for (const figure of ground.querySelectorAll('[data-fest-figure]')) {
+        const box = figure.getBoundingClientRect()
+        if (box.left < -1 || box.right > innerWidth + 1) bad.push('Figur abgeschnitten')
+        if (Math.abs(box.bottom - footer.getBoundingClientRect().top) > 2) bad.push(`Figur steht nicht auf der Linie (${Math.round(box.bottom - footer.getBoundingClientRect().top)})`)
+      }
+      if (document.documentElement.scrollWidth > innerWidth) bad.push('Seite läuft seitlich')
+      return [...new Set(bad)]
+    }, id)
+    if (seen.length) wide.push(`${id}: ${seen.join(', ')}`)
   }
-  window.scrollTo({ top: 260, behavior: 'instant' })
-})
-await page.waitForTimeout(100)
-const anchorScrolled = await measureFesttagAnchor()
-await page.evaluate(() => {
-  window.scrollTo({ top: 0, behavior: 'instant' })
-  if (document.body.dataset.e2eScrollPad) {
-    document.body.style.minHeight = ''
-    delete document.body.dataset.e2eScrollPad
-  }
-})
+  check(`Alle sieben Festtage passen auf ${width} × ${height}`, wide.length === 0, wide.join(' | '))
+}
+await page.setViewportSize(deskSize)
 await gear.click()
 await sheet.waitFor()
-check(
-  'Halloween-Overlay sitzt exakt unter der Kopfzeile — oben und nach dem Scrollen',
-  Boolean(
-    anchorTop &&
-      anchorScrolled &&
-      anchorTop.headerBottom > 0 &&
-      anchorTop.diff <= 1.5 &&
-      anchorScrolled.scrollY > 0 &&
-      anchorScrolled.diff <= 1.5,
-  ),
-  JSON.stringify({ top: anchorTop, scrolled: anchorScrolled }),
-)
 
 await festtagGroup('Schnee').getByRole('radio', { name: 'Immer' }).click()
 const schneeModes = await allFesttagModes()

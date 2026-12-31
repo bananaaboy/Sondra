@@ -1183,85 +1183,175 @@ table,
   animation: pin-out 200ms var(--ease-out) forwards;
 }
 
-/* Seasonal overlays (`components/Festtage.tsx`, extending `Snow` from 1.3.1/1.3.2):
-   every flake and seasonal actor moves by `transform` and `opacity` alone (Web
-   Animations in pixels, no `var()` inside keyframes), so the compositor moves
-   them and the page's thread stays idle. Fainter on paper than on dark forest. */
-.snow-sky,
-.fest-sky {
-  contain: strict;
-  --snow-k: 0.3;
-  --fest-k: 0.72;
-  --fest-gold: #b8841e;
-  --fest-red: #b92b27;
-  --fest-orange: #c85e16;
-  --fest-blush: #c95d74;
-  --fest-pine: #1d5e35;
-  --fest-ghost: #5a7062;
-  --fest-bat: #25332b;
-  --fest-bunny: #8a735c;
-  --fest-egg-a: #3f8463;
-  --fest-egg-b: #c78338;
+/* Festtage (`components/Festtage.tsx`, new in 1.3.18): the garland under the header, the scene on the footer's rule and
+   what drifts between them. Colours at full strength, one set per theme. Everything moves by `transform` and `opacity`
+   alone and only while `data-moving` says it is in sight. */
+.fest {
+  --fest-gold: #d79a1c;
+  --fest-red: #c8322d;
+  --fest-orange: #dd6a1b;
+  --fest-orange-lit: #ec8230;
+  --fest-blush: #ea8ba0;
+  --fest-pine: #1c5c36;
+  --fest-leaf: #3f8f5b;
+  --fest-pine-soft: #6fae82;
+  --fest-night: #26352c;
+  --fest-snow: #cfe3dd;
+  --fest-snow-top: #e6f1ee;
+  --fest-ice: #7fb0b8;
+  --fest-ice-soft: #b4d2d6;
+  --fest-flake: #a9cbd0;
+  --fest-wood: #9a7452;
+  --fest-light: #ffd873;
+  --fest-ghost: #dfe9e3;
+  --fest-web: #8b9c91;
+  --fest-paper: #fffdf6;
+  --fest-coal: #26352c;
 }
-:root[data-theme='dark'] .snow-sky,
-:root[data-theme='dark'] .fest-sky {
-  --snow-k: 0.55;
-  --fest-k: 0.85;
-  --fest-gold: #f2c66d;
-  --fest-red: #ef6b63;
-  --fest-orange: #f2934b;
-  --fest-blush: #f094a8;
-  --fest-pine: #78c790;
-  --fest-ghost: #cfe0d5;
-  --fest-bat: #b8cdbf;
-  --fest-bunny: #d9c7b2;
-  --fest-egg-a: #7cc6a3;
-  --fest-egg-b: #e6b267;
+:root[data-theme='dark'] .fest {
+  --fest-gold: #f0be5a;
+  --fest-red: #e4574f;
+  --fest-orange: #ea7d31;
+  --fest-orange-lit: #f5944a;
+  --fest-blush: #f3a1b3;
+  --fest-pine: #2f7d4f;
+  --fest-leaf: #55a874;
+  --fest-pine-soft: #83cb9c;
+  --fest-night: #8ba898;
+  --fest-snow: #b9d3d4;
+  --fest-snow-top: #dcebec;
+  --fest-ice: #b4dbe3;
+  --fest-ice-soft: #6d9aa4;
+  --fest-flake: #d3e8ec;
+  --fest-wood: #b58d68;
+  --fest-light: #ffe08a;
+  --fest-ghost: #dce8e1;
+  --fest-web: #6d8277;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .snow-sky,
-  :root:not([data-theme='light']) .fest-sky {
-    --snow-k: 0.55;
-    --fest-k: 0.85;
-    --fest-gold: #f2c66d;
-    --fest-red: #ef6b63;
-    --fest-orange: #f2934b;
-    --fest-blush: #f094a8;
-    --fest-pine: #78c790;
-    --fest-ghost: #cfe0d5;
-    --fest-bat: #b8cdbf;
-    --fest-bunny: #d9c7b2;
-    --fest-egg-a: #7cc6a3;
-    --fest-egg-b: #e6b267;
+  :root:not([data-theme='light']) .fest {
+    --fest-gold: #f0be5a;
+    --fest-red: #e4574f;
+    --fest-orange: #ea7d31;
+    --fest-orange-lit: #f5944a;
+    --fest-blush: #f3a1b3;
+    --fest-pine: #2f7d4f;
+    --fest-leaf: #55a874;
+    --fest-pine-soft: #83cb9c;
+    --fest-night: #8ba898;
+    --fest-snow: #b9d3d4;
+    --fest-snow-top: #dcebec;
+    --fest-ice: #b4dbe3;
+    --fest-ice-soft: #6d9aa4;
+    --fest-flake: #d3e8ec;
+    --fest-wood: #b58d68;
+    --fest-light: #ffe08a;
+    --fest-ghost: #dce8e1;
+    --fest-web: #6d8277;
   }
 }
-.snow-fall {
+.fest-weather {
+  contain: strict;
+}
+.fest-drift {
   position: absolute;
   top: 0;
-  transform: translate3d(0, -30px, 0);
+  transform: translate3d(0, -40px, 0);
 }
-.snow-flake {
-  display: block;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: calc(var(--snow-a) * var(--snow-k));
+@keyframes fest-swing-0 {
+  from { transform: rotate(-3.2deg); }
+  to { transform: rotate(3.2deg); }
 }
-.fest-decor {
-  position: absolute;
-  line-height: 0;
-  opacity: calc(var(--fest-a, 0.58) * var(--fest-k));
+@keyframes fest-swing-1 {
+  from { transform: rotate(2.2deg); }
+  to { transform: rotate(-2.6deg); }
 }
-.fest-actor {
-  position: absolute;
-  top: 0;
-  left: 0;
-  line-height: 0;
-  opacity: 0;
+@keyframes fest-swing-2 {
+  from { transform: rotate(-4.4deg); }
+  to { transform: rotate(3.6deg); }
 }
-.fest-tint {
-  display: block;
-  opacity: calc(var(--fest-a, 0.65) * var(--fest-k));
+@keyframes fest-turn {
+  from { transform: rotate(-24deg); }
+  to { transform: rotate(24deg); }
 }
+@keyframes fest-flutter {
+  from { transform: scaleY(1) skewX(-3deg); }
+  to { transform: scaleY(0.9) skewX(5deg); }
+}
+@keyframes fest-twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+@keyframes fest-glow {
+  0%, 100% { opacity: 1; }
+  30% { opacity: 0.72; }
+  46% { opacity: 0.95; }
+  70% { opacity: 0.62; }
+}
+@keyframes fest-spider {
+  0%, 100% { transform: translateY(-14%); }
+  45%, 60% { transform: translateY(22%); }
+}
+@keyframes fest-fly-0 {
+  0% { transform: translate(-60px, 8px) rotate(-6deg); }
+  12% { transform: translate(30vw, -8px) rotate(7deg); }
+  24% { transform: translate(66vw, 9px) rotate(-7deg); }
+  36%, 100% { transform: translate(calc(100vw + 60px), -12px) rotate(5deg); }
+}
+@keyframes fest-fly-1 {
+  0% { transform: translate(calc(100vw + 60px), 6px) rotate(6deg); }
+  14% { transform: translate(62vw, -9px) rotate(-7deg); }
+  28% { transform: translate(28vw, 8px) rotate(7deg); }
+  42%, 100% { transform: translate(-60px, -6px) rotate(-5deg); }
+}
+@keyframes fest-wing {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(0.55); }
+}
+@keyframes fest-float {
+  from { transform: translateY(-2px) rotate(-1.5deg); }
+  to { transform: translateY(-13px) rotate(2deg); }
+}
+@keyframes fest-flame {
+  0%, 100% { transform: scale(1, 1); }
+  25% { transform: scale(0.96, 1.05) skewX(1.5deg); }
+  50% { transform: scale(1.03, 0.96); }
+  75% { transform: scale(0.98, 1.04) skewX(-2deg); }
+}
+@keyframes fest-ears {
+  0%, 86%, 100% { transform: rotate(0deg); }
+  89% { transform: rotate(-5deg); }
+  92% { transform: rotate(4deg); }
+  95% { transform: rotate(-3deg); }
+}
+.fest-swing-0,
+.fest-swing-1,
+.fest-swing-2,
+.fest-flutter {
+  transform-origin: 50% 0;
+}
+.fest-turn {
+  transform-origin: 50% 50%;
+}
+.fest-ears,
+.fest-flame {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+[data-moving] .fest-swing-0 { animation: fest-swing-0 3.4s ease-in-out infinite alternate; }
+[data-moving] .fest-swing-1 { animation: fest-swing-1 4.3s ease-in-out infinite alternate; }
+[data-moving] .fest-swing-2 { animation: fest-swing-2 3.9s ease-in-out infinite alternate; }
+[data-moving] .fest-turn { animation: fest-turn 11s ease-in-out infinite alternate; }
+[data-moving] .fest-flutter { animation: fest-flutter 2.6s ease-in-out infinite alternate; }
+[data-moving] .fest-twinkle { animation: fest-twinkle 3.3s ease-in-out infinite; }
+[data-moving] .fest-glow { animation: fest-glow 4.2s ease-in-out infinite; }
+[data-moving] .fest-spider { animation: fest-spider 15s ease-in-out infinite; }
+[data-moving] .fest-fly-0 { animation: fest-fly-0 21s ease-in-out infinite; }
+[data-moving] .fest-fly-1 { animation: fest-fly-1 27s ease-in-out -9s infinite; }
+[data-moving] .fest-wing { animation: fest-wing 260ms ease-in-out infinite alternate; }
+[data-moving] .fest-float { animation: fest-float 3.6s ease-in-out infinite alternate; }
+[data-moving] .fest-flame { animation: fest-flame 1.7s ease-in-out infinite; }
+[data-moving] .fest-ears { animation: fest-ears 7s ease-in-out infinite; }
 
 /* Three shapes for what CSS draws itself — the thumb of a slider, the ground under an icon button. The same polygons as
    `lib/shapes.ts` (60 points each, one decimal), so they turn into one another. */

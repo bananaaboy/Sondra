@@ -68,7 +68,7 @@ const clipped = (page) =>
   // Still until touched: a shape that glides costs every scrolled frame.
   await page.mouse.move(2, 2)
   await page.waitForTimeout(900)
-  const running = await page.evaluate(() => document.getAnimations().filter((one) => one.playState === 'running' && !one.effect?.target?.closest?.('[data-festtag], [data-fest-behind]')).map((one) => `${one.animationName ?? one.transitionProperty ?? 'WAAPI'}`))
+  const running = await page.evaluate(() => document.getAnimations().filter((one) => one.playState === 'running' && !one.effect?.target?.closest?.('[data-festtag], [data-fest-weather], [data-fest-ground]')).map((one) => `${one.animationName ?? one.transitionProperty ?? 'WAAPI'}`))
   check('Unberührt bewegt sich nichts', running.length === 0, running.join(', '))
   await context.close()
 }
