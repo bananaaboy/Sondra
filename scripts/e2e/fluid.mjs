@@ -64,6 +64,23 @@ for (const [label, viewport, calm] of [
   check('… zurück steht die Liste, wo sie war', Math.abs((await page.evaluate(() => window.scrollY)) - scrolled) < 3 && (await travels()) === (calm ? 0 : 2), `${scrolled} → ${await page.evaluate(() => window.scrollY)}, ${await travels()}`)
   check('… und jede Kachel ist ganz da', (await page.locator('[data-pick="s4"]').evaluate((node) => getComputedStyle(node).opacity)) === '1')
 
+  /* -- pressed on the way: the journey ends and the press lands where it points ----------------------------------------- */
+  await page.locator('[data-pick="s4"] button').first().click()
+  await head.waitFor()
+  await page.waitForFunction(() => document.documentElement.dataset.travel === undefined, null, { timeout: 5_000 })
+  await page.goBack()
+  await page.locator('[data-pick="s4"]').waitFor()
+  const spot = await page.locator('[data-pick="s4"] button').first().evaluate((node) => {
+    const box = node.getBoundingClientRect()
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, travels: document.documentElement.dataset.travel !== undefined }
+  })
+  await page.mouse.click(spot.x, spot.y)
+  check(`${label}: ein Druck unterwegs kommt an`, await head.waitFor({ timeout: 3_000 }).then(() => true, () => false), spot.travels ? 'unterwegs gedrückt' : 'stand schon')
+  await page.waitForFunction(() => document.documentElement.dataset.travel === undefined, null, { timeout: 5_000 })
+  await page.goBack()
+  await page.locator('[data-pick="s4"]').waitFor()
+  await page.waitForFunction(() => document.documentElement.dataset.travel === undefined, null, { timeout: 5_000 })
+
   /* -- a filtered list glides ----------------------------------------------------------------------------------------- */
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.waitForTimeout(300)

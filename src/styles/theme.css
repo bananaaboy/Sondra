@@ -956,7 +956,7 @@ table,
 }
 
 /* Something that travels (`lib/travel.ts`): a cover from its tile into the head of its page and back, a picture into the
-   viewer. The rest of the page only fades over, quicker, and the page takes clicks all the while. */
+   viewer. The rest of the page only fades over, quicker; a press ends the journey and lands where it points. */
 ::view-transition {
   pointer-events: none;
 }

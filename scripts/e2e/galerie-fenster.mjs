@@ -295,6 +295,20 @@ const windowFits = (page) =>
   const session = await context.newCDPSession(page)
   // Closing rolls the page to the picture shown last, a frame later: only then is it still.
   await page.waitForFunction(() => Boolean(document.activeElement?.closest('[data-pick]')), null, { timeout: 5_000 }).catch(() => undefined)
+  // While the picture still flies back to its place the browser gives every press to the bare page (1.3.18).
+  const early = await page.evaluate(() => {
+    const box = [...document.querySelectorAll('[data-pick]')].map((node) => node.getBoundingClientRect()).find((one) => one.top > 120 && one.bottom < window.innerHeight - 120)
+    return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2, travels: document.documentElement.dataset.travel !== undefined } : null
+  })
+  if (early) {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: early.x, y: early.y }] })
+    await page.waitForTimeout(650)
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    const taken = await page.locator('[data-bulk-dock]').getByText('1 ausgewählt').waitFor({ timeout: 3_000 }).then(() => true, () => false)
+    check('Handy: auch gleich nach dem Schliessen wählt ein ruhender Finger', taken, early.travels ? 'unterwegs gedrückt' : 'stand schon')
+    await page.keyboard.press('Escape')
+    await page.locator('[data-bulk-dock]').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined)
+  }
   await page.locator('[data-pick]').first().evaluate((node) => node.scrollIntoView({ block: 'center' }))
   await page.waitForTimeout(300)
   const box = await page.locator('[data-pick]').first().boundingBox()

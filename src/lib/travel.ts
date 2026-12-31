@@ -32,6 +32,62 @@ const settle = () => {
 }
 
 /**
+ * While something travels, the browser gives every press to the bare page: a finger that rested on a tile in that moment
+ * opened it instead of taking it. A press ends the journey at once and goes to what lies under it.
+ */
+let watching = false
+function watchPresses(): void {
+  if (watching) return
+  watching = true
+  const root = document.documentElement
+  let through: Element | null = null
+  window.addEventListener(
+    'pointerdown',
+    (event) => {
+      through = null
+      if (!running || event.target !== root || !event.isTrusted) return
+      running.skipTransition()
+      const under = document.elementFromPoint(event.clientX, event.clientY)
+      if (!under || under === root) return
+      event.stopImmediatePropagation()
+      // A finger belongs to where it came down; from here on it belongs to the tile.
+      if (root.hasPointerCapture(event.pointerId)) root.releasePointerCapture(event.pointerId)
+      under.dispatchEvent(new PointerEvent('pointerdown', { ...carried(event), pointerId: event.pointerId, pointerType: event.pointerType, isPrimary: event.isPrimary, pressure: event.pressure, width: event.width, height: event.height }))
+      if (event.pointerType === 'mouse') through = under
+    },
+    { capture: true },
+  )
+  // A mouse that came down on the bare page and goes up on a tile clicks neither.
+  window.addEventListener(
+    'click',
+    (event) => {
+      const down = through
+      through = null
+      if (!down?.isConnected || !event.isTrusted || event.target !== root) return
+      const up = document.elementFromPoint(event.clientX, event.clientY)
+      if (up && (up.contains(down) || down.contains(up))) down.dispatchEvent(new MouseEvent('click', { ...carried(event), detail: event.detail }))
+    },
+    { capture: true },
+  )
+}
+const carried = (event: MouseEvent): MouseEventInit => ({
+  bubbles: true,
+  cancelable: true,
+  composed: true,
+  view: window,
+  button: event.button,
+  buttons: event.buttons,
+  clientX: event.clientX,
+  clientY: event.clientY,
+  screenX: event.screenX,
+  screenY: event.screenY,
+  ctrlKey: event.ctrlKey,
+  metaKey: event.metaKey,
+  shiftKey: event.shiftKey,
+  altKey: event.altKey,
+})
+
+/**
  * Changes the page with `change`, while what `from` shows becomes what `to` shows. `then` runs once the new page stands
  * (`true`) — where nothing travels, right after `change` was asked for (`false`).
  */
@@ -42,6 +98,7 @@ export function travel(from: Element | null | undefined, change: () => void, to:
     return
   }
   running?.skipTransition()
+  watchPresses()
   const root = document.documentElement
   const named: HTMLElement[] = []
   const name = (node: HTMLElement) => {
