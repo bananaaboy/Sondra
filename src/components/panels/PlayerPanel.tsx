@@ -18,6 +18,7 @@
  * same way, while the film keeps playing.
  */
 
+import { useCoversPage } from '../../lib/pageRest'
 import { getLanguageOrder } from '../../lib/languages'
 import { useMerkView } from '../../lib/profiles'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
@@ -1932,6 +1933,7 @@ export function PlayerPanel({ hidden: away = false }: { hidden?: boolean } = {})
     }
   }, [playing, isVideo, fullscreen])
 
+  useCoversPage(fill || fullscreen)
   // Filling the window: the page underneath stops scrolling, Escape leaves.
   useEffect(() => {
     if (!fill) return

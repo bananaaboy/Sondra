@@ -24,6 +24,8 @@ export class Glide extends Component<{ watch: string; children: ReactNode; class
     const places: Places = new Map()
     for (const node of this.items()) {
       const box = node.getBoundingClientRect()
+      // Out of sight while an entry was open (`Stays.tsx`): nothing stood anywhere, so nothing glides.
+      if (box.width === 0 && box.height === 0) return null
       places.set(node.dataset.pick ?? '', { x: box.x, y: box.y })
     }
     return places

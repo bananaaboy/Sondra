@@ -20,7 +20,9 @@ import { EpubError, openEpub } from './epub'
 import { blobSource, openZip, type ByteSource, type OpenedZip, type ZipEntryInfo } from './zipRead'
 import type { DirectoryHandle } from './folder'
 import { getLesen, setLesen } from './lesenStore'
-import { removedText, standsText } from './placesText'
+import { hereText, removedText, standsText } from './placesText'
+import { whenNotReading } from './readingNow'
+import { vaultWritable } from './vault'
 
 export const IMAGE_EXT = /\.(jpe?g|jfif|png|webp|gif|avif|bmp)$/i
 export const ARCHIVE_EXT = /\.(cbz|zip|cbr|rar|pdf)$/i
@@ -499,6 +501,12 @@ export function mangaFromFileList(list: ArrayLike<File>): MangaRoot {
 
 const STAND_KEY = 'sondra:lesen:stand'
 /**
+ * Where the open reader stands (1.3.19): one line of its own beside the long list, which is one value and written whole —
+ * with some thousand places that held the scroll up at every page. It joins the list once the reader is closed or the page
+ * is left (`foldPlaces`), and at the next start at the latest.
+ */
+const HERE_KEY = 'sondra:lesen:hier'
+/**
  * How many places are kept — a shelf of several hundred long series read to the end. Until 1.3.14 it was 5 000, and
  * beyond that every chapter ticked by hand, taken over from Comick or from a Mihon backup was gone as it was written.
  */
@@ -544,22 +552,67 @@ export const currentStandPrefix = (): string => standPrefix()
 /** The shared stand key of a profile's own one, or null when it is not one. */
 export const profileOfStand = (key: string): string | null => (key.startsWith('@') ? key.slice(1, key.indexOf('@', 1)) : null)
 
+const listed = (): Record<string, ReadStand> => standsText.read(getLesen(STAND_KEY))
+let joined: { list: object; here: object; all: Record<string, ReadStand> } | null = null
 /** Every place kept. The same object until one of them changes: not to be written into. */
-export const readStands = (): Record<string, ReadStand> => standsText.read(getLesen(STAND_KEY))
+export function readStands(): Record<string, ReadStand> {
+  const list = listed()
+  const text = getLesen(HERE_KEY)
+  if (!text) return list
+  const here = hereText.read(text)
+  if (joined?.list !== list || joined.here !== here) joined = { list, here, all: { ...list, ...here } }
+  return joined.all
+}
+
+/** Where the open reader stands now: kept at once, in a line of its own. */
+export function savePlace(key: string, stand: ReadStand): void {
+  if (!vaultWritable()) return
+  const here = hereText.read(getLesen(HERE_KEY))
+  const text = hereText.write({ ...here, [key]: { ...stand, mt: Math.max(Date.now(), (here[key]?.mt ?? 0) + 1) } })
+  try {
+    localStorage.setItem(HERE_KEY, text)
+  } catch {
+    // No room in the browser's storage: the long list knows other places to lie in.
+    return saveStand(key, stand)
+  }
+  whenNotReading('places', foldPlaces)
+}
+
+/** What the reader left beside the list goes into it. */
+export function foldPlaces(): void {
+  const text = getLesen(HERE_KEY)
+  if (!text || !vaultWritable()) return
+  const here = hereText.read(text)
+  const list = listed()
+  const removed = readRemovedStands()
+  const batch: Record<string, ReadStand> = {}
+  for (const [key, stand] of Object.entries(here)) {
+    noteFinished(key, stand, list[key])
+    batch[key] = { ...stand, mt: Math.max(stand.mt ?? 0, (list[key]?.mt ?? 0) + 1, (removed[key] ?? 0) + 1) }
+  }
+  keepStands(list, batch)
+  localStorage.removeItem(HERE_KEY)
+}
+
+/** Read to the last page just now: a line in Wrapped's journal, which keeps it after the places themselves are pruned. */
+function noteFinished(key: string, stand: ReadStand, before: ReadStand | undefined): void {
+  if (stand.at > 1 && isFinished(stand) && !isFinished(before)) note([{ id: chapterId(key), t: stand.at, k: 'ch', ref: key, n: stand.total }])
+}
 
 export function saveStand(key: string, stand: ReadStand): void {
-  // Read to the last page just now (only the reader saves one place at a time): a line in Wrapped's journal, which
-  // keeps it after the places themselves are pruned.
-  if (stand.at > 1 && isFinished(stand) && !isFinished(readStands()[key])) {
-    note([{ id: chapterId(key), t: stand.at, k: 'ch', ref: key, n: stand.total }])
-  }
+  noteFinished(key, stand, readStands()[key])
   saveStands({ [key]: stand })
 }
 
 /** Several places at once (a backup taken over): one read, one write. */
 export function saveStands(batch: Record<string, ReadStand>): void {
+  foldPlaces()
+  keepStands(listed(), batch)
+}
+
+function keepStands(list: Record<string, ReadStand>, batch: Record<string, ReadStand>): void {
   const now = Date.now()
-  const all = { ...readStands() }
+  const all = { ...list }
   const removed = readRemovedStands()
   // Written after what is known, also where another device's clock runs ahead: else the next round took its word for later.
   for (const [key, stand] of Object.entries(batch)) all[key] = { ...stand, mt: stand.mt ?? Math.max(now, (all[key]?.mt ?? 0) + 1, (removed[key] ?? 0) + 1) }
@@ -581,6 +634,7 @@ export const readRemovedStands = (): Record<string, number> => removedText.read(
  * 10“ used to note all that follow as made unread, and what Comick then knew of them was never taken over.
  */
 export function removeStands(keys: string[]): void {
+  foldPlaces()
   const have = readStands()
   const gone = keys.filter((key) => key in have)
   if (gone.length === 0) return

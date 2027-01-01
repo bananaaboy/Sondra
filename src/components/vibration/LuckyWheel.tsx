@@ -87,6 +87,18 @@ export function LuckyWheel({ feel, done, burst, onSaid }: { feel: (power: number
     run()
   }
   useEffect(() => () => cancelAnimationFrame(it.current.frame), [])
+  // Scrolled out of sight, it falls silent (and a wheel nobody sees wins nothing).
+  useEffect(() => {
+    const node = stage.current
+    if (!node) return undefined
+    const eye = new IntersectionObserver((entries) => {
+      if (entries.at(-1)?.isIntersecting !== false) return
+      stop()
+      it.current.spun = false
+    })
+    eye.observe(node)
+    return () => eye.disconnect()
+  }, [stop])
 
   const angleOf = (event: PointerEvent) => {
     const box = disc.current?.parentElement?.getBoundingClientRect()

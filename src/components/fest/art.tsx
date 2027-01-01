@@ -78,14 +78,14 @@ const Face = ({ fill, y = 0 }: { fill: string; y?: number }) => (
   </g>
 )
 
-/** A pumpkin of three ribs; its face is lit from inside (`data-fest-glow` flickers). */
+/** A pumpkin of three ribs; its face is lit from inside and flickers (`Lively.tsx`). */
 const Pumpkin = () => (
   <>
     <path d="M19.4 9.4 C18.6 5.4 20 2.6 24 1.6" fill="none" stroke={LEAF} strokeWidth="3.4" strokeLinecap="round" />
     <ellipse cx="11.6" cy="23" rx="9.8" ry="13.4" fill={ORANGE} />
     <ellipse cx="28.4" cy="23" rx="9.8" ry="13.4" fill={ORANGE} />
     <ellipse cx="20" cy="23" rx="10" ry="14.6" fill="var(--fest-orange-lit)" />
-    <g className="fest-glow">
+    <g data-fest-part>
       <Face fill={LIGHT} />
     </g>
   </>
@@ -240,7 +240,7 @@ export function Ornament({ kind, uid }: { kind: string; uid: string }) {
         <>
           <rect x="13" y="0" width="14" height="4.2" rx="1.6" fill={NIGHT} />
           <circle cx="20" cy="20" r="17" fill={ORANGE} />
-          <g className="fest-glow">
+          <g data-fest-part>
             <Form shape="burst" r={9.4} fill={LIGHT} />
           </g>
           <rect x="13" y="35.8" width="14" height="4.2" rx="1.6" fill={NIGHT} />
@@ -345,7 +345,7 @@ export function FigureArt({ kind }: { kind: string }) {
               <circle cx="28" cy="88" r="5" fill={RED} />
               <circle cx="52" cy="88" r="4.6" fill={GOLD} />
               <circle cx="75" cy="87" r="5" fill={BLUSH} />
-              <g className="fest-glow">
+              <g data-fest-part>
                 <path d={STAR} fill={GOLD} stroke={GOLD} strokeWidth="3" strokeLinejoin="round" transform="translate(36.5 -9) scale(0.675)" />
               </g>
             </>
@@ -463,7 +463,7 @@ export function FigureArt({ kind }: { kind: string }) {
     case 'bunny':
       return (
         <svg viewBox="0 0 100 116" aria-hidden>
-          <g className="fest-ears">
+          <g data-fest-part>
             <ellipse cx="37" cy="27" rx="10" ry="27" fill={WOOD} transform="rotate(-9 37 50)" />
             <ellipse cx="37" cy="29" rx="4.8" ry="18" fill={BLUSH} transform="rotate(-9 37 50)" />
             <ellipse cx="63" cy="27" rx="10" ry="27" fill={WOOD} transform="rotate(13 63 50)" />
@@ -483,7 +483,7 @@ export function FigureArt({ kind }: { kind: string }) {
     case 'fire':
       return (
         <svg viewBox="0 0 100 98" aria-hidden>
-          <g className="fest-flame">
+          <g data-fest-part>
             <path d="M50 2 C56 20 78 32 78 58 C78 78 66 88 50 88 C34 88 22 78 22 58 C22 44 32 38 34 26 C41 30 44 36 44 42 C50 34 52 18 50 2 Z" fill={RED} />
             <path d="M51 26 C55 38 69 46 69 63 C69 78 61 87 50 87 C39 87 31 79 31 66 C31 57 37 52 39 45 C44 48 46 52 46 56 C51 48 53 38 51 26 Z" fill={ORANGE} />
             <path d="M51 52 C54 60 61 64 61 73 C61 82 57 87 50 87 C43 87 39 82 39 75 C39 68 48 64 51 52 Z" fill={LIGHT} />
@@ -497,7 +497,7 @@ export function FigureArt({ kind }: { kind: string }) {
           <path d="M0 102 L62 34 L96 66 L150 6 L212 70 L244 42 L300 102 Z" fill="var(--color-panel-mid)" stroke="var(--color-panel-mid)" strokeWidth="6" strokeLinejoin="round" />
           <path d="M150 6 L178 35 L163 32 L153 44 L142 31 L125 34 Z" fill={SNOW} stroke={SNOW} strokeWidth="4" strokeLinejoin="round" />
           <path d="M62 34 L78 49 L66 49 L58 56 L46 52 Z" fill={SNOW} stroke={SNOW} strokeWidth="3" strokeLinejoin="round" />
-          <g className="fest-glow" fill={ORANGE}>
+          <g data-fest-part fill={ORANGE}>
             <circle cx="98" cy="70" r="4" />
             <circle cx="214" cy="74" r="4" />
             <circle cx="246" cy="50" r="3.4" />

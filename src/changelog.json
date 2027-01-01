@@ -2,6 +2,20 @@
   "_": "Was in jeder Version dazukam — für Menschen, nicht für Entwickler. Die neueste zuerst. Neue Version: oben einen Eintrag mit der Version aus package.json anlegen; der Release-Workflow bricht ab, wenn er fehlt, und nimmt ihn als Notizen des GitHub-Release.",
   "versions": [
     {
+      "version": "1.3.19",
+      "date": "2027-01-01",
+      "items": [
+        "„Lesen“ scrollt wieder ruhig. Beim Lesen gehört die Seite nur dem Lesen: Sondra merkt sich Ihre Stelle jetzt nebenbei, und alles andere, auch der Abgleich mit Google Drive, wartet, bis Sie den Leser schliessen. Mit einer langen Leseliste ist der Unterschied am grössten.",
+        "Im Streifen lädt Sondra die nächsten Seiten früher. Auch wer schnell wischt, scrollt nicht mehr in leere Seiten.",
+        "Die Dekoration zu den Festtagen hält still, während Sie scrollen, lesen oder einen Film im Vollbild ansehen, und bewegt sich danach weiter.",
+        "Übergänge sind neu gemacht: Tippen Sie auf eine Serie, öffnet sie sich im selben Moment, und das Cover gleitet an seinen Platz. Vorher blieb die Seite auf dem Handy erst kurz stehen.",
+        "„Serien“ und „Lesen“ öffnen auch mit mehreren hundert Titeln ohne Ruck, und zurück aus einer Serie steht die Liste sofort wieder da.",
+        "Listen mit vielen Covern scrollen leichter, und die Cover sind schneller da.",
+        "„Vibration ausprobieren“ hört auf, sobald Sie die Einstellungen verlassen, weiterscrollen oder das Handy weglegen.",
+        "Der erste Start nach einem Update bremst die Seite nicht mehr aus."
+      ]
+    },
+    {
       "version": "1.3.18",
       "date": "2026-12-31",
       "items": [

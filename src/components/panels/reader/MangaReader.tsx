@@ -11,7 +11,9 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
-import { chapterLabel, isFinished, openChapter, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type ReadStand, type Series } from '../../../lib/manga'
+import { useCoversPage } from '../../../lib/pageRest'
+import { beginReading } from '../../../lib/readingNow'
+import { chapterLabel, isFinished, openChapter, readStands, savePlace, seriesKey, standKey, type Chapter, type MangaRoot, type PageSet, type ReadStand, type Series } from '../../../lib/manga'
 import { haptic } from '../../../lib/haptics'
 import { clampZoom, offsetAround, roundZoom, rubberOffset, rubberZoom, settle, snapZoom, ZOOM_MAX, ZOOM_MIN, type Point } from '../../../lib/readerZoom'
 import type { ReaderSettings, ReadMode } from '../../../lib/mangaMemory'
@@ -96,6 +98,9 @@ const MODES: { id: ReadMode; label: string; title: string }[] = [
  */
 /** A finger is the hand here: the strip stays on a layer of its own, ready for two fingers (promoting a tall strip when they land cost the first frames). */
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+/** How far round the window the pages of the strip are fetched, in pixels: further down, where one fling goes (1.3.19). */
+const AHEAD = 3600
+const BEHIND = 1600
 const stripWidth = (width: number) => `min(${width}%, ${Math.round(width * 14)}px)`
 
 /** The pages the spread at `index` shows; a cover and a wide page stand alone. */
@@ -125,6 +130,9 @@ export function MangaReader({
   onClose: () => void
   onGallery?: () => void
 }) {
+  useCoversPage()
+  // The long lists, the database and Drive wait until it is closed.
+  useEffect(() => beginReading(), [])
   const [chapterIndex, setChapterIndex] = useState(start)
   const chapter = chapters[chapterIndex]
   const chapterIndexRef = useRef(chapterIndex)
@@ -864,11 +872,12 @@ export function MangaReader({
     }
   }, [trimEnabled, slots, below?.chapter.id, below?.slots])
 
-  const release = useCallback((keep: number, span: number) => {
+  /** Lets go of every picture outside these pages. */
+  const release = useCallback((from: number, to: number) => {
     setSlots((all) => {
       let changed = false
       const next = all.map((slot, i) => {
-        if (slot.url && Math.abs(i - keep) > span) {
+        if (slot.url && (i < from || i > to)) {
           clearTrimCache(slot.url)
           URL.revokeObjectURL(slot.url)
           changed = true
@@ -1023,7 +1032,7 @@ export function MangaReader({
     if (!held) return
     heldStand.current = null
     window.clearTimeout(held.timer)
-    saveStand(held.key, held.stand)
+    savePlace(held.key, held.stand)
   }, [])
   const holdStand = useCallback(
     (key: string, stand: ReadStand) => {
@@ -1075,7 +1084,7 @@ export function MangaReader({
           else if (node.dataset.belowPage !== undefined) ensureBelow(Number(node.dataset.belowPage))
         }
       },
-      { root: box, rootMargin: '1600px 0px', threshold: 0 },
+      { root: box, rootMargin: `${BEHIND}px 0px ${AHEAD}px`, threshold: 0 },
     )
     box.querySelectorAll('[data-page], [data-below-page]').forEach((node) => observer.observe(node))
     const startTop = box.scrollTop
@@ -1084,6 +1093,7 @@ export function MangaReader({
     // inside the margin above, which is what an observer's ratio says — and the last page counts once its end shows.
     let frame = 0
     let at = 0
+    let seen = -1
     const pageNodes = box.querySelectorAll<HTMLElement>('[data-page]')
     const look = () => {
       frame = 0
@@ -1106,8 +1116,15 @@ export function MangaReader({
       if (last && last.getBoundingClientRect().bottom <= rect.bottom + 8) current = nodes.length - 1
       current = Math.max(0, current)
       at = current
+      if (current === seen) return
+      seen = current
       setPage(current)
-      release(current, 10)
+      // By distance, not by number: of a chapter cut into short strips a dozen pages lie within one fling.
+      let [from, to] = [current, current]
+      while (from > 0 && nodes[from].getBoundingClientRect().top > rect.top - BEHIND) from -= 1
+      while (to + 1 < nodes.length && nodes[to].getBoundingClientRect().bottom < rect.bottom + AHEAD) to += 1
+      for (let index = from; index <= to; index += 1) ensure(index)
+      release(Math.min(from, current - 10), Math.max(to, current + 10))
     }
     const onScroll = () => {
       if (!frame) frame = window.requestAnimationFrame(look)
@@ -1214,7 +1231,7 @@ export function MangaReader({
     if (!pages || settings.mode === 'strip') return
     const last = shown[shown.length - 1] ?? page
     for (const index of [...shown, last + 1, last + 2, page - 1]) ensure(index)
-    release(page, 6)
+    release(page - 6, page + 6)
   }, [pages, settings.mode, shown, page, ensure, release])
 
   /**
@@ -1225,7 +1242,7 @@ export function MangaReader({
     const seg = belowRef.current
     if (!seg?.set || !pages || handoff.current) return
     if (shownChapter.current === chapter.title && readAtOpen.current !== chapter.title && pageRef.current !== pages.count - 1) {
-      saveStand(standKey(series.title, chapter.title), { page: pages.count - 1, total: pages.count, at: Date.now() })
+      savePlace(standKey(series.title, chapter.title), { page: pages.count - 1, total: pages.count, at: Date.now() })
       void reportFinished(series.title, chapter.title, series, readStands())
     }
     handoff.current = seg.chapter.id

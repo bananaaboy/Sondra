@@ -1,13 +1,16 @@
 /**
  * The band under the header (1.3.18): the garland of a Festtag, laid out for the width it gets (`lib/festScene.ts`).
  * It stands in the page, not over it: it has its own room under the rule, scrolls away with the page, and never lies
- * on a heading. Ornaments swing by `transform` alone, each on its own small layer; out of sight they stand still.
+ * on a heading. Ornaments swing by `transform` alone, each on its own small layer (`gait.ts`); out of sight, and while
+ * one scrolls, they stand still.
  *
  * With `preview` it is the small still picture in the settings.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { FesttagId } from '../../lib/festtage'
 import { cobwebSize, frieze, greetedYear, swagPoint, YEAR_CARD, yearWidth, type Frieze as FriezePlan, type Swag } from '../../lib/festScene'
+import { useGaits } from './gait'
+import { Lively, livelyPart } from './Lively'
 import { BatShape, Blossom, BLUSH, GOLD, LEAF, LIGHT, NIGHT, ORANGE, Ornament, PINE, RED, SNOW, WOOD } from './art'
 
 /** Always the same numbers for the same band: a garland that rearranged itself on every visit would be restless. */
@@ -63,7 +66,7 @@ function FirRope({ plan }: { plan: FriezePlan }) {
         </g>
       </Sheet>
       {[0, 1, 2].map((group) => (
-        <Sheet key={group} w={w} height={height} className="fest-twinkle" style={{ animationDelay: `${-group * 1.1}s` }}>
+        <Sheet key={group} w={w} height={height} go="twinkle" from={group / 30}>
           {lights
             .filter((one) => one.i % 3 === group)
             .map((one) => (
@@ -165,8 +168,10 @@ function Bunting({ plan }: { plan: FriezePlan }) {
         return (
           <span
             key={`${flag.at.x}`}
-            className="fest-flutter absolute"
-            style={{ left: flag.at.x - size / 2, top: flag.at.y - 1, width: size, height: size * 1.1, rotate: `${flag.at.angle}rad`, animationDelay: `${-((flag.i * 7) % 11) / 4}s` } as CSSProperties}
+            data-go="flutter"
+            data-go-from={((flag.i * 7) % 11) / 66}
+            className="absolute"
+            style={{ left: flag.at.x - size / 2, top: flag.at.y - 1, width: size, height: size * 1.1, rotate: `${flag.at.angle}rad` }}
           >
             <svg viewBox="0 0 40 44">
               <path d="M3 2 H37 L20 40 Z" fill={PENNANTS[flag.i % PENNANTS.length]} stroke={PENNANTS[flag.i % PENNANTS.length]} strokeWidth="4" strokeLinejoin="round" />
@@ -182,8 +187,10 @@ function Bunting({ plan }: { plan: FriezePlan }) {
           <span
             key={i}
             data-fest-digit={digit}
-            className={`fest-swing-${i % 3} absolute flex items-center justify-center rounded-[28%] font-mono font-bold leading-none`}
-            style={{ left: x, top: at.y - 2 * u, width: YEAR_CARD * u, height: 35 * u, fontSize: 25 * u, background: i % 2 === 0 ? RED : GOLD, color: i % 2 === 0 ? 'var(--fest-paper)' : 'var(--fest-coal)', animationDelay: `${-i * 0.8}s` }}
+            data-go={`swing:${i % 3}`}
+            data-go-from={i * 0.027}
+            className="absolute flex items-center justify-center rounded-[28%] font-mono font-bold leading-none"
+            style={{ left: x, top: at.y - 2 * u, width: YEAR_CARD * u, height: 35 * u, fontSize: 25 * u, background: i % 2 === 0 ? RED : GOLD, color: i % 2 === 0 ? 'var(--fest-paper)' : 'var(--fest-coal)' }}
           >
             {digit}
           </span>
@@ -267,7 +274,7 @@ function LanternRope({ plan }: { plan: FriezePlan }) {
         <path d={ropePath(swags)} fill="none" stroke={NIGHT} strokeWidth={2 * u} />
       </Sheet>
       {[0, 1].map((group) => (
-        <Sheet key={group} w={w} height={height} className="fest-twinkle" style={{ animationDelay: `${-group * 1.6}s` }}>
+        <Sheet key={group} w={w} height={height} go="twinkle" from={group / 20}>
           {bulbs.map((at, i) => (i % 2 === group ? <circle key={i} cx={at.x} cy={at.y + 3 * u} r={3.1 * u} fill={i % 4 < 2 ? GOLD : ORANGE} /> : null))}
         </Sheet>
       ))}
@@ -299,7 +306,7 @@ function SpookyRope({ plan, moving }: { plan: FriezePlan; moving: boolean }) {
       <Cobweb size={web} />
       <Cobweb size={web} right />
       {/* It lets itself down and climbs up again; the thread is longer than the way, so its end is never seen. */}
-      <span data-fest-spider className={moving ? 'fest-spider absolute' : 'absolute'} style={{ right: web * 0.3, top: -height, width: 20 * u, height: height * 1.5 }}>
+      <span data-fest-spider data-go="spider" className="absolute" style={{ right: web * 0.3, top: -height, width: 20 * u, height: height * 1.5 }}>
         <span className="absolute left-1/2 top-0 w-px -translate-x-1/2" style={{ height: height * 1.5 - 16 * u, background: 'var(--fest-web)' }} />
         <svg viewBox="0 0 40 40" className="absolute bottom-0 left-0 w-full">
           <path d="M14 18 L5 12 L2 18 M14 22 L4 23 L1 30 M15 27 L8 33 L8 39 M26 18 L35 12 L38 18 M26 22 L36 23 L39 30 M25 27 L32 33 L32 39" fill="none" stroke={NIGHT} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -311,10 +318,12 @@ function SpookyRope({ plan, moving }: { plan: FriezePlan; moving: boolean }) {
       </span>
       {moving
         ? [0, 1].map((i) => (
-            <span key={i} className={`fest-fly-${i} absolute left-0`} style={{ top: height * (i === 0 ? 0.52 : 0.3), width: 32 * u }}>
-              <svg viewBox="0 4 40 22" className="fest-wing">
-                <BatShape />
-              </svg>
+            <span key={i} data-go={`fly:${i}`} data-go-from={i / 3} className="absolute left-0" style={{ top: height * (i === 0 ? 0.52 : 0.3), width: 32 * u }}>
+              <span data-go="wing" className="block">
+                <svg viewBox="0 4 40 22" className="block w-full">
+                  <BatShape />
+                </svg>
+              </span>
             </span>
           ))
         : null}
@@ -322,10 +331,12 @@ function SpookyRope({ plan, moving }: { plan: FriezePlan; moving: boolean }) {
   )
 }
 
-const Sheet = ({ w, height, className = '', style, children }: { w: number; height: number; className?: string; style?: CSSProperties; children: ReactNode }) => (
-  <svg width={w} height={height} viewBox={`0 0 ${w} ${height}`} className={`absolute left-0 top-0 overflow-visible ${className}`} style={style}>
-    {children}
-  </svg>
+const Sheet = ({ w, height, go, from, children }: { w: number; height: number; go?: string; from?: number; children: ReactNode }) => (
+  <span data-go={go} data-go-from={from} className="absolute left-0 top-0 block">
+    <svg width={w} height={height} viewBox={`0 0 ${w} ${height}`} className="block overflow-visible">
+      {children}
+    </svg>
+  </span>
 )
 
 function Rope({ id, plan, moving }: { id: FesttagId; plan: FriezePlan; moving: boolean }) {
@@ -380,13 +391,13 @@ export function FestFrieze({ id, moving, preview = false }: { id: FesttagId; mov
     return () => watcher.disconnect()
   }, [moving])
   const plan = useMemo(() => (width > 0 ? frieze(id, width, preview ? 900 : window.innerHeight) : null), [id, width, preview])
+  useGaits(box, moving && seen, plan)
   return (
     <div
       ref={box}
       aria-hidden
       data-fest-frieze={id}
       {...(preview ? { 'data-fest-preview': '' } : { 'data-festtag': id })}
-      data-moving={moving && seen ? '' : undefined}
       className={`fest pointer-events-none relative w-full select-none overflow-x-clip ${preview ? '' : '-mb-[10px]'}`}
       style={{ height: plan?.height ?? (preview ? 60 : 44) }}
     >
@@ -397,13 +408,19 @@ export function FestFrieze({ id, moving, preview = false }: { id: FesttagId; mov
             <span
               key={i}
               data-fest-ornament={one.kind}
-              className={`fest-swing-${i % 3} absolute`}
-              style={{ left: one.x - one.size / 2, top: one.y, width: one.size, height: one.drop + one.size, animationDelay: `${-((i * 13) % 17) * 0.35}s` }}
+              data-go={`swing:${i % 3}`}
+              data-go-from={((i * 13) % 17) / 92}
+              className="absolute"
+              style={{ left: one.x - one.size / 2, top: one.y, width: one.size, height: one.drop + one.size }}
             >
               <span className="absolute left-1/2 top-0 -translate-x-1/2" style={{ width: Math.max(1, 1.5 * plan.u), height: one.drop + one.size * 0.1, background: THREAD[id] }} />
-              <svg viewBox="0 0 40 40" className={`absolute bottom-0 left-0 overflow-visible ${one.kind.startsWith('crystal') ? 'fest-turn' : ''}`} style={{ width: one.size, height: one.size }}>
-                <Ornament kind={one.kind} uid={`${uid}${i}`} />
-              </svg>
+              <span data-go={one.kind.startsWith('crystal') ? 'turn' : undefined} data-go-from={i / 7} className="absolute bottom-0 left-0 block" style={{ width: one.size, height: one.size }}>
+                <Lively part={livelyPart(one.kind)} from={i / 9}>
+                  <svg viewBox="0 0 40 40" className="block size-full overflow-visible">
+                    <Ornament kind={one.kind} uid={`${uid}${i}`} />
+                  </svg>
+                </Lively>
+              </span>
             </span>
           ))}
         </>

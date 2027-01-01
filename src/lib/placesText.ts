@@ -100,6 +100,11 @@ export const standsText = remembered<ReadStand>(
   (text) => unpack(text, fullStand),
   (stands) => pack(stands, briefStand),
 )
+/** The few places of the reader that is open, beside the long list (`savePlace` in `manga.ts`). */
+export const hereText = remembered<ReadStand>(
+  (text) => unpack(text, fullStand),
+  (stands) => JSON.stringify(stands),
+)
 export const removedText = remembered<number>(
   (text) => unpack(text, (value) => (isNumber(value) ? value : null)),
   (removed) => pack(removed, (at) => at),

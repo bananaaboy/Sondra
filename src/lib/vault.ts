@@ -41,7 +41,7 @@
 
 import { ANDROID_BRIDGE } from './android'
 import { DEVICE_RECORD, dropBrowserKey, markDone, openDeviceKey, type DeviceKeyKind, type Tidied } from './deviceKey'
-import { b64, dense, openRaw, random, sealRaw, unb64, undense } from './sealing'
+import { b64, dense, openRaw, random, sealRaw, sealWith, unb64, undense, type Sealer } from './sealing'
 import { putValuesBack, rewriteIfDue, smallStorageClean } from './storageRewrite'
 import { FILL, sweepOldBytes, sweepValues } from './sweep'
 
@@ -399,15 +399,25 @@ const written = (by: SealedBy, key: Uint8Array, value: string, tight: boolean): 
   const sealed = sealRaw(key, new TextEncoder().encode(value))
   return MARKS[by][tight ? 1 : 0] + (tight ? dense(sealed) : b64(sealed))
 }
+/** The long value sealed last. Its copy beside `localStorage` is asked for right after: sealing it again would stall. */
+let sealedLast: { key: Uint8Array; value: string; text: string } | null = null
+const LONG = 20_000
+function writtenTight(by: SealedBy, key: Uint8Array, value: string): string {
+  const text = written(by, key, value, true)
+  if (value.length > LONG) sealedLast = { key, value, text }
+  return text
+}
 /** A value of `localStorage` as it is to lie there: under the lock, under this device's key, or as it is. */
 function formOf(key: string, value: string): string {
-  if (dataKey && isGuarded(key)) return written('lock', dataKey, value, true)
-  return baseKey && isOwn(key) ? written('device', baseKey, value, true) : value
+  if (dataKey && isGuarded(key)) return writtenTight('lock', dataKey, value)
+  return baseKey && isOwn(key) ? writtenTight('device', baseKey, value) : value
 }
 /** Text for a copy of Merkliste or „Lesen“ beside `localStorage` (IndexedDB, the Windows app's files). */
 export function sealText(value: string): string {
-  if (dataKey && covers('lists')) return written('lock', dataKey, value, false)
-  return baseKey ? written('device', baseKey, value, false) : value
+  const by: SealedBy = dataKey && covers('lists') ? 'lock' : 'device'
+  const key = by === 'lock' ? dataKey : baseKey
+  if (!key) return value
+  return sealedLast?.key === key && sealedLast.value === value ? sealedLast.text : written(by, key, value, false)
 }
 /** The keys that may open what `by` sealed: while the lock's changes (`adoptShared`), the one before it too. */
 const keysOf = (by: SealedBy): Uint8Array[] => (by === 'lock' ? [dataKey, openingKey] : [baseKey]).filter((key): key is Uint8Array => key !== null)
@@ -438,15 +448,14 @@ export const isSealedText = (value: string) => markOf(value) !== null
 
 /** Bytes (the SQLite database) sealed behind a mark of their own; as they are without any key. */
 export function sealBytes(bytes: Uint8Array): Uint8Array {
+  const sealer = bytesSealer()
+  return sealer ? sealWith(sealer, bytes) : bytes
+}
+/** What `sealBytes` seals with now — for the worker that builds the database (`databaseBytes.ts`), in memory only. */
+export function bytesSealer(): Sealer | null {
   const by: SealedBy = dataKey && covers('lists') ? 'lock' : 'device'
   const key = by === 'lock' ? dataKey : baseKey
-  if (!key) return bytes
-  const mark = BYTES_MARKS[by]
-  const sealed = sealRaw(key, bytes)
-  const out = new Uint8Array(mark.length + sealed.length)
-  out.set(mark)
-  out.set(sealed, mark.length)
-  return out
+  return key && { key, mark: BYTES_MARKS[by] }
 }
 export function openBytes(bytes: Uint8Array): Uint8Array | null {
   for (const by of ['lock', 'device'] as const) {

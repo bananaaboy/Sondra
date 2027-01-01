@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCoversPage } from '../../lib/pageRest'
 import { haptic } from '../../lib/haptics'
 import { lessMotion } from '../../lib/snow'
 import { saveBytes } from '../../lib/download'
@@ -82,6 +83,7 @@ const recordSpeed = (): number => {
 }
 
 export default function Wrapped({ year, onClose }: { year: number; onClose: () => void }) {
+  useCoversPage()
   const ref = useRef<HTMLDialogElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [data, setData] = useState<WrappedData | null>(null)

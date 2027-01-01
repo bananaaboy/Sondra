@@ -13,6 +13,7 @@
  * address is followed all the same, only without the loading.
  */
 
+import { Stays } from '../Stays'
 import { Loading, PAGE_GLYPHS, ShapeArt, ShapeMark, stateShape } from '../ShapeArt'
 import { MAIN, merkView, setShown, useActiveProfile, useCoversShown, useMerkView, useLockedCount } from '../../lib/profiles'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -169,6 +170,7 @@ import {
   type MerkView,
   type SeriesFace,
   type SeriesSegment,
+  useFirstScreen,
 } from '../MerkParts'
 import { archivedBy, useArchiveRules, REASON_TEXT, type ArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
@@ -752,6 +754,7 @@ export function MerklistePanel() {
     () => (view === 'tabelle' ? tableRows.map((item) => item.id) : groups.flatMap((group) => group.entries.map((item) => item.id))),
     [groups, tableRows, view],
   )
+  const drawn = useFirstScreen(groups)
   const pick = useBulkPick(openId ? [] : order)
   const chosenTags = useMemo(() => allTags(items.filter((item) => pick.chosen.has(item.id))), [items, pick.chosen])
   // One write for all of them; each changed series counts as changed now, so a
@@ -928,20 +931,6 @@ export function MerklistePanel() {
     </>
   )
 
-  if (openItem) {
-    return (
-      <>
-        <SeriesPage
-          item={openItem}
-          onBack={closeSeries}
-          onEdit={() => setEditing(openItem.id)}
-          onSeason={(number, part) => setSeason({ id: openItem.id, number, part })}
-        />
-        {dialogs}
-      </>
-    )
-  }
-
   // Tab sets the keyboard's place; a click does not.
   const keyboardPlace = (id: string) => (event: React.FocusEvent<HTMLElement>) => {
     if ((event.target as HTMLElement).matches(':focus-visible')) setFocusedId(id)
@@ -953,6 +942,16 @@ export function MerklistePanel() {
   )
 
   return (
+    <>
+    {openItem ? (
+      <SeriesPage
+        item={openItem}
+        onBack={closeSeries}
+        onEdit={() => setEditing(openItem.id)}
+        onSeason={(number, part) => setSeason({ id: openItem.id, number, part })}
+      />
+    ) : null}
+    <Stays away={openItem !== null} ids={order}>
     <div className="flex flex-col gap-[32px]">
       <header className="flex flex-col gap-[16px]">
         <PageHead
@@ -1129,7 +1128,7 @@ export function MerklistePanel() {
         <MerkTable rows={tableRows} sortBy={sortBy} reversed={reversed} onSort={sortTable} onOpen={openSeries} chosen={pick.chosen} />
       ) : view === 'kacheln' ? (
         <div onPointerDown={() => setFocusedId(null)} data-merk-tiles className="rise-list grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-[12px] sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] sm:gap-[14px]">
-          {groups.flatMap((group) => group.entries).map((item) => (
+          {drawn.flatMap((group) => group.entries).map((item) => (
             <Pickable key={item.id} id={item.id} chosen={pick.chosen.has(item.id)}>
               <MerkKachel item={item} onOpen={() => openSeries(item.id)} />
             </Pickable>
@@ -1137,15 +1136,15 @@ export function MerklistePanel() {
         </div>
       ) : view === 'kompakt' ? (
         <div onPointerDown={() => setFocusedId(null)} data-merk-compact className="flex flex-col gap-[26px]">
-          {groups.map((group) => (
-            <CompactShelf key={group.value} group={{ value: group.value, label: group.label, count: group.entries.length, children: group.entries.map((item) => tile(item, true)) }} />
+          {drawn.map((group) => (
+            <CompactShelf key={group.value} group={{ value: group.value, label: group.label, count: group.count, children: group.entries.map((item) => tile(item, true)) }} />
           ))}
         </div>
       ) : view === 'liste' ? (
         <div onPointerDown={() => setFocusedId(null)} data-merk-list className="flex flex-col gap-[30px]">
-          {groups.map((group) => (
+          {drawn.map((group) => (
             <section key={group.value} aria-label={group.label} className="flex flex-col">
-              <ShelfHead label={group.label} count={group.entries.length} status={group.value} />
+              <ShelfHead label={group.label} count={group.count} status={group.value} />
               <ul className="rise-list m-0 flex max-w-none list-none flex-col p-0">
                 {group.entries.map((item) => (
                   <SeriesRow key={item.id} item={item} onOpen={() => openSeries(item.id)} isFocused={focusedId === item.id} chosen={pick.chosen.has(item.id)} />
@@ -1157,11 +1156,11 @@ export function MerklistePanel() {
       ) : (
         <div onPointerDown={() => setFocusedId(null)} data-merk-poster className="flex flex-col gap-[34px]">
           {/* What one is in the middle of comes first, as cards wide enough for the next step; the rest are posters, group after group. */}
-          {groups
+          {drawn
             .filter((group) => group.value === 'watching')
             .map((group) => (
               <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
-                <ShelfHead label={group.label} count={group.entries.length} status={group.value} />
+                <ShelfHead label={group.label} count={group.count} status={group.value} />
                 <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(min(100%,370px),1fr))] gap-[14px]">
                   {group.entries.map((item) => (
                     <Pickable key={item.id} id={item.id} chosen={pick.chosen.has(item.id)}>
@@ -1172,9 +1171,9 @@ export function MerklistePanel() {
               </section>
             ))}
           <Shelves
-            groups={groups
+            groups={drawn
               .filter((group) => group.value !== 'watching')
-              .map((group) => ({ value: group.value, label: group.label, count: group.entries.length, children: group.entries.map((item) => tile(item, false)) }))}
+              .map((group) => ({ value: group.value, label: group.label, count: group.count, children: group.entries.map((item) => tile(item, false)) }))}
           />
         </div>
       )}
@@ -1184,8 +1183,10 @@ export function MerklistePanel() {
       <BulkDock pick={pick} total={order.length} label="Ausgewählte Serien" actions={bulkActions} news={coversDone} />
 
       <Transfer items={items} link={anytypeLink} onAnytype={() => setAnytypeOpen(true)} />
-      {dialogs}
     </div>
+    </Stays>
+    {dialogs}
+    </>
   )
 }
 

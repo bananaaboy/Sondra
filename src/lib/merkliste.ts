@@ -1790,15 +1790,14 @@ export function takeShared(current: SavedLinkItem[], remote: { items: SavedLinkI
  * The list as the SQLite 3 database file in Google Drive (`Sondra-Merkliste.sqlite`):
  * entries as they travel, what was removed, and flexible app state.
  */
-export function sharedSqliteBytes(list: SavedLinkItem[], removed: Record<string, number>, lesen: SqliteLesenSnapshot | null = null): Uint8Array {
-  return serializeSondraSqlite({
-    items: list.map(travelling) as unknown as Record<string, unknown>[],
-    removed,
-    appState: appStateStore,
-    // „Lesen“ lives in the same file; absent, the file simply has none.
-    lesen,
-  })
-}
+export const sharedSnapshot = (list: SavedLinkItem[], removed: Record<string, number>, lesen: SqliteLesenSnapshot | null = null) => ({
+  items: list.map(travelling) as unknown as Record<string, unknown>[],
+  removed,
+  appState: appStateStore,
+  // „Lesen“ lives in the same file; absent, the file simply has none.
+  lesen,
+})
+export const sharedSqliteBytes = (...args: Parameters<typeof sharedSnapshot>): Uint8Array => serializeSondraSqlite(sharedSnapshot(...args))
 
 export function sharedFileText(list: SavedLinkItem[], removed: Record<string, number>): string {
   return JSON.stringify({ kind: EXPORT_KIND, version: 2, exportedAt: new Date().toISOString(), items: list.map(travelling), removed }, null, 2)

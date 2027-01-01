@@ -22,62 +22,29 @@
  */
 import { rewriteAtNextStart } from './storageRewrite'
 
-const DB = 'sondra-fegen'
-const TIMES = 2
-/** Transactions of five megabytes each. */
-const FILLS = 6
-/** Under 64 KB each, or the browser lays them down as files of their own. */
-const PIECE = 58_000
-const PIECES = 90
-/** What the browser gets for its own part, which it does after it has answered. */
-const PAUSE = 2500
-
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-const done = (request: IDBOpenDBRequest): Promise<IDBDatabase | undefined> =>
-  new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-    request.onblocked = () => reject(new Error('blocked'))
-  })
-
-async function round(): Promise<void> {
-  const opening = indexedDB.open(DB, 1)
-  opening.onupgradeneeded = () => opening.result.createObjectStore('s')
-  const db = (await done(opening))!
-  try {
-    for (let fill = 0; fill < FILLS; fill += 1)
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('s', 'readwrite')
-        for (let i = 0; i < PIECES; i += 1) tx.objectStore('s').put(crypto.getRandomValues(new Uint8Array(PIECE)), fill * PIECES + i)
-        tx.oncomplete = () => resolve()
-        tx.onerror = tx.onabort = () => reject(tx.error)
-      })
-    await wait(PAUSE)
-  } finally {
-    db.close()
-    await done(indexedDB.deleteDatabase(DB))
-  }
-}
 
 const isChromium = () => typeof navigator !== 'undefined' && /Chrom(e|ium)\//.test(navigator.userAgent)
 
 let running: Promise<boolean> | null = null
 /** True once it is done (or not needed in this browser); false when there was no room for it. One at a time. */
 export function sweepOldBytes(): Promise<boolean> {
-  if (typeof indexedDB === 'undefined' || !isChromium()) return Promise.resolve(true)
-  running ??= (async () => {
-    try {
-      for (let i = 0; i < TIMES; i += 1) {
-        await round()
-        await wait(PAUSE)
-      }
-      return true
-    } catch {
-      return false
-    } finally {
+  if (typeof indexedDB === 'undefined' || typeof Worker === 'undefined' || !isChromium()) return Promise.resolve(true)
+  running ??= new Promise<boolean>((resolve) => {
+    // In a worker (`workers/sweep.worker.ts`): on the page itself it held up every scroll meanwhile.
+    const worker = new Worker(new URL('../workers/sweep.worker.ts', import.meta.url), { type: 'module' })
+    const end = (swept: boolean) => {
+      worker.terminate()
       running = null
+      resolve(swept)
     }
-  })()
+    worker.onmessage = ({ data }: MessageEvent<boolean>) => end(data)
+    worker.onerror = () => end(false)
+  }).catch(() => {
+    // No worker may begin here: the next start tries again.
+    running = null
+    return false
+  })
   return running
 }
 

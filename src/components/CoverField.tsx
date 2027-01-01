@@ -351,6 +351,7 @@ function FrameEditor({
       }}
     >
       <CoverImage
+        live
         src={src}
         frame={frame}
         onError={onError}

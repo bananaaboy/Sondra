@@ -8,6 +8,7 @@
  * (`lib/manga.ts`). The reader itself is `reader/MangaReader.tsx`.
  */
 
+import { Stays } from '../Stays'
 import { EmptyState } from '../PageHead'
 import { Loading, PAGE_GLYPHS, ShapeArt } from '../ShapeArt'
 import { useActiveProfile, useLesenShown, useLockedCount } from '../../lib/profiles'
@@ -26,7 +27,7 @@ import { buildLibrary, deviceRoot, isFinished, mangaFromFileList, readStands, sc
 import { displayName, KIND_LABEL, READ_STATUS_OPTIONS, setManySeriesPrefs, setSeriesPrefs, type SeriesKind, type SeriesPrefs, rememberLesenTitles, reloadSeriesPrefs, statusFor, useSeriesPrefs, type ReadStatus } from '../../lib/mangaSeries'
 import { driveRoot, readProblem, reconnectRead, refreshReadStatus, rememberDriveFolder, rememberedDriveFolder, scanDriveFolder, useDriveRead, type DriveFolderChoice } from '../../lib/driveRead'
 import { readLastSource, readView, rememberLastSource, rememberMangaFolder, rememberedMangaFolder, saveView, type LibraryFilter, type LibrarySort, type LibraryView } from '../../lib/mangaMemory'
-import { ActiveFilter, CompactShelf, MenuItem, MenuPart, MoreMenu, PageHead, ShelfHead, Shelves, StatePills, TagPills, ViewChoice } from '../MerkParts'
+import { ActiveFilter, CompactShelf, MenuItem, MenuPart, MoreMenu, PageHead, ShelfHead, Shelves, StatePills, TagPills, ViewChoice, useFirstScreen } from '../MerkParts'
 import { archivedBy, useArchiveRules } from '../../lib/archive'
 import { ArchiveRulesPanel } from '../ArchiveRules'
 import { comickConnected, pushComickMeta, reloadComickLinks, reportMarked, syncComickLibrary, useComick, watchComickDatabase } from '../../lib/comick'
@@ -91,6 +92,9 @@ let keptPart: 'library' | 'quellen' = 'library'
 let readStale = 0
 /** A kept Drive scan from before 1.3.2 has no dates; the fresh one replaces it even with the same names. */
 const datedScan = (drive: Record<string, unknown[]> | undefined): boolean => !drive || Object.values(drive).some((entry) => entry.length > 2)
+
+/** „Serie 2“ before „Serie 10“; one of these for all, made for each comparison it was the slowest part of a long library. */
+const NAMES = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
 
 export function LesenPanel() {
   const [part, setPart] = useState<'library' | 'quellen'>(() =>
@@ -714,7 +718,7 @@ function LesenLibrary({
     )
   const ordered = (list: Series[]) =>
     [...list].sort((a, b) => {
-      const byName = () => named(a).localeCompare(named(b), 'de', { numeric: true, sensitivity: 'base' })
+      const byName = () => NAMES.compare(named(a), named(b))
       if (view.sort === 'name') return byName()
       if (view.sort === 'unread') return unreadCount(b, stands) - unreadCount(a, stands) || byName()
       if (view.sort === 'rating') return (prefsOf(b).rating ?? 0) - (prefsOf(a).rating ?? 0) || byName()
@@ -758,6 +762,9 @@ function LesenLibrary({
     }
   }
   const order = view.layout === 'tabelle' ? tableRows.map((series) => series.id) : groups.flatMap((group) => group.entries.map((series) => series.id))
+  // Back to a place further down: the list has to reach there.
+  const [further] = useState(() => (restoring.current?.libraryScroll ?? 0) > 0)
+  const drawn = useFirstScreen(groups, further)
   const pick = useBulkPick(openId || reading ? [] : order)
   const chosenSeries = all.filter((series) => pick.chosen.has(series.id))
   const chosenTags = [...new Set(chosenSeries.flatMap((series) => prefsOf(series).tags ?? []))].sort((a, b) => a.localeCompare(b, 'de'))
@@ -993,8 +1000,8 @@ function LesenLibrary({
           onRead={(start, startPage) => setReading({ series: opened, start, startPage })}
           onMigrate={onMigrate ? () => onMigrate(opened, stands) : undefined}
         />
-      ) : (
-        <>
+      ) : null}
+      <Stays away={Boolean(opened && root)} ids={order}>
           <header className="flex flex-col gap-[16px]">
             <PageHead
               art={<ShapeArt shapes={['burst', 'cookie4', 'gem']} glyph={PAGE_GLYPHS.lesen} onTint className="size-[68px] sm:size-[92px]" />}
@@ -1254,7 +1261,7 @@ function LesenLibrary({
                   <LesenTable root={root} rows={tableRows} stands={stands} sort={view.sort} reversed={reversed} onSort={sortTable} onOpen={openByHand} chosen={pick.chosen} />
                 ) : view.layout === 'kacheln' ? (
                   <div data-lesen-tiles className="rise-list grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-[12px] sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] sm:gap-[14px]">
-                    {groups.flatMap((group) => group.entries).map((series) => (
+                    {drawn.flatMap((group) => group.entries).map((series) => (
                       <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
                         <SeriesKachel root={root} series={series} stands={stands} onOpen={() => openByHand(series.id)} onMark={(chapter) => markNext(series, chapter)} />
                       </Pickable>
@@ -1262,15 +1269,15 @@ function LesenLibrary({
                   </div>
                 ) : view.layout === 'kompakt' ? (
                   <div data-lesen-compact className="flex flex-col gap-[26px]">
-                    {groups.map((group) => (
-                      <CompactShelf key={group.value} group={{ value: group.value, label: group.label, count: group.entries.length, children: group.entries.map((series) => tile(series, true)) }} />
+                    {drawn.map((group) => (
+                      <CompactShelf key={group.value} group={{ value: group.value, label: group.label, count: group.count, children: group.entries.map((series) => tile(series, true)) }} />
                     ))}
                   </div>
                 ) : view.layout === 'liste' ? (
                   <div data-lesen-list className="flex flex-col gap-[30px]">
-                    {groups.map((group) => (
+                    {drawn.map((group) => (
                       <section key={group.value} aria-label={group.label} className="flex flex-col">
-                        <ShelfHead label={group.label} count={group.entries.length} status={group.value} />
+                        <ShelfHead label={group.label} count={group.count} status={group.value} />
                         <ul className="rise-list m-0 flex max-w-none list-none flex-col p-0">
                           {group.entries.map((series) => (
                             <SeriesRow
@@ -1291,11 +1298,11 @@ function LesenLibrary({
                 ) : (
                   <div data-lesen-poster className="flex flex-col gap-[34px]">
                     {/* What one is in the middle of comes first, with „Weiterlesen“ on the card; the rest are posters, group after group — as in the Merkliste. */}
-                    {groups
+                    {drawn
                       .filter((group) => group.value === 'reading')
                       .map((group) => (
                         <section key={group.value} aria-label={group.label} className="flex flex-col gap-[14px]">
-                          <ShelfHead label={group.label} count={group.entries.length} status={group.value} />
+                          <ShelfHead label={group.label} count={group.count} status={group.value} />
                           <div className="rise-list grid grid-cols-[repeat(auto-fill,minmax(min(100%,370px),1fr))] gap-[14px]">
                             {group.entries.map((series) => (
                               <Pickable key={series.id} id={series.id} chosen={pick.chosen.has(series.id)}>
@@ -1313,9 +1320,9 @@ function LesenLibrary({
                         </section>
                       ))}
                     <Shelves
-                      groups={groups
+                      groups={drawn
                         .filter((group) => group.value !== 'reading')
-                        .map((group) => ({ value: group.value, label: group.label, count: group.entries.length, children: group.entries.map((series) => tile(series, false)) }))}
+                        .map((group) => ({ value: group.value, label: group.label, count: group.count, children: group.entries.map((series) => tile(series, false)) }))}
                     />
                   </div>
                 )
@@ -1335,8 +1342,7 @@ function LesenLibrary({
           {onBook && !busy ? (
             <KeptBooks exclude={shelfNames} query={query} onOpen={onBook} />
           ) : null}
-        </>
-      )}
+      </Stays>
 
       {covering ? <CoverRunDialog of="lesen" jobs={covering} onClose={() => setCovering(null)} onDone={setCoversDone} /> : null}
       <Dialog open={dialog === 'drive'} onClose={() => setDialog(null)} title="Aus Google Drive lesen" size="md">

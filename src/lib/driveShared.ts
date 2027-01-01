@@ -18,6 +18,7 @@ import { driveReadable, putIntoSondra, readDriveFile, readDriveTree, useDrive } 
 import { cleanPlaces, mergePlaces, onPlacesChanged, readPlaces, writePlaces, type Place } from './player'
 import { sharedRound, type SharedDoc, type SharedId, type SharedIo } from './sharedRound'
 import { applyJournal, localJournal, mergeJournals, readJournalFile, useWrappedLog, type Journal } from './wrappedLog'
+import { whenNotReading } from './readingNow'
 import { onVaultOpen, vaultOpen, vaultSettings, vaultWritable } from './vault'
 import { useWeekGoal } from './weekGoal'
 
@@ -158,7 +159,7 @@ function changed(id: SharedId, wait: number, throttle: boolean): void {
   }
   timers[id] = window.setTimeout(() => {
     timers[id] = undefined
-    void syncShared([id])
+    whenNotReading(`shared-${id}`, () => void syncShared([id]))
   }, wait)
 }
 
@@ -186,7 +187,7 @@ export function watchShared(): void {
   })
   void syncShared()
   onVaultOpen(() => window.setTimeout(() => void syncShared(), 0))
-  window.setInterval(() => void syncShared(), 20 * 60_000)
+  window.setInterval(() => whenNotReading('shared', () => void syncShared()), 20 * 60_000)
   let last = 0
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -202,6 +203,6 @@ export function watchShared(): void {
     // Back: what the other devices did meanwhile (places want it soonest — the film is about to be opened).
     if (Date.now() - last < 15_000) return
     last = Date.now()
-    void syncShared()
+    whenNotReading('shared', () => void syncShared())
   })
 }

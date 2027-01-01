@@ -42,6 +42,7 @@ import {
 import { setHapticsEnabled } from './haptics'
 import { getLanguageOrder, normalizeOrder, setLanguageOrder, type LangCode } from './languages'
 import { lesenStep, localLesen } from './lesenDrive'
+import { foldPlaces } from './manga'
 import { BOOKS_GONE_KEY, BOOKS_KEY, readBookList, travellingBooks } from './bookList'
 import { emptyLesen, readLesenFile, type LesenFile } from './lesenMerge'
 import { LESEN_KEYS, getLesen, lesenTime, setLesen } from './lesenStore'
@@ -677,6 +678,7 @@ export function collectFullBackupPayload(): FullBackupPayload {
   }
 
   // 2. Lesen via its existing local snapshot helper (+ any extra portable `LESEN_KEYS`)
+  foldPlaces()
   const lesen = localLesen()
   lesen.savedAt = Date.now()
   const lesenExtras = collectLesenExtras()
@@ -1027,6 +1029,7 @@ export function applyFullBackup(payload: FullBackupPayload): FullBackupApplyResu
   const standsBefore = readStands()
   const seriesBefore = { ...useSeriesPrefs.getState().map }
   if (payload.lesen) {
+    foldPlaces()
     lesenStep(payload.lesen)
     reloadSeriesPrefs()
   }

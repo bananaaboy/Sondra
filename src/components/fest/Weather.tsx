@@ -1,12 +1,13 @@
 /**
  * What drifts over the page (1.3.18): snow, confetti, small hearts, petals, embers, leaves — tiny, few, and each one a
- * single Web Animation of `transform` alone, so the compositor moves it and scrolling stays smooth. Never a click is
- * caught, never a word is covered for longer than a blink.
+ * single animation of `transform` alone (`gait.ts`). While one scrolls or reads they hang still, and cost nothing. Never
+ * a click is caught, never a word is covered for longer than a blink.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { FesttagId } from '../../lib/festtage'
 import { weatherCount } from '../../lib/festScene'
 import { shapePath, type ShapeName } from '../../lib/shapes'
+import { keepMoving, type Gait } from './gait'
 import { BLUSH, GOLD, HEART, ICE, LEAF, ORANGE, RED } from './art'
 
 interface Drift {
@@ -49,18 +50,21 @@ function makeDrift(id: FesttagId, w: number, h: number, index: number): Drift {
   }
 }
 
-/** The whole way as one animation: fall (or rise), sway and turn in even steps. */
-function way(one: Drift, id: FesttagId, h: number): Keyframe[] {
-  const steps = one.swings * 8
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const t = i / steps
-    const y = one.up ? h + 30 - t * (h + 60) : -30 + t * (h + 60)
-    const x = Math.sin(t * one.swings * 2 * Math.PI + one.phase) * one.sway
-    const turn = id === 'valentin' ? Math.sin(t * one.swings * 2 * Math.PI) * 14 : t * one.turn
-    // Confetti and leaves tumble: they are seen from the side now and then.
-    const flat = id === 'neujahr' || id === 'halloween' ? ` scaleY(${(0.55 + 0.45 * Math.cos(t * one.swings * 4 * Math.PI)).toFixed(2)})` : ''
-    return { transform: `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) rotate(${turn.toFixed(1)}deg)${flat}` }
-  })
+/** The whole way as one run: fall (or rise), sway and turn. */
+function way(one: Drift, id: FesttagId, h: number): Gait {
+  return {
+    prop: 'transform',
+    ms: one.seconds * 1000,
+    steps: one.swings * 8,
+    at: (t) => {
+      const y = one.up ? h + 30 - t * (h + 60) : -30 + t * (h + 60)
+      const x = Math.sin(t * one.swings * 2 * Math.PI + one.phase) * one.sway
+      const turn = id === 'valentin' ? Math.sin(t * one.swings * 2 * Math.PI) * 14 : t * one.turn
+      // Confetti and leaves tumble: they are seen from the side now and then.
+      const flat = id === 'neujahr' || id === 'halloween' ? ` scaleY(${(0.55 + 0.45 * Math.cos(t * one.swings * 4 * Math.PI)).toFixed(2)})` : ''
+      return `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) rotate(${turn.toFixed(1)}deg)${flat}`
+    },
+  }
 }
 
 const CONFETTI: ShapeName[] = ['squircle', 'gem', 'cookie4', 'clover']
@@ -148,20 +152,7 @@ export function FestWeather({ id }: { id: FesttagId }) {
   useEffect(() => {
     const node = box.current
     if (!node) return undefined
-    const running = Array.from(node.children).flatMap((child, i) => {
-      const one = drifts[i]
-      if (!one || typeof child.animate !== 'function') return []
-      return [child.animate(way(one, id, sky), { duration: one.seconds * 1000, delay: -one.along * one.seconds * 1000, iterations: Infinity, easing: 'linear' })]
-    })
-    // A hidden page holds still. Scrolling does not stop it: a paused animation leaves the compositor and then costs
-    // a style pass for every scrolled frame.
-    const sight = () => running.forEach((one) => (document.hidden ? one.pause() : one.play()))
-    if (document.hidden) sight()
-    document.addEventListener('visibilitychange', sight)
-    return () => {
-      document.removeEventListener('visibilitychange', sight)
-      running.forEach((one) => one.cancel())
-    }
+    return keepMoving([...node.children].flatMap((child, i) => (drifts[i] && child instanceof HTMLElement ? [{ node: child, gait: way(drifts[i], id, sky), from: drifts[i].along }] : [])))
   }, [drifts, id, sky])
   const snow = id === 'schnee' || id === 'weihnachten'
   return (

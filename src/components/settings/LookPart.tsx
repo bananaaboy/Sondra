@@ -122,7 +122,7 @@ function festtageStatusText(choices: FesttageMap, active: FesttagId | null, redu
 
 /* -- Darstellung -------------------------------------------------------------------------------------------------- */
 
-export function LookPart({ themeChoice, onThemeChange }: { themeChoice: ThemeChoice; onThemeChange: (choice: ThemeChoice) => void }) {
+export function LookPart({ open, themeChoice, onThemeChange }: { open: boolean; themeChoice: ThemeChoice; onThemeChange: (choice: ThemeChoice) => void }) {
   const vibration = useHapticsEnabled()
   const choices = useFesttage((state) => state.choices)
   const now = new Date()
@@ -237,7 +237,7 @@ export function LookPart({ themeChoice, onThemeChange }: { themeChoice: ThemeCho
                   : 'Ein kurzes Antippen beim Entsperren, bei Schaltern, beim Ziehen der Seiten, bei +1 und wenn etwas fertig ist.'
               }
             />
-            <VibrationPlay enabled={vibration} />
+            <VibrationPlay enabled={vibration} open={open} />
           </>
         ) : (
           <p className="m-0 text-small text-prose">Vibration gibt es auf einem Handy — in der Android-App und in Chrome auf Android. Dieses Gerät kann nicht vibrieren.</p>

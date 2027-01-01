@@ -20,6 +20,8 @@ const EXITS: Record<string, () => Exit> = {
 }
 const KINDS = Object.keys(EXITS)
 const kindOf = (node: Element) => KINDS.find((kind) => node.classList.contains(kind))
+/** A plate, not a page: what holds more than this goes at once — putting it back would cost more than its leaving is worth. */
+const MOST = 600
 const SELECTOR = KINDS.map((kind) => `:scope > .${kind}`).join(', ')
 
 /** Nobody finds it any more — neither a script by its name nor a reader. */
@@ -39,7 +41,7 @@ function leave(node: HTMLElement, parent: Node, before: Node | null): void {
   // The thing itself, or what lies directly in a wrapper with it (a sheet and the veil behind it go together).
   const own = kindOf(node)
   const parts = own ? [node] : [...node.querySelectorAll<HTMLElement>(SELECTOR)]
-  if (!parts.length || !parent.isConnected || node.isConnected) return
+  if (!parts.length || !parent.isConnected || node.isConnected || node.getElementsByTagName('*').length > MOST) return
   parent.insertBefore(node, before && before.parentNode === parent ? before : null)
   const place = getComputedStyle(node).position
   if (place !== 'fixed' && place !== 'absolute' && place !== 'sticky') {

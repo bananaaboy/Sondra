@@ -29,6 +29,8 @@ import {
   openChapter,
   readRemovedStands,
   readStands,
+  foldPlaces,
+  savePlace,
   saveStand,
   saveStands,
   markChapters,
@@ -40,6 +42,7 @@ import {
   standKey,
   type Chapter,
 } from '../src/lib/manga'
+import { beginReading } from '../src/lib/readingNow'
 import { getLesen, setLesen } from '../src/lib/lesenStore'
 import { splitNew, weekStart, type NewChapter } from '../src/lib/newChapters'
 import { displayName, parseTags, prefsOf, readerFor, setSeriesPrefs, setSeriesReader, statusFor } from '../src/lib/mangaSeries'
@@ -380,6 +383,39 @@ check('Stand: höchstens so viele werden behalten, die neuesten', [Object.keys(r
   markChapters(manga, manga.chapters.slice(0, 10), false)
   check('ungelesen: zehn weg, je mit einem Vermerk', [finished(), Object.keys(readRemovedStands()).length], [190, 10])
   reset()
+}
+
+// 1.3.19: the open reader notes its place in a line of its own — the long list is one value, and writing it at every
+// page stood in the way of the scroll. It joins the list when the reader is closed.
+{
+  setLesen('sondra:lesen:stand', '{}')
+  setLesen('sondra:lesen:entfernt', '{}')
+  saveStands(Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [standKey('Lang', `Chapter ${i}`), { page: 9, total: 10, at: 1_000 + i }])))
+  const list = getLesen('sondra:lesen:stand')
+  const key = standKey('Lang', 'Chapter 5000')
+  const closed = beginReading()
+  for (let page = 0; page < 9; page += 1) savePlace(key, { page, total: 10, at: 9_000_000 + page })
+  check('beim Lesen: die lange Liste wird nicht angefasst', getLesen('sondra:lesen:stand') === list, true)
+  check('… die Stelle gilt trotzdem sofort', [readStands()[key]?.page, Object.keys(readStands()).length], [8, 3001])
+  check('… und readStands bleibt dasselbe, bis sich etwas ändert', readStands() === readStands(), true)
+  check('… sie steht allein in ihrer Zeile', Object.keys(JSON.parse(store.get('sondra:lesen:hier') ?? '{}')), [key])
+  // Something else is ticked while the reader is open (another window of the app, a chapter list): both stand.
+  saveStand(standKey('Lang', 'Chapter 5001'), { page: 0, total: 1, at: 1 })
+  check('eine andere Änderung nimmt sie in die Liste mit', [readStands()[key]?.page, store.has('sondra:lesen:hier'), (getLesen('sondra:lesen:stand') ?? '').includes('5001')], [8, false, true])
+  savePlace(key, { page: 9, total: 10, at: 9_000_100 })
+  closed()
+  await new Promise((done) => setTimeout(done, 900))
+  check('geschlossen: in der Liste, die eigene Zeile ist weg', [store.has('sondra:lesen:hier'), readStands()[key]?.page, isFinished(readStands()[key])], [false, 9, true])
+  // Made unread on another device a moment ago: what is read here now is the later word.
+  setLesen('sondra:lesen:entfernt', JSON.stringify({ [key]: Date.now() + 60_000 }))
+  savePlace(key, { page: 2, total: 10, at: 9_000_200 })
+  foldPlaces()
+  check('was hier gelesen wird, schlägt eine Entfernung von vorher', (readStands()[key]?.mt ?? 0) > readRemovedStands()[key], true)
+  savePlace(key, { page: 3, total: 10, at: 9_000_300 })
+  markChapters({ title: 'Lang' }, [{ title: 'Chapter 5000' }], false)
+  check('als ungelesen markiert: auch die offene Stelle geht', [key in readStands(), store.has('sondra:lesen:hier')], [false, false])
+  setLesen('sondra:lesen:stand', '{}')
+  setLesen('sondra:lesen:entfernt', '{}')
 }
 
 // Downloaded chapters: one path form for the app's list, /__app/mihon/ and „Sondra/Lesen“ in Drive.

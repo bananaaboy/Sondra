@@ -24,6 +24,7 @@ import { isValidElement, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ButtonHTMLAttributes, ChangeEvent, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { haptic } from '../../lib/haptics'
+import { useCoversPage } from '../../lib/pageRest'
 import { shapeFor, shapePath, type ShapeName } from '../../lib/shapes'
 import { ShapeLoader, ShapeMark } from '../ShapeArt'
 
@@ -595,6 +596,8 @@ export function Dialog({
   shape?: ShapeName
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  // On a phone it is all one sees.
+  useCoversPage(open && typeof matchMedia === 'function' && matchMedia('(max-width: 639.98px)').matches)
 
   useEffect(() => {
     const node = ref.current

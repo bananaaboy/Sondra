@@ -12,7 +12,7 @@
  * at its field at once; bubbles, pads and every buzz stay.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { haptic, HAPTIC_STRENGTH, knock } from '../../lib/haptics'
+import { haptic, HAPTIC_STRENGTH, hush, knock } from '../../lib/haptics'
 import { calm } from '../../lib/motion'
 import { PADS, RHYTHMS, type Beat } from '../../lib/rhythms'
 import type { ShapeName } from '../../lib/shapes'
@@ -42,7 +42,25 @@ const HINTS: Record<Play, string> = {
 }
 const RECORD_MS = 8000
 
-export function VibrationPlay({ enabled }: { enabled: boolean }) {
+/**
+ * Plays only while the settings are open (1.3.19: „soll stoppen, wenn man aus den Einstellungen geht“). The window stays
+ * mounted after it closes, and a rhythm went on in the pocket. It falls silent the moment it closes, and is taken away
+ * once the window has gone.
+ */
+export function VibrationPlay({ enabled, open }: { enabled: boolean; open: boolean }) {
+  const [there, setThere] = useState(open)
+  if (open && !there) setThere(true)
+  useEffect(() => {
+    if (open) return undefined
+    hush()
+    const timer = window.setTimeout(() => setThere(false), 400)
+    return () => window.clearTimeout(timer)
+  }, [open])
+  useEffect(() => hush, [])
+  return there ? <Plays enabled={enabled} awake={open} /> : null
+}
+
+function Plays({ enabled, awake }: { enabled: boolean; awake: boolean }) {
   const plays = calm() ? PLAYS.filter((one) => one.id !== 'kiste') : PLAYS
   const [play, setPlay] = useState<Play>(plays[0].id)
   const [said, setSaid] = useState('')
@@ -51,12 +69,19 @@ export function VibrationPlay({ enabled }: { enabled: boolean }) {
   const trace = useRef<TraceHandle>(null)
   const pit = useRef<PitHandle>(null)
 
+  const stage = useRef<HTMLDivElement>(null)
+  /** Somebody has it in front of them. */
+  const felt = useRef(awake)
+  felt.current = awake
+
   const getBurst = useCallback(() => burst.current, [])
   const feel = useCallback((power: number) => {
+    if (!felt.current) return
     knock(power)
     trace.current?.note(power)
   }, [])
   const done = useCallback(() => {
+    if (!felt.current) return
     haptic('success')
     trace.current?.note(HAPTIC_STRENGTH.success)
   }, [])
@@ -64,7 +89,7 @@ export function VibrationPlay({ enabled }: { enabled: boolean }) {
   /* -- Rhythmus: the pads are played by a hand, by a ready rhythm, or by what was recorded. -- */
   const hit = useRef<PadsHandle['hit'] | null>(null)
   const light = useCallback((fn: PadsHandle['hit']) => void (hit.current = fn), [])
-  const { playing, play: start, stop } = useRhythm((beat, pad) => hit.current?.(pad, beat.power))
+  const { playing, play: start, stop } = useRhythm((beat, pad) => void (felt.current && hit.current?.(pad, beat.power)))
   const [recording, setRecording] = useState(false)
   const [own, setOwn] = useState<{ loop: number; beats: Beat[] } | null>(null)
   const tape = useRef<{ beats: Beat[]; timer: number }>({ beats: [], timer: 0 })
@@ -92,6 +117,25 @@ export function VibrationPlay({ enabled }: { enabled: boolean }) {
   }
   const latestFinish = useRef(finish)
   latestFinish.current = finish
+
+  const halt = useCallback(() => {
+    stop()
+    window.clearTimeout(tape.current.timer)
+    setRecording(false)
+  }, [stop])
+  useEffect(() => {
+    if (!awake) halt()
+  }, [awake, halt])
+  // Scrolled away it stops as well: a phone that buzzes for something one no longer sees is a riddle.
+  useEffect(() => {
+    const node = stage.current
+    if (!node) return undefined
+    const eye = new IntersectionObserver((entries) => {
+      if (entries.at(-1)?.isIntersecting === false) halt()
+    })
+    eye.observe(node)
+    return () => eye.disconnect()
+  }, [halt])
 
   const hint = play === 'kiste' && sensor ? 'Kippen und schütteln Sie das Handy — oder werfen Sie die Formen mit dem Finger.' : HINTS[play]
   let actions: ReactNode = null
@@ -155,9 +199,7 @@ export function VibrationPlay({ enabled }: { enabled: boolean }) {
             onClick={() => {
               if (play !== one.id) haptic('tick')
               setSaid('')
-              stop()
-              window.clearTimeout(tape.current.timer)
-              setRecording(false)
+              halt()
               setPlay(one.id)
             }}
             className="group flex min-w-0 flex-col items-center gap-[6px] rounded-nav"
@@ -170,7 +212,7 @@ export function VibrationPlay({ enabled }: { enabled: boolean }) {
         ))}
       </div>
 
-      <div className={`relative isolate overflow-hidden rounded-card bg-panel-soft ${play === 'rhythmus' ? 'h-[clamp(204px,34svh,270px)]' : 'h-[clamp(214px,48svh,420px)]'}`} data-play-stage>
+      <div ref={stage} className={`relative isolate overflow-hidden rounded-card bg-panel-soft ${play === 'rhythmus' ? 'h-[clamp(204px,34svh,270px)]' : 'h-[clamp(214px,48svh,420px)]'}`} data-play-stage>
         <div key={play} className="part-in absolute inset-0">
           {play === 'kiste' ? <ShapePit ref={pit} feel={feel} burst={getBurst} onSensor={() => setSensor(true)} /> : null}
           {play === 'polster' ? <BubbleWrap feel={feel} done={done} burst={getBurst} onSaid={setSaid} /> : null}

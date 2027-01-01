@@ -52,13 +52,16 @@ page.on('pageerror', (error) => {
 /** The colour in the middle of the cover beside a series' name. */
 const colour = (title) =>
   page.evaluate((name) => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      let near = canvas.parentElement
+    for (const cover of document.querySelectorAll('[data-cover="there"]')) {
+      let near = cover.parentElement
       while (near && !near.textContent.trim()) near = near.parentElement
-      if (!near?.textContent.includes(name) || !canvas.width) continue
+      if (!near?.textContent.includes(name)) continue
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 })
+      const paint = canvas.getContext('2d')
       let pixel
       try {
-        pixel = canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data
+        paint.drawImage(cover, (cover.naturalWidth ?? cover.width) >> 1, (cover.naturalHeight ?? cover.height) >> 1, 1, 1, 0, 0, 1, 1)
+        pixel = paint.getImageData(0, 0, 1, 1).data
       } catch {
         return 'fremd' // drawn from an ordinary <img> of a host that lets nobody read it
       }

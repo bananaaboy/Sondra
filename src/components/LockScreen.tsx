@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { bioName, fingerprintOffered, forgetAll, unlock, unlockWithFingerprint, vaultSettings, waitBeforeTry, type FingerprintProblem, type VaultArea, type VaultSettings } from '../lib/vault'
 import { LOCK_WORDS } from '../lib/lockWords'
 import { haptic } from '../lib/haptics'
+import { useCoversPage } from '../lib/pageRest'
 import { PatternPad } from './PatternPad'
 import { BioIcon, PinPad, usePinDesk } from './PinPad'
 import { ART_STEPS, shapePath } from '../lib/shapes'
@@ -61,6 +62,7 @@ export function LockScreen({ onOpen, inline = false, what, state, ask = true }: 
   /** In the app: ask for the finger or face by itself as the lock comes up. */
   ask?: boolean
 }) {
+  useCoversPage(!inline)
   const settings = vaultSettings()
   // The way in at the time the lock came up: the opening animation outlives the settings it began with.
   const [method] = useState(() => settings?.method ?? 'pin')

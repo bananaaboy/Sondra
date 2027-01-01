@@ -135,7 +135,7 @@ const settle = (page) => page.waitForTimeout(450)
     const rect = [...document.querySelectorAll('.book-text p')].find((node) => node.textContent.startsWith('Erste Anmerkung')).getBoundingClientRect()
     return rect.left >= 0 && rect.left < innerWidth
   }))
-  const stand = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'))[0])
+  const stand = () => page.evaluate(() => Object.values({ ...JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'), ...JSON.parse(localStorage.getItem('sondra:lesen:hier') ?? '{}') })[0])
   await page.waitForTimeout(500)
   check('…ohne dass das Buch damit als gelesen gilt, auch wenn sie auf der letzten Seite steht', (await stand())?.page === here - 1, JSON.stringify(await stand()))
   await reader.locator('[data-book-back]').click()
@@ -169,7 +169,7 @@ const settle = (page) => page.waitForTimeout(450)
   check('Am Ende geht es mit Band 2 weiter', true)
   await page.waitForTimeout(500)
   await page.keyboard.press('Escape')
-  const stands = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'))
+  const stands = await page.evaluate(() => ({ ...JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'), ...JSON.parse(localStorage.getItem('sondra:lesen:hier') ?? '{}') }))
   const done = Object.entries(stands).find(([key]) => key.endsWith('band 1'))?.[1]
   const begun = Object.entries(stands).find(([key]) => key.endsWith('band 2'))?.[1]
   check('Band 1 gilt als gelesen, Band 2 als angefangen', done?.page === done?.total - 1 && begun?.page === 0 && begun.total > 1, JSON.stringify(stands))

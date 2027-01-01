@@ -14,7 +14,7 @@ import { BOOKS_GONE_KEY, BOOKS_KEY } from './bookList'
 import { emptyLesen, lesenFromTables, type LesenFile } from './lesenMerge'
 import { buildSondraDb } from './sondraDb'
 import { coerceToSqliteBytes, deserializeSondraSqlite } from './sqlite'
-import { chapterLabel, isFinished, readStands, standKey, type ReadStand, type Series } from './manga'
+import { chapterLabel, foldPlaces, isFinished, readStands, standKey, type ReadStand, type Series } from './manga'
 import { getLesen, setLesen } from './lesenStore'
 import { reloadSeriesPrefs, useSeriesPrefs, type SeriesPrefs } from './mangaSeries'
 
@@ -135,6 +135,7 @@ export function importBackup(input: string | Uint8Array): BackupUndo {
     }
     for (const [key, value] of Object.entries(data.series as Record<string, SeriesPrefs>)) if (value && typeof value === 'object') file.series[key] = value
   }
+  foldPlaces()
   const before = Object.fromEntries(BACKUP_KEYS.map((key) => [key, getLesen(key)]))
   const haveStands = readStands()
   const haveSeries = useSeriesPrefs.getState().map

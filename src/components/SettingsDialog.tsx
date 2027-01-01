@@ -398,7 +398,7 @@ export default function SettingsDialog({
   const content = (id: PartId) => {
     switch (id) {
       case 'darstellung':
-        return <LookPart waiting={<PartLoading />} themeChoice={themeChoice} onThemeChange={onThemeChange} />
+        return <LookPart waiting={<PartLoading />} open={open} themeChoice={themeChoice} onThemeChange={onThemeChange} />
       case 'drive':
         return <DrivePart waiting={<PartLoading />} onLeave={onClose} />
       case 'profile':

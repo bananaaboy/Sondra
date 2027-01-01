@@ -626,6 +626,15 @@ select option {
   & > :nth-child(7) { animation-delay: 180ms; }
   & > :nth-child(8) { animation-delay: 210ms; }
   & > :nth-child(n + 9) { animation-delay: 240ms; }
+  /* Far below the screen of a phone nothing has to arrive. */
+  @media (max-width: 640px) {
+    & > :nth-child(n + 24) { animation: none; }
+  }
+}
+
+/* A list that only stepped aside while one of its entries was open (`Stays.tsx`) stands there again; it does not arrive. */
+[data-stays] :is(.rise, .rise-list > *) {
+  animation: none;
 }
 
 /* A player filling the window leaves its column with `position: fixed`, and
@@ -955,29 +964,6 @@ table,
   animation-timing-function: var(--ease-out);
 }
 
-/* Something that travels (`lib/travel.ts`): a cover from its tile into the head of its page and back, a picture into the
-   viewer. The rest of the page only fades over, quicker; a press ends the journey and lands where it points. */
-::view-transition {
-  pointer-events: none;
-}
-:root[data-travel]::view-transition-old(root),
-:root[data-travel]::view-transition-new(root) {
-  animation-duration: 200ms;
-}
-::view-transition-group(sondra-travel) {
-  animation-duration: 400ms;
-  animation-timing-function: var(--ease-settle);
-}
-/* Both forms fill the way between them: a 2:3 tile and a 4:5 one meet without a jump. */
-::view-transition-old(sondra-travel),
-::view-transition-new(sondra-travel) {
-  height: 100%;
-  width: 100%;
-  object-fit: cover;
-  overflow: clip;
-  animation-duration: 260ms;
-}
-
 /* --- folds ------------------------------------------------------------------
    A `<details>` unfolds to its height and folds up again (`Fold.tsx` does the same for parts that are only there while
    open). Browsers that cannot reckon with `auto` open it at once, as before. */
@@ -1251,8 +1237,7 @@ details[open]::details-content {
 }
 
 /* Festtage (`components/Festtage.tsx`, new in 1.3.18): the garland under the header, the scene on the footer's rule and
-   what drifts between them. Colours at full strength, one set per theme. Everything moves by `transform` and `opacity`
-   alone and only while `data-moving` says it is in sight. */
+   what drifts between them. Colours at full strength, one set per theme. How it moves: `components/fest/gait.ts`. */
 .fest {
   --fest-gold: #d79a1c;
   --fest-red: #c8322d;
@@ -1324,101 +1309,35 @@ details[open]::details-content {
   position: absolute;
   top: 0;
   transform: translate3d(0, -40px, 0);
+  will-change: transform;
 }
-@keyframes fest-swing-0 {
-  from { transform: rotate(-3.2deg); }
-  to { transform: rotate(3.2deg); }
-}
-@keyframes fest-swing-1 {
-  from { transform: rotate(2.2deg); }
-  to { transform: rotate(-2.6deg); }
-}
-@keyframes fest-swing-2 {
-  from { transform: rotate(-4.4deg); }
-  to { transform: rotate(3.6deg); }
-}
-@keyframes fest-turn {
-  from { transform: rotate(-24deg); }
-  to { transform: rotate(24deg); }
-}
-@keyframes fest-flutter {
-  from { transform: scaleY(1) skewX(-3deg); }
-  to { transform: scaleY(0.9) skewX(5deg); }
-}
-@keyframes fest-twinkle {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.25; }
-}
-@keyframes fest-glow {
-  0%, 100% { opacity: 1; }
-  30% { opacity: 0.72; }
-  46% { opacity: 0.95; }
-  70% { opacity: 0.62; }
-}
-@keyframes fest-spider {
-  0%, 100% { transform: translateY(-14%); }
-  45%, 60% { transform: translateY(22%); }
-}
-@keyframes fest-fly-0 {
-  0% { transform: translate(-60px, 8px) rotate(-6deg); }
-  12% { transform: translate(30vw, -8px) rotate(7deg); }
-  24% { transform: translate(66vw, 9px) rotate(-7deg); }
-  36%, 100% { transform: translate(calc(100vw + 60px), -12px) rotate(5deg); }
-}
-@keyframes fest-fly-1 {
-  0% { transform: translate(calc(100vw + 60px), 6px) rotate(6deg); }
-  14% { transform: translate(62vw, -9px) rotate(-7deg); }
-  28% { transform: translate(28vw, 8px) rotate(7deg); }
-  42%, 100% { transform: translate(-60px, -6px) rotate(-5deg); }
-}
-@keyframes fest-wing {
-  from { transform: scaleY(1); }
-  to { transform: scaleY(0.55); }
-}
-@keyframes fest-float {
-  from { transform: translateY(-2px) rotate(-1.5deg); }
-  to { transform: translateY(-13px) rotate(2deg); }
-}
-@keyframes fest-flame {
-  0%, 100% { transform: scale(1, 1); }
-  25% { transform: scale(0.96, 1.05) skewX(1.5deg); }
-  50% { transform: scale(1.03, 0.96); }
-  75% { transform: scale(0.98, 1.04) skewX(-2deg); }
-}
-@keyframes fest-ears {
-  0%, 86%, 100% { transform: rotate(0deg); }
-  89% { transform: rotate(-5deg); }
-  92% { transform: rotate(4deg); }
-  95% { transform: rotate(-3deg); }
-}
-.fest-swing-0,
-.fest-swing-1,
-.fest-swing-2,
-.fest-flutter {
+/* What moves has its layer to itself, also while it rests: taking it away at every scroll would repaint the garland. */
+.fest [data-go] {
   transform-origin: 50% 0;
 }
-.fest-turn {
+.fest:not([data-fest-preview]) [data-go] {
+  will-change: transform;
+}
+.fest:not([data-fest-preview]) :is([data-go='twinkle'], [data-go='glow']) {
+  will-change: opacity;
+}
+.fest :is([data-go='turn'], [data-go='wing'], [data-go='float'], [data-go^='fly']) {
   transform-origin: 50% 50%;
 }
-.fest-ears,
-.fest-flame {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
+.fest [data-go='ears'] {
+  transform-origin: 50% 46%;
 }
-[data-moving] .fest-swing-0 { animation: fest-swing-0 3.4s ease-in-out infinite alternate; }
-[data-moving] .fest-swing-1 { animation: fest-swing-1 4.3s ease-in-out infinite alternate; }
-[data-moving] .fest-swing-2 { animation: fest-swing-2 3.9s ease-in-out infinite alternate; }
-[data-moving] .fest-turn { animation: fest-turn 11s ease-in-out infinite alternate; }
-[data-moving] .fest-flutter { animation: fest-flutter 2.6s ease-in-out infinite alternate; }
-[data-moving] .fest-twinkle { animation: fest-twinkle 3.3s ease-in-out infinite; }
-[data-moving] .fest-glow { animation: fest-glow 4.2s ease-in-out infinite; }
-[data-moving] .fest-spider { animation: fest-spider 15s ease-in-out infinite; }
-[data-moving] .fest-fly-0 { animation: fest-fly-0 21s ease-in-out infinite; }
-[data-moving] .fest-fly-1 { animation: fest-fly-1 27s ease-in-out -9s infinite; }
-[data-moving] .fest-wing { animation: fest-wing 260ms ease-in-out infinite alternate; }
-[data-moving] .fest-float { animation: fest-float 3.6s ease-in-out infinite alternate; }
-[data-moving] .fest-flame { animation: fest-flame 1.7s ease-in-out infinite; }
-[data-moving] .fest-ears { animation: fest-ears 7s ease-in-out infinite; }
+.fest [data-go='flame'] {
+  transform-origin: 50% 90%;
+}
+/* One drawing, twice: without the part that flickers, and that part alone over it. */
+.fest-without [data-fest-part],
+.fest-alone {
+  visibility: hidden;
+}
+.fest-alone [data-fest-part] {
+  visibility: visible;
+}
 
 /* Three shapes for what CSS draws itself — the thumb of a slider, the ground under an icon button. The same polygons as
    `lib/shapes.ts` (60 points each, one decimal), so they turn into one another. */

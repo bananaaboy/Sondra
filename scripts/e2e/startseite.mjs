@@ -1,7 +1,7 @@
 // The start page and the shapes behind every page (1.3.16): nothing runs out of the screen on any width, the tile
 // „Serien“ wears the cover of the series one is watching — not behind a lock —, a group's rest is its last tile, an
 // empty page has a picture and a way on, and every shape stands still until somebody touches it.
-import { BASE, OUT, check, finish, harmless, launch } from './lib.mjs'
+import { BASE, OUT, check, finish, harmless, launch, middleOf } from './lib.mjs'
 
 const COVER = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="#c81e28"/></svg>')}`
 const LIST = [{ id: 'a', title: 'Quarzserie', url: '', cover: COVER, status: 'watching', season: 1, episode: 4, seasons: [{ number: 1, episodes: 12 }], watched: { 1: [1, 2, 3] }, updatedAt: Date.now() }]
@@ -52,7 +52,7 @@ const clipped = (page) =>
 
   const tile = page.locator('main button', { has: page.locator('[data-cover-tile]') })
   check('Die Kachel „Serien“ trägt das Cover der nächsten Serie', (await tile.count()) === 1 && /Serien/.test(await tile.innerText()) && /Quarzserie/.test(await tile.innerText()), await tile.innerText().catch(() => 'keine'))
-  const drawn = () => tile.locator('canvas').evaluate((node) => [...node.getContext('2d').getImageData(node.width >> 1, node.height >> 1, 1, 1).data])
+  const drawn = () => tile.locator('[data-cover="there"]').evaluate(middleOf)
   for (let tries = 0; tries < 30 && (await drawn().catch(() => [0]))[0] < 150; tries += 1) await page.waitForTimeout(100)
   check('… wirklich gezeichnet', (await drawn().catch(() => [0]))[0] > 150, String(await drawn().catch((e) => e)))
   await page.screenshot({ path: `${OUT}startseite.png` })

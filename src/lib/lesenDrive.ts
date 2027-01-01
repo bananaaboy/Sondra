@@ -20,6 +20,8 @@
 import { getLesen, lesenTime, onLesenChange, setLesen } from './lesenStore'
 import { emptyLesen, lesenKey, mergeLesen, type LesenFile } from './lesenMerge'
 import { useLesenSync } from './lesenSyncState'
+import { foldPlaces } from './manga'
+import { readingNow, whenNotReading } from './readingNow'
 import { patience, removedText, standsText } from './placesText'
 import { vaultWritable } from './vault'
 import { BOOKS_GONE_KEY, BOOKS_KEY, readBookList, readGone, travellingBooks, withTravelled } from './bookList'
@@ -130,6 +132,7 @@ async function once(io: LesenIo, quiet: boolean): Promise<void> {
   useLesenSync.setState({ running: true })
   try {
     const remote = await io.read()
+    foldPlaces()
     const step = lesenStep(remote)
     if (step.write) await io.write(step.file)
     useLesenSync.setState({ running: false, at: Date.now(), received: step.received, problem: null })
@@ -180,7 +183,7 @@ export function watchLesen(io: LesenIo): () => void {
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
       timer = null
-      void syncLesen(io, { quiet: true })
+      whenNotReading('drive', () => void syncLesen(io, { quiet: true }))
     }, DELAY * patience(getLesen(KEYS.stands)))
   })
   return () => {
@@ -197,7 +200,7 @@ export function watchLesen(io: LesenIo): () => void {
 export function lookForLesen(io: LesenIo): () => void {
   void syncLesen(io)
   const timer = setInterval(() => {
-    if (document.visibilityState === 'visible' && io.ready()) void syncLesen(io, { quiet: true })
+    if (document.visibilityState === 'visible' && !readingNow() && io.ready()) void syncLesen(io, { quiet: true })
   }, 60_000)
   return () => clearInterval(timer)
 }

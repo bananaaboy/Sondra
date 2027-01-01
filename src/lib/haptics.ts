@@ -99,6 +99,15 @@ export function haptic(kind: HapticKind, power?: number): void {
   }
 }
 
+/** Ends what still buzzes: a pattern of several knocks goes on by itself otherwise. */
+export function hush(): void {
+  try {
+    if (HAPTICS_SUPPORTED && !ANDROID_BRIDGE) navigator.vibrate?.(0)
+  } catch {
+    // Nothing was buzzing.
+  }
+}
+
 /** A knock of its own strength, 0 to 1; the kind is the nearest one for whoever knows no strengths. */
 export function knock(power: number): void {
   const strength = Math.max(0.05, Math.min(1, power))

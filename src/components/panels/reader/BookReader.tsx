@@ -12,11 +12,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 
 import { useReadingScreen } from '../../../hooks/useReadingScreen'
+import { useCoversPage } from '../../../lib/pageRest'
+import { beginReading } from '../../../lib/readingNow'
 import { bookPlace, keepBookPlace, setBookDevice, SIZE_MAX, SIZE_MIN, useBookDevice } from '../../../lib/bookDevice'
 import { buildPage, looksOf } from '../../../lib/bookPage'
 import { EpubError, epubProblem, openEpub, PAGE_CHARS, type Book } from '../../../lib/epub'
 import { haptic } from '../../../lib/haptics'
-import { chapterLabel, isFinished, readStands, saveStand, seriesKey, standKey, type Chapter, type MangaRoot, type Series } from '../../../lib/manga'
+import { chapterLabel, isFinished, readStands, savePlace, seriesKey, standKey, type Chapter, type MangaRoot, type Series } from '../../../lib/manga'
 import { activeBookmarks, bookmarkAt, displayName, removeSeriesBookmark, setSeriesBookmark, useSeriesPrefs } from '../../../lib/mangaSeries'
 import { setReaderDevice, useReaderDevice } from '../../../lib/readerDevice'
 import { ShapeMark } from '../../ShapeArt'
@@ -107,6 +109,8 @@ export function BookReader({
   /** Another volume of the series. */
   onVolume: (index: number) => void
 }) {
+  useCoversPage()
+  useEffect(() => beginReading(), [])
   const chapter: Chapter = series.chapters[start]
   const key = standKey(series.title, chapter.title)
   const prefs = useSeriesPrefs((state) => state.map[seriesKey(series.title)])
@@ -184,7 +188,7 @@ export function BookReader({
     const { section, part, page } = hereRef.current
     keepBookPlace(key, { page, section, part, at: Date.now() })
     // Read once stays read, wherever one looks again.
-    if (!finishedBefore.current) saveStand(key, { page, total: book.pages, at: Date.now() })
+    if (!finishedBefore.current) savePlace(key, { page, total: book.pages, at: Date.now() })
   }, [book, key])
   /** The line of the contents one is under: the last that begins before this section, or in it at latest on this page. */
   const entryAt = (opened: Book, section: number): number => {

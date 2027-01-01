@@ -30,7 +30,14 @@ for (const [label, viewport, calm] of [
   await context.addInitScript(() => {
     window.__left = []
     window.__travels = 0
-    window.__slowest = 0
+    // Where the picture on its way stands in every frame.
+    window.__way = []
+    const follow = () => {
+      const flying = document.querySelector('[data-flying]')?.getBoundingClientRect()
+      if (flying) window.__way.push([Math.round(flying.x), Math.round(flying.y), Math.round(flying.width), Math.round(flying.height)])
+      requestAnimationFrame(follow)
+    }
+    requestAnimationFrame(follow)
     new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === 'attributes' && document.documentElement.hasAttribute('data-travel') && record.oldValue === null) window.__travels += 1
@@ -56,7 +63,16 @@ for (const [label, viewport, calm] of [
   await page.waitForFunction(() => document.documentElement.dataset.travel === undefined, null, { timeout: 5_000 })
   const travels = () => page.evaluate(() => window.__travels)
   check(`${label}: ${calm ? 'ohne Bewegung öffnet die Serie sofort' : 'das Cover wächst aus der Kachel in die Seite'}`, (await travels()) === (calm ? 0 : 1), String(await travels()))
-  check('… die Seite steht oben und hat keinen Namen mehr am Bild', (await page.evaluate(() => window.scrollY)) === 0 && (await head.evaluate((node) => node.style.viewTransitionName)) === '')
+  if (!calm) {
+    const way = await page.evaluate(() => window.__way.splice(0))
+    const box = await head.boundingBox()
+    const widths = way.map(([, , width]) => width)
+    const grows = widths.at(-1) >= widths[0]
+    check('… Bild für Bild, ohne Rucken zurück', new Set(way.map(String)).size >= 5 && widths.every((width, n) => n === 0 || (grows ? width >= widths[n - 1] - 1 : width <= widths[n - 1] + 1)), widths.join(' '))
+    check('… und landet genau dort, wo es danach steht', Math.abs(way.at(-1)[0] - box.x) <= 2 && Math.abs(way.at(-1)[1] - box.y) <= 2 && Math.abs(way.at(-1)[2] - box.width) <= 2 && Math.abs(way.at(-1)[3] - box.height) <= 2, `${way.at(-1)} / ${[box.x, box.y, box.width, box.height].map(Math.round)}`)
+  }
+  await page.waitForFunction(() => !document.querySelector('[data-flying]'), null, { timeout: 2_000 })
+  check('… die Seite steht oben, das Bild ist ihr eigenes', (await page.evaluate(() => window.scrollY)) === 0 && (await head.evaluate((node) => getComputedStyle(node).opacity)) === '1' && (await head.evaluate((node) => node.getAnimations().length)) === 0)
   await page.goBack()
   await page.locator('[data-pick="s4"]').waitFor()
   await page.waitForFunction(() => document.documentElement.dataset.travel === undefined, null, { timeout: 5_000 })

@@ -45,12 +45,15 @@ import {
   readSharedFile,
   setMerkItems,
   sharedKey,
-  sharedSqliteBytes,
+  sharedSnapshot,
   type SavedLinkItem,
 } from './merkliste'
 import type { EpisodeHint } from './episodeMatch'
 import { hintProperties, seasonPath } from './folder'
 import { lesenStep, watchLesen } from './lesenDrive'
+import { databaseBytes } from './databaseBytes'
+import { foldPlaces } from './manga'
+import { whenNotReading } from './readingNow'
 import { lesenReady } from './sondraDb'
 import { lesenFromTables, lesenKey, lesenToTables, mergeLesen, readLesenFile, type LesenFile } from './lesenMerge'
 import { useLesenSync } from './lesenSyncState'
@@ -716,7 +719,7 @@ export function initDrive(): void {
   answerStreamTokens()
   // Back at the window after a while: another device may have changed the list.
   const back = () => {
-    if (document.visibilityState === 'visible' && Date.now() - lastRound > FOCUS_GAP) void syncMerklisteWithDrive({ quiet: true })
+    if (document.visibilityState === 'visible' && Date.now() - lastRound > FOCUS_GAP) whenNotReading('drive', () => void syncMerklisteWithDrive({ quiet: true }))
   }
   window.addEventListener('focus', back)
   // A phone taken up again tells it so, not with a focus.
@@ -1178,6 +1181,7 @@ async function sharedRound(quiet: boolean): Promise<void> {
       let remoteLesen = inFile
       const legacy = await readLegacyLesen()
       if (legacy) remoteLesen = remoteLesen ? mergeLesen(remoteLesen, legacy.file).file : legacy.file
+      foldPlaces()
       const step = lesenStep(remoteLesen)
       lesen = step.file
       lesenReceived = step.received
@@ -1195,7 +1199,7 @@ async function sharedRound(quiet: boolean): Promise<void> {
 
     if (!remote || isLegacy || merkDirty || lesenDirty || (await liesWrong(sealedBy))) {
       if (lesen && lesenDirty) lesen.savedAt = Date.now()
-      const sqliteBytes = sharedSqliteBytes(list, removed, lesen ? lesenToTables(lesen) : null)
+      const sqliteBytes = (await databaseBytes(sharedSnapshot(list, removed, lesen ? lesenToTables(lesen) : null))).bytes
       const lying = await toDrive(sqliteBytes)
       const by = isDriveSealed(lying) ? ((await accountKey())?.id ?? null) : null
       const put = await client.put('merkliste', MERKLISTE_FILE, new Blob([lying], { type: 'application/vnd.sqlite3' }), { mode: 'replace', mime: 'application/vnd.sqlite3' })
@@ -1282,7 +1286,7 @@ function scheduleMerkliste() {
   if (merklisteTimer) clearTimeout(merklisteTimer)
   merklisteTimer = setTimeout(() => {
     merklisteTimer = null
-    void syncMerklisteWithDrive({ quiet: true })
+    whenNotReading('drive', () => void syncMerklisteWithDrive({ quiet: true }))
   }, MERKLISTE_DELAY)
 }
 

@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { deflateSync, gzipSync } from 'node:zlib'
 
-import { BASE, FOLDER, OUT, check, create as driveCreate, drive as fakeDrive, files as driveFiles, finish, harmless, launch } from './lib.mjs'
+import { BASE, FOLDER, OUT, check, create as driveCreate, drive as fakeDrive, files as driveFiles, finish, harmless, launch, middleOf } from './lib.mjs'
 import { makePdf } from '../pdf-fixture.mjs'
 
 /** The chapter rows' names, without the day the file came (`data-chapter-date`, 1.3.2). */
@@ -134,6 +134,8 @@ const encodedFormats = Object.fromEntries(Object.entries(formatFiles).map(([path
 
 const browser = await launch()
 const errors = []
+/** Every place: the list, and the line of its own the reader keeps while it is open (1.3.19). */
+const places = (page) => page.evaluate(() => ({ ...JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'), ...JSON.parse(localStorage.getItem('sondra:lesen:hier') ?? '{}') }))
 const open = async (viewport = { width: 1280, height: 900 }, { remembered = false, colorScheme = 'light', tree = encoded, touch = false } = {}) => {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block', colorScheme, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
   await context.addInitScript(({ tree, remember }) => {
@@ -206,7 +208,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   check('Titel und Quelle stehen an den Kacheln', (await page.getByText('Berserk', { exact: true }).count()) >= 1 && (await page.getByText('MangaDex', { exact: true }).count()) === 1 && (await page.getByText('Asura', { exact: true }).count()) === 1)
   check('Was Sondra nicht liest, wird gezählt (CB7)', (await page.getByText('1 Datei (CB7, 7z) liest Sondra noch nicht.').count()) === 1)
   await page.waitForTimeout(800)
-  check('Titelbilder: cover.png wird genommen, sonst die erste Seite — als Zeichenfläche in Geräte-Pixeln, kein <img>', (await page.locator('main button canvas').count()) === 3 && (await page.locator('main button img').count()) === 0)
+  check('Titelbilder: cover.png wird genommen, sonst die erste Seite — in Geräte-Pixeln gezeichnet, nie vom Browser verkleinert', (await page.locator('main button [data-cover="there"]').count()) === 3 && (await page.locator('main button img[data-cover]').evaluateAll((all) => all.every((one) => Math.abs(one.naturalWidth - one.getBoundingClientRect().width * devicePixelRatio) <= 1))))
   await page.screenshot({ path: `${OUT}lesen-bibliothek.png` })
 
   /* -- A series ------------------------------------------------------------------------------------------ */
@@ -229,8 +231,8 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   await dialog(page).waitFor()
   await loaded(page).first().waitFor({ timeout: 15_000 })
   await page.waitForTimeout(600)
-  // Pages are fetched when they come near the window, not all at once: the first two are in reach, the third is not.
-  check('Streifen: die Seiten in Reichweite kommen, die dritte noch nicht', (await loaded(page).count()) === 2)
+  // Pages are fetched when they come near the window (how far, and that a long chapter is not taken whole: „lesen-ruhig“).
+  check('Streifen: die Seiten in Reichweite kommen', (await loaded(page).count()) === 3)
   await page.keyboard.press('End')
   await page.waitForTimeout(800)
   check('Streifen: ans Ende gescrollt, kommt auch die dritte', (await loaded(page).count()) === 3)
@@ -289,7 +291,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
   check('Escape schliesst den Leser', (await dialog(page).count()) === 0)
-  const stand = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'))
+  const stand = await places(page)
   check('Der Stand liegt je Kapitel im Speicher', Object.keys(stand).some((k) => k === 'berserk|chapter 1') && stand['berserk|chapter 1'].total === 3, JSON.stringify(stand))
   let chapterRow = ''
   for (let i = 0; i < 20 && !/Seite \d von 3/.test(chapterRow); i += 1) {
@@ -333,7 +335,7 @@ const loaded = (page) => dialog(page).locator('img[data-shot][src^="blob:"]')
   await page.waitForTimeout(500)
   const road = await strip().evaluate((node) => ({ top: node.scrollTop, above: node.querySelectorAll('[data-seam="here"]').length, pages: node.querySelectorAll('[data-page]').length }))
   check('Weitergescrollt: Kapitel 2 ist das gelesene, ohne Knopf und ohne Sprung nach oben', (await chapterShown()) === '1' && road.top > 200 && road.above === 1 && road.pages === 2 && (await dialog(page).getByText(/\d\/2/).count()) === 1, JSON.stringify(road))
-  const soloStand = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:stand') ?? '{}'))
+  const soloStand = await places(page)
   const firstDone = Object.entries(soloStand).find(([key]) => key.startsWith('solo leveling|') && /1/.test(key) && !/2/.test(key))
   check('… und Kapitel 1 gilt als gelesen', Boolean(firstDone) && firstDone[1].page === firstDone[1].total - 1, JSON.stringify(soloStand))
   for (let tries = 0; tries < 20; tries++) {
@@ -1146,10 +1148,7 @@ async function saveKeepsHeader(page, label) {
   await page.locator('[data-cover-box="head"]').waitFor({ state: 'detached' })
   check('Die Kachel zeigt den eigenen Namen und die Bewertung', (await tile('Berserk (meins)').count()) === 1 && /★\s*4/.test((await tile('Berserk (meins)').textContent()) ?? ''))
   await page.waitForTimeout(700)
-  const drawn = await tile('Berserk (meins)').locator('canvas').evaluate((canvas) => {
-    const data = canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data
-    return [...data]
-  })
+  const drawn = await tile('Berserk (meins)').locator('[data-cover="there"]').evaluate(middleOf)
   check('Das eigene Cover ist in der Kachel gezeichnet (Orange aus der Datei)', drawn[3] === 255 && drawn[0] > 180 && drawn[2] < 100, JSON.stringify(drawn))
   check('Die Kachel nennt „Alles gelesen“', /Alles gelesen/.test((await tile('Berserk (meins)').textContent()) ?? ''))
   // The person decides where a series stands: all read, yet „Pausiert“ — until they let Sondra guess again.
@@ -1455,8 +1454,8 @@ async function saveKeepsHeader(page, label) {
   await page.getByRole('radio', { name: /^Alle\s*3/ }).waitFor({ timeout: 3_000 }).catch(() => undefined)
   const shownAfter = Date.now() - reloadedAt
   check('Lesen: nach dem Neuladen steht die Bibliothek sofort, bevor der Ordner fertig gelesen ist', shownAfter < 3000 && (await page.getByText('Sucht nach neuen Kapiteln').count()) === 1, `${shownAfter} ms`)
-  await page.waitForFunction(() => document.querySelectorAll('main button canvas').length === 3, null, { timeout: 3000 }).catch(() => undefined)
-  check('Lesen: die Titelbilder sind gleich da, ohne die Kapitel zu öffnen', (await page.locator('main button canvas').count()) === 3)
+  await page.waitForFunction(() => document.querySelectorAll('main button [data-cover="there"]').length === 3, null, { timeout: 3000 }).catch(() => undefined)
+  check('Lesen: die Titelbilder sind gleich da, ohne die Kapitel zu öffnen', (await page.locator('main button [data-cover="there"]').count()) === 3)
   await page.getByText('Sucht nach neuen Kapiteln').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined)
   check('Lesen: danach ist der Ordner neu gelesen, die Bibliothek unverändert', (await page.getByText('Sucht nach neuen Kapiteln').count()) === 0 && (await page.getByRole('radio', { name: /^Alle\s*3/ }).count()) === 1)
 
@@ -1940,7 +1939,7 @@ async function saveKeepsHeader(page, label) {
   const stars = await page.getByRole('dialog').getByRole('radiogroup', { name: 'Bewertung' }).getByRole('radio', { name: '2 von 5' }).getAttribute('aria-checked')
   const notes = await page.getByRole('dialog').getByPlaceholder('Wo es spannend wurde, wo Sie weiterlesen wollen …').inputValue()
   check('Voller Speicher, Drive und Merkliste: nach einem Neustart sind Sterne und Notiz noch die eigenen', stars === 'true' && notes === 'nach dem Neustart noch da', JSON.stringify({ stars, notes }))
-  const cover = await page.getByRole('dialog').locator('img, canvas').first().count()
+  const cover = await page.getByRole('dialog').locator('[data-cover="there"]').first().count()
   check('… und das eigene Cover ist noch da', cover > 0)
   await page.keyboard.press('Escape')
   await context.close()

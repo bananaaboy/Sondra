@@ -40,6 +40,7 @@ import {
   type GalleryViewTransform,
   type SlideshowSeconds,
 } from '../lib/gallery'
+import { useCoversPage } from '../lib/pageRest'
 import { saveBytes } from '../lib/download'
 import { connectDrive, driveLinked, saveResultToDrive, useDrive } from '../lib/googleDrive'
 import { haptic } from '../lib/haptics'
@@ -324,6 +325,7 @@ export function GalleryViewer({
   onNote: (text: string | null) => void
   onOpenEditor: (item: GalleryItem, blob: Blob) => Promise<void>
 }) {
+  useCoversPage()
   const item = items[index]
   const meta = useGalleryMeta()
   const linked = useDrive((drive) => driveLinked(drive))

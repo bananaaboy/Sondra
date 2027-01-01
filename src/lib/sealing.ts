@@ -23,6 +23,18 @@ export function sealRaw(key: Uint8Array, plain: Uint8Array): Uint8Array {
   out.set(sealed, 24)
   return out
 }
+/** A key, and the mark that says at the front whose it is. */
+export interface Sealer {
+  key: Uint8Array
+  mark: Uint8Array
+}
+export function sealWith({ key, mark }: Sealer, plain: Uint8Array): Uint8Array {
+  const sealed = sealRaw(key, plain)
+  const out = new Uint8Array(mark.length + sealed.length)
+  out.set(mark)
+  out.set(sealed, mark.length)
+  return out
+}
 /** Throws for another key and for bytes somebody changed. */
 export function openRaw(key: Uint8Array, data: Uint8Array): Uint8Array {
   return xchacha20poly1305(key, data.subarray(0, 24)).decrypt(data.subarray(24))

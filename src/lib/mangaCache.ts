@@ -21,6 +21,7 @@
  * Nothing here is needed: a browser without IndexedDB reads as before.
  */
 
+import { smallPicture } from './coverTiles'
 import { onForget, onReseal, sealedBy, seals, vaultOpen } from './vault'
 import { openBlob, openJson, sealBlob, sealJson, type SealedBy } from './vaultFiles'
 
@@ -228,6 +229,9 @@ const pendingCovers = new Map<string, Promise<string | null>>()
 const COVER_HEIGHT = 600
 
 async function shrink(blob: Blob): Promise<Blob> {
+  // Beside the page's thread; where that cannot be, here.
+  const made = await smallPicture(blob, COVER_HEIGHT)
+  if (made) return made
   try {
     const bitmap = await createImageBitmap(blob)
     const scale = Math.min(1, COVER_HEIGHT / bitmap.height)

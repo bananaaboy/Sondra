@@ -157,6 +157,8 @@ check(
 )
 check('Jeder Festtag zeigt in den Einstellungen, wie er aussieht', (await sheet.locator('[data-festtag-row] [data-fest-preview]').count()) === 7 && (await sheet.locator('[data-festtag-row="ostern"] [data-fest-ornament]').count()) >= 3)
 
+// It rests while something scrolls, and the settings just did.
+await page.waitForFunction(() => document.getAnimations().some((one) => one.playState === 'running' && one.effect?.target?.closest?.('[data-festtag]')), null, { timeout: 5_000 }).catch(() => undefined)
 const festAnims = await page.evaluate(() => {
   const roots = [...document.querySelectorAll('[data-festtag], [data-fest-weather], [data-fest-ground]')]
   const anims = document.getAnimations().filter((anim) => {
@@ -695,6 +697,65 @@ check('Aufgenommen: der eigene Rhythmus läuft im Kreis', /3 Stösse/.test(await
 await phone.screenshot({ path: `${OUT}vibration-rhythmus.png` })
 check('Der Streifen zählt mit', Number(await phoneSheet.locator('[data-play-count]').innerText()) > bubbles)
 await phoneSheet.locator('[data-rhythm="eigener"]').click()
+
+// It ends with leaving (1.3.19: „soll stoppen, wenn man aus den Einstellungen geht“): another part, scrolled away, put in
+// the pocket, the window closed — a rhythm, a wheel still turning, a box still falling.
+const silent = async (label) => {
+  await phone.waitForTimeout(60)
+  await quiet()
+  await phone.waitForTimeout(1700)
+  const after = await buzzes()
+  check(label, after.length === 0, after.join(','))
+}
+const play = async (id) => {
+  await open('rhythmus')
+  await phoneSheet.locator(`[data-rhythm="${id}"]`).click()
+  await phone.waitForTimeout(700)
+  return (await buzzes()).length
+}
+check('Ein Rhythmus läuft …', (await play('galopp')) >= 2)
+await phoneSheet.locator('[data-settings-back]').click()
+await silent('… zurück zur Liste der Einstellungen: still')
+await phoneNav('darstellung')
+await play('galopp')
+await phoneSheet.locator('[data-play-stage]').evaluate((node) => {
+  let box = node.parentElement
+  while (box && !(box.scrollHeight > box.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+  box.scrollTop = 0
+})
+await silent('… weggescrollt: still')
+await play('galopp')
+await phone.evaluate(() => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+  document.dispatchEvent(new Event('visibilitychange'))
+})
+await silent('… Sondra in den Hintergrund gelegt: still')
+await phone.evaluate(() => {
+  delete document.visibilityState
+  document.dispatchEvent(new Event('visibilitychange'))
+})
+const reopen = async () => {
+  await phoneSheet.waitFor({ state: 'hidden' })
+  await phone.locator('header [data-settings-button]').click()
+  await phoneSheet.waitFor()
+  if (!(await phoneSheet.locator('[data-play]').count())) await phoneNav('darstellung')
+}
+await play('galopp')
+await phone.keyboard.press('Escape')
+await silent('… die Einstellungen geschlossen: still')
+await reopen()
+await open('rad')
+await phoneSheet.locator('[data-wheel-spin]').click()
+await phone.waitForTimeout(500)
+check('Das Rad dreht sich …', (await buzzes()).length >= 2)
+await phone.keyboard.press('Escape')
+await silent('… geschlossen: still, auch sein Gewinn meldet sich nicht')
+await reopen()
+await open('kiste')
+await phoneSheet.locator('[data-pit-shake]').click()
+await phone.keyboard.press('Escape')
+await silent('Die Kiste geschüttelt und geschlossen: still')
+await reopen()
 
 await phoneNav('abspielen')
 await phone.evaluate(() => (window.__haptics.length = 0))

@@ -24,10 +24,13 @@ import { emptyLesen, lesenFromTables, lesenToTables, type LesenFile } from './le
 import { BOOKS_GONE_KEY, BOOKS_KEY, readBookList, readGone, travellingBooks } from './bookList'
 import { getLesen, hydrateLesen, LESEN_KEYS, lesenCopies, onLesenChange } from './lesenStore'
 import { reloadSeriesPrefs } from './mangaSeries'
+import { databaseBytes, type DatabaseBytes } from './databaseBytes'
+import { foldPlaces } from './manga'
+import { whenNotReading } from './readingNow'
 import { patience, removedText, standsText } from './placesText'
 import { adoptRemovals, merkItems, merkRemovals, onMerkliste, setMerkItems, sqliteAppState, type SavedLinkItem } from './merkliste'
 import { coerceToSqliteBytes, deserializeSondraSqlite, serializeSondraSqlite, type SqliteMerklisteSnapshot } from './sqlite'
-import { onReseal, onVaultOpen, openBytes, sealBytes, vaultWritable } from './vault'
+import { bytesSealer, onReseal, onVaultOpen, openBytes, sealBytes, vaultWritable } from './vault'
 
 export const DB_NAME = 'Sondra.sqlite'
 const IDB = 'sondra-datenbank'
@@ -74,14 +77,14 @@ function openIdb(): Promise<IDBDatabase | null> {
   return opened
 }
 
-async function idbWrite(bytes: Uint8Array, at: number): Promise<boolean> {
+/** `sealed`: as it is to lie there, under the lock's key or this device's (`vault.ts`). */
+async function idbWrite(sealed: Uint8Array, at: number): Promise<boolean> {
   const handle = await openIdb()
   if (!handle) return false
   return new Promise((resolve) => {
     try {
       const tx = handle.transaction(STORE, 'readwrite')
-      // Sealed when a PIN is set (`vault.ts`).
-      tx.objectStore(STORE).put({ bytes: sealBytes(bytes), at }, DB_NAME)
+      tx.objectStore(STORE).put({ bytes: sealed, at }, DB_NAME)
       tx.oncomplete = () => resolve(true)
       tx.onerror = () => resolve(false)
       tx.onabort = () => resolve(false)
@@ -110,17 +113,19 @@ async function idbRead(): Promise<Uint8Array | null> {
 
 /* -- Building and saving ------------------------------------------------------------------------- */
 
-/** The whole database as it stands now: the Merkliste (with this device's covers) and „Lesen“. */
-export function buildSondraDb(at = Date.now()): Uint8Array {
+/** Everything as it stands now: the Merkliste (with this device's covers) and „Lesen“. */
+function snapshotNow(at: number): SqliteMerklisteSnapshot<Record<string, unknown>> {
+  foldPlaces()
   const lesen = localLesen()
   lesen.savedAt = at
-  return serializeSondraSqlite({
+  return {
     items: merkItems() as unknown as Record<string, unknown>[],
     removed: merkRemovals(),
     appState: sqliteAppState(),
     lesen: lesenToTables(lesen),
-  })
+  }
 }
+export const buildSondraDb = (at = Date.now()): Uint8Array => serializeSondraSqlite(snapshotNow(at))
 
 let timer: ReturnType<typeof setTimeout> | null = null
 let writing: Promise<SavedInfo> | null = null
@@ -138,9 +143,12 @@ export function saveSondraDb(): Promise<SavedInfo> {
     await lesenReady()
     const at = Date.now()
     useSondraDb.setState({ saving: true })
-    let bytes: Uint8Array
+    let built: DatabaseBytes
     try {
-      bytes = buildSondraDb(at)
+      const sealer = bytesSealer()
+      built = await databaseBytes(snapshotNow(at), sealer)
+      // A lock set or taken away while it was built: under the key that holds now.
+      if (bytesSealer()?.key !== sealer?.key) built.sealed = sealBytes(built.bytes)
     } catch {
       const info: SavedInfo = { at, bytes: 0, device: false, app: null }
       useSondraDb.setState({ saving: false, problem: 'Die Datenbank liess sich nicht zusammenstellen.' })
@@ -148,15 +156,15 @@ export function saveSondraDb(): Promise<SavedInfo> {
     }
     const store = appStore()
     const [device, app] = await Promise.all([
-      idbWrite(bytes, at),
+      idbWrite(built.sealed, at),
       store
-        ? store('db-write', sealBytes(bytes)).then(
+        ? store('db-write', built.sealed).then(
             (answer) => answer === true,
             () => false,
           )
         : Promise.resolve(null),
     ])
-    const info: SavedInfo = { at, bytes: bytes.byteLength, device, app }
+    const info: SavedInfo = { at, bytes: built.bytes.byteLength, device, app }
     const failed = !device && app !== true
     useSondraDb.setState({
       saving: false,
@@ -175,7 +183,7 @@ function schedule(): void {
   if (timer) clearTimeout(timer)
   timer = setTimeout(() => {
     timer = null
-    void saveSondraDb()
+    whenNotReading('database', () => void saveSondraDb())
   }, DELAY * patience(getLesen('sondra:lesen:stand')))
 }
 
@@ -213,7 +221,7 @@ onReseal(async () => {
     if (!vaultWritable()) return
     const store = appStore()
     const kept = await idbRead()
-    if (kept) await idbWrite(kept, Date.now())
+    if (kept) await idbWrite(sealBytes(kept), Date.now())
     const answer = await store?.('db-read').catch(() => null)
     const file = answer instanceof Uint8Array ? openBytes(answer) : null
     if (file) await store?.('db-write', sealBytes(file))
@@ -307,6 +315,8 @@ export function lesenReady(): Promise<string[]> {
     for (const file of files) {
       if (lesenStep(file).changed) for (const key of LESEN_KEYS) changed.add(key)
     }
+    // Only now: what the reader left beside the list when Sondra was ended goes into the newest one.
+    foldPlaces()
     return [...changed]
   })()
   return ready

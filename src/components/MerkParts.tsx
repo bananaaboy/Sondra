@@ -6,7 +6,7 @@
 
 import { shapeFor, shapePath } from '../lib/shapes'
 import { ShapeMark, stateShape } from './ShapeArt'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { Button } from './ui/primitives'
@@ -1075,6 +1075,29 @@ export function useGrowingRows(total: number, step = 60): { shown: number; senti
   )
   useEffect(() => () => observer.current?.disconnect(), [])
   return { shown: Math.min(total, shown), sentinel }
+}
+
+/**
+ * A list begins with what fits the screen, and a little more; the rest follows right after, in pieces that leave the page
+ * free (1.3.19). Opened with three hundred series, the page stood still for a third of a second on a phone before the tab
+ * even answered. `whole`: all of it from the start — where one comes back to a place further down.
+ */
+export function useFirstScreen<Group extends { entries: readonly unknown[] }>(groups: Group[], whole = false): (Group & { count: number })[] {
+  const [rest, setRest] = useState(whole)
+  const any = groups.length > 0
+  useEffect(() => {
+    if (any && !rest) startTransition(() => setRest(true))
+  }, [any, rest])
+  const counted = groups.map((group) => ({ ...group, count: group.entries.length }))
+  if (rest || typeof window === 'undefined') return counted
+  // No view puts an entry on less room than this.
+  let room = Math.max(16, Math.ceil((window.innerWidth * window.innerHeight) / 16_000))
+  return counted.flatMap((group) => {
+    if (room <= 0) return []
+    const entries = group.entries.slice(0, room)
+    room -= entries.length
+    return [{ ...group, entries } as Group & { count: number }]
+  })
 }
 
 /** The row at the foot of a table drawn in steps: the next step comes when it nears the screen. */

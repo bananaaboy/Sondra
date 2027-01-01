@@ -2250,8 +2250,7 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   ganze Seite, kein Bauteil muss etwas wissen; was er selbst
   einsetzt und wegnimmt, muss er übersehen (`takeRecords`), sonst dreht er sich endlos und die Seite steht —, ein Cover wächst aus seiner Kachel in den Kopf der Serie und zurück,
   gefilterte Listen gleiten, Aufklappbares entfaltet sich, Balken laufen über `transform`. Beim Sperren ist alles sofort
-  weg. Der Browser fotografiert vor einer Reise die alte Seite ab: höchstens 0,15 s lang (`PATIENCE`), dann wechselt sie
-  ohne Übergang, und ein Druck unterwegs beendet die Reise und landet, wo er hinzeigt (`watchPresses`). **Ein Szenario, das
+  weg. (Die Reise eines Covers geht seit 1.3.19 ohne View Transitions, s. dort.) **Ein Szenario, das
   eine Serie öffnet, wartet auf `[data-cover-box="head"]`,** bevor es liest. **Ein Szenario, das nach dem Schliessen nachsieht, wartet auf das Verschwinden:** der gehende Knoten steht noch
   rund 0,2 s da, ohne Kennung, Rolle und `data-…`. **Vibration ausprobieren** (`components/vibration/`, `lib/pit.ts`,
   `lib/wheel.ts`, `lib/rhythms.ts`): Kiste mit Formen (werfen, kippen, schütteln), Polster zum Platzen gegen die Zeit,
@@ -2271,6 +2270,41 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   Comick und AniList holt die Seite mit `no-store`, und die angefangene Anmeldung bei Comick liegt versiegelt statt im
   `sessionStorage`. **Nicht gelaufen:** auf einem Telefon (Vibration nie gespürt, Kippen und Schütteln nur nachgestellt),
   gegen das echte Comick, AniList und Google Drive. Eine ältere Android-App ist erst nach dem Update geschützt.
+- **1.3.19** (1.1.2027; Szenarien „lesen-ruhig“, „fluid“, „einstellungen“; `verify:reader`; Meldung: „seit neuem update
+  sehr sehr Buggy und laggy dazu scrollen nicht mehr smooth und angenehm in lesen beim lesen und vibrations demo soll
+  stoppen wenn man aus den Einstellungen geht animationen sind nicht smooth satisfying und seidig“): gemessen wurde gegen
+  1.3.17 und 1.3.18 mit Spuren des Browsers (Handy nachgestellt, Rechenzeit auf ein Viertel gedrosselt). **Was das Lesen
+  aufhielt, waren vier Dinge, die nicht das Lesen sind:** (1) Jede Seite schrieb die ganze Leseliste neu, packte und
+  versiegelte sie, danach die Datenbank — mit 18 000 Ständen (eine Bibliothek aus Comick oder Mihon) bis zu elf Aussetzer von
+  rund 250 ms in zwanzig Schwüngen. Jetzt hat der offene Leser seine eigene Zeile (`savePlace`, `sondra:lesen:hier`,
+  versiegelt wie alles); `readStands()` legt sie über die Liste, `foldPlaces()` nimmt sie hinein: nach dem Schliessen,
+  beim Weglegen der Seite, beim nächsten Start und **vor allem, was die Liste selbst liest oder schreibt** — wer
+  `sondra:lesen:stand` roh liest, ruft vorher `foldPlaces()`. (2) `lib/readingNow.ts`: Datenbank und Runden mit Drive warten
+  mit `whenNotReading(name, …)`, bis niemand mehr liest, und laufen sofort, wenn die Seite in den Hintergrund geht. (3) Die
+  Festtage liefen hinter dem Leser weiter und kosteten je Bild einen Durchgang durch alle Stile (`lib/pageRest.ts`:
+  `useCoversPage()` in **allem, was die ganze Seite deckt**; ein neues Vollbild braucht es auch). (4) Seiten kamen erst
+  1 600 px vor dem Fenster — weniger als ein Schwung mit dem Daumen; jetzt 3 600 px voraus (`AHEAD`), und losgelassen wird
+  nach Entfernung statt nach Zahl (ein Kapitel aus schmalen Streifen verlor Seiten, die noch im Bild waren).
+  **Datenbank in einem Worker** (`lib/databaseBytes.ts`, `workers/database.worker.ts`): gebaut und versiegelt neben der
+  Seite; auf der Seite selbst nur, wenn sie gerade weggelegt wird. `sealText` nimmt den Text, der eben für `localStorage`
+  versiegelt wurde, noch einmal, statt ihn zweimal zu rechnen. Auch das Rauschen nach einem Update (`lib/sweep.ts`) läuft
+  in einem Worker. **Cover** (`lib/coverTiles.ts`, `workers/cover.worker.ts`): ein Worker zeichnet, die Seite zeigt ein
+  `<img data-cover>`; bis 1.3.18 war jede Kachel ein Canvas, und hundert davon trug die Seite bei jedem gescrollten Bild
+  mit. SVG, Bilder ohne CORS und der Ausschnitt-Editor (`live`) zeichnen weiter auf ein Canvas — **ein Szenario sucht
+  `[data-cover="there"]`, nie `canvas`** (`middleOf` in `lib.mjs`). **Reise ohne View Transitions** (`lib/travel.ts`):
+  `flushSync`, dann fliegt eine Kopie des Bildes über die neue Seite; ein Druck landet darunter, Scrollen beendet sie.
+  **Lange Listen bleiben** (`Stays.tsx`, React `<Activity>`, ab 41 Einträgen): zurück zeigt sie erst, was sie zeigte, das
+  Neue kommt in einer `startTransition`; was darin eine Messung macht, muss mit 0 × 0 rechnen (`Glide.tsx`). Was nicht mehr
+  zu sehen sein darf (einzeln gesperrt, entfernt), zeigt sie auch in diesem Augenblick nicht (`ids`), und die Reise eines
+  Covers endet mit jeder Änderung der Sperre. Neu geöffnet zeichnet eine Liste zuerst, was auf den Bildschirm passt
+  (`useFirstScreen`), den Rest gleich danach in Stücken: mit 300 Serien dauerte der längste Halt beim Wechsel des Reiters
+  256–425 ms, jetzt 112–237; wer Kacheln zählt, wartet kurz. **Festtage**:
+  je Teil eine lange WAAPI-Bahn (`components/fest/gait.ts`, `Lively.tsx`) statt CSS in kurzen Runden. **Vibration
+  ausprobieren** endet mit dem Verlassen (`VibrationPlay`, Prop `open`; das Fenster der Einstellungen bleibt eingehängt,
+  deshalb lief ein Rhythmus weiter). Gemessen (je derselbe Ablauf, 1.3.18 → 1.3.19): Hauptfaden beim Lesen mit Festtag
+  4,7 → 2,9 s und dabei 12 000 → 16 500 px weit gekommen; still liegender Leser 326–503 → 0–1 ms je zwei Sekunden; zurück
+  in eine Bibliothek mit 300 Serien 6 → 37 gezeigte Bilder. **Nicht gelaufen:** auf einem echten Telefon — alle Zahlen sind
+  aus Chromium mit gedrosselter Rechenzeit und ohne Grafikkarte.
 - **Eine Datenbank für Merkliste und „Lesen“** (1.2.8, Wunsch: „es braucht einen
   Speichern-Button, dann soll es statt JSON SQLite nutzen … genau so wie im Tab
   Merkliste alles gespeichert wird“, „kann Lesen nicht die gleiche SQLite-Datei

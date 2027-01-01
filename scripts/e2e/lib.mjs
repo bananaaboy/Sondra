@@ -209,6 +209,15 @@ export async function drive(route) {
   return json(route, { error: { message: `unhandled ${method} ${path}` } }, 400)
 }
 
+/** The colour in the middle of a cover (`[data-cover]`): a picture a worker drew, or a canvas where the page draws it. For `locator.evaluate`. */
+export const middleOf = (node) => {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 })
+  const [w, h] = node instanceof HTMLImageElement ? [node.naturalWidth, node.naturalHeight] : [node.width, node.height]
+  const paint = canvas.getContext('2d', { willReadFrequently: true })
+  if (w) paint.drawImage(node, w >> 1, h >> 1, 1, 1, 0, 0, 1, 1)
+  return [...paint.getImageData(0, 0, 1, 1).data]
+}
+
 /**
  * A finger that rests while the page is busy: it hears of the finger leaving before any timer had its turn. (What a
  * finger does through the browser waits for the page, so this order never comes about that way.)

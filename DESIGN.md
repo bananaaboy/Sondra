@@ -700,14 +700,14 @@ ausserhalb der Sperre, an der Formen sich bewegen dürfen — hier wird gespielt
 den Formen gemacht: Kiste, Polster, Rad, Rhythmus; darunter ein Streifen, der jeden Stoss so hoch zeichnet, wie er war.
 Was sich bewegt und was man spürt, kommt aus derselben Rechnung, nie aus zwei Uhren nebeneinander. Bühne auf `panel-soft`,
 die Formen in den Farben der Palette. Mit weniger Bewegung: keine Kiste, das Rad steht gleich am Feld, Polster und Pads
-bleiben.
+bleiben. Es ist still, sobald man die Einstellungen, den Teil oder die Stelle verlässt (1.3.19).
 
 **Die Festtage** (1.3.18, `lib/festScene.ts`, `components/fest/`): die eine Stelle mit fremden Farben (`--fest-*`, je ein
 Satz für Papier und dunkles Blatt), und deshalb mit festem Platz: eine Girlande in ihrem eigenen Band unter der Linie der
 Kopfzeile, eine kleine Szene auf der Linie der Fusszeile, dazwischen nur eine Handvoll winziger Teile, die vorbeiziehen.
 Flach, in voller Deckkraft, in Sondras Formen (eine Kugel ist ein `cookie`, eine Blüte die `flower`). Gerechnet für die
 Breite, die da ist — ganze Bögen, nie ein abgeschnittener —, und nie über Text oder hinter einem Block. Auf dem Handy
-höchstens 60 px hoch, quer 52.
+höchstens 60 px hoch, quer 52. Sie ruhen, während gescrollt oder gelesen wird („Motion“).
 
 **Die Zwei-Stärken-Regel.** Es gibt genau zwei Linien: die Haarlinie der
 Tabelle und die schwerere Linie, die einen Abschnitt eröffnet. Beide sind eigene Farbtokens und
@@ -1043,9 +1043,9 @@ Es gibt **keine Karte**. `Card` ist der Name der Komponente, nicht ihrer Form:
     Cover-Feld gewählt — die Vorschau ist dieselbe Kachel, ziehen oder
     Pfeiltasten, „Zoom“ 1–3 ×, „Zurücksetzen“ —, gespeichert als
     `coverFrame`. Covers werden selbst verkleinert, nie vom Browser:
-    `CoverImage` zeichnet auf einen Canvas in Gerätepixeln aus einer
-    Halbierungs-Pyramide; als `<img>` sah ein grosses Poster überschärft
-    aus. Das Bild zoomt beim Überfahren nicht. Verworfen: die Form vom
+    `CoverImage` zeigt ein Bild, das ein Worker in Gerätepixeln aus einer
+    Halbierungs-Pyramide zeichnet (bis 1.3.18 ein Canvas je Kachel); ein
+    grosses Poster direkt als `<img>` sah überschärft aus. Das Bild zoomt beim Überfahren nicht. Verworfen: die Form vom
     höchsten Cover (Breitbild seitlich abgeschnitten) und das ganze Cover
     mit unscharfer Füllung.
   - **Staffeln:** jede hat ihre eigene Folgenzahl; eine Staffel kann in
@@ -1420,8 +1420,10 @@ Seite verändert:
 
 - **Abschied** (`lib/exits.ts`) — was schwebt, geht, wie es kam, nur schneller (120–220 ms): `drop`, `pop`, `dock`,
   `sheet`. Eine Klasse genügt, kein Bauteil weiss davon. Beim Sperren gibt es keinen Abschied.
-- **Reise** (`lib/travel.ts`, View Transitions) — das angetippte Cover wird das Cover im Kopf der Serie, das Bild der
-  Galerie wächst in den Betrachter, und beides kehrt an seinen Platz zurück. Immer nur eines auf einmal, der Rest blendet.
+- **Reise** (`lib/travel.ts`) — das angetippte Cover wird das Cover im Kopf der Serie, das Bild der Galerie wächst in
+  den Betrachter, und beides kehrt an seinen Platz zurück. Die Seite wechselt im selben Augenblick wie der Druck; darüber
+  fliegt eine Kopie des einen Bildes (420 ms, `--ease-settle`), nur mit Transform, und landet genau auf dem Platz. Kein
+  Foto der ganzen Seite durch den Browser (View Transitions, bis 1.3.18): das hielt jedes Handy erst einmal an.
 - **Gleiten** (`Glide.tsx`) — gefiltert, sortiert oder um etwas kürzer: was bleibt, gleitet an seinen neuen Platz.
 - **Falten** (`Fold.tsx`, `<details>` in `theme.css`) — der eine Ort, an dem sich eine Höhe bewegt, weil das Darunter
   Platz machen muss. Neues Aufklappbares nimmt `Fold`, nie ein nacktes `{open && …}`.
@@ -1434,6 +1436,19 @@ mehr fest — sonst schluckte ihre Füllung den `press`-Versatz, und ein
 `fixed`-Kind (der fensterfüllende Player) blieb in ihr gefangen. Alles nur
 Transform und Deckkraft (ausser beim Falten), und `prefers-reduced-motion` neutralisiert es
 vollständig (der Themenwechsel springt dann).
+
+**Seidig heisst: nichts stört** (1.1.2027, 1.3.19: „laggy“, „scrollen ist nicht mehr smooth“). Eine Bewegung ist so gut
+wie das, was daneben nicht geschieht:
+
+- **Schmuck ruht, sobald jemand etwas tut** (`lib/pageRest.ts`): während gescrollt wird, hinter allem, was die ganze Seite
+  deckt (Leser, Betrachter, Film im Vollbild, Sperre — `useCoversPage`), und im Hintergrund. Er hält genau dort, wo er
+  war, und geht von dort weiter. Dekoration bewegt sich nie mit CSS in kurzen Runden, sondern als eine lange Bahn
+  (`components/fest/gait.ts`).
+- **Was lang ist, bleibt stehen** (`Stays.tsx`): eine Liste mit mehr als 40 Einträgen tritt beiseite, solange einer offen
+  ist, statt neu gebaut zu werden. Zurück ist sie im selben Bild wieder da. Neu geöffnet beginnt sie mit dem, was auf den
+  Bildschirm passt; der Rest folgt in Stücken, die die Seite freilassen (`useFirstScreen` in `MerkParts.tsx`).
+- **Schweres geschieht neben der Seite oder danach:** Cover und die Datenbank entstehen in einem Worker, und solange
+  jemand liest, wartet alles, was nicht das Lesen ist (`lib/readingNow.ts`).
 
 ## Do's and Don'ts
 
