@@ -108,6 +108,15 @@ check('Schreiben, während gelesen wird: nichts geht verloren', [lost, await onD
 const names = await fs.readdir(path.join(dataDir, 'lesen-daten'))
 check('keine halbe Datei bleibt liegen', names.filter((name) => name.endsWith('.tmp')), [])
 
+// A large value just being written anew cannot be read for a moment: asked again, not taken for missing (1.3.19).
+const { readAgain } = await import('../src/lib/readAgain')
+let tries = 0
+check('Kopie gerade nicht lesbar: noch einmal gefragt', [await readAgain(async () => ((tries += 1) < 3 ? null : { found: 'da' }), 'nichts', [1, 1, 1]), tries], ['da', 3])
+tries = 0
+check('… nichts da ist eine Antwort, kein Fehler', [await readAgain(async () => ((tries += 1), { found: null }), 'nichts', [1, 1, 1]), tries], [null, 1])
+tries = 0
+check('… und irgendwann ist Schluss', [await readAgain(async () => ((tries += 1), null), 'nichts', [1, 1, 1]), tries], ['nichts', 4])
+
 await fs.rm(dataDir, { recursive: true, force: true })
 if (failures > 0) {
   console.error(`${failures} Prüfung(en) gescheitert.`)

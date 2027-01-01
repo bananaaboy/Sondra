@@ -26,6 +26,7 @@ import { getLesen, hydrateLesen, LESEN_KEYS, lesenCopies, onLesenChange } from '
 import { reloadSeriesPrefs } from './mangaSeries'
 import { databaseBytes, type DatabaseBytes } from './databaseBytes'
 import { foldPlaces } from './manga'
+import { readAgain } from './readAgain'
 import { whenNotReading } from './readingNow'
 import { patience, removedText, standsText } from './placesText'
 import { adoptRemovals, merkItems, merkRemovals, onMerkliste, setMerkItems, sqliteAppState, type SavedLinkItem } from './merkliste'
@@ -97,18 +98,21 @@ async function idbWrite(sealed: Uint8Array, at: number): Promise<boolean> {
 async function idbRead(): Promise<Uint8Array | null> {
   const handle = await openIdb()
   if (!handle) return null
-  return new Promise((resolve) => {
-    try {
-      const request = handle.transaction(STORE, 'readonly').objectStore(STORE).get(DB_NAME)
-      request.onsuccess = () => {
-        const value = request.result as { bytes?: unknown } | undefined
-        resolve(value?.bytes instanceof Uint8Array ? openBytes(value.bytes) : null)
+  const once = () =>
+    new Promise<{ found: Uint8Array | null } | null>((resolve) => {
+      try {
+        const tx = handle.transaction(STORE, 'readonly')
+        const request = tx.objectStore(STORE).get(DB_NAME)
+        request.onsuccess = () => {
+          const value = request.result as { bytes?: unknown } | undefined
+          resolve({ found: value?.bytes instanceof Uint8Array ? openBytes(value.bytes) : null })
+        }
+        request.onerror = tx.onabort = () => resolve(null)
+      } catch {
+        resolve(null)
       }
-      request.onerror = () => resolve(null)
-    } catch {
-      resolve(null)
-    }
-  })
+    })
+  return readAgain(once, null)
 }
 
 /* -- Building and saving ------------------------------------------------------------------------- */

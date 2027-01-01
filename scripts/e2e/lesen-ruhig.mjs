@@ -52,7 +52,8 @@ await context.addInitScript(
     const add = (name, chapter, count, kind) => {
       for (let i = 0; i < count; i += 1) tree[`downloads/Q/${name}/Chapter ${chapter}/${String(i).padStart(3, '0')}.png`] = kind[i % kind.length]
     }
-    add('Serie 00', 1, 30, tall)
+    // Long enough that no fling, however far it carries, rolls on into the next one.
+    add('Serie 00', 1, 90, tall)
     add('Serie 00', 2, 6, tall)
     add('Serie 01', 1, 120, thin)
     for (let s = 2; s < 60; s += 1) add(`Serie ${String(s).padStart(2, '0')}`, 1, 1, tall)
@@ -135,7 +136,7 @@ await page.waitForTimeout(1200)
 if (!(await page.evaluate(() => (document.querySelector('[data-page]')?.closest('.overflow-auto')?.scrollHeight ?? 0) > 5000))) await page.getByRole('button', { name: 'Streifen' }).first().tap()
 await page.waitForTimeout(600)
 const taken = await page.evaluate(() => [...document.querySelectorAll('[data-page] img')].filter((img) => img.naturalWidth).length)
-check('Ein Kapitel öffnet mit den Seiten in Reichweite, nicht mit allen dreissig', taken >= 4 && taken <= 12, String(taken))
+check('Ein Kapitel öffnet mit den Seiten in Reichweite, nicht mit allen neunzig', taken >= 4 && taken <= 12, String(taken))
 const list = await raw('sondra:lesen:stand')
 const database = () =>
   page.evaluate(
@@ -145,7 +146,10 @@ const database = () =>
         opening.onsuccess = () => {
           const db = opening.result
           if (!db.objectStoreNames.contains('dateien')) return db.close(), resolve(0)
-          const asked = db.transaction('dateien').objectStore('dateien').get('Sondra.sqlite')
+          const tx = db.transaction('dateien')
+          // Just being written anew: Chromium cannot read it for a moment.
+          tx.onabort = () => (db.close(), resolve(0))
+          const asked = tx.objectStore('dateien').get('Sondra.sqlite')
           asked.onsuccess = () => (db.close(), resolve(asked.result?.at ?? 0))
         }
         opening.onerror = () => resolve(0)
@@ -173,7 +177,7 @@ check('… und weit voraus ist schon geladen', least > 1500, `${least} px`)
 await page.waitForTimeout(900)
 const here = await plain('sondra:lesen:hier')
 const place = Object.values(here ?? {})[0]
-check('Die Stelle ist sofort gemerkt, in einer eigenen kurzen Zeile', Object.keys(here ?? {}).join() === 'serie 00|chapter 1' && place.page > 3 && place.total === 30, JSON.stringify(here))
+check('Die Stelle ist sofort gemerkt, in einer eigenen kurzen Zeile', Object.keys(here ?? {}).join() === 'serie 00|chapter 1' && place.page > 3 && place.total === 90, JSON.stringify(here))
 check('… versiegelt', /^§[GS]2:/.test((await raw('sondra:lesen:hier')) ?? '') && !((await raw('sondra:lesen:hier')) ?? '').includes('serie'), ((await raw('sondra:lesen:hier')) ?? '').slice(0, 12))
 check('… die lange Liste wurde dabei nicht neu geschrieben', (await raw('sondra:lesen:stand')) === list && list.length > 10_000, String(list?.length))
 await page.waitForTimeout(2500)
@@ -205,7 +209,7 @@ await page.locator('[data-page]').first().waitFor({ state: 'detached' })
 await page.waitForFunction(() => localStorage.getItem('sondra:lesen:hier') === null, null, { timeout: 5000 }).catch(() => undefined)
 const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sondra:lesen:stand')).s?.['serie 00']?.['chapter 1'])
 check('Geschlossen: die Stelle steht in der Liste, die eigene Zeile ist weg', (await raw('sondra:lesen:hier')) === null && after?.[0] >= place.page, JSON.stringify(after))
-check('… und auf der Seite der Serie', /Seite \d+ von 30/.test((await page.locator('ol li').first().textContent()) ?? ''), (await page.locator('ol li').first().textContent())?.slice(0, 80))
+check('… und auf der Seite der Serie', /Seite \d+ von 90/.test((await page.locator('ol li').first().textContent()) ?? ''), (await page.locator('ol li').first().textContent())?.slice(0, 80))
 for (let i = 0; i < 40 && (await database()) <= written; i += 1) await page.waitForTimeout(500)
 check('… danach folgt die Datenbank', (await database()) > written)
 

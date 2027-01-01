@@ -14,6 +14,7 @@
  * Only what is read and chosen in „Lesen“ goes here — never a sign-in token.
  */
 
+import { readAgain } from './readAgain'
 import { onReseal, onVaultOpen, openText, sealText, vaultWritable } from './vault'
 
 const DB = 'sondra-lesen-daten'
@@ -103,23 +104,29 @@ async function idbPut(key: string, entry: Entry): Promise<void> {
 async function idbAll(): Promise<Record<string, Entry>> {
   const handle = await openDb()
   if (!handle) return {}
-  return new Promise((resolve) => {
-    try {
-      const found: Record<string, Entry> = {}
-      const request = handle.transaction(STORE, 'readonly').objectStore(STORE).openCursor()
-      request.onsuccess = () => {
-        const cursor = request.result
-        if (!cursor) return resolve(found)
-        const entry = cursor.value as Partial<Entry>
-        const value = typeof entry?.value === 'string' ? openText(entry.value) : null
-        if (value !== null && typeof entry.at === 'number') found[String(cursor.key)] = { value, at: entry.at }
-        cursor.continue()
+  let found: Record<string, Entry> = {}
+  const once = () =>
+    new Promise<{ found: Record<string, Entry> } | null>((resolve) => {
+      try {
+        found = {}
+        const tx = handle.transaction(STORE, 'readonly')
+        const request = tx.objectStore(STORE).openCursor()
+        request.onsuccess = () => {
+          const cursor = request.result
+          if (!cursor) return resolve({ found })
+          const entry = cursor.value as Partial<Entry>
+          const value = typeof entry?.value === 'string' ? openText(entry.value) : null
+          if (value !== null && typeof entry.at === 'number') found[String(cursor.key)] = { value, at: entry.at }
+          cursor.continue()
+        }
+        request.onerror = tx.onabort = () => resolve(null)
+      } catch {
+        resolve(null)
       }
-      request.onerror = () => resolve(found)
-    } catch {
-      resolve({})
-    }
-  })
+    })
+  const all = await readAgain<Record<string, Entry> | null>(once, null)
+  // Still not all of it: what could be read.
+  return all ?? found
 }
 
 /** The app's files as plain entries: a sealed value is opened, one that cannot be is left out. */

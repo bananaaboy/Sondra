@@ -2287,7 +2287,9 @@ Vor einer Gestaltungsänderung: `DESIGN.md` lesen. Das Skill dazu liegt unter
   nach Entfernung statt nach Zahl (ein Kapitel aus schmalen Streifen verlor Seiten, die noch im Bild waren).
   **Datenbank in einem Worker** (`lib/databaseBytes.ts`, `workers/database.worker.ts`): gebaut und versiegelt neben der
   Seite; auf der Seite selbst nur, wenn sie gerade weggelegt wird. `sealText` nimmt den Text, der eben für `localStorage`
-  versiegelt wurde, noch einmal, statt ihn zweimal zu rechnen. Auch das Rauschen nach einem Update (`lib/sweep.ts`) läuft
+  versiegelt wurde, noch einmal, statt ihn zweimal zu rechnen. Einen grossen Wert, der gerade neu geschrieben wird, kann
+  Chromium einen Augenblick nicht lesen („Failed to read large IndexedDB value“, etwa aus einem zweiten Tab): das heisst nie
+  „nicht da“, sondern noch einmal fragen (`lib/readAgain.ts`). Auch das Rauschen nach einem Update (`lib/sweep.ts`) läuft
   in einem Worker. **Cover** (`lib/coverTiles.ts`, `workers/cover.worker.ts`): ein Worker zeichnet, die Seite zeigt ein
   `<img data-cover>`; bis 1.3.18 war jede Kachel ein Canvas, und hundert davon trug die Seite bei jedem gescrollten Bild
   mit. SVG, Bilder ohne CORS und der Ausschnitt-Editor (`live`) zeichnen weiter auf ein Canvas — **ein Szenario sucht
